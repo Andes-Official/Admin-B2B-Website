@@ -184,10 +184,25 @@ function parseAmountQuery(raw) {
   return null;
 }
 
+function hasRealPhone(val) {
+  return String(val || "").replace(/\D/g, "").length >= 7;
+}
+
+function hasRealEmail(val) {
+  const s = String(val || "").trim().toLowerCase();
+  return Boolean(s && s.includes("@") && !s.endsWith("@laundry.app"));
+}
+
+function hasRealName(val) {
+  const s = String(val || "").trim().toLowerCase();
+  return Boolean(s && s !== "unnamed" && s !== "unknown" && s !== "andes customer" && s !== "—");
+}
+
 function applyWalletFilters(list, {
   search = "",
   balanceFilter = "all",
   sourceFilter = "all",
+  profileFilter = "all",
   minBalance = "",
   maxBalance = "",
   sortBy = "balance_desc",
@@ -210,9 +225,19 @@ function applyWalletFilters(list, {
     if (balanceFilter === "zero" && bal > 0) return false;
     if (balanceFilter === "held" && !(held > 0)) return false;
     if (balanceFilter === "plan" && !w.subscriptionActive) return false;
-    if (balanceFilter === "named" && !String(w.name || "").trim()) return false;
-    if (balanceFilter === "unnamed" && String(w.name || "").trim()) return false;
+    if (balanceFilter === "named" && !hasRealName(w.name)) return false;
+    if (balanceFilter === "unnamed" && hasRealName(w.name)) return false;
     if (balanceFilter === "multiname" && !(w.isSharedAccount || (w.altNames && w.altNames.length > 0))) return false;
+
+    if (profileFilter !== "all") {
+      const gotPhone = hasRealPhone(w.mobile);
+      const gotEmail = hasRealEmail(w.email);
+      const gotName = hasRealName(w.name);
+      if (profileFilter === "no_phone_no_email" && (gotPhone || gotEmail)) return false;
+      if (profileFilter === "no_name" && gotName) return false;
+      if (profileFilter === "no_phone" && gotPhone) return false;
+      if (profileFilter === "no_email" && gotEmail) return false;
+    }
 
     if (sourceFilter !== "all") {
       if (!bd) return false;
@@ -1235,6 +1260,7 @@ function ExportModal({
   const [scope, setScope] = useState(selectedWallets.length > 0 ? "selected" : "filtered");
   const [customBalanceFilter, setCustomBalanceFilter] = useState("money");
   const [customSourceFilter, setCustomSourceFilter] = useState("all");
+  const [customProfileFilter, setCustomProfileFilter] = useState("all");
   const [customMin, setCustomMin] = useState("");
   const [customMax, setCustomMax] = useState("");
   const [customSearch, setCustomSearch] = useState("");
@@ -1280,13 +1306,14 @@ function ExportModal({
         search: customSearch,
         balanceFilter: customBalanceFilter,
         sourceFilter: hasSourceData ? customSourceFilter : "all",
+        profileFilter: customProfileFilter,
         minBalance: customMin,
         maxBalance: customMax,
         sortBy: exportSort,
       });
     }
     return applyWalletFilters(base, { sortBy: exportSort });
-  }, [scope, selectedWallets, filteredWallets, allWallets, customSearch, customBalanceFilter, customSourceFilter, hasSourceData, customMin, customMax, exportSort]);
+  }, [scope, selectedWallets, filteredWallets, allWallets, customSearch, customBalanceFilter, customSourceFilter, customProfileFilter, hasSourceData, customMin, customMax, exportSort]);
 
   const totalBalance = useMemo(() => targetWallets.reduce((s, w) => s + (Number(w.balance) || 0), 0), [targetWallets]);
   const estimatedCalls = reportType === "balances" ? 0 : Math.ceil(targetWallets.length / 25);
@@ -1536,6 +1563,16 @@ function ExportModal({
                 <option value="referral">Referrals / Coupons</option>
                 <option value="refund">Refunds</option>
                 <option value="admin">Admin Credits</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Account info</label>
+              <select className={`${field} !py-1.5 !text-xs`} value={customProfileFilter} onChange={(e) => setCustomProfileFilter(e.target.value)} disabled={busy}>
+                <option value="all">All accounts</option>
+                <option value="no_phone_no_email">No phone &amp; no email</option>
+                <option value="no_name">No name</option>
+                <option value="no_phone">No phone</option>
+                <option value="no_email">No email</option>
               </select>
             </div>
             <div>
@@ -1827,6 +1864,7 @@ export default function AdminWallets() {
 
   const [balanceFilter, setBalanceFilter] = useState("money");
   const [sourceFilter, setSourceFilter] = useState("all");
+  const [profileFilter, setProfileFilter] = useState("all");
   const [sortBy, setSortBy] = useState("balance_desc");
   const [minBalance, setMinBalance] = useState("");
   const [maxBalance, setMaxBalance] = useState("");
@@ -1947,8 +1985,8 @@ export default function AdminWallets() {
   }, [wallets, analyzingSources, showToast]);
 
   const filtered = useMemo(
-    () => applyWalletFilters(wallets, { search: deferredSearch, balanceFilter, sourceFilter, minBalance, maxBalance, sortBy }),
-    [wallets, deferredSearch, balanceFilter, sourceFilter, minBalance, maxBalance, sortBy],
+    () => applyWalletFilters(wallets, { search: deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy }),
+    [wallets, deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy],
   );
 
   const stats = useMemo(() => {
@@ -1987,12 +2025,13 @@ export default function AdminWallets() {
     [filtered],
   );
 
-  const hasActiveFilters = search.trim() !== "" || balanceFilter !== "all" || sourceFilter !== "all" || minBalance !== "" || maxBalance !== "";
+  const hasActiveFilters = search.trim() !== "" || balanceFilter !== "all" || sourceFilter !== "all" || profileFilter !== "all" || minBalance !== "" || maxBalance !== "";
 
   const resetFilters = () => {
     setSearch("");
     setBalanceFilter("all");
     setSourceFilter("all");
+    setProfileFilter("all");
     setMinBalance("");
     setMaxBalance("");
     setSortBy("balance_desc");
@@ -2279,6 +2318,20 @@ export default function AdminWallets() {
                     <option value="multiname">Multi-name / Shared</option>
                     <option value="named">Has name</option>
                     <option value="unnamed">Missing name</option>
+                  </select>
+
+                  {/* Account details filter dropdown (independent of balance filter) */}
+                  <select
+                    className={`${field} !w-auto ${profileFilter !== "all" ? "border-amber-400 bg-amber-50/70 text-amber-900" : ""}`}
+                    value={profileFilter}
+                    onChange={(e) => { setProfileFilter(e.target.value); setShown(PAGE); }}
+                    aria-label="Filter by missing account details"
+                  >
+                    <option value="all">Account info: All</option>
+                    <option value="no_phone_no_email">No phone &amp; no email</option>
+                    <option value="no_name">No name</option>
+                    <option value="no_phone">No phone number</option>
+                    <option value="no_email">No email</option>
                   </select>
 
                   {/* Money source filter dropdown */}

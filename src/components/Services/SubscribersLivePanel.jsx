@@ -59,6 +59,7 @@ export default function SubscribersLivePanel() {
 
   const [statusFilter, setStatusFilter] = useState("active"); // all | active | expired
   const [planFilter, setPlanFilter] = useState("all");
+  const [profileFilter, setProfileFilter] = useState("all"); // all | no_phone_no_email | no_name | no_phone | no_email
   const [sortBy, setSortBy] = useState("start_desc");
 
   useEffect(() => {
@@ -144,6 +145,17 @@ export default function SubscribersLivePanel() {
       if (statusFilter === "active" && !s.active) return false;
       if (statusFilter === "expired" && s.active) return false;
       if (planFilter !== "all" && planLabelOf(s) !== planFilter) return false;
+      if (profileFilter !== "all") {
+        const gotPhone = String(s.phone || "").replace(/\D/g, "").length >= 7;
+        const em = String(s.email || "").trim().toLowerCase();
+        const gotEmail = Boolean(em && em.includes("@") && !em.endsWith("@laundry.app"));
+        const nm = String(s.name || "").trim().toLowerCase();
+        const gotName = Boolean(nm && nm !== "unnamed" && nm !== "unknown" && nm !== "andes customer" && nm !== "—");
+        if (profileFilter === "no_phone_no_email" && (gotPhone || gotEmail)) return false;
+        if (profileFilter === "no_name" && gotName) return false;
+        if (profileFilter === "no_phone" && gotPhone) return false;
+        if (profileFilter === "no_email" && gotEmail) return false;
+      }
       if (!tokens.length) return true;
       const hay = [
         s.name, s.phone, String(s.phone || "").replace(/\D/g, ""),
@@ -170,7 +182,7 @@ export default function SubscribersLivePanel() {
       }
     });
     return sorted;
-  }, [subs, deferredSearch, statusFilter, planFilter, sortBy]);
+  }, [subs, deferredSearch, statusFilter, planFilter, profileFilter, sortBy]);
 
   const stats = useMemo(() => {
     const all = subs || [];
@@ -302,6 +314,21 @@ export default function SubscribersLivePanel() {
           <option value="all">All ({stats.total})</option>
           <option value="active">Active ({stats.active})</option>
           <option value="expired">Expired ({stats.expired})</option>
+        </select>
+
+        <select
+          value={profileFilter}
+          onChange={(e) => setProfileFilter(e.target.value)}
+          className={`rounded-xl border px-3 py-2 text-xs font-bold ${
+            profileFilter !== "all" ? "border-amber-400 bg-amber-50 text-amber-900" : "border-slate-200 bg-white text-slate-700"
+          }`}
+          aria-label="Filter by missing account details"
+        >
+          <option value="all">Account info: All</option>
+          <option value="no_phone_no_email">No phone &amp; no email</option>
+          <option value="no_name">No name</option>
+          <option value="no_phone">No phone number</option>
+          <option value="no_email">No email</option>
         </select>
 
         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
