@@ -1,6 +1,8 @@
 import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
-import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock } from "react-icons/fi";
+import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
+import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock, FiDatabase } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
+import { db } from "../../firebase";
 import EmptyState from "../Shared/EmptyState";
 import AdminOrderModal from "../Shared/AdminOrderModal";
 import FilterPills from "../Shared/FilterPills";
@@ -9,6 +11,7 @@ import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { calculateTAT } from "../../utils/dateUtils";
+import { normalizeOrder } from "../../utils/orderNormalization";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 
 const CHANNEL_ICONS = { App: FiSmartphone, Auto: FiMapPin, Website: FiShoppingBag, WhatsApp: FiMessageSquare, Outlet: FiShoppingBag, Call: FiPhone, Student: FiUser };
@@ -79,6 +82,56 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const [currentPage, setCurrentPage] = useState(1);
   const [showZeroChannels, setShowZeroChannels] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState(null);
+  const [dbLookup, setDbLookup] = useState({ loading: false, query: "", results: [], error: "" });
+
+  const trimmedQuery = deferredSearch.trim();
+  const canLookupDb = useMemo(() => {
+    const clean = trimmedQuery.replace(/^#/, "");
+    if (!clean) return false;
+    const digits = clean.replace(/\D/g, "");
+    return /^\d{1,7}$/.test(clean) || (digits.length >= 10 && digits.length <= 13) || (clean.length >= 12 && /^[a-zA-Z0-9_-]+$/.test(clean));
+  }, [trimmedQuery]);
+
+  useEffect(() => {
+    if (!trimmedQuery || dbLookup.query !== trimmedQuery) {
+      setDbLookup((prev) => (prev.results.length || prev.error || prev.query ? { loading: false, query: "", results: [], error: "" } : prev));
+    }
+  }, [trimmedQuery]);
+
+  const runDbLookup = async () => {
+    if (!canLookupDb || dbLookup.loading) return;
+    const clean = trimmedQuery.replace(/^#/, "");
+    const digits = clean.replace(/\D/g, "");
+    setDbLookup({ loading: true, query: trimmedQuery, results: [], error: "" });
+    try {
+      const found = new Map();
+      if (/^\d{1,7}$/.test(clean)) {
+        const snap = await getDocs(query(collection(db, "cartdetails"), where("globalOrderNumber", "==", Number(clean)), limit(10)));
+        snap.docs.forEach((d) => found.set(d.id, normalizeOrder({ id: d.id, ...d.data() }, "cartdetails")));
+      }
+      if (digits.length >= 10 && digits.length <= 13) {
+        const ten = digits.slice(-10);
+        const variants = [...new Set([ten, `+91${ten}`, `91${ten}`, clean])].slice(0, 4);
+        const snaps = await Promise.all([
+          getDocs(query(collection(db, "cartdetails"), where("userMobile", "in", variants), limit(20))).catch(() => null),
+          getDocs(query(collection(db, "cartdetails"), where("phoneNumber", "in", variants), limit(20))).catch(() => null),
+        ]);
+        snaps.forEach((s) => s?.docs?.forEach((d) => found.set(d.id, normalizeOrder({ id: d.id, ...d.data() }, "cartdetails"))));
+      }
+      if (clean.length >= 12 && /^[a-zA-Z0-9_-]+$/.test(clean)) {
+        const snap = await getDoc(doc(db, "cartdetails", clean)).catch(() => null);
+        if (snap?.exists()) found.set(snap.id, normalizeOrder({ id: snap.id, ...snap.data() }, "cartdetails"));
+      }
+      const list = [...found.values()];
+      setDbLookup({ loading: false, query: trimmedQuery, results: list, error: "" });
+      if (list.length === 1) {
+        setSelectedDrilldownOrder(list[0]);
+        setIsDrilldownOpen(true);
+      }
+    } catch (err) {
+      setDbLookup({ loading: false, query: trimmedQuery, results: [], error: err?.message || "Database lookup failed." });
+    }
+  };
 
   const { channelStats, searchedOrders } = useRegularOrders(currentOrders, channelFilter, deferredSearch);
   const isSearchStale = searchQuery !== deferredSearch;
@@ -232,6 +285,55 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
           </button>
         )}
       </div>
+
+      {/* Whole-database lookup bar when searching a number / order ID / phone */}
+      {canLookupDb && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+          <span>
+            Searching loaded date range only. Need an older order for <b>"{trimmedQuery}"</b>?
+            <span className="ml-1 text-blue-700/80">(Exact indexed lookup · uses 1–2 DB reads)</span>
+          </span>
+          <button
+            type="button"
+            disabled={dbLookup.loading}
+            onClick={runDbLookup}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+          >
+            <FiDatabase size={13} /> {dbLookup.loading ? "Searching DB…" : `Search full DB for "${trimmedQuery}"`}
+          </button>
+        </div>
+      )}
+      {dbLookup.error && <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">{dbLookup.error}</p>}
+      {dbLookup.query && !dbLookup.loading && (
+        <div className="rounded-xl border border-blue-200 bg-white p-3 shadow-sm space-y-2">
+          <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+            <span>Full database results for "{dbLookup.query}": {dbLookup.results.length} found</span>
+            <button type="button" onClick={() => setDbLookup({ loading: false, query: "", results: [], error: "" })} className="text-slate-400 hover:text-slate-700">Dismiss</button>
+          </div>
+          {dbLookup.results.length > 0 && (
+            <div className="divide-y divide-slate-100">
+              {dbLookup.results.map((ord) => (
+                <div
+                  key={ord.id}
+                  onClick={() => { setSelectedDrilldownOrder(ord); setIsDrilldownOpen(true); }}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs hover:bg-slate-50 cursor-pointer rounded-lg px-2"
+                >
+                  <div>
+                    <span className="font-bold text-slate-900">{ord.customerName || "Customer"}</span>
+                    <span className="ml-2 text-slate-500">{ord.customerNumber || ""}</span>
+                    <span className="ml-2 font-mono text-[10px] text-slate-400">#{ord.globalOrderNumber || ord.id.slice(-6)}</span>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-bold text-emerald-700">₹{Number(ord.amount || 0).toLocaleString("en-IN")}</span>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{ord.paymentMethodLabel || "Pending"}</span>
+                    <span className="text-slate-400">{ord.date || "—"}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ═══════════ Table Card ═══════════ */}
       <TabSectionCard

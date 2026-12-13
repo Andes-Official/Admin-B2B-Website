@@ -8,6 +8,7 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import StallCodesPanel from "../components/Services/StallCodesPanel";
 import SubscriptionCouponsPanel from "../components/Services/SubscriptionCouponsPanel";
 import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage";
+import SubscribersLivePanel from "../components/Services/SubscribersLivePanel";
 import { serviceStatusOf, uploadServiceImage } from "../utils/serviceCatalog";
 import { useHostelAuth } from "../context/HostelAuthContext";
 
@@ -857,14 +858,23 @@ export default function AdminSubscriptions() {
         <div className="space-y-4 p-4 lg:p-8">
           <SubscriptionsMasterSwitch isViewer={isViewer} />
           <SubscriptionHeroImage isViewer={isViewer} />
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
-            {[["regular", "Regular plans"], ["society", "Society plans"], ["student", "Student plans"]].map(([k, label]) => (
+          <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
+            {[
+              ["regular", "Regular plans"],
+              ["society", "Society plans"],
+              ["student", "Student plans"],
+              ["subscribers", "Subscribers (Live)"],
+            ].map(([k, label]) => (
               <button key={k} type="button" onClick={() => setSection(k)}
                 className={`rounded-lg px-4 py-2 text-sm font-bold ${section === k ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
                 {label}
               </button>
             ))}
           </div>
+          {section === "subscribers" ? (
+            <SubscribersLivePanel />
+          ) : (
+            <>
           <p className="text-xs text-slate-500">
             {isSocietySection
               ? "For customers who signed up at a society stall with a stall code: a special price on their first plan. Regular customers never see these. After the first plan they renew on the regular plans."
@@ -994,6 +1004,8 @@ export default function AdminSubscriptions() {
               </div>
             )}
           </section>}
+            </>
+          )}
         </div>
       </main>
     </div>

@@ -29,6 +29,7 @@ import { functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";
+import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "../utils/walletExport";
 
 // Customer wallets: look up, filter, sort, analyze money sources (own money vs cashback vs schemes/coupons),
 // detect multi-name/shared accounts, require 3-step confirmation before removing money,
@@ -1112,13 +1113,15 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
   );
 }
 
-/** Custom Export Report Popup: pick scope, filters, sort order, and report type (balances vs transactions). */
+/** Custom Export Report Popup: pick scope, filters, selectable breakdown columns, format (CSV / Excel / PDF with split), and audit transactions. */
 function ExportModal({
   allWallets,
   filteredWallets,
   selectedWallets,
   currentSort,
   hasSourceData,
+  analyzingSources,
+  onAnalyzeSources,
   onClose,
   toast,
 }) {
@@ -1130,15 +1133,35 @@ function ExportModal({
   const [customSearch, setCustomSearch] = useState("");
   const [exportSort, setExportSort] = useState(currentSort || "balance_desc");
   const [reportType, setReportType] = useState("balances"); // "balances" | "transactions"
+  const [fileFormat, setFileFormat] = useState("csv"); // "csv" | "xlsx" | "pdf"
+  const [splitPdf, setSplitPdf] = useState(true);
+  const [rowsPerPdf, setRowsPerPdf] = useState(200);
   const [txTypeFilter, setTxTypeFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [includeEmptyInTx, setIncludeEmptyInTx] = useState(true);
 
+  // Selectable columns for wallet summary / audit breakdown
+  const [cols, setCols] = useState({
+    ownMoney: true,
+    cashback: true,
+    schemes: true,
+    referral: true,
+    refund: true,
+    adminCredit: true,
+    spent: true,
+    heldSpendable: true,
+    planStudent: false,
+  });
+
   const [busy, setBusy] = useState(false);
+  const [statusText, setStatusText] = useState("");
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState("");
   const cancelRef = useRef(false);
+
+  const toggleCol = (k) => setCols((c) => ({ ...c, [k]: !c[k] }));
+  const wantsSourceCols = cols.ownMoney || cols.cashback || cols.schemes || cols.referral || cols.refund || cols.adminCredit || cols.spent;
 
   const targetWallets = useMemo(() => {
     let base = [];
@@ -1160,27 +1183,120 @@ function ExportModal({
 
   const totalBalance = useMemo(() => targetWallets.reduce((s, w) => s + (Number(w.balance) || 0), 0), [targetWallets]);
   const estimatedCalls = reportType === "balances" ? 0 : Math.ceil(targetWallets.length / 25);
+  const isHeavyPdf = fileFormat === "pdf" && (
+    (reportType === "balances" && targetWallets.length > 150)
+    || (reportType === "transactions" && targetWallets.length > 25)
+  );
+
+  const buildDynamicBalanceTable = (list) => {
+    const head = ["Customer ID", "Name", "Mobile", "Email", "Balance (INR)"];
+    if (cols.heldSpendable) head.push("Held (INR)", "Spendable (INR)");
+    if (cols.ownMoney) head.push("Own Money (INR)");
+    if (cols.cashback) head.push("5% Cashback (INR)");
+    if (cols.schemes) head.push("Schemes / Offers (INR)");
+    if (cols.referral) head.push("Referrals / Coupons (INR)");
+    if (cols.refund) head.push("Order Refunds (INR)");
+    if (cols.adminCredit) head.push("Admin Credits (INR)");
+    if (cols.spent) head.push("Total Debited (INR)");
+    if (cols.planStudent) head.push("Student Email", "Active Plan", "Other Names");
+    head.push("Updated (IST)");
+
+    const body = list.map((w) => {
+      const row = [w.uid, w.name || "", w.mobile || "", w.email || "", Number(w.balance) || 0];
+      const sp = w.spendable !== undefined ? Number(w.spendable) : Math.max(0, (Number(w.balance) || 0) - (Number(w.held) || 0));
+      if (cols.heldSpendable) row.push(Number(w.held) || 0, sp);
+      if (cols.ownMoney) row.push(w.breakdown ? w.breakdown.ownMoney : "");
+      if (cols.cashback) row.push(w.breakdown ? w.breakdown.cashback : "");
+      if (cols.schemes) row.push(w.breakdown ? w.breakdown.schemes : "");
+      if (cols.referral) row.push(w.breakdown ? w.breakdown.referral : "");
+      if (cols.refund) row.push(w.breakdown ? w.breakdown.refund : "");
+      if (cols.adminCredit) row.push(w.breakdown ? w.breakdown.adminCredit : "");
+      if (cols.spent) row.push(w.breakdown ? w.breakdown.spent : "");
+      if (cols.planStudent) row.push(w.studentEmail || "", w.subscriptionActive ? (w.subscriptionLabel || "Active") : "", (w.altNames || []).join(" | "));
+      row.push(isoDate(w.updatedAtMs));
+      return row;
+    });
+    return { head, body };
+  };
 
   const runExport = async () => {
     if (!targetWallets.length) return;
     setError("");
-
     const scopeTag = scope === "custom" ? `custom_${customBalanceFilter}` : scope;
+    const baseName = `andes_wallets_${reportType}_${scopeTag}_${stamp()}`;
+    const generatedAt = fmtDate(Date.now());
+
     if (reportType === "balances") {
-      downloadCsv(`wallet_balances_${scopeTag}_${stamp()}.csv`, [BALANCE_HEAD, ...targetWallets.map(balanceRow)]);
-      toast("success", `Exported ${targetWallets.length} wallet balance${targetWallets.length === 1 ? "" : "s"}.`);
-      onClose();
+      const { head, body } = buildDynamicBalanceTable(targetWallets);
+      if (fileFormat === "csv") {
+        downloadCsvFile(`${baseName}.csv`, [head, ...body]);
+        toast("success", `Exported ${targetWallets.length} wallets as CSV.`);
+        onClose();
+        return;
+      }
+      if (fileFormat === "xlsx") {
+        setBusy(true);
+        setStatusText("Building Excel workbook…");
+        try {
+          const summaryRows = [
+            ["Andes Customer Wallets Report"],
+            ["Generated (IST)", generatedAt],
+            ["Matching Wallets", targetWallets.length],
+            ["Total Wallet Balance (INR)", Math.round(totalBalance * 100) / 100],
+          ];
+          await downloadExcelFile(`${baseName}.xlsx`, [
+            { name: "Summary", rows: summaryRows },
+            { name: "Wallet Balances", rows: [head, ...body] },
+          ]);
+          toast("success", `Exported ${targetWallets.length} wallets as Excel (.xlsx).`);
+          setBusy(false);
+          onClose();
+        } catch (e) {
+          setError(e.message || "Excel export failed.");
+          setBusy(false);
+        }
+        return;
+      }
+      // PDF export (with multi-PDF split support)
+      setBusy(true);
+      setStatusText("Generating PDF…");
+      try {
+        const res = await downloadPdfReport({
+          baseName,
+          title: "Andes Customer Wallets — Balance & Source Report",
+          subtitle: `Generated ${generatedAt} IST · Scope: ${scopeTag}`,
+          summaryLines: [
+            `Wallets: ${targetWallets.length.toLocaleString("en-IN")}`,
+            `Total Balance: Rs. ${Math.round(totalBalance).toLocaleString("en-IN")}`,
+          ],
+          head,
+          body,
+          splitPdf,
+          maxRowsPerPdf: rowsPerPdf,
+          onPartProgress: (part, total) => setStatusText(`Building PDF part ${part} of ${total}…`),
+        });
+        toast("success", res.parts > 1
+          ? `Exported ${targetWallets.length} wallets across ${res.parts} PDF files${res.zipped ? " (bundled in .zip)" : ""}.`
+          : `Exported ${targetWallets.length} wallets as PDF.`);
+        setBusy(false);
+        onClose();
+      } catch (e) {
+        setError(e.message || "PDF export failed.");
+        setBusy(false);
+      }
       return;
     }
 
+    // Full Audit Report WITH EVERY TRANSACTION (credits, debits, sources, IDs)
     setBusy(true);
     cancelRef.current = false;
+    setStatusText("Fetching customer transactions…");
     setProgress({ done: 0, total: targetWallets.length });
 
     const fromMs = dateFrom ? new Date(`${dateFrom}T00:00:00+05:30`).getTime() : null;
     const toMs = dateTo ? new Date(`${dateTo}T23:59:59.999+05:30`).getTime() : null;
 
-    const rows = [LEDGER_HEAD];
+    const txBody = [];
     const byUid = new Map(targetWallets.map((w) => [w.uid, w]));
     let txCount = 0;
 
@@ -1203,12 +1319,55 @@ function ExportModal({
             return true;
           });
           txCount += txs.length;
-          rows.push(...ledgerRows(w, txs, includeEmptyInTx));
+          txBody.push(...ledgerRows(w, txs, includeEmptyInTx));
         });
         setProgress({ done: Math.min(i + 25, targetWallets.length), total: targetWallets.length });
       }
-      downloadCsv(`wallet_transactions_${scopeTag}_${stamp()}.csv`, rows);
-      toast("success", `Exported ${targetWallets.length} wallets (${txCount} transactions).`);
+
+      if (fileFormat === "csv") {
+        downloadCsvFile(`${baseName}.csv`, [LEDGER_HEAD, ...txBody]);
+        toast("success", `Exported ${targetWallets.length} wallets (${txCount} transactions) as CSV.`);
+      } else if (fileFormat === "xlsx") {
+        setStatusText("Building multi-sheet Excel audit workbook…");
+        const balTable = buildDynamicBalanceTable(targetWallets);
+        await downloadExcelFile(`${baseName}.xlsx`, [
+          { name: "Wallet Summary", rows: [balTable.head, ...balTable.body] },
+          { name: "All Transactions", rows: [LEDGER_HEAD, ...txBody] },
+        ]);
+        toast("success", `Exported ${targetWallets.length} wallets (${txCount} transactions) as Excel (.xlsx).`);
+      } else {
+        setStatusText("Generating audit PDF…");
+        // Compact PDF columns for transaction audit so table fits cleanly in landscape A4
+        const pdfTxHead = ["Customer", "Mobile", "Balance", "Date (IST)", "Type", "Amount", "Source", "Details / Ref"];
+        const pdfTxBody = txBody.map((r) => [
+          `${r[1] || r[0]}`,
+          r[2] || "—",
+          `Rs. ${r[4]}`,
+          r[6] || "—",
+          r[7] || "—",
+          r[8] !== "" ? `Rs. ${r[8]}` : "—",
+          r[9] || "—",
+          [r[11], r[12] ? `Ord:${r[12]}` : "", r[13] ? `Ref:${r[13]}` : ""].filter(Boolean).join(" | ") || "—",
+        ]);
+        const res = await downloadPdfReport({
+          baseName,
+          title: "Andes Wallet Audit Report — Full Transactions (Credits & Debits)",
+          subtitle: `Generated ${generatedAt} IST · ${targetWallets.length} wallets · ${txCount} transactions`,
+          summaryLines: [
+            `Wallets: ${targetWallets.length.toLocaleString("en-IN")}`,
+            `Transactions: ${txCount.toLocaleString("en-IN")}`,
+            `Total Balance: Rs. ${Math.round(totalBalance).toLocaleString("en-IN")}`,
+          ],
+          head: pdfTxHead,
+          body: pdfTxBody,
+          splitPdf,
+          maxRowsPerPdf: Math.max(rowsPerPdf, 150),
+          onPartProgress: (part, total) => setStatusText(`Building audit PDF part ${part} of ${total}…`),
+        });
+        toast("success", res.parts > 1
+          ? `Exported ${txCount} transactions across ${res.parts} PDF files${res.zipped ? " (bundled in .zip)" : ""}.`
+          : `Exported ${txCount} transactions as PDF.`);
+      }
       setBusy(false);
       onClose();
     } catch (e) {
@@ -1218,8 +1377,9 @@ function ExportModal({
   };
 
   return (
-    <Modal title="Export Wallet Report" subtitle="Choose exact wallets, filters, sort order, and report format." onClose={onClose} locked={busy} wide>
+    <Modal title="Export Wallet Audit Report" subtitle="Choose scope, money-source columns, format (CSV, Excel, or PDF), and full transaction history." onClose={onClose} locked={busy} wide>
       <div className="space-y-4 text-xs">
+        {/* 1. Scope */}
         <div>
           <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">1. Which wallets to include</div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -1286,9 +1446,62 @@ function ExportModal({
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* 2. Report type & File Format */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">2. Sort order in CSV</label>
+            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">2. Report content</label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setReportType("balances")}
+                className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                  reportType === "balances" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <div className="font-bold text-slate-900">Balances</div>
+                <div className="text-[10px] text-emerald-700">0 extra DB calls</div>
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setReportType("transactions")}
+                className={`rounded-xl border px-2.5 py-2 text-left transition ${
+                  reportType === "transactions" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
+                }`}
+              >
+                <div className="font-bold text-slate-900">Full Audit</div>
+                <div className="text-[10px] text-slate-500">Every credit/debit</div>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">3. File format</label>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[
+                { id: "csv", label: "CSV", sub: "Fastest" },
+                { id: "xlsx", label: "Excel", sub: ".xlsx" },
+                { id: "pdf", label: "PDF", sub: "Print/Audit" },
+              ].map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setFileFormat(f.id)}
+                  className={`rounded-xl border px-2 py-2 text-center transition ${
+                    fileFormat === f.id ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
+                  }`}
+                >
+                  <div className="font-bold text-slate-900">{f.label}</div>
+                  <div className="text-[10px] text-slate-500">{f.sub}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">4. Sort order</label>
             <select className={`${field} !text-xs`} value={exportSort} onChange={(e) => setExportSort(e.target.value)} disabled={busy}>
               <option value="balance_desc">Balance: High → Low</option>
               <option value="balance_asc">Balance: Low → High</option>
@@ -1298,37 +1511,77 @@ function ExportModal({
               <option value="name_asc">Name: A → Z</option>
               <option value="name_desc">Name: Z → A</option>
               <option value="updated_desc">Recently updated</option>
-              <option value="created_desc">Newest wallet</option>
             </select>
           </div>
-          <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">3. Report type</label>
-            <div className="grid grid-cols-2 gap-2">
+        </div>
+
+        {/* Selectable Money-Source & Breakdown Columns */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Include money-source columns in summary</span>
+            {!hasSourceData && wantsSourceCols && (
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => setReportType("balances")}
-                className={`rounded-xl border px-3 py-2 text-left transition ${
-                  reportType === "balances" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
-                }`}
+                disabled={analyzingSources || busy}
+                onClick={onAnalyzeSources}
+                className="rounded-lg bg-violet-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-700 disabled:opacity-50"
               >
-                <div className="font-bold text-slate-900">Balances CSV</div>
-                <div className="text-[10px] text-emerald-700">Instant · 0 extra DB calls</div>
+                {analyzingSources ? "Analyzing…" : "Analyze Money Sources Now (populates columns)"}
               </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => setReportType("transactions")}
-                className={`rounded-xl border px-3 py-2 text-left transition ${
-                  reportType === "transactions" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
-                }`}
-              >
-                <div className="font-bold text-slate-900">With transactions</div>
-                <div className="text-[10px] text-slate-500">Full ledger rows</div>
-              </button>
-            </div>
+            )}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              ["ownMoney", "Own Money (Top-ups)"],
+              ["cashback", "5% Cashback"],
+              ["schemes", "Schemes / Offers"],
+              ["referral", "Referrals / Coupons"],
+              ["refund", "Order Refunds"],
+              ["adminCredit", "Admin Credits"],
+              ["spent", "Total Debited"],
+              ["heldSpendable", "Held & Spendable"],
+              ["planStudent", "Plan & Student Email"],
+            ].map(([k, label]) => (
+              <label key={k} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                cols[k] ? "border-blue-300 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-500"
+              }`}>
+                <input type="checkbox" checked={cols[k]} onChange={() => toggleCol(k)} disabled={busy} />
+                {label}
+              </label>
+            ))}
           </div>
         </div>
+
+        {/* PDF CPU Warning & Multi-PDF Split Options */}
+        {fileFormat === "pdf" && (
+          <div className={`rounded-xl border p-3 space-y-2 ${isHeavyPdf ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-slate-50/70 text-slate-700"}`}>
+            {isHeavyPdf && (
+              <div className="flex items-start gap-2 text-xs">
+                <FiAlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={15} />
+                <div>
+                  <b>Large PDF warning:</b> Generating a single huge PDF for {targetWallets.length.toLocaleString("en-IN")} wallets{reportType === "transactions" ? " with all transactions" : ""} can be heavy on your browser CPU & memory.
+                  We recommend <b>Excel (.xlsx) / CSV</b> for huge audits, OR keeping <b>Split into multiple PDFs</b> turned on below (auto-zipped if more than 3 parts).
+                </div>
+              </div>
+            )}
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold">
+                <input type="checkbox" checked={splitPdf} onChange={(e) => setSplitPdf(e.target.checked)} disabled={busy} />
+                Split large PDFs into multiple smaller files
+              </label>
+              {splitPdf && (
+                <div className="inline-flex items-center gap-1.5 text-xs">
+                  <span className="text-slate-500">Rows per PDF:</span>
+                  <select className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold" value={rowsPerPdf} onChange={(e) => setRowsPerPdf(Number(e.target.value))} disabled={busy}>
+                    <option value={100}>100 rows</option>
+                    <option value={200}>200 rows</option>
+                    <option value={500}>500 rows</option>
+                  </select>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
         {reportType === "transactions" && (
           <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
@@ -1380,12 +1633,14 @@ function ExportModal({
         {busy && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs text-slate-600">
-              <span>Fetching transactions… {progress.done} of {progress.total} wallets</span>
-              <span className="font-bold">{progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%</span>
+              <span>{statusText}{progress.total > 0 ? ` (${progress.done}/${progress.total})` : ""}</span>
+              {progress.total > 0 && <span className="font-bold">{Math.round((progress.done / progress.total) * 100)}%</span>}
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-              <div className="h-full bg-blue-600 transition-all duration-200" style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }} />
-            </div>
+            {progress.total > 0 && (
+              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                <div className="h-full bg-blue-600 transition-all duration-200" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
+              </div>
+            )}
           </div>
         )}
 
@@ -1402,7 +1657,7 @@ function ExportModal({
             </button>
           )}
           <button type="button" disabled={busy || targetWallets.length === 0} onClick={runExport} className={`${btn} bg-blue-600 px-5 py-2.5 text-white hover:bg-blue-700`}>
-            <FiDownload /> {busy ? "Exporting…" : `Download CSV (${targetWallets.length})`}
+            <FiDownload /> {busy ? "Exporting…" : `Download ${fileFormat.toUpperCase()} (${targetWallets.length})`}
           </button>
         </div>
       </div>
@@ -2204,6 +2459,8 @@ export default function AdminWallets() {
           selectedWallets={selectedWallets}
           currentSort={sortBy}
           hasSourceData={sourcesLoaded}
+          analyzingSources={analyzingSources}
+          onAnalyzeSources={analyzeMoneySources}
           onClose={() => setExportOpen(false)}
           toast={showToast}
         />
