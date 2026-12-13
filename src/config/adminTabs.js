@@ -228,3 +228,52 @@ export const ADMIN_TAB_ROUTES = {
 export function getAdminTabConfig(tabKey) {
   return ADMIN_TAB_CONFIG[tabKey] || ADMIN_TAB_CONFIG.overview;
 }
+
+const ROLE_ALLOWED_TABS = {
+  admin: null, // all tabs
+  developer: new Set([
+    "overview", "analytics", "kpis",
+    "b2b", "regular",
+    "issues", "botRequests", "riders", "deletionReports", "staff",
+    "services", "coupons", "subscriptions", "wallets",
+  ]),
+  finance: new Set([
+    "overview", "analytics", "kpis",
+    "b2b", "regular",
+    "deletionReports",
+    "salaries", "investors",
+    "subscriptions", "wallets",
+  ]),
+  ops: new Set([
+    "overview",
+    "b2b", "regular",
+    "issues", "botRequests", "riders", "deletionReports",
+    "services", "coupons", "subscriptions",
+  ]),
+  manager: new Set([
+    "overview",
+    "b2b", "regular",
+    "issues", "botRequests", "riders", "deletionReports",
+    "services", "coupons", "subscriptions",
+  ]),
+  admin_viewer: new Set([
+    "overview", "analytics", "kpis",
+    "b2b", "regular",
+    "issues", "riders", "deletionReports",
+    "subscriptions",
+  ]),
+};
+
+export function getNavGroupsForUser(user) {
+  const role = String(user?.role || "admin").trim();
+  if (role === "admin" || (role === "developer" && user?.adminPermissions)) {
+    return ADMIN_NAV_GROUPS;
+  }
+  const allowed = ROLE_ALLOWED_TABS[role] || ROLE_ALLOWED_TABS.ops;
+  return ADMIN_NAV_GROUPS
+    .map((group) => ({
+      ...group,
+      items: group.items.filter(([key]) => allowed.has(key)),
+    }))
+    .filter((group) => group.items.length > 0);
+}

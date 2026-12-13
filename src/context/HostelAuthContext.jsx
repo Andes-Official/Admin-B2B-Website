@@ -10,7 +10,7 @@ import { isHostel99Client, calculateBatchRevenue } from "../config/orderRateCard
 import { B2C_OCTOBER_2026_ORDERS } from "../data/b2cVerifiedLedger";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
-const ADMIN_PORTAL_ROLES = new Set(["admin", "admin_viewer", "developer"]);
+const ADMIN_PORTAL_ROLES = new Set(["admin", "developer", "manager", "ops", "finance", "admin_viewer"]);
 
 const HostelAuthContext = createContext(null);
 const EXTERNAL_ORDER_SOURCES = new Set(["website", "cartdetails"]);

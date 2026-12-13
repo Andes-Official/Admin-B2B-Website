@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { FiLogOut } from "react-icons/fi";
-import { ADMIN_NAV_GROUPS, ADMIN_TAB_ROUTES } from "../../config/adminTabs";
+import { ADMIN_TAB_ROUTES, getNavGroupsForUser } from "../../config/adminTabs";
 
 // Andes Admin menu: four groups, text only. Pages with their own address are
 // opened from here directly; the rest are tabs inside /admin.
@@ -36,7 +36,7 @@ export default function AdminSidebar({ activeTab, setActiveTab, user, onLogout, 
         </div>
 
         <nav className="flex-1 overflow-y-auto px-3 pb-4">
-          {ADMIN_NAV_GROUPS.map((group) => (
+          {getNavGroupsForUser(user).map((group) => (
             <div key={group.label} className="mb-2">
               <p className="px-2.5 pb-1.5 pt-4 text-[10px] font-bold uppercase tracking-[0.14em] text-[#9dbab0]">{group.label}</p>
               {group.items.map(([key, label]) => {
@@ -66,7 +66,16 @@ export default function AdminSidebar({ activeTab, setActiveTab, user, onLogout, 
         </nav>
 
         <div className="border-t border-white/10 px-3 py-3">
-          {user?.email && <p className="truncate px-2.5 pb-1 text-[11px] text-[#9dbab0]">{user.email}</p>}
+          {user?.email && (
+            <div className="px-2.5 pb-1.5">
+              <p className="truncate text-[11px] text-[#9dbab0]">{user.email}</p>
+              {user?.role && (
+                <span className="mt-0.5 inline-block rounded bg-white/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-[#bceb90]">
+                  {user.role}{user.role === "developer" && user.adminPermissions ? " + admin" : ""}
+                </span>
+              )}
+            </div>
+          )}
           <button
             type="button"
             onClick={onLogout}
