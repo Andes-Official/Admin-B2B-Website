@@ -145,6 +145,16 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  staff: {
+    key: "staff",
+    title: "Staff Accounts",
+    navLabel: "Staff Accounts",
+    navIcon: FiUsers,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
   dataExport: {
     key: "dataExport",
     title: "Data Export",
@@ -193,7 +203,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 export const ADMIN_NAV_GROUPS = [
   { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
-  { label: "Operations", items: [["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"]] },
+  { label: "Operations", items: [["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
 ];
@@ -209,6 +219,7 @@ export const ADMIN_TAB_ROUTES = {
   subscriptions: "/admin/subscriptions",
   wallets: "/admin/wallets",
   deletionReports: "/admin/deletion-reports",
+  staff: "/admin/staff",
   botRequests: "/admin/bot-requests",
   riders: "/admin/riders",
   analytics: "/admin/analytics",

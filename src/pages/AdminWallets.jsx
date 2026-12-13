@@ -111,7 +111,7 @@ function computeTxBreakdown(transactions) {
   let spent = 0;
   for (const t of transactions || []) {
     if (t.reversed) continue;
-    const amt = Number(t.amount) || 0;
+    const amt = Math.abs(Number(t.amount) || 0);
     if (!(amt > 0)) continue;
     if (String(t.type || "").toLowerCase() === "debit") {
       spent += amt;
@@ -248,6 +248,8 @@ function applyWalletFilters(list, {
       if (sourceFilter === "referral" && !(bd.referral > 0)) return false;
       if (sourceFilter === "refund" && !(bd.refund > 0)) return false;
       if (sourceFilter === "admin" && !(bd.adminCredit > 0)) return false;
+      if (sourceFilter === "mismatch" && !bd.hasLedgerMismatch) return false;
+      if (sourceFilter === "neg_bug" && !bd.hasNegativeAmountBug) return false;
     }
 
     if (lo !== null && bal < lo) return false;
@@ -955,6 +957,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
   const [txSearch, setTxSearch] = useState("");
   const [txType, setTxType] = useState("all");
   const [txSource, setTxSource] = useState("all");
+  const [histTab, setHistTab] = useState("ledger"); // ledger | orders | payments
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -978,6 +981,9 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
 
   const current = data?.wallet ? { ...wallet, ...data.wallet } : wallet;
   const transactions = data?.transactions || [];
+  const ledgerAudit = data?.ledgerAudit || null;
+  const customerOrders = data?.customerOrders || [];
+  const paymentRecords = data?.paymentRecords || [];
 
   const breakdown = useMemo(() => computeTxBreakdown(transactions), [transactions]);
 
@@ -1003,8 +1009,9 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
     let credited = 0;
     let debited = 0;
     for (const t of filteredTx) {
-      if (t.type === "credit") credited += Number(t.amount) || 0;
-      else debited += Number(t.amount) || 0;
+      const amt = Math.abs(Number(t.amount) || 0);
+      if (t.type === "credit") credited += amt;
+      else debited += amt;
     }
     return { credited, debited, count: filteredTx.length };
   }, [filteredTx]);
@@ -1173,72 +1180,208 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
 
       {data && (
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-bold text-slate-700">{txTotals.count} {txTotals.count === 1 ? "entry" : "entries"}</span>
-              <span className="font-semibold text-emerald-600">Credited: +{inr(txTotals.credited)}</span>
-              <span className="font-semibold text-red-600">Debited: −{inr(txTotals.debited)}</span>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative">
-                <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
-                <input
-                  className="w-44 rounded-lg border border-slate-200 py-1.5 pl-8 pr-2 text-xs outline-none focus:border-blue-500"
-                  placeholder="Search transactions…"
-                  value={txSearch}
-                  onChange={(e) => setTxSearch(e.target.value)}
-                />
+          {/* Ledger Integrity / Fraud Audit Banner */}
+          {ledgerAudit && (ledgerAudit.hasLedgerMismatch || ledgerAudit.hasNegativeAmountBug) && (
+            <div className={`rounded-xl border p-3 text-xs ${ledgerAudit.hasLedgerMismatch ? "border-red-200 bg-red-50/80 text-red-900" : "border-amber-200 bg-amber-50/80 text-amber-900"}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 font-extrabold">
+                  <FiAlertTriangle size={14} />
+                  {ledgerAudit.hasLedgerMismatch
+                    ? `Ledger Mismatch Detected (${ledgerAudit.unloggedDelta > 0 ? `+${inr(ledgerAudit.unloggedDelta)} unlogged credits` : `${inr(ledgerAudit.unloggedDelta)} unlogged debits`})`
+                    : `Legacy Negative-Debit Bug (${ledgerAudit.negativeAmountBugCount} entry)`}
+                </div>
+                <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+                  <span>Balance: <b>{inr(ledgerAudit.actualBalance)}</b></span>
+                  <span>Ledger Net: <b>{inr(ledgerAudit.ledgerNet)}</b></span>
+                  {ledgerAudit.firstOrderBonusCredited && <span className="rounded bg-white/80 px-1.5 py-0.5 font-sans font-bold text-slate-700">1st Order Bonus Flag</span>}
+                </div>
               </div>
-              <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txType} onChange={(e) => setTxType(e.target.value)}>
-                <option value="all">All types</option>
-                <option value="credit">Credits (+)</option>
-                <option value="debit">Debits (−)</option>
-              </select>
-              <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txSource} onChange={(e) => setTxSource(e.target.value)}>
-                <option value="all">All sources</option>
-                <option value="topup">Own Money (Top-ups)</option>
-                <option value="cashback">5% Cashback</option>
-                <option value="scheme">Schemes / Offers</option>
-                <option value="referral">Referrals / Coupons</option>
-                <option value="refund">Refunds</option>
-                <option value="spend">Order spend</option>
-                <option value="admin">Admin actions</option>
-              </select>
+              <p className="mt-1 text-[11px] opacity-90">
+                {ledgerAudit.hasLedgerMismatch
+                  ? "Actual wallet balance does not match logged wallet transactions (typically from pre-Cloud-Function credits/bonuses or direct balance writes). Check the All Orders and Gateway Payments tabs below for the full trail."
+                  : "An older clearance script saved a negative debit amount; totals and display have been normalized automatically."}
+              </p>
             </div>
+          )}
+
+          {/* Sub-tabs: Wallet Ledger | All Orders | Gateway Payments */}
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
+            <button
+              type="button"
+              onClick={() => setHistTab("ledger")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${histTab === "ledger" ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+            >
+              Wallet Ledger ({transactions.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistTab("orders")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${histTab === "orders" ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+            >
+              All Customer Orders ({customerOrders.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setHistTab("payments")}
+              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${histTab === "payments" ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+            >
+              Gateway Top-ups &amp; Payments ({paymentRecords.length})
+            </button>
           </div>
 
-          <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
-            <table className="w-full text-left text-xs">
-              <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">Date</th>
-                  <th className="px-3 py-2">How</th>
-                  <th className="px-3 py-2 text-right">Amount</th>
-                  <th className="px-3 py-2">Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredTx.length === 0 && (
+          {histTab === "ledger" && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="font-bold text-slate-700">{txTotals.count} {txTotals.count === 1 ? "entry" : "entries"}</span>
+                  <span className="font-semibold text-emerald-600">Credited: +{inr(txTotals.credited)}</span>
+                  <span className="font-semibold text-red-600">Debited: −{inr(txTotals.debited)}</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="relative">
+                    <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
+                    <input
+                      className="w-44 rounded-lg border border-slate-200 py-1.5 pl-8 pr-2 text-xs outline-none focus:border-blue-500"
+                      placeholder="Search transactions…"
+                      value={txSearch}
+                      onChange={(e) => setTxSearch(e.target.value)}
+                    />
+                  </div>
+                  <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txType} onChange={(e) => setTxType(e.target.value)}>
+                    <option value="all">All types</option>
+                    <option value="credit">Credits (+)</option>
+                    <option value="debit">Debits (−)</option>
+                  </select>
+                  <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txSource} onChange={(e) => setTxSource(e.target.value)}>
+                    <option value="all">All sources</option>
+                    <option value="topup">Own Money (Top-ups)</option>
+                    <option value="cashback">5% Cashback</option>
+                    <option value="scheme">Schemes / Offers</option>
+                    <option value="referral">Referrals / Coupons</option>
+                    <option value="refund">Refunds</option>
+                    <option value="spend">Order spend</option>
+                    <option value="admin">Admin actions</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
+                <table className="w-full text-left text-xs">
+                  <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-3 py-2">Date</th>
+                      <th className="px-3 py-2">How</th>
+                      <th className="px-3 py-2 text-right">Amount</th>
+                      <th className="px-3 py-2">Details</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredTx.length === 0 && (
+                      <tr>
+                        <td colSpan={4} className="px-3 py-8 text-center text-slate-500">
+                          {transactions.length === 0 ? "No transactions yet." : "No transactions match these filters."}
+                        </td>
+                      </tr>
+                    )}
+                    {filteredTx.map((t) => (
+                      <tr key={t.id} className="hover:bg-slate-50/70">
+                        <td className="whitespace-nowrap px-3 py-2 text-slate-500">{fmtDate(t.timestampMs)}</td>
+                        <td className="px-3 py-2 font-semibold text-slate-800">{howLabel(t)}</td>
+                        <td className={`whitespace-nowrap px-3 py-2 text-right font-mono font-bold ${t.type === "credit" ? "text-emerald-600" : "text-red-600"}`}>
+                          {t.type === "credit" ? "+" : "−"}{inr(Math.abs(Number(t.amount) || 0))}
+                        </td>
+                        <td className="px-3 py-2 text-slate-500">
+                          <span>{detailOf(t) || "—"}</span>
+                          {t.hadNegativeAmountBug && (
+                            <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="Legacy script stored a negative debit amount; normalized here">
+                              Legacy −ve raw ({t.rawAmount})
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {data.truncated && <p className="border-t border-amber-100 bg-amber-50/60 p-2.5 text-center text-[11px] text-amber-800">Showing the latest 1,000 entries.</p>}
+              </div>
+            </>
+          )}
+
+          {histTab === "orders" && (
+            <div className="max-h-[45vh] overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                   <tr>
-                    <td colSpan={4} className="px-3 py-8 text-center text-slate-500">
-                      {transactions.length === 0 ? "No transactions yet." : "No transactions match these filters."}
-                    </td>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Order</th>
+                    <th className="px-3 py-2">Status</th>
+                    <th className="px-3 py-2 text-right">Total</th>
+                    <th className="px-3 py-2 text-right">Wallet Used</th>
+                    <th className="px-3 py-2">Payment / Name</th>
                   </tr>
-                )}
-                {filteredTx.map((t) => (
-                  <tr key={t.id} className="hover:bg-slate-50/70">
-                    <td className="whitespace-nowrap px-3 py-2 text-slate-500">{fmtDate(t.timestampMs)}</td>
-                    <td className="px-3 py-2 font-semibold text-slate-800">{howLabel(t)}</td>
-                    <td className={`whitespace-nowrap px-3 py-2 text-right font-mono font-bold ${t.type === "credit" ? "text-emerald-600" : "text-red-600"}`}>
-                      {t.type === "credit" ? "+" : "−"}{inr(t.amount)}
-                    </td>
-                    <td className="px-3 py-2 text-slate-500">{detailOf(t) || "—"}</td>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {customerOrders.length === 0 ? (
+                    <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No orders found for this customer UID.</td></tr>
+                  ) : customerOrders.map((o) => (
+                    <tr key={o.id} className="hover:bg-slate-50/70">
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">{fmtDate(o.createdAtMs)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 font-mono font-bold text-slate-800">
+                        {o.orderNumber ? `#${o.orderNumber}` : o.id.slice(0, 8)}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          /cancel/i.test(o.status) ? "bg-red-50 text-red-700" : /deliver|complet/i.test(o.status) ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"
+                        }`}>
+                          {o.status || "—"}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold text-slate-900">{inr(o.totalCost)}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold text-amber-700">{o.walletUsed > 0 ? inr(o.walletUsed) : "—"}</td>
+                      <td className="px-3 py-2 text-slate-500">{[o.paymentMethod, o.customerName, o.userMobile].filter(Boolean).join(" · ") || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {histTab === "payments" && (
+            <div className="max-h-[45vh] overflow-auto rounded-xl border border-slate-200">
+              <table className="w-full text-left text-xs">
+                <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-3 py-2">Date</th>
+                    <th className="px-3 py-2">Gateway</th>
+                    <th className="px-3 py-2">Purpose</th>
+                    <th className="px-3 py-2 text-right">Amount</th>
+                    <th className="px-3 py-2">State</th>
+                    <th className="px-3 py-2">Txn ID</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-            {data.truncated && <p className="border-t border-amber-100 bg-amber-50/60 p-2.5 text-center text-[11px] text-amber-800">Showing the latest 1,000 entries.</p>}
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {paymentRecords.length === 0 ? (
+                    <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No gateway payment records found for this UID.</td></tr>
+                  ) : paymentRecords.map((p) => (
+                    <tr key={p.id} className="hover:bg-slate-50/70">
+                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">{fmtDate(p.createdAtMs)}</td>
+                      <td className="px-3 py-2 font-bold text-slate-800">{p.gateway}</td>
+                      <td className="px-3 py-2 text-slate-700">{p.purpose || "—"}</td>
+                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold text-slate-900">{inr(p.amount)}</td>
+                      <td className="px-3 py-2">
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          /complet|paid|success/i.test(p.state) ? "bg-emerald-50 text-emerald-700" : /fail|cancel/i.test(p.state) ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"
+                        }`}>
+                          {p.state || "—"}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 font-mono text-[11px] text-slate-500">{p.merchantTransactionId}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </Modal>
@@ -2355,6 +2498,8 @@ export default function AdminWallets() {
                     <option value="referral">Referrals / Coupons</option>
                     <option value="refund">Order Refunds</option>
                     <option value="admin">Admin Credits</option>
+                    <option value="mismatch">Ledger mismatch / Unlogged credits</option>
+                    <option value="neg_bug">Legacy negative-debit bug (-₹-)</option>
                   </select>
 
                   {/* Sort dropdown */}
@@ -2562,6 +2707,19 @@ export default function AdminWallets() {
                                   <span className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-700">Offer {inr(bd.schemes + bd.referral)}</span>
                                 )}
                                 {bd.refund > 0 && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-teal-700">Ref {inr(bd.refund)}</span>}
+                                {bd.hasLedgerMismatch && (
+                                  <span
+                                    className="rounded bg-red-100 px-1.5 py-0.5 text-red-700"
+                                    title={`Balance (${inr(w.balance)}) differs from logged ledger net (${inr(bd.ledgerNet)}) by ${inr(bd.unloggedDelta)}`}
+                                  >
+                                    Mismatch {bd.unloggedDelta > 0 ? `+${inr(bd.unloggedDelta)}` : inr(bd.unloggedDelta)}
+                                  </span>
+                                )}
+                                {bd.hasNegativeAmountBug && (
+                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800" title="Has legacy negative-amount debit entry">
+                                    Legacy −ve bug
+                                  </span>
+                                )}
                               </div>
                             )}
                           </td>
