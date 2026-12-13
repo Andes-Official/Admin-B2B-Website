@@ -30,6 +30,8 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";
 import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "../utils/walletExport";
+import { recordDeletionReport } from "../utils/deletionReports";
+import DeletionReportModal from "../components/Shared/DeletionReportModal";
 
 // Customer wallets: look up, filter, sort, analyze money sources (own money vs cashback vs schemes/coupons),
 // detect multi-name/shared accounts, require 3-step confirmation before removing money,
@@ -452,7 +454,40 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
     setError("");
     try {
       const r = await call("adminWalletAdjust", { uid: wallet.uid, type: mode, amount: value, note });
-      onDone(`${credit ? "Added" : "Removed"} ${inr(value)}. New balance ${inr(r.balance)}.`, wallet.uid, r.balance);
+      let savedReport = null;
+      if (!credit) {
+        const b = wallet.breakdown || {};
+        savedReport = await recordDeletionReport({
+          category: "wallet_deduct",
+          actionLabel: `Deducted ${inr(value)} from ${wallet.name || wallet.uid}`,
+          reason: note || "Admin wallet deduction",
+          totalAmount: value,
+          records: [
+            {
+              uid: wallet.uid,
+              name: wallet.name || "Unnamed",
+              mobile: wallet.mobile || "",
+              email: wallet.email || "",
+              previousBalance: Number(wallet.balance) || 0,
+              amountRemoved: value,
+              newBalance: Number(r.balance) || 0,
+              ...(wallet.breakdown
+                ? {
+                  ownMoney: Number(b.ownMoney) || 0,
+                  cashback: Number(b.cashback) || 0,
+                  schemes: Number(b.schemes) || 0,
+                  referral: Number(b.referral) || 0,
+                  refund: Number(b.refund) || 0,
+                  adminCredit: Number(b.adminCredit) || 0,
+                }
+                : {}),
+              status: "deducted",
+              note: note || "",
+            },
+          ],
+        });
+      }
+      onDone(`${credit ? "Added" : "Removed"} ${inr(value)}. New balance ${inr(r.balance)}.`, wallet.uid, r.balance, savedReport);
     } catch (err) {
       setError(err.message || "Could not save.");
       setBusy(false);
@@ -634,6 +669,7 @@ function ClearModal({ targets, label, onClose, onDone }) {
     setBusy(true);
     setError("");
     const out = { cleared: [], skipped: [], failed: [] };
+    const byUid = new Map(withMoney.map((w) => [w.uid, w]));
     try {
       for (let i = 0; i < withMoney.length; i += 100) {
         const chunk = withMoney.slice(i, i + 100).map((w) => w.uid);
@@ -646,9 +682,80 @@ function ClearModal({ targets, label, onClose, onDone }) {
     } catch (err) {
       setError(`${err.message || "Stopped."} Some wallets may already be cleared. Reload to verify.`);
     }
+
+    const reportRecords = [];
+    for (const c of out.cleared) {
+      const w = byUid.get(c.uid) || {};
+      const b = w.breakdown || {};
+      reportRecords.push({
+        uid: c.uid,
+        name: w.name || "Unnamed",
+        mobile: w.mobile || "",
+        email: w.email || "",
+        previousBalance: Number(w.balance ?? c.amount ?? 0),
+        amountRemoved: Number(c.amount ?? w.balance ?? 0),
+        newBalance: 0,
+        ...(w.breakdown
+          ? {
+            ownMoney: Number(b.ownMoney) || 0,
+            cashback: Number(b.cashback) || 0,
+            schemes: Number(b.schemes) || 0,
+            referral: Number(b.referral) || 0,
+            refund: Number(b.refund) || 0,
+            adminCredit: Number(b.adminCredit) || 0,
+          }
+          : {}),
+        status: "cleared",
+        note: note || "",
+      });
+    }
+    for (const s of out.skipped) {
+      const uid = typeof s === "string" ? s : s?.uid;
+      const w = byUid.get(uid) || {};
+      reportRecords.push({
+        uid: uid || "",
+        name: w.name || "Unnamed",
+        mobile: w.mobile || "",
+        email: w.email || "",
+        previousBalance: Number(w.balance) || 0,
+        amountRemoved: 0,
+        newBalance: Number(w.balance) || 0,
+        status: "skipped",
+        note: "Already ₹0",
+      });
+    }
+    for (const f of out.failed) {
+      const w = byUid.get(f?.uid) || {};
+      reportRecords.push({
+        uid: f?.uid || "",
+        name: w.name || "Unnamed",
+        mobile: w.mobile || "",
+        email: w.email || "",
+        previousBalance: Number(w.balance) || 0,
+        amountRemoved: 0,
+        newBalance: Number(w.balance) || 0,
+        status: "failed",
+        error: f?.error || "Failed to clear",
+      });
+    }
+
+    const sumCleared = Math.round(out.cleared.reduce((s, c) => s + (Number(c.amount) || 0), 0) * 100) / 100;
+    let savedReport = null;
+    if (reportRecords.length > 0) {
+      savedReport = await recordDeletionReport({
+        category: "wallet_clear",
+        actionLabel: `Cleared ${out.cleared.length} wallet${out.cleared.length === 1 ? "" : "s"} (${label})`,
+        reason: note || "Wallet cleared by admin",
+        totalAmount: sumCleared,
+        skippedCount: out.skipped.length,
+        failedCount: out.failed.length,
+        records: reportRecords,
+      });
+    }
+
     setResult(out);
     setBusy(false);
-    onDone(out);
+    onDone(out, savedReport);
   };
 
   const nextStep = () => {
@@ -1732,6 +1839,7 @@ export default function AdminWallets() {
   const [adjusting, setAdjusting] = useState(null);
   const [clearing, setClearing] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
+  const [deletionReport, setDeletionReport] = useState(null);
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((type, message) => {
@@ -1905,12 +2013,13 @@ export default function AdminWallets() {
       return next;
     });
   };
-  const onAdjusted = (message, uid, balance) => {
+  const onAdjusted = (message, uid, balance, savedReport) => {
     patchBalance(uid, balance);
     setAdjusting(null);
     showToast("success", message);
+    if (savedReport) setDeletionReport(savedReport);
   };
-  const onCleared = (out) => {
+  const onCleared = (out, savedReport) => {
     const done = new Set(out.cleared.map((c) => c.uid));
     done.forEach((uid) => historyCache.delete(uid));
     const now = Date.now();
@@ -1924,6 +2033,10 @@ export default function AdminWallets() {
     });
     setSelected(new Set());
     if (out.cleared.length) showToast("success", `Cleared ${out.cleared.length} wallet${out.cleared.length === 1 ? "" : "s"}.`);
+    if (savedReport) {
+      setClearing(null);
+      setDeletionReport(savedReport);
+    }
   };
 
   const toggle = (uid) => setSelected((cur) => {
@@ -2011,6 +2124,14 @@ export default function AdminWallets() {
                 <FiDownload /> Export Report {selected.size > 0 ? `(${selected.size})` : ""}
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => navigate("/admin/deletion-reports")}
+              className={`${btn} border border-red-200 bg-red-50/70 text-red-700 hover:bg-red-100/80`}
+              title="View saved deletion audit reports"
+            >
+              <FiShield /> Deletion Reports
+            </button>
             <button type="button" disabled={loading || noAccess} onClick={loadAll} className={`${btn} bg-emerald-700 text-white hover:bg-emerald-800`}>
               <FiRefreshCw className={loading ? "animate-spin" : ""} /> {wallets ? "Reload" : "Load wallets"}
             </button>
@@ -2435,8 +2556,8 @@ export default function AdminWallets() {
           wallet={adjusting.wallet}
           mode={adjusting.mode}
           onClose={() => setAdjusting(null)}
-          onDone={(message, uid, balance) => {
-            onAdjusted(message, uid, balance);
+          onDone={(message, uid, balance, savedReport) => {
+            onAdjusted(message, uid, balance, savedReport);
             setViewing((v) => (v && v.uid === uid ? { ...v, balance, spendable: Math.max(0, balance - (Number(v.held) || 0)), updatedAtMs: Date.now() } : v));
           }}
         />
@@ -2446,10 +2567,17 @@ export default function AdminWallets() {
           targets={clearing.targets}
           label={clearing.label}
           onClose={() => setClearing(null)}
-          onDone={(out) => {
-            onCleared(out);
+          onDone={(out, savedReport) => {
+            onCleared(out, savedReport);
             setViewing((v) => (v && out.cleared.some((c) => c.uid === v.uid) ? { ...v, balance: 0, spendable: 0, updatedAtMs: Date.now() } : v));
           }}
+        />
+      )}
+      {deletionReport && (
+        <DeletionReportModal
+          report={deletionReport}
+          onClose={() => setDeletionReport(null)}
+          onOpenAllReports={() => navigate("/admin/deletion-reports")}
         />
       )}
       {exportOpen && wallets && (

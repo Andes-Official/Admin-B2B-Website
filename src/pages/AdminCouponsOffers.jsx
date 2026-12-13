@@ -37,6 +37,8 @@ import {
   FiDollarSign,
 } from "react-icons/fi";
 import { db } from "../firebase";
+import { recordDeletionReport } from "../utils/deletionReports";
+import DeletionReportModal from "../components/Shared/DeletionReportModal";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DashboardSkeleton from "../components/Shared/DashboardSkeleton";
 import { useHostelAuth } from "../context/HostelAuthContext";
@@ -81,6 +83,7 @@ export default function AdminCouponsOffers() {
   const [searchQuery, setSearchQuery] = useState("");
   const [editingCoupon, setEditingCoupon] = useState(undefined); // undefined: closed, null: new, obj: editing
   const [deleteConfirm, setDeleteConfirm] = useState(null); // coupon to delete
+  const [deletionReport, setDeletionReport] = useState(null);
   const [copiedCode, setCopiedCode] = useState(null);
 
   // Category Promotions State (store_settings/config.promotion)
@@ -282,9 +285,26 @@ export default function AdminCouponsOffers() {
       showToast("error", "Viewer accounts cannot delete coupons.");
       return;
     }
+    const target = deleteConfirm;
     try {
-      await deleteDoc(doc(db, "available_coupons", deleteConfirm.id));
-      showToast("success", `Coupon "${deleteConfirm.code}" deleted successfully.`);
+      await deleteDoc(doc(db, "available_coupons", target.id));
+      const report = await recordDeletionReport({
+        category: "coupon_delete",
+        actionLabel: `Deleted coupon "${target.code || target.id}"`,
+        records: [
+          {
+            id: target.id,
+            code: target.code || target.id,
+            title: target.title || target.code || target.id,
+            collection: "available_coupons",
+            amount: target.discountValue ?? target.discount ?? "",
+            status: target.isActive ? "was_active" : "was_inactive",
+            details: target.description || `${target.discountType || ""} ${target.discountValue || ""}`.trim(),
+          },
+        ],
+      });
+      setDeletionReport(report);
+      showToast("success", `Coupon "${target.code}" deleted and archived to Deletion Reports.`);
       setDeleteConfirm(null);
     } catch (err) {
       console.error("Error deleting coupon:", err);
@@ -1340,6 +1360,14 @@ export default function AdminCouponsOffers() {
       )}
 
       {/* ─── DELETE CONFIRMATION MODAL ────────────────────────────────────────── */}
+      {deletionReport && (
+        <DeletionReportModal
+          report={deletionReport}
+          onClose={() => setDeletionReport(null)}
+          onOpenAllReports={() => navigate("/admin/deletion-reports")}
+        />
+      )}
+
       {deleteConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
           <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 text-center space-y-4">

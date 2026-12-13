@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "../firebase";
+import { recordDeletionReport } from "../utils/deletionReports";
 import { ORDER_CATEGORIES, ORDER_TYPES } from "../constants/orders";
 import { getTodayString, getMonthStartString } from "../utils/dateUtils";
 
@@ -282,6 +283,11 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
 
     try {
       await deleteDoc(doc(db, "b2b_managers", String(uid)));
+      recordDeletionReport({
+        category: "manager_delete",
+        actionLabel: `Deleted manager/client profile (${uid})`,
+        records: [{ id: String(uid), title: String(uid), collection: "b2b_managers", status: "deleted" }],
+      }).catch(() => {});
     } catch (error) {
       console.error("Failed to delete manager profile", error);
       throw error;
@@ -408,8 +414,30 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       const targetCollection = getTargetCollection(item);
 
       await deleteDoc(doc(db, targetCollection, id));
-      
-      alert("Record physically deleted from Firebase.");
+
+      const isIssue = item.type === "issue" || item.isIssue || targetCollection === "complaint";
+      const amt = Number(item.totalAmount ?? item.totalPrice ?? item.price ?? item.amount);
+      recordDeletionReport({
+        category: isIssue ? "issue_delete" : "order_delete",
+        actionLabel: isIssue
+          ? `Deleted Issue ${item.title || item.subject || id}`
+          : `Deleted Order ${item.orderNumber ? `#${item.orderNumber}` : id}`,
+        totalAmount: !isIssue && Number.isFinite(amt) && amt > 0 ? amt : null,
+        records: [
+          {
+            id,
+            title: item.customerName || item.name || item.hostelName || item.title || item.orderNumber || id,
+            mobile: item.customerPhone || item.userMobile || item.phone || "",
+            orderNumber: item.orderNumber || "",
+            collection: targetCollection,
+            amount: Number.isFinite(amt) ? amt : "",
+            status: item.status || "deleted",
+            details: item.description || item.issue || item.serviceName || item.category || "",
+          },
+        ],
+      }).catch(() => {});
+
+      alert("Record permanently deleted. A copy has been archived in Deletion Reports.");
     } catch (error) {
       console.error("Failed to delete record", error);
       alert("Error deleting record. Check your Firestore permissions.");
