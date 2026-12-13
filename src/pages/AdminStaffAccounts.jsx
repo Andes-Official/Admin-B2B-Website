@@ -2,11 +2,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { httpsCallable } from "firebase/functions";
 import {
+  FiActivity,
   FiCheckCircle,
+  FiClock,
+  FiCode,
+  FiDownload,
   FiEdit2,
   FiEye,
   FiEyeOff,
   FiKey,
+  FiLock,
+  FiLogIn,
+  FiLogOut,
   FiMenu,
   FiPlus,
   FiRefreshCw,
@@ -20,11 +27,14 @@ import {
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { functions } from "../firebase";
+import { fetchStaffActivityLog } from "../utils/staffActivityLog";
+import { downloadCsvFile, downloadExcelFile } from "../utils/walletExport";
 
 const call = (name, data) => httpsCallable(functions, name, { timeout: 60000 })(data).then((r) => r.data);
 
 const ROLES = [
-  { value: "admin", label: "Admin (Full B2B + Manager)", color: "bg-emerald-50 text-emerald-800 border-emerald-200" },
+  { value: "admin", label: "Admin (Full B2B + Manager + All Roles)", color: "bg-emerald-50 text-emerald-800 border-emerald-200" },
+  { value: "developer", label: "Developer (Almost all access + can create Dev & lower roles)", color: "bg-violet-50 text-violet-800 border-violet-200" },
   { value: "manager", label: "Manager (Manager Dashboard)", color: "bg-indigo-50 text-indigo-800 border-indigo-200" },
   { value: "ops", label: "Operations Staff (B2B + Manager)", color: "bg-blue-50 text-blue-800 border-blue-200" },
   { value: "finance", label: "Finance (Money & Reports)", color: "bg-amber-50 text-amber-800 border-amber-200" },
@@ -32,16 +42,31 @@ const ROLES = [
   { value: "client", label: "B2B Client / Hostel Partner", color: "bg-purple-50 text-purple-800 border-purple-200" },
 ];
 
+const DEV_ALLOWED_ROLES = new Set(["developer", "manager", "ops", "finance", "admin_viewer", "client"]);
+
 const roleMeta = (r) => ROLES.find((x) => x.value === r) || { value: r, label: r || "Staff", color: "bg-slate-100 text-slate-700 border-slate-200" };
+
+const ACTION_META = {
+  login: { label: "Login", group: "auth", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  logout: { label: "Logout", group: "auth", color: "bg-slate-100 text-slate-600 border-slate-200" },
+  create_staff: { label: "Created Account", group: "staff", color: "bg-blue-50 text-blue-700 border-blue-200" },
+  update_staff: { label: "Updated Role / Access", group: "staff", color: "bg-violet-50 text-violet-700 border-violet-200" },
+  password_reset: { label: "Password Reset", group: "staff", color: "bg-amber-50 text-amber-800 border-amber-200" },
+  disable_staff: { label: "Disabled Account", group: "staff", color: "bg-red-50 text-red-700 border-red-200" },
+  enable_staff: { label: "Re-enabled Account", group: "staff", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
+  wallet_clear: { label: "Wallet Cleared", group: "destructive", color: "bg-red-50 text-red-700 border-red-200" },
+  wallet_deduct: { label: "Wallet Deducted", group: "destructive", color: "bg-amber-50 text-amber-800 border-amber-200" },
+  deletion_report: { label: "Record Deleted", group: "destructive", color: "bg-rose-50 text-rose-700 border-rose-200" },
+};
 
 const btn =
   "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40";
 const field =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600";
 
-function fmtDateTime(iso) {
-  if (!iso) return "Never";
-  const d = new Date(iso);
+function fmtDateTime(val) {
+  if (!val) return "Never";
+  const d = typeof val === "number" ? new Date(val) : new Date(val);
   if (Number.isNaN(d.getTime())) return "—";
   return d.toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
@@ -61,12 +86,45 @@ function genStrongPassword() {
   return out;
 }
 
+function summarizeAuditEntry(e) {
+  if (e.details) return e.details;
+  if (e.action === "create_staff") {
+    return `Created ${e.targetName || e.targetEmail} (${e.targetEmail}) as ${e.role || "staff"}${e.adminPermissions ? " + Admin permissions" : ""}${e.portals?.length ? ` · Portals: ${e.portals.join(", ")}` : ""}`;
+  }
+  if (e.action === "password_reset") {
+    return `Reset password for ${e.targetName || e.targetEmail || e.targetUid}`;
+  }
+  if (e.action === "disable_staff") {
+    return `Disabled login for ${e.targetName || e.targetEmail || e.targetUid}`;
+  }
+  if (e.action === "enable_staff") {
+    return `Re-enabled login for ${e.targetName || e.targetEmail || e.targetUid}`;
+  }
+  if (e.action === "update_staff") {
+    const parts = [];
+    if (e.previousRole && e.role && e.previousRole !== e.role) parts.push(`Role: ${e.previousRole} → ${e.role}`);
+    else if (e.role) parts.push(`Role: ${e.role}`);
+    if (e.adminPermissions === true) parts.push("Granted Admin permissions");
+    if (e.adminPermissions === false) parts.push("Removed Admin permissions");
+    if (e.portals?.length) parts.push(`Portals: ${e.portals.join(", ")}`);
+    return `Updated ${e.targetName || e.targetEmail || e.targetUid}${parts.length ? ` (${parts.join(" · ")})` : ""}`;
+  }
+  return e.action;
+}
+
 export default function AdminStaffAccounts() {
-  const { client, logout } = useHostelAuth();
+  const { client, logout, isDeveloper, hasAdminPermissions } = useHostelAuth();
   const navigate = useNavigate();
+
+  const canViewAuditTab = client?.role === "admin" || client?.role === "developer";
+  const assignableRoles = useMemo(
+    () => (hasAdminPermissions ? ROLES : ROLES.filter((r) => DEV_ALLOWED_ROLES.has(r.value))),
+    [hasAdminPermissions],
+  );
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("directory"); // directory | audit
 
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -75,14 +133,22 @@ export default function AdminStaffAccounts() {
   const [roleFilter, setRoleFilter] = useState("all");
   const [toast, setToast] = useState(null);
 
+  // Audit Log state
+  const [auditEntries, setAuditEntries] = useState([]);
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [auditGroup, setAuditGroup] = useState("all"); // all | auth | staff | developer | destructive
+  const [auditPortal, setAuditPortal] = useState("all");
+
   // Create modal
   const [createOpen, setCreateOpen] = useState(false);
   const [cName, setCName] = useState("");
   const [cEmail, setCEmail] = useState("");
   const [cPassword, setCPassword] = useState("");
   const [cShowPw, setCShowPw] = useState(true);
-  const [cRole, setCRole] = useState("manager");
-  const [cPortals, setCPortals] = useState(["manager"]);
+  const [cRole, setCRole] = useState("developer");
+  const [cAdminPerm, setCAdminPerm] = useState(false);
+  const [cPortals, setCPortals] = useState(["b2b", "manager"]);
   const [cBusy, setCBusy] = useState(false);
   const [cErr, setCErr] = useState("");
 
@@ -90,6 +156,7 @@ export default function AdminStaffAccounts() {
   const [editing, setEditing] = useState(null);
   const [eName, setEName] = useState("");
   const [eRole, setERole] = useState("manager");
+  const [eAdminPerm, setEAdminPerm] = useState(false);
   const [ePortals, setEPortals] = useState(["manager"]);
   const [eNewPw, setENewPw] = useState("");
   const [eBusy, setEBusy] = useState(false);
@@ -100,7 +167,7 @@ export default function AdminStaffAccounts() {
     setTimeout(() => setToast(null), 4500);
   }, []);
 
-  const load = useCallback(async () => {
+  const loadStaff = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
@@ -112,16 +179,41 @@ export default function AdminStaffAccounts() {
     setLoading(false);
   }, []);
 
+  const loadAudit = useCallback(async (force = false) => {
+    if (!canViewAuditTab) return;
+    setAuditLoading(true);
+    try {
+      const [cfRes, actRes] = await Promise.all([
+        call("adminListStaffAudit", {}).catch(() => ({ entries: [] })),
+        fetchStaffActivityLog({ force }),
+      ]);
+      const merged = [
+        ...(cfRes.entries || []).map((e) => ({ ...e, _source: "staff_audit" })),
+        ...(actRes || []).map((e) => ({ ...e, _source: "activity" })),
+      ].sort((a, b) => (Number(b.atMs) || 0) - (Number(a.atMs) || 0));
+      setAuditEntries(merged);
+    } catch (err) {
+      showToast("error", err?.message || "Could not load activity log.");
+    }
+    setAuditLoading(false);
+  }, [canViewAuditTab, showToast]);
+
   useEffect(() => {
-    load();
-  }, [load]);
+    loadStaff();
+  }, [loadStaff]);
+
+  useEffect(() => {
+    if (activeTab === "audit" && auditEntries.length === 0) {
+      loadAudit(false);
+    }
+  }, [activeTab, auditEntries.length, loadAudit]);
 
   const onSidebar = (key) => {
     if (key === "staff") return;
     navigate("/admin", { state: { tab: key } });
   };
 
-  const filtered = useMemo(() => {
+  const filteredStaff = useMemo(() => {
     const q = search.trim().toLowerCase();
     return staff.filter((s) => {
       if (roleFilter !== "all" && s.role !== roleFilter) return false;
@@ -130,22 +222,49 @@ export default function AdminStaffAccounts() {
     });
   }, [staff, search, roleFilter]);
 
+  const filteredAudit = useMemo(() => {
+    const q = auditSearch.trim().toLowerCase();
+    return auditEntries.filter((e) => {
+      const meta = ACTION_META[e.action] || { group: "staff" };
+      if (auditGroup === "developer") {
+        if (e.byRole !== "developer" && e.role !== "developer") return false;
+      } else if (auditGroup !== "all" && meta.group !== auditGroup) {
+        return false;
+      }
+      if (auditPortal !== "all" && (e.portal || "b2b") !== auditPortal) return false;
+      if (!q) return true;
+      const hay = [
+        e.action,
+        e.by,
+        e.byName,
+        e.byRole,
+        e.targetEmail,
+        e.targetName,
+        e.role,
+        e.device,
+        summarizeAuditEntry(e),
+      ].join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+  }, [auditEntries, auditSearch, auditGroup, auditPortal]);
+
   const stats = useMemo(() => {
     const active = staff.filter((s) => !s.disabled).length;
-    const managerCount = staff.filter((s) => (s.portals || []).includes("manager") || s.role === "manager" || s.role === "admin").length;
-    const adminCount = staff.filter((s) => s.role === "admin").length;
-    return { total: staff.length, active, disabled: staff.length - active, managerCount, adminCount };
+    const devCount = staff.filter((s) => s.role === "developer").length;
+    const managerCount = staff.filter((s) => (s.portals || []).includes("manager") || s.role === "manager" || s.role === "admin" || s.role === "developer").length;
+    return { total: staff.length, active, disabled: staff.length - active, devCount, managerCount };
   }, [staff]);
 
   const togglePortal = (list, setList, p) => {
     setList((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
   };
 
-  const handleRolePreset = (nextRole, setRoleFn, setPortalsFn) => {
+  const handleRolePreset = (nextRole, setRoleFn, setPortalsFn, setAdminPermFn) => {
     setRoleFn(nextRole);
-    if (nextRole === "admin" || nextRole === "ops") setPortalsFn(["b2b", "manager"]);
+    if (nextRole === "admin" || nextRole === "developer" || nextRole === "ops") setPortalsFn(["b2b", "manager"]);
     else if (nextRole === "manager") setPortalsFn(["manager"]);
     else setPortalsFn(["b2b"]);
+    if (nextRole !== "developer") setAdminPermFn(nextRole === "admin");
   };
 
   const handleCreate = async (e) => {
@@ -166,14 +285,17 @@ export default function AdminStaffAccounts() {
         email: cEmail.trim().toLowerCase(),
         password: cPassword,
         role: cRole,
+        adminPermissions: cRole === "developer" ? cAdminPerm : cRole === "admin",
         portals: cPortals,
       });
-      showToast("success", `Created account for ${cName.trim()} (${cEmail.trim().toLowerCase()}).`);
+      showToast("success", `Created ${cRole} account for ${cName.trim()} (${cEmail.trim().toLowerCase()}).`);
       setCreateOpen(false);
       setCName("");
       setCEmail("");
       setCPassword("");
-      load();
+      setCAdminPerm(false);
+      loadStaff();
+      if (activeTab === "audit") loadAudit(true);
     } catch (err) {
       setCErr(err?.message || "Could not create staff account.");
     }
@@ -184,6 +306,7 @@ export default function AdminStaffAccounts() {
     setEditing(s);
     setEName(s.name || "");
     setERole(s.role || "client");
+    setEAdminPerm(Boolean(s.adminPermissions));
     setEPortals(Array.isArray(s.portals) && s.portals.length ? s.portals : ["b2b"]);
     setENewPw("");
     setEErr("");
@@ -203,12 +326,14 @@ export default function AdminStaffAccounts() {
         uid: editing.uid,
         name: eName.trim(),
         role: eRole,
+        adminPermissions: eRole === "developer" ? eAdminPerm : eRole === "admin",
         portals: ePortals,
         ...(eNewPw ? { newPassword: eNewPw } : {}),
       });
       showToast("success", `Updated ${eName.trim() || editing.email}${eNewPw ? " & reset password" : ""}.`);
       setEditing(null);
-      load();
+      loadStaff();
+      if (activeTab === "audit") loadAudit(true);
     } catch (err) {
       setEErr(err?.message || "Could not update account.");
     }
@@ -221,10 +346,31 @@ export default function AdminStaffAccounts() {
     try {
       await call("adminUpdateStaff", { uid: s.uid, disabled: nextDisabled });
       showToast("success", `${nextDisabled ? "Disabled" : "Enabled"} ${s.name || s.email}.`);
-      load();
+      loadStaff();
+      if (activeTab === "audit") loadAudit(true);
     } catch (err) {
       showToast("error", err?.message || "Could not update status.");
     }
+  };
+
+  const exportAudit = async (format) => {
+    const headers = ["Date & Time (IST)", "Event", "Actor", "Actor Role", "Portal", "Device", "Details"];
+    const rows = filteredAudit.map((e) => [
+      fmtDateTime(e.atMs),
+      (ACTION_META[e.action]?.label || e.action),
+      e.by || e.byName || "",
+      e.byRole || "",
+      e.portal === "manager" ? "Manager Dashboard" : "B2B Portal",
+      e.device || "",
+      summarizeAuditEntry(e),
+    ]);
+    const stamp = new Date().toISOString().slice(0, 10);
+    if (format === "csv") {
+      downloadCsvFile(`andes_staff_activity_log_${stamp}.csv`, [headers, ...rows]);
+    } else {
+      await downloadExcelFile(`andes_staff_activity_log_${stamp}.xlsx`, [{ name: "Staff Activity Log", rows: [headers, ...rows] }]);
+    }
+    showToast("success", `Exported ${rows.length} audit entries as ${format.toUpperCase()}.`);
   };
 
   return (
@@ -265,19 +411,45 @@ export default function AdminStaffAccounts() {
             <div>
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Staff Accounts</h1>
               <p className="mt-0.5 text-xs text-slate-500">
-                Create individual logins with separate passwords for B2B Portal &amp; Manager Dashboard so every edit, wallet action, and deletion is tracked by person.
+                Manage Admin, Developer, Manager, Operations &amp; Client accounts with separate passwords and full activity tracking.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button type="button" disabled={loading} onClick={load} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
-              <FiRefreshCw className={loading ? "animate-spin" : ""} size={13} /> Refresh
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canViewAuditTab && (
+              <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("directory")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    activeTab === "directory" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <FiUsers className="mr-1 inline" size={13} /> Directory ({staff.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("audit");
+                    loadAudit(true);
+                  }}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    activeTab === "audit" ? "bg-[#112d25] text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
+                  }`}
+                >
+                  <FiActivity className="mr-1 inline" size={13} /> Activity &amp; Audit Log
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => {
                 setCPassword(genStrongPassword());
+                setCRole(hasAdminPermissions ? "developer" : "manager");
+                setCPortals(hasAdminPermissions ? ["b2b", "manager"] : ["manager"]);
+                setCAdminPerm(false);
                 setCErr("");
                 setCreateOpen(true);
               }}
@@ -291,111 +463,238 @@ export default function AdminStaffAccounts() {
         <div className="mx-auto w-full max-w-7xl space-y-5 p-6">
           {error && <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-semibold text-red-700">{error}</div>}
 
-          {/* KPIs */}
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Accounts</div>
-              <div className="mt-1 text-2xl font-black text-slate-900">{stats.total}</div>
-            </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Logins</div>
-              <div className="mt-1 text-2xl font-black text-emerald-700">{stats.active}</div>
-            </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Manager Portal Access</div>
-              <div className="mt-1 text-2xl font-black text-indigo-700">{stats.managerCount}</div>
-            </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Disabled</div>
-              <div className="mt-1 text-2xl font-black text-slate-500">{stats.disabled}</div>
-            </div>
-          </div>
+          {activeTab === "directory" ? (
+            <>
+              {isDeveloper && !hasAdminPermissions && (
+                <div className="flex items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs text-violet-900">
+                  <FiCode size={15} className="shrink-0" />
+                  <span>
+                    Signed in as <b>Developer</b>. You can create and manage <b>Developer</b> and lower roles (Manager, Ops, Finance, Viewer, Client). Admin accounts are locked to Admins, and all actions are recorded in the Audit Log.
+                  </span>
+                </div>
+              )}
 
-          {/* Filters */}
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4">
-            <div className="relative min-w-[220px] flex-1">
-              <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by name, email, role, or UID…"
-                className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none focus:border-emerald-600"
-              />
-            </div>
-            <select
-              value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
-            >
-              <option value="all">All roles</option>
-              {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
-            </select>
-          </div>
+              {/* KPIs */}
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Accounts</div>
+                  <div className="mt-1 text-2xl font-black text-slate-900">{stats.total}</div>
+                </div>
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Logins</div>
+                  <div className="mt-1 text-2xl font-black text-emerald-700">{stats.active}</div>
+                </div>
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Developers</div>
+                  <div className="mt-1 text-2xl font-black text-violet-700">{stats.devCount}</div>
+                </div>
+                <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Manager Portal Access</div>
+                  <div className="mt-1 text-2xl font-black text-indigo-700">{stats.managerCount}</div>
+                </div>
+              </div>
 
-          {/* Staff Table */}
-          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Staff Member</th>
-                  <th className="px-4 py-3">Role</th>
-                  <th className="px-4 py-3">Portals</th>
-                  <th className="px-4 py-3">Status</th>
-                  <th className="px-4 py-3">Last Sign-In</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading && staff.length === 0 ? (
-                  <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">Loading staff accounts…</td></tr>
-                ) : filtered.length === 0 ? (
-                  <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No matching staff accounts.</td></tr>
-                ) : filtered.map((s) => {
-                  const rm = roleMeta(s.role);
-                  return (
-                    <tr key={s.uid} className={`hover:bg-slate-50/70 ${s.disabled ? "opacity-55" : ""}`}>
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900">{s.name || "Unnamed"}</div>
-                        <div className="text-[11px] text-slate-500">{s.email}</div>
-                      </td>
-                      <td className="px-4 py-3">
-                        <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${rm.color}`}>
-                          {rm.value}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap gap-1">
-                          {(s.portals || []).includes("b2b") && <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">B2B Portal</span>}
-                          {(s.portals || []).includes("manager") && <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">Manager Dashboard</span>}
-                        </div>
-                      </td>
-                      <td className="px-4 py-3">
-                        {s.disabled ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700"><FiUserX size={11} /> Disabled</span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"><FiUserCheck size={11} /> Active</span>
-                        )}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-500">{fmtDateTime(s.lastSignInTime)}</td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <button type="button" onClick={() => openEdit(s)} className="rounded-lg px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-100">
-                          <FiEdit2 className="mr-1 inline" size={12} /> Edit / Password
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleToggleDisable(s)}
-                          className={`ml-1 rounded-lg px-2.5 py-1 font-bold ${s.disabled ? "text-emerald-700 hover:bg-emerald-50" : "text-red-600 hover:bg-red-50"}`}
-                        >
-                          {s.disabled ? "Enable" : "Disable"}
-                        </button>
-                      </td>
+              {/* Filters */}
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4">
+                <div className="relative min-w-[220px] flex-1">
+                  <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                  <input
+                    type="text"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search by name, email, role, or UID…"
+                    className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <select
+                  value={roleFilter}
+                  onChange={(e) => setRoleFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                >
+                  <option value="all">All roles</option>
+                  {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+                </select>
+                <button type="button" disabled={loading} onClick={loadStaff} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
+                  <FiRefreshCw className={loading ? "animate-spin" : ""} size={13} /> Refresh
+                </button>
+              </div>
+
+              {/* Staff Table */}
+              <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Staff Member</th>
+                      <th className="px-4 py-3">Role</th>
+                      <th className="px-4 py-3">Portals</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Last Sign-In</th>
+                      <th className="px-4 py-3 text-right">Actions</th>
                     </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {loading && staff.length === 0 ? (
+                      <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">Loading staff accounts…</td></tr>
+                    ) : filteredStaff.length === 0 ? (
+                      <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No matching staff accounts.</td></tr>
+                    ) : filteredStaff.map((s) => {
+                      const rm = roleMeta(s.role);
+                      const lockedForMe = !hasAdminPermissions && s.role === "admin";
+                      return (
+                        <tr key={s.uid} className={`hover:bg-slate-50/70 ${s.disabled ? "opacity-55" : ""}`}>
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-slate-900">{s.name || "Unnamed"}</div>
+                            <div className="text-[11px] text-slate-500">{s.email}</div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${rm.color}`}>
+                                {rm.value}
+                              </span>
+                              {s.role === "developer" && s.adminPermissions && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                                  <FiShield size={10} /> + Admin
+                                </span>
+                              )}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="flex flex-wrap gap-1">
+                              {(s.portals || []).includes("b2b") && <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">B2B Portal</span>}
+                              {(s.portals || []).includes("manager") && <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">Manager Dashboard</span>}
+                            </div>
+                          </td>
+                          <td className="px-4 py-3">
+                            {s.disabled ? (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-bold text-red-700"><FiUserX size={11} /> Disabled</span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700"><FiUserCheck size={11} /> Active</span>
+                            )}
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-500">{fmtDateTime(s.lastSignInTime)}</td>
+                          <td className="whitespace-nowrap px-4 py-3 text-right">
+                            {lockedForMe ? (
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+                                <FiLock size={11} /> Admin only
+                              </span>
+                            ) : (
+                              <>
+                                <button type="button" onClick={() => openEdit(s)} className="rounded-lg px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-100">
+                                  <FiEdit2 className="mr-1 inline" size={12} /> Edit / Password
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleDisable(s)}
+                                  className={`ml-1 rounded-lg px-2.5 py-1 font-bold ${s.disabled ? "text-emerald-700 hover:bg-emerald-50" : "text-red-600 hover:bg-red-50"}`}
+                                >
+                                  {s.disabled ? "Enable" : "Disable"}
+                                </button>
+                              </>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          ) : (
+            /* Hidden Admin & Developer Activity & Audit Log Tab */
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4">
+                <div className="relative min-w-[220px] flex-1">
+                  <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                  <input
+                    type="text"
+                    value={auditSearch}
+                    onChange={(e) => setAuditSearch(e.target.value)}
+                    placeholder="Search by staff email, developer, role change, login, or action…"
+                    className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-xs outline-none focus:border-emerald-600"
+                  />
+                </div>
+                <select
+                  value={auditGroup}
+                  onChange={(e) => setAuditGroup(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                >
+                  <option value="all">All events ({auditEntries.length})</option>
+                  <option value="auth">Logins &amp; Logouts</option>
+                  <option value="staff">Role &amp; Account Changes</option>
+                  <option value="developer">Developer Actions</option>
+                  <option value="destructive">Deletions &amp; Wallet Actions</option>
+                </select>
+                <select
+                  value={auditPortal}
+                  onChange={(e) => setAuditPortal(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                >
+                  <option value="all">All portals</option>
+                  <option value="b2b">B2B Portal</option>
+                  <option value="manager">Manager Dashboard</option>
+                </select>
+                <button type="button" disabled={!filteredAudit.length} onClick={() => exportAudit("csv")} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
+                  <FiDownload size={13} /> CSV
+                </button>
+                <button type="button" disabled={!filteredAudit.length} onClick={() => exportAudit("xlsx")} className={`${btn} border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}>
+                  <FiDownload size={13} /> Excel
+                </button>
+                <button type="button" disabled={auditLoading} onClick={() => loadAudit(true)} className={`${btn} bg-slate-900 text-white hover:bg-slate-800`}>
+                  <FiRefreshCw className={auditLoading ? "animate-spin" : ""} size={13} /> Refresh
+                </button>
+              </div>
+
+              <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Time (IST)</th>
+                      <th className="px-4 py-3">Event</th>
+                      <th className="px-4 py-3">Who</th>
+                      <th className="px-4 py-3">Portal</th>
+                      <th className="px-4 py-3">What Happened</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {auditLoading && auditEntries.length === 0 ? (
+                      <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500">Loading activity &amp; audit log…</td></tr>
+                    ) : filteredAudit.length === 0 ? (
+                      <tr><td colSpan={5} className="px-4 py-10 text-center text-slate-500">No activity recorded yet for these filters.</td></tr>
+                    ) : filteredAudit.map((e) => {
+                      const meta = ACTION_META[e.action] || { label: e.action, color: "bg-slate-100 text-slate-700 border-slate-200" };
+                      return (
+                        <tr key={e.id} className="hover:bg-slate-50/70">
+                          <td className="whitespace-nowrap px-4 py-3 text-slate-500">
+                            <span className="inline-flex items-center gap-1"><FiClock size={11} /> {fmtDateTime(e.atMs)}</span>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <span className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${meta.color}`}>
+                              {e.action === "login" && <FiLogIn size={10} />}
+                              {e.action === "logout" && <FiLogOut size={10} />}
+                              {meta.label}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-bold text-slate-900">{e.by || e.byName || "—"}</div>
+                            <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
+                              {e.byRole && <span className="font-bold uppercase text-violet-700">{e.byRole}</span>}
+                              {e.device && <span>· {e.device}</span>}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap px-4 py-3">
+                            <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${e.portal === "manager" ? "bg-indigo-50 text-indigo-700" : "bg-emerald-50 text-emerald-700"}`}>
+                              {e.portal === "manager" ? "Manager Dashboard" : "B2B Portal"}
+                            </span>
+                          </td>
+                          <td className="px-4 py-3 text-slate-700">{summarizeAuditEntry(e)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </div>
       </main>
 
@@ -445,10 +744,20 @@ export default function AdminStaffAccounts() {
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Role</label>
-              <select className={field} value={cRole} onChange={(e) => handleRolePreset(e.target.value, setCRole, setCPortals)}>
-                {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              <select className={field} value={cRole} onChange={(e) => handleRolePreset(e.target.value, setCRole, setCPortals, setCAdminPerm)}>
+                {assignableRoles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </div>
+
+            {cRole === "developer" && hasAdminPermissions && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-violet-200 bg-violet-50/70 p-3 text-xs text-violet-900">
+                <input type="checkbox" className="mt-0.5" checked={cAdminPerm} onChange={(e) => setCAdminPerm(e.target.checked)} />
+                <span>
+                  <b>Also grant full Admin permissions</b>
+                  <span className="block text-[11px] opacity-80">Allows wallet adjustments/clears and managing Admin-level accounts.</span>
+                </span>
+              </label>
+            )}
 
             <div>
               <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Portal Access</label>
@@ -495,10 +804,20 @@ export default function AdminStaffAccounts() {
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Role</label>
-              <select className={field} value={eRole} onChange={(e) => handleRolePreset(e.target.value, setERole, setEPortals)}>
-                {ROLES.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
+              <select className={field} value={eRole} onChange={(e) => handleRolePreset(e.target.value, setERole, setEPortals, setEAdminPerm)}>
+                {assignableRoles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </div>
+
+            {eRole === "developer" && hasAdminPermissions && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-violet-200 bg-violet-50/70 p-3 text-xs text-violet-900">
+                <input type="checkbox" className="mt-0.5" checked={eAdminPerm} onChange={(e) => setEAdminPerm(e.target.checked)} />
+                <span>
+                  <b>Also grant full Admin permissions</b>
+                  <span className="block text-[11px] opacity-80">Allows wallet adjustments/clears and managing Admin-level accounts.</span>
+                </span>
+              </label>
+            )}
 
             <div>
               <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Portal Access</label>

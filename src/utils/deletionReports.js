@@ -1,6 +1,7 @@
 import { collection, doc, getDocs, limit, orderBy, query, setDoc } from "firebase/firestore";
 import { auth, db } from "../firebase";
 import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "./walletExport";
+import { logStaffActivity } from "./staffActivityLog";
 
 const LOCAL_KEY = "andes_deletion_reports_v1";
 const SESSION_CACHE_KEY = "andes_deletion_reports_session_v1";
@@ -197,6 +198,13 @@ export async function recordDeletionReport({
   } catch (err) {
     console.warn("Could not sync deletion report to cloud (saved locally):", err?.message || err);
   }
+
+  logStaffActivity({
+    action: category === "wallet_clear" || category === "wallet_deduct" ? category : "deletion_report",
+    portal: app === "manager_dashboard" ? "manager" : "b2b",
+    details: `${actionLabel}${reason ? ` · Reason: ${reason}` : ""}`,
+    metadata: { reportId: id, recordCount: fullRecords.length, totalAmount: report.totalAmount },
+  });
 
   // Return full (untruncated) records in-memory for immediate post-deletion viewing/exporting
   return { ...report, records: fullRecords };

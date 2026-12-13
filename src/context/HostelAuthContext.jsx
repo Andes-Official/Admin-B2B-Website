@@ -8,6 +8,9 @@ import { normalizeOrder, normalizePropertyName, CANONICAL_PROPERTY_NAMES } from 
 import { cleanFirestoreData } from "../utils/cleanFirestoreData";
 import { isHostel99Client, calculateBatchRevenue } from "../config/orderRateCard";
 import { B2C_OCTOBER_2026_ORDERS } from "../data/b2cVerifiedLedger";
+import { logStaffActivity } from "../utils/staffActivityLog";
+
+const ADMIN_PORTAL_ROLES = new Set(["admin", "admin_viewer", "developer"]);
 
 const HostelAuthContext = createContext(null);
 const EXTERNAL_ORDER_SOURCES = new Set(["website", "cartdetails"]);
@@ -33,7 +36,7 @@ export function HostelAuthProvider({ children }) {
     const saved = sessionStorage.getItem("hostelClient");
     if (!saved) return false;
     const role = JSON.parse(saved).role;
-    return role === "admin" || role === "admin_viewer";
+    return ADMIN_PORTAL_ROLES.has(role);
   });
 
   const [firestoreEdits, setFirestoreEdits] = useState([]);
@@ -101,17 +104,17 @@ export function HostelAuthProvider({ children }) {
           };
 
           setClient(clientData);
-          setIsAdmin(resolvedRole === "admin" || resolvedRole === "admin_viewer");
+          setIsAdmin(ADMIN_PORTAL_ROLES.has(resolvedRole));
           sessionStorage.setItem("hostelClient", JSON.stringify(clientData));
 
           const allowed = allowedProperties.filter(Boolean);
-          setProfileNeedsSetup(resolvedRole !== "admin" && resolvedRole !== "admin_viewer" && allowed.length === 0);
+          setProfileNeedsSetup(!ADMIN_PORTAL_ROLES.has(resolvedRole) && allowed.length === 0);
         } else {
           console.warn("User profile not found in b2b_managers collection.");
           setProfileNeedsSetup(true);
         }
 
-        if (resolvedRole !== "admin" && resolvedRole !== "admin_viewer") {
+        if (!ADMIN_PORTAL_ROLES.has(resolvedRole)) {
           setWebsiteOrders([]);
           setCartOrders([]);
         }
@@ -166,7 +169,7 @@ export function HostelAuthProvider({ children }) {
       };
 
       const setupCollectionListener = (collectionName, normalizeType, setOrdersFn) => {
-        if (resolvedRole === "admin" || resolvedRole === "admin_viewer") {
+        if (ADMIN_PORTAL_ROLES.has(resolvedRole)) {
           let q = query(collection(db, collectionName), limit(5000));
 
           const unsub = onSnapshot(
@@ -635,8 +638,18 @@ export function HostelAuthProvider({ children }) {
       };
 
       setClient(clientData);
-      setIsAdmin(userData.role === "admin" || userData.role === "admin_viewer");
+      setIsAdmin(ADMIN_PORTAL_ROLES.has(userData.role));
       sessionStorage.setItem("hostelClient", JSON.stringify(clientData));
+
+      logStaffActivity({
+        action: "login",
+        portal: "b2b",
+        role: userData.role || "client",
+        emailOverride: userData.email || userCredential.user.email || email,
+        nameOverride: userData.name || userCredential.user.displayName || "",
+        uidOverride: userCredential.user.uid,
+        details: `Signed in to B2B Portal as ${userData.role || "client"}`,
+      });
 
       return { success: true, role: userData.role, client: clientData };
     } catch (error) {
@@ -673,11 +686,26 @@ export function HostelAuthProvider({ children }) {
       properties: partnernames,
     };
     setClient(normalizedClient);
-    setIsAdmin(normalizedClient.role === "admin" || normalizedClient.role === "admin_viewer");
+    setIsAdmin(ADMIN_PORTAL_ROLES.has(normalizedClient.role));
     sessionStorage.setItem("hostelClient", JSON.stringify(normalizedClient));
   }, []);
 
   const logout = useCallback(async () => {
+    const curUser = auth.currentUser;
+    const saved = (() => {
+      try { return JSON.parse(sessionStorage.getItem("hostelClient") || "null"); } catch { return null; }
+    })();
+    if (curUser || saved) {
+      await logStaffActivity({
+        action: "logout",
+        portal: "b2b",
+        role: saved?.role || "",
+        emailOverride: saved?.email || curUser?.email || "",
+        nameOverride: saved?.name || curUser?.displayName || "",
+        uidOverride: saved?.uid || curUser?.uid || "",
+        details: "Signed out of B2B Portal",
+      });
+    }
     setClient(null);
     setIsAdmin(false);
     sessionStorage.removeItem("hostelClient");
@@ -697,7 +725,27 @@ export function HostelAuthProvider({ children }) {
   }, [verifyOrder]);
 
   return (
-    <HostelAuthContext.Provider value={{ client, orders, isAdmin, profileNeedsSetup, login, logout, setAuthenticatedUser, addIssue, verifyOrder, verifyAllOrders, isDataLoaded, authResolved, requestOrders, isViewer: client?.role === "admin_viewer" }}>
+    <HostelAuthContext.Provider
+      value={{
+        client,
+        orders,
+        isAdmin,
+        isDeveloper: client?.role === "developer",
+        isSuperAdmin: client?.role === "admin",
+        hasAdminPermissions: client?.role === "admin" || (client?.role === "developer" && Boolean(client?.adminPermissions)),
+        profileNeedsSetup,
+        login,
+        logout,
+        setAuthenticatedUser,
+        addIssue,
+        verifyOrder,
+        verifyAllOrders,
+        isDataLoaded,
+        authResolved,
+        requestOrders,
+        isViewer: client?.role === "admin_viewer",
+      }}
+    >
       {children}
     </HostelAuthContext.Provider>
   );
