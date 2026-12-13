@@ -1,21 +1,25 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { httpsCallable } from "firebase/functions";
 import {
   FiAlertCircle,
+  FiAlertTriangle,
   FiArrowDown,
   FiArrowUp,
   FiCheck,
   FiCheckCircle,
+  FiClock,
   FiCopy,
   FiDownload,
   FiFilter,
   FiMenu,
   FiMinus,
+  FiPieChart,
   FiPlus,
   FiRefreshCw,
   FiRotateCcw,
   FiSearch,
+  FiShield,
   FiSliders,
   FiTrash2,
   FiX,
@@ -24,13 +28,16 @@ import { MdOutlineAccountBalanceWallet } from "react-icons/md";
 import { functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useSearchHistory } from "../hooks/useSearchHistory";
 
-// Customer wallets: look up, filter, sort, add or take money, clear (one, some or all),
+// Customer wallets: look up, filter, sort, analyze money sources (own money vs cashback vs schemes/coupons),
+// detect multi-name/shared accounts, require 3-step confirmation before removing money,
 // inspect every customer detail and transaction, and export custom CSV reports.
-// Wallets can change only in Cloud Functions, so everything goes through the
-// admin* callables in the customer functions project.
 
 const call = (name, data) => httpsCallable(functions, name, { timeout: 300000 })(data).then((r) => r.data);
+
+const CACHE_KEY = "andes_b2b_wallets_cache_v2";
+const historyCache = new Map(); // uid -> adminWalletHistory response (0 extra reads on reopen)
 
 const inr = (n) => `₹${(Math.round(Number(n || 0) * 100) / 100).toLocaleString("en-IN")}`;
 const fmtDate = (ms) => (ms
@@ -65,10 +72,10 @@ function howLabel(t) {
     case "topup": return isZohoTx(t) ? "Zoho top-up" : "PhonePe top-up";
     case "spend": return "Paid for an order";
     case "refund": return "Refund";
-    case "cashback": return "Cashback";
-    case "referral": return "Referral bonus";
-    case "campaign": return "Society offer";
-    case "bonus": return "Promotional credit (taken back)";
+    case "cashback": return "5% Cashback";
+    case "referral": return "Referral / Coupon";
+    case "campaign": return "Scheme / Society offer";
+    case "bonus": return "Promotional credit";
     case "adjustment": return "Adjustment";
     case "admin_credit": return "Added by admin";
     case "admin_debit": return "Removed by admin";
@@ -78,21 +85,56 @@ function howLabel(t) {
 }
 
 const sourceGroupOf = (t) => {
-  switch (t.source) {
-    case "topup": return "topup";
-    case "spend": return "spend";
-    case "refund": return "refund";
-    case "cashback":
-    case "referral":
-    case "campaign":
-    case "bonus": return "reward";
-    case "admin_credit":
-    case "admin_debit":
-    case "admin_clear":
-    case "adjustment": return "admin";
-    default: return "other";
-  }
+  const src = String(t.source || "").toLowerCase();
+  const desc = String(t.description || "").toLowerCase();
+  if (src === "topup") return "topup";
+  if (src === "spend") return "spend";
+  if (src === "refund" || desc.includes("refund")) return "refund";
+  if (src === "cashback" || desc.includes("cashback")) return "cashback";
+  if (src === "referral" || desc.includes("referral") || desc.includes("coupon")) return "referral";
+  if (src === "campaign" || src === "bonus" || /scheme|offer|promo|society|welcome|bonus|first.?order/.test(desc)) return "scheme";
+  if (["admin_credit", "admin_debit", "admin_clear", "adjustment"].includes(src)) return "admin";
+  return "other";
 };
+
+function computeTxBreakdown(transactions) {
+  let ownMoney = 0;
+  let cashback = 0;
+  let schemes = 0;
+  let referral = 0;
+  let refund = 0;
+  let adminCredit = 0;
+  let otherCredit = 0;
+  let spent = 0;
+  for (const t of transactions || []) {
+    if (t.reversed) continue;
+    const amt = Number(t.amount) || 0;
+    if (!(amt > 0)) continue;
+    if (String(t.type || "").toLowerCase() === "debit") {
+      spent += amt;
+      continue;
+    }
+    const g = sourceGroupOf(t);
+    if (g === "topup") ownMoney += amt;
+    else if (g === "cashback") cashback += amt;
+    else if (g === "scheme") schemes += amt;
+    else if (g === "referral") referral += amt;
+    else if (g === "refund") refund += amt;
+    else if (g === "admin") adminCredit += amt;
+    else otherCredit += amt;
+  }
+  const r2 = (n) => Math.round(n * 100) / 100;
+  return {
+    ownMoney: r2(ownMoney),
+    cashback: r2(cashback),
+    schemes: r2(schemes),
+    referral: r2(referral),
+    refund: r2(refund),
+    adminCredit: r2(adminCredit),
+    otherCredit: r2(otherCredit),
+    spent: r2(spent),
+  };
+}
 
 const detailOf = (t) => [
   t.description,
@@ -102,7 +144,22 @@ const detailOf = (t) => [
   t.reversed && "Taken back",
 ].filter(Boolean).join(" · ");
 
-/* ---------------- Filtering & Sorting helpers (0 DB calls) ---------------- */
+/* ---------------- Fast Filtering & Sorting (0 DB calls) ---------------- */
+
+function enrichWalletSearch(w) {
+  const blob = [
+    w.name,
+    ...(w.altNames || []),
+    w.mobile,
+    String(w.mobile || "").replace(/\D/g, ""),
+    w.email,
+    w.studentEmail,
+    w.uid,
+    w.subscriptionLabel,
+    w.isSharedAccount ? "shared rider multi" : "",
+  ].filter(Boolean).join("\0").toLowerCase();
+  return { ...w, _searchBlob: blob };
+}
 
 function parseAmountQuery(raw) {
   const a = String(raw || "").trim().toLowerCase().replace(/[₹,\s]/g, "");
@@ -127,12 +184,14 @@ function parseAmountQuery(raw) {
 function applyWalletFilters(list, {
   search = "",
   balanceFilter = "all",
+  sourceFilter = "all",
   minBalance = "",
   maxBalance = "",
   sortBy = "balance_desc",
 }) {
   if (!list || !list.length) return [];
   const q = search.trim().toLowerCase();
+  const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
   const amountTest = parseAmountQuery(q);
   const minVal = minBalance !== "" && !Number.isNaN(Number(minBalance)) ? Number(minBalance) : null;
   const maxVal = maxBalance !== "" && !Number.isNaN(Number(maxBalance)) ? Number(maxBalance) : null;
@@ -142,6 +201,7 @@ function applyWalletFilters(list, {
   const matched = list.filter((w) => {
     const bal = Number(w.balance) || 0;
     const held = Number(w.held) || 0;
+    const bd = w.breakdown;
 
     if (balanceFilter === "money" && !(bal > 0)) return false;
     if (balanceFilter === "zero" && bal > 0) return false;
@@ -149,20 +209,26 @@ function applyWalletFilters(list, {
     if (balanceFilter === "plan" && !w.subscriptionActive) return false;
     if (balanceFilter === "named" && !String(w.name || "").trim()) return false;
     if (balanceFilter === "unnamed" && String(w.name || "").trim()) return false;
+    if (balanceFilter === "multiname" && !(w.isSharedAccount || (w.altNames && w.altNames.length > 0))) return false;
+
+    if (sourceFilter !== "all") {
+      if (!bd) return false;
+      if (sourceFilter === "own" && !(bd.ownMoney > 0)) return false;
+      if (sourceFilter === "free_only" && !((bd.ownMoney || 0) === 0 && bal > 0)) return false;
+      if (sourceFilter === "cashback" && !(bd.cashback > 0)) return false;
+      if (sourceFilter === "schemes" && !(bd.schemes > 0)) return false;
+      if (sourceFilter === "referral" && !(bd.referral > 0)) return false;
+      if (sourceFilter === "refund" && !(bd.refund > 0)) return false;
+      if (sourceFilter === "admin" && !(bd.adminCredit > 0)) return false;
+    }
 
     if (lo !== null && bal < lo) return false;
     if (hi !== null && bal > hi) return false;
 
-    if (!q) return true;
+    if (!tokens.length) return true;
     if (amountTest && amountTest(bal)) return true;
-    return [
-      w.name,
-      w.mobile,
-      w.email,
-      w.studentEmail,
-      w.uid,
-      w.subscriptionLabel,
-    ].some((v) => String(v || "").toLowerCase().includes(q));
+    const hay = w._searchBlob || `${w.name || ""}\0${w.mobile || ""}\0${w.email || ""}\0${w.uid || ""}`.toLowerCase();
+    return tokens.every((t) => hay.includes(t));
   });
 
   const sorted = [...matched];
@@ -176,6 +242,12 @@ function applyWalletFilters(list, {
         return (balB - balA) || (nameA || "~").localeCompare(nameB || "~") || a.uid.localeCompare(b.uid);
       case "balance_asc":
         return (balA - balB) || (nameA || "~").localeCompare(nameB || "~") || a.uid.localeCompare(b.uid);
+      case "own_desc":
+        return ((b.breakdown?.ownMoney || 0) - (a.breakdown?.ownMoney || 0)) || (balB - balA);
+      case "cashback_desc":
+        return ((b.breakdown?.cashback || 0) - (a.breakdown?.cashback || 0)) || (balB - balA);
+      case "schemes_desc":
+        return (((b.breakdown?.schemes || 0) + (b.breakdown?.referral || 0)) - ((a.breakdown?.schemes || 0) + (a.breakdown?.referral || 0))) || (balB - balA);
       case "name_asc":
         return (nameA || "~").localeCompare(nameB || "~") || (balB - balA) || a.uid.localeCompare(b.uid);
       case "name_desc":
@@ -193,8 +265,6 @@ function applyWalletFilters(list, {
 
 /* ---------------- CSV ---------------- */
 
-// Text that starts with = + - @ would run as a formula in Excel; a leading
-// apostrophe keeps it as plain text (names and notes are customer-typed).
 const cell = (v) => {
   if (v === null || v === undefined) return "";
   if (typeof v === "number") return String(v);
@@ -204,7 +274,6 @@ const cell = (v) => {
 };
 
 function downloadCsv(filename, rows) {
-  // A byte-order mark so Excel reads the ₹ and any non-English names correctly.
   const text = String.fromCharCode(0xfeff) + rows.map((r) => r.map(cell).join(",")).join("\r\n");
   const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
   const a = document.createElement("a");
@@ -221,6 +290,7 @@ const stamp = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16
 const BALANCE_HEAD = [
   "Customer ID",
   "Name",
+  "Other Names",
   "Mobile",
   "Email",
   "Student Email",
@@ -228,12 +298,20 @@ const BALANCE_HEAD = [
   "Balance (INR)",
   "Held (INR)",
   "Spendable (INR)",
+  "Own Money Top-ups (INR)",
+  "5% Cashback (INR)",
+  "Schemes / Offers (INR)",
+  "Referrals / Coupons (INR)",
+  "Refunds (INR)",
+  "Admin Credits (INR)",
   "Wallet created (IST)",
   "Last updated (IST)",
 ];
+
 const balanceRow = (w) => [
   w.uid,
   w.name || "",
+  (w.altNames || []).join(" | "),
   w.mobile || "",
   w.email || "",
   w.studentEmail || "",
@@ -241,6 +319,12 @@ const balanceRow = (w) => [
   Number(w.balance) || 0,
   Number(w.held) || 0,
   w.spendable !== undefined ? Number(w.spendable) : Math.max(0, (Number(w.balance) || 0) - (Number(w.held) || 0)),
+  w.breakdown ? w.breakdown.ownMoney : "",
+  w.breakdown ? w.breakdown.cashback : "",
+  w.breakdown ? w.breakdown.schemes : "",
+  w.breakdown ? w.breakdown.referral : "",
+  w.breakdown ? w.breakdown.refund : "",
+  w.breakdown ? w.breakdown.adminCredit : "",
   isoDate(w.createdAtMs),
   isoDate(w.updatedAtMs),
 ];
@@ -317,74 +401,229 @@ function Modal({ title, subtitle, onClose, children, wide, locked }) {
   );
 }
 
+function StepPill({ step }) {
+  return (
+    <div className="flex items-center gap-1.5 text-[11px] font-bold">
+      {[1, 2, 3].map((n) => (
+        <span
+          key={n}
+          className={`flex-1 rounded-full py-1 text-center ${
+            n < step
+              ? "bg-emerald-100 text-emerald-800"
+              : n === step
+                ? "bg-red-600 text-white"
+                : "bg-slate-100 text-slate-400"
+          }`}
+        >
+          Step {n}/3
+        </span>
+      ))}
+    </div>
+  );
+}
+
 const field = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
 const btn = "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
+/**
+ * Add or deduct wallet money.
+ * - Credit (Add money): single confirmation.
+ * - Debit (Deduct / remove money): mandatory 3-step confirmation (review + retype name/ID & amount + type DELETE MONEY).
+ */
 function AdjustModal({ wallet, mode, onClose, onDone }) {
   const credit = mode === "credit";
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [step, setStep] = useState(1); // 1 -> 2 -> 3 (for debit)
+  const [ackChecked, setAckChecked] = useState(false);
+  const [typedTarget, setTypedTarget] = useState("");
+  const [typedAmount, setTypedAmount] = useState("");
+  const [typedPhrase, setTypedPhrase] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const value = Number(amount);
 
-  const submit = async (e) => {
-    e.preventDefault();
-    if (!(value > 0)) return setError("Enter an amount above 0.");
-    if (!credit && value > wallet.balance) return setError(`The wallet only has ${inr(wallet.balance)}.`);
-    if (!window.confirm(`${credit ? "Add" : "Take"} ${inr(value)} ${credit ? "to" : "from"} ${wallet.name || wallet.uid}'s wallet?`)) return;
+  const value = Number(amount);
+  const expectedTarget = (wallet.name || "").trim() || wallet.uid;
+  const targetLabel = (wallet.name || "").trim() ? "customer's exact name" : "exact Wallet ID";
+
+  const execute = async () => {
     setBusy(true);
     setError("");
     try {
       const r = await call("adminWalletAdjust", { uid: wallet.uid, type: mode, amount: value, note });
-      onDone(`${credit ? "Added" : "Took"} ${inr(value)}. New balance ${inr(r.balance)}.`, wallet.uid, r.balance);
+      onDone(`${credit ? "Added" : "Removed"} ${inr(value)}. New balance ${inr(r.balance)}.`, wallet.uid, r.balance);
     } catch (err) {
       setError(err.message || "Could not save.");
       setBusy(false);
     }
   };
 
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    if (credit) {
+      if (!(value > 0)) return setError("Enter an amount above 0.");
+      if (!window.confirm(`Add ${inr(value)} to ${wallet.name || wallet.uid}'s wallet?`)) return;
+      return execute();
+    }
+
+    // 3-step safety gate for debit (removing money)
+    if (step === 1) {
+      if (!(value > 0)) return setError("Enter an amount above 0.");
+      if (value > wallet.balance) return setError(`The wallet only has ${inr(wallet.balance)}.`);
+      if (!ackChecked) return setError("Check the acknowledgment box to continue.");
+      setStep(2);
+      return undefined;
+    }
+    if (step === 2) {
+      if (typedTarget.trim().toLowerCase() !== expectedTarget.toLowerCase()) {
+        return setError(`Retyped value does not match "${expectedTarget}".`);
+      }
+      if (Number(typedAmount) !== value) {
+        return setError(`Retyped amount must match ${value}.`);
+      }
+      setStep(3);
+      return undefined;
+    }
+    if (step === 3) {
+      if (typedPhrase.trim() !== "DELETE MONEY") {
+        return setError('Type "DELETE MONEY" exactly to confirm.');
+      }
+      return execute();
+    }
+    return undefined;
+  };
+
   return (
     <Modal
-      title={`${credit ? "Add money to" : "Take money from"} ${wallet.name || "wallet"}`}
-      subtitle={`Current balance ${inr(wallet.balance)}${wallet.mobile ? ` · ${wallet.mobile}` : ""}`}
+      title={`${credit ? "Add money to" : "Deduct money from"} ${wallet.name || "wallet"}`}
+      subtitle={`Current balance ${inr(wallet.balance)}${wallet.mobile ? ` · ${wallet.mobile}` : ""} · UID: ${wallet.uid}`}
       onClose={onClose}
       locked={busy}
     >
-      <form onSubmit={submit} className="space-y-3">
-        <div>
-          <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Amount (₹)</label>
-          <input className={field} type="number" min="1" step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} />
+      <form onSubmit={handleSubmit} className="space-y-3">
+        {!credit && <StepPill step={step} />}
+
+        {(credit || step === 1) && (
+          <>
+            {!credit && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                <div className="flex items-center gap-1.5 font-bold"><FiShield size={14} /> 3-Step Safety Check</div>
+                <p className="mt-1">Removing money from a customer wallet requires 3 confirmations so it cannot happen by mistake.</p>
+              </div>
+            )}
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Amount (₹)</label>
+              <input className={field} type="number" min="1" step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Reason (shown in customer history)</label>
+              <input
+                className={field}
+                maxLength={200}
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder={credit ? "Goodwill credit" : "Correction / adjustment"}
+                disabled={busy}
+              />
+            </div>
+            {!credit && (
+              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-red-100 bg-red-50/60 p-2.5 text-xs text-red-900">
+                <input type="checkbox" className="mt-0.5" checked={ackChecked} onChange={(e) => setAckChecked(e.target.checked)} />
+                <span>I understand this will permanently remove <b>{value > 0 ? inr(value) : "this amount"}</b> from <b>{expectedTarget}</b>.</span>
+              </label>
+            )}
+          </>
+        )}
+
+        {!credit && step === 2 && (
+          <div className="space-y-3">
+            <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+              Confirm identity before removing <b>{inr(value)}</b> from <b>{expectedTarget}</b> (UID: <span className="font-mono">{wallet.uid}</span>).
+            </p>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Retype {targetLabel}: <span className="font-mono text-slate-900">{expectedTarget}</span>
+              </label>
+              <input className={field} autoFocus value={typedTarget} onChange={(e) => setTypedTarget(e.target.value)} placeholder={expectedTarget} />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Retype exact amount (₹): <span className="font-mono text-slate-900">{value}</span>
+              </label>
+              <input className={field} type="number" step="0.01" value={typedAmount} onChange={(e) => setTypedAmount(e.target.value)} placeholder={String(value)} />
+            </div>
+          </div>
+        )}
+
+        {!credit && step === 3 && (
+          <div className="space-y-3">
+            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">
+              <div className="font-extrabold">Final confirmation (Step 3 of 3)</div>
+              <p className="mt-1">
+                Deducting <b>{inr(value)}</b> from <b>{expectedTarget}</b> ({wallet.mobile || wallet.uid}).
+                Remaining balance will be <b>{inr(Math.max(0, wallet.balance - value))}</b>.
+              </p>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Type <span className="font-mono text-red-700">DELETE MONEY</span> to execute
+              </label>
+              <input className={field} autoFocus value={typedPhrase} onChange={(e) => setTypedPhrase(e.target.value)} placeholder="DELETE MONEY" disabled={busy} />
+            </div>
+          </div>
+        )}
+
+        {error && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+
+        <div className="flex items-center gap-2">
+          {!credit && step > 1 && (
+            <button type="button" disabled={busy} onClick={() => { setStep((s) => s - 1); setError(""); }} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>
+              Back
+            </button>
+          )}
+          <button
+            type="submit"
+            disabled={busy}
+            className={`${btn} flex-1 justify-center py-2.5 text-white ${
+              credit ? "bg-emerald-600 hover:bg-emerald-700" : step === 3 ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700"
+            }`}
+          >
+            {busy
+              ? "Saving…"
+              : credit
+                ? "Add money"
+                : step === 1
+                  ? "Continue (1/3)"
+                  : step === 2
+                    ? "Verify & Continue (2/3)"
+                    : `Confirm & Deduct ${inr(value)} (3/3)`}
+          </button>
         </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Reason (shown in their history)</label>
-          <input
-            className={field}
-            maxLength={200}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder={credit ? "Goodwill credit" : "Correction"}
-          />
-        </div>
-        {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        <button
-          type="submit"
-          disabled={busy}
-          className={`${btn} w-full justify-center py-2.5 text-white ${credit ? "bg-emerald-600 hover:bg-emerald-700" : "bg-amber-600 hover:bg-amber-700"}`}
-        >
-          {busy ? "Saving…" : credit ? "Add money" : "Take money"}
-        </button>
       </form>
     </Modal>
   );
 }
 
-/** Clears the given wallets (balance -> ₹0), 100 per call, with a typed confirmation. */
+/**
+ * Clears the given wallets (balance -> ₹0), 100 per call.
+ * Requires 3 explicit confirmation steps before deleting any wallet money.
+ */
 function ClearModal({ targets, label, onClose, onDone }) {
   const withMoney = targets.filter((w) => w.balance > 0);
-  const total = withMoney.reduce((s, w) => s + w.balance, 0);
-  const [typed, setTyped] = useState("");
+  const total = Math.round(withMoney.reduce((s, w) => s + w.balance, 0) * 100) / 100;
+  const roundedTotal = Math.round(total);
+  const isSingle = withMoney.length === 1;
+  const singleWallet = isSingle ? withMoney[0] : null;
+  const expectedSingleIdentity = singleWallet ? ((singleWallet.name || "").trim() || singleWallet.uid) : "";
+
+  const [step, setStep] = useState(1);
   const [note, setNote] = useState("");
+  const [ackChecked, setAckChecked] = useState(false);
+  const [typedIdentity, setTypedIdentity] = useState("");
+  const [typedCheck2, setTypedCheck2] = useState("");
+  const [typedFinal, setTypedFinal] = useState("");
+
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState("");
@@ -411,6 +650,41 @@ function ClearModal({ targets, label, onClose, onDone }) {
     onDone(out);
   };
 
+  const nextStep = () => {
+    setError("");
+    if (step === 1) {
+      if (withMoney.length === 0) return setError("None of these wallets has money.");
+      if (!ackChecked) return setError("Check the acknowledgment box first.");
+      setStep(2);
+      return;
+    }
+    if (step === 2) {
+      if (isSingle) {
+        if (typedIdentity.trim().toLowerCase() !== expectedSingleIdentity.toLowerCase()) {
+          return setError(`Retype "${expectedSingleIdentity}" exactly.`);
+        }
+        if (typedCheck2.trim() !== singleWallet.uid) {
+          return setError(`Retype the Wallet ID "${singleWallet.uid}" exactly.`);
+        }
+      } else {
+        if (Number(typedIdentity.trim()) !== withMoney.length) {
+          return setError(`Retype the exact wallet count: ${withMoney.length}`);
+        }
+        if (Math.round(Number(typedCheck2.trim())) !== roundedTotal) {
+          return setError(`Retype the rounded total amount: ${roundedTotal}`);
+        }
+      }
+      setStep(3);
+      return;
+    }
+    if (step === 3) {
+      if (typedFinal.trim() !== "CLEAR WALLETS") {
+        return setError('Type "CLEAR WALLETS" exactly to confirm.');
+      }
+      run();
+    }
+  };
+
   if (result) {
     const sum = result.cleared.reduce((s, c) => s + c.amount, 0);
     return (
@@ -431,38 +705,119 @@ function ClearModal({ targets, label, onClose, onDone }) {
   }
 
   return (
-    <Modal title={`Clear ${label}`} onClose={onClose} locked={busy}>
+    <Modal title={`Clear ${label}`} subtitle="3-step confirmation required before deleting wallet balances" onClose={onClose} locked={busy}>
       <div className="space-y-3 text-sm">
-        <p className="rounded-lg bg-red-50 p-3 text-xs text-red-800">
-          This sets <b>{withMoney.length}</b> wallet{withMoney.length === 1 ? "" : "s"} to ₹0 and removes <b>{inr(total)}</b> from customers.
-          Each one gets a "Cleared by admin" entry in its history. It cannot be undone automatically.
-        </p>
-        <div>
-          <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Reason (shown in their history)</label>
-          <input className={field} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Wallet cleared by Andes support" disabled={busy} />
+        <StepPill step={step} />
+
+        {step === 1 && (
+          <>
+            <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+              This sets <b>{withMoney.length}</b> wallet{withMoney.length === 1 ? "" : "s"} to ₹0 and permanently removes <b>{inr(total)}</b> from customers.
+              Each wallet gets a "Cleared by admin" ledger entry and cannot be undone automatically.
+            </p>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Reason (shown in customer history)</label>
+              <input className={field} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Wallet cleared by Andes support" disabled={busy} />
+            </div>
+            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-red-100 bg-red-50/50 p-2.5 text-xs text-red-900">
+              <input type="checkbox" className="mt-0.5" checked={ackChecked} onChange={(e) => setAckChecked(e.target.checked)} />
+              <span>I have double-checked and understand <b>{inr(total)}</b> will be cleared from <b>{withMoney.length}</b> wallet{withMoney.length === 1 ? "" : "s"}.</span>
+            </label>
+          </>
+        )}
+
+        {step === 2 && (
+          <div className="space-y-3">
+            {isSingle ? (
+              <>
+                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                  Re-enter both the customer's name and Wallet ID to prove you selected the right account.
+                </p>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Retype {(singleWallet.name || "").trim() ? "customer name" : "Wallet ID"}: <span className="font-mono text-slate-900">{expectedSingleIdentity}</span>
+                  </label>
+                  <input className={field} autoFocus value={typedIdentity} onChange={(e) => setTypedIdentity(e.target.value)} placeholder={expectedSingleIdentity} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Retype Wallet ID: <span className="font-mono text-slate-900">{singleWallet.uid}</span>
+                  </label>
+                  <input className={field} value={typedCheck2} onChange={(e) => setTypedCheck2(e.target.value)} placeholder={singleWallet.uid} />
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                  Bulk clear check: retype both the exact number of wallets and the rounded total rupee amount being erased.
+                </p>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Retype wallet count: <span className="font-mono text-slate-900">{withMoney.length}</span>
+                  </label>
+                  <input className={field} autoFocus type="number" value={typedIdentity} onChange={(e) => setTypedIdentity(e.target.value)} placeholder={String(withMoney.length)} />
+                </div>
+                <div>
+                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Retype rounded total ₹ amount: <span className="font-mono text-slate-900">{roundedTotal}</span>
+                  </label>
+                  <input className={field} type="number" value={typedCheck2} onChange={(e) => setTypedCheck2(e.target.value)} placeholder={String(roundedTotal)} />
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-3">
+            <div className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-xs text-red-900">
+              <div className="font-extrabold">FINAL WARNING (Step 3 of 3)</div>
+              <p className="mt-1">
+                You are about to wipe <b>{inr(total)}</b> across <b>{withMoney.length}</b> wallet{withMoney.length === 1 ? "" : "s"}.
+                {isSingle && <> Account: <b>{expectedSingleIdentity}</b> (<span className="font-mono">{singleWallet.uid}</span>).</>}
+              </p>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Type <span className="font-mono text-red-700">CLEAR WALLETS</span> to permanently clear
+              </label>
+              <input className={field} autoFocus value={typedFinal} onChange={(e) => setTypedFinal(e.target.value)} placeholder="CLEAR WALLETS" disabled={busy} />
+            </div>
+            {busy && <p className="text-xs text-slate-500">Clearing… {progress} of {withMoney.length}</p>}
+          </div>
+        )}
+
+        {error && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+
+        <div className="flex items-center gap-2">
+          {step > 1 && (
+            <button type="button" disabled={busy} onClick={() => { setStep((s) => s - 1); setError(""); }} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>
+              Back
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={busy || withMoney.length === 0}
+            onClick={nextStep}
+            className={`${btn} flex-1 justify-center py-2.5 text-white ${step === 3 ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700"}`}
+          >
+            <FiTrash2 />
+            {busy
+              ? "Clearing…"
+              : step === 1
+                ? "Continue (1/3)"
+                : step === 2
+                  ? "Verify & Continue (2/3)"
+                  : `Permanently Clear ${withMoney.length} Wallet${withMoney.length === 1 ? "" : "s"} (3/3)`}
+          </button>
         </div>
-        <div>
-          <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Type CLEAR to confirm</label>
-          <input className={field} value={typed} onChange={(e) => setTyped(e.target.value)} disabled={busy} />
-        </div>
-        {busy && <p className="text-xs text-slate-500">Clearing… {progress} of {withMoney.length}</p>}
-        {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        <button
-          type="button"
-          disabled={busy || typed !== "CLEAR" || withMoney.length === 0}
-          onClick={run}
-          className={`${btn} w-full justify-center bg-red-600 py-2.5 text-white hover:bg-red-700`}
-        >
-          <FiTrash2 /> {busy ? "Clearing…" : `Clear ${withMoney.length} wallet${withMoney.length === 1 ? "" : "s"}`}
-        </button>
-        {withMoney.length === 0 && <p className="text-xs text-slate-500">None of these wallets has money.</p>}
       </div>
     </Modal>
   );
 }
 
 function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(() => historyCache.get(wallet.uid) || null);
   const [error, setError] = useState("");
   const [txSearch, setTxSearch] = useState("");
   const [txType, setTxType] = useState("all");
@@ -471,16 +826,27 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
 
   useEffect(() => {
     let live = true;
+    const cached = historyCache.get(wallet.uid);
+    if (cached && Number(cached.wallet?.balance) === Number(wallet.balance)) {
+      setData(cached);
+      return () => { live = false; };
+    }
     setData(null);
     setError("");
     call("adminWalletHistory", { uid: wallet.uid })
-      .then((r) => live && setData(r))
+      .then((r) => {
+        if (!live) return;
+        historyCache.set(wallet.uid, r);
+        setData(r);
+      })
       .catch((e) => live && setError(e.message || "Could not load."));
     return () => { live = false; };
   }, [wallet.uid, wallet.balance]);
 
   const current = data?.wallet ? { ...wallet, ...data.wallet } : wallet;
   const transactions = data?.transactions || [];
+
+  const breakdown = useMemo(() => computeTxBreakdown(transactions), [transactions]);
 
   const filteredTx = useMemo(() => {
     const q = txSearch.trim().toLowerCase();
@@ -529,13 +895,46 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
     ? Number(current.spendable)
     : Math.max(0, (Number(current.balance) || 0) - (Number(current.held) || 0));
 
+  const orderCustomers = current.orderCustomers || [];
+  const distinctNames = current.distinctNames || [];
+  const showMultiNameAlert = current.hasMultipleNames || distinctNames.length > 1 || orderCustomers.length > 1 || current.isSharedAccount;
+
   return (
     <Modal
       title={current.name || "Customer wallet"}
-      subtitle={current.subscriptionActive ? `Active plan: ${current.subscriptionLabel || "Subscription"}` : "Full customer wallet details & transaction ledger"}
+      subtitle={current.subscriptionActive ? `Active plan: ${current.subscriptionLabel || "Subscription"}` : "Full customer wallet details, money sources & transaction ledger"}
       onClose={onClose}
       wide
     >
+      {/* Multi-name / Shared UID alert */}
+      {showMultiNameAlert && (
+        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+          <div className="flex items-center gap-1.5 font-extrabold text-amber-900">
+            <FiAlertTriangle size={14} />
+            <span>
+              {current.isSharedAccount || orderCustomers.length > 1
+                ? `Multiple names / Shared account detected (${distinctNames.length || orderCustomers.length} names)`
+                : "Account has multiple names"}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] leading-relaxed text-amber-900/90">
+            Profile name is <b>{current.name || "(none)"}</b>{current.email ? ` (${current.email})` : ""}.
+            {orderCustomers.length > 0 && (
+              <>
+                {" "}Orders linked to this wallet were placed under:{" "}
+                <b>
+                  {orderCustomers.slice(0, 6).map((c) => `${c.name || "(unnamed)"}${c.phone ? ` (${c.phone})` : ""} ×${c.count}`).join(", ")}
+                </b>
+                {orderCustomers.length > 6 ? ` +${orderCustomers.length - 6} more` : ""}.
+              </>
+            )}
+            {!orderCustomers.length && current.altNames?.length > 0 && (
+              <> Other profile/Auth names: <b>{current.altNames.join(", ")}</b>.</>
+            )}
+          </p>
+        </div>
+      )}
+
       {/* Customer details card */}
       <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs sm:grid-cols-4">
         <div>
@@ -565,7 +964,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
           )}
         </div>
 
-        <div className="col-span-2 flex items-center gap-1.5 min-w-0">
+        <div className="col-span-2 flex min-w-0 items-center gap-1.5">
           <div className="min-w-0">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Customer ID</div>
             <div className="mt-0.5 truncate font-mono text-[11px] text-slate-700">{current.uid}</div>
@@ -589,13 +988,32 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
         </div>
       </div>
 
+      {/* Money Source Breakdown Strip (0 extra DB calls) */}
+      {data && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            { label: "Own Money (Top-ups)", val: breakdown.ownMoney, cls: "border-emerald-200 bg-emerald-50/70 text-emerald-800" },
+            { label: "5% Cashback", val: breakdown.cashback, cls: "border-amber-200 bg-amber-50/70 text-amber-800" },
+            { label: "Schemes / Offers", val: breakdown.schemes, cls: "border-violet-200 bg-violet-50/70 text-violet-800" },
+            { label: "Referrals / Coupons", val: breakdown.referral, cls: "border-sky-200 bg-sky-50/70 text-sky-800" },
+            { label: "Refunds", val: breakdown.refund, cls: "border-teal-200 bg-teal-50/70 text-teal-800" },
+            { label: "Admin Credits", val: breakdown.adminCredit, cls: "border-slate-200 bg-slate-50 text-slate-700" },
+          ].map((item) => (
+            <div key={item.label} className={`rounded-xl border px-2.5 py-2 ${item.cls}`}>
+              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">{item.label}</div>
+              <div className="mt-0.5 text-sm font-black">{inr(item.val)}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
       {/* Actions */}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" onClick={() => onAdjust(current, "credit")} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}>
           <FiPlus /> Add money
         </button>
         <button type="button" disabled={!(current.balance > 0)} onClick={() => onAdjust(current, "debit")} className={`${btn} bg-amber-600 text-white hover:bg-amber-700`}>
-          <FiMinus /> Take money
+          <FiMinus /> Take money (3-step)
         </button>
         <button
           type="button"
@@ -603,7 +1021,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
           onClick={() => onClear([current], `${current.name || "this"} wallet`)}
           className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
         >
-          <FiTrash2 /> Clear wallet
+          <FiTrash2 /> Clear wallet (3-step)
         </button>
         <div className="ml-auto flex flex-wrap gap-2">
           {hasTxFilter && data && (
@@ -622,7 +1040,6 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
 
       {data && (
         <div className="space-y-3">
-          {/* Transaction summary & filter bar */}
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
             <div className="flex flex-wrap items-center gap-3">
               <span className="font-bold text-slate-700">{txTotals.count} {txTotals.count === 1 ? "entry" : "entries"}</span>
@@ -639,31 +1056,25 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
                   onChange={(e) => setTxSearch(e.target.value)}
                 />
               </div>
-              <select
-                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500"
-                value={txType}
-                onChange={(e) => setTxType(e.target.value)}
-              >
+              <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txType} onChange={(e) => setTxType(e.target.value)}>
                 <option value="all">All types</option>
                 <option value="credit">Credits (+)</option>
                 <option value="debit">Debits (−)</option>
               </select>
-              <select
-                className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500"
-                value={txSource}
-                onChange={(e) => setTxSource(e.target.value)}
-              >
+              <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txSource} onChange={(e) => setTxSource(e.target.value)}>
                 <option value="all">All sources</option>
-                <option value="topup">Top-ups</option>
-                <option value="spend">Order spend</option>
+                <option value="topup">Own Money (Top-ups)</option>
+                <option value="cashback">5% Cashback</option>
+                <option value="scheme">Schemes / Offers</option>
+                <option value="referral">Referrals / Coupons</option>
                 <option value="refund">Refunds</option>
-                <option value="reward">Cashback / Offers</option>
+                <option value="spend">Order spend</option>
                 <option value="admin">Admin actions</option>
               </select>
             </div>
           </div>
 
-          <div className="max-h-[46vh] overflow-auto rounded-xl border border-slate-200">
+          <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
             <table className="w-full text-left text-xs">
               <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
                 <tr>
@@ -707,17 +1118,19 @@ function ExportModal({
   filteredWallets,
   selectedWallets,
   currentSort,
+  hasSourceData,
   onClose,
   toast,
 }) {
   const [scope, setScope] = useState(selectedWallets.length > 0 ? "selected" : "filtered");
   const [customBalanceFilter, setCustomBalanceFilter] = useState("money");
+  const [customSourceFilter, setCustomSourceFilter] = useState("all");
   const [customMin, setCustomMin] = useState("");
   const [customMax, setCustomMax] = useState("");
   const [customSearch, setCustomSearch] = useState("");
   const [exportSort, setExportSort] = useState(currentSort || "balance_desc");
   const [reportType, setReportType] = useState("balances"); // "balances" | "transactions"
-  const [txTypeFilter, setTxTypeFilter] = useState("all"); // "all" | "credit" | "debit"
+  const [txTypeFilter, setTxTypeFilter] = useState("all");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [includeEmptyInTx, setIncludeEmptyInTx] = useState(true);
@@ -736,14 +1149,14 @@ function ExportModal({
       return applyWalletFilters(allWallets, {
         search: customSearch,
         balanceFilter: customBalanceFilter,
+        sourceFilter: hasSourceData ? customSourceFilter : "all",
         minBalance: customMin,
         maxBalance: customMax,
         sortBy: exportSort,
       });
     }
-    // Re-sort the chosen scope according to the export sort order
     return applyWalletFilters(base, { sortBy: exportSort });
-  }, [scope, selectedWallets, filteredWallets, allWallets, customSearch, customBalanceFilter, customMin, customMax, exportSort]);
+  }, [scope, selectedWallets, filteredWallets, allWallets, customSearch, customBalanceFilter, customSourceFilter, hasSourceData, customMin, customMax, exportSort]);
 
   const totalBalance = useMemo(() => targetWallets.reduce((s, w) => s + (Number(w.balance) || 0), 0), [targetWallets]);
   const estimatedCalls = reportType === "balances" ? 0 : Math.ceil(targetWallets.length / 25);
@@ -805,15 +1218,8 @@ function ExportModal({
   };
 
   return (
-    <Modal
-      title="Export Wallet Report"
-      subtitle="Choose exact wallets, filters, sort order, and report format."
-      onClose={onClose}
-      locked={busy}
-      wide
-    >
+    <Modal title="Export Wallet Report" subtitle="Choose exact wallets, filters, sort order, and report format." onClose={onClose} locked={busy} wide>
       <div className="space-y-4 text-xs">
-        {/* 1. Scope */}
         <div>
           <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">1. Which wallets to include</div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -829,9 +1235,7 @@ function ExportModal({
                 disabled={opt.disabled || busy}
                 onClick={() => setScope(opt.id)}
                 className={`rounded-xl border p-2.5 text-left transition ${
-                  scope === opt.id
-                    ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600"
-                    : "border-slate-200 hover:bg-slate-50"
+                  scope === opt.id ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
                 } disabled:cursor-not-allowed disabled:opacity-45`}
               >
                 <div className="font-bold text-slate-900">{opt.label}</div>
@@ -841,17 +1245,30 @@ function ExportModal({
           </div>
         </div>
 
-        {/* Custom filter sub-panel */}
         {scope === "custom" && (
-          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-blue-200/80 bg-blue-50/30 p-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-blue-200/80 bg-blue-50/30 p-3 sm:grid-cols-2 lg:grid-cols-5">
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Zero-balance filter</label>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Balance filter</label>
               <select className={`${field} !py-1.5 !text-xs`} value={customBalanceFilter} onChange={(e) => setCustomBalanceFilter(e.target.value)} disabled={busy}>
                 <option value="money">Exclude ₹0 (With money)</option>
-                <option value="all">Include all (with & without ₹0)</option>
-                <option value="zero">Only ₹0 (Empty wallets)</option>
+                <option value="all">Include all</option>
+                <option value="zero">Only ₹0 (Empty)</option>
                 <option value="held">Has held balance</option>
                 <option value="plan">Has active plan</option>
+                <option value="multiname">Multi-name / Shared</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Money source</label>
+              <select className={`${field} !py-1.5 !text-xs`} value={customSourceFilter} onChange={(e) => setCustomSourceFilter(e.target.value)} disabled={busy || !hasSourceData}>
+                <option value="all">{hasSourceData ? "All sources" : "Run Analyze Sources first"}</option>
+                <option value="own">Own Money (Top-ups)</option>
+                <option value="free_only">Only Free / Promo (₹0 own)</option>
+                <option value="cashback">5% Cashback</option>
+                <option value="schemes">Schemes / Offers</option>
+                <option value="referral">Referrals / Coupons</option>
+                <option value="refund">Refunds</option>
+                <option value="admin">Admin Credits</option>
               </select>
             </div>
             <div>
@@ -864,18 +1281,20 @@ function ExportModal({
             </div>
             <div>
               <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Search keyword</label>
-              <input className={`${field} !py-1.5 !text-xs`} placeholder="Name, phone, email…" value={customSearch} onChange={(e) => setCustomSearch(e.target.value)} disabled={busy} />
+              <input className={`${field} !py-1.5 !text-xs`} placeholder="Name, phone…" value={customSearch} onChange={(e) => setCustomSearch(e.target.value)} disabled={busy} />
             </div>
           </div>
         )}
 
-        {/* 2. Sort order + Report type */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">2. Sort order in CSV</label>
             <select className={`${field} !text-xs`} value={exportSort} onChange={(e) => setExportSort(e.target.value)} disabled={busy}>
               <option value="balance_desc">Balance: High → Low</option>
               <option value="balance_asc">Balance: Low → High</option>
+              {hasSourceData && <option value="own_desc">Own money: High → Low</option>}
+              {hasSourceData && <option value="cashback_desc">5% Cashback: High → Low</option>}
+              {hasSourceData && <option value="schemes_desc">Schemes/Coupons: High → Low</option>}
               <option value="name_asc">Name: A → Z</option>
               <option value="name_desc">Name: Z → A</option>
               <option value="updated_desc">Recently updated</option>
@@ -911,7 +1330,6 @@ function ExportModal({
           </div>
         </div>
 
-        {/* Transaction-only options */}
         {reportType === "transactions" && (
           <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Transaction filters (optional)</div>
@@ -940,7 +1358,6 @@ function ExportModal({
           </div>
         )}
 
-        {/* Live preview summary */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-900 px-4 py-3 text-white">
           <div className="flex flex-wrap items-center gap-4">
             <div>
@@ -960,13 +1377,6 @@ function ExportModal({
           </div>
         </div>
 
-        {reportType === "transactions" && targetWallets.length > 500 && (
-          <p className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800">
-            Heads up: exporting full transactions for {targetWallets.length.toLocaleString("en-IN")} wallets makes {estimatedCalls} server calls.
-            If you only need active wallets, switch to "Custom filter → Exclude ₹0" to save reads and time.
-          </p>
-        )}
-
         {busy && (
           <div className="space-y-1.5">
             <div className="flex items-center justify-between text-xs text-slate-600">
@@ -974,10 +1384,7 @@ function ExportModal({
               <span className="font-bold">{progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%</span>
             </div>
             <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-              <div
-                className="h-full bg-blue-600 transition-all duration-200"
-                style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }}
-              />
+              <div className="h-full bg-blue-600 transition-all duration-200" style={{ width: `${progress.total ? Math.round((progress.done / progress.total) * 100) : 0}%` }} />
             </div>
           </div>
         )}
@@ -986,11 +1393,7 @@ function ExportModal({
 
         <div className="flex items-center justify-end gap-2 pt-1">
           {busy ? (
-            <button
-              type="button"
-              onClick={() => { cancelRef.current = true; }}
-              className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
-            >
+            <button type="button" onClick={() => { cancelRef.current = true; }} className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}>
               Cancel export
             </button>
           ) : (
@@ -998,12 +1401,7 @@ function ExportModal({
               Close
             </button>
           )}
-          <button
-            type="button"
-            disabled={busy || targetWallets.length === 0}
-            onClick={runExport}
-            className={`${btn} bg-blue-600 px-5 py-2.5 text-white hover:bg-blue-700`}
-          >
+          <button type="button" disabled={busy || targetWallets.length === 0} onClick={runExport} className={`${btn} bg-blue-600 px-5 py-2.5 text-white hover:bg-blue-700`}>
             <FiDownload /> {busy ? "Exporting…" : `Download CSV (${targetWallets.length})`}
           </button>
         </div>
@@ -1016,21 +1414,58 @@ function ExportModal({
 
 const PAGE = 100;
 
+function readCachedWallets() {
+  try {
+    const raw = window.sessionStorage.getItem(CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed?.wallets)) return null;
+    return {
+      wallets: parsed.wallets.map(enrichWalletSearch),
+      savedAt: parsed.savedAt || Date.now(),
+      sourcesLoaded: !!parsed.sourcesLoaded,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedWallets(wallets, sourcesLoaded = false) {
+  try {
+    const slim = wallets.map(({ _searchBlob, ...rest }) => rest);
+    window.sessionStorage.setItem(CACHE_KEY, JSON.stringify({ wallets: slim, savedAt: Date.now(), sourcesLoaded }));
+  } catch {
+    // ignore storage quota limits
+  }
+}
+
 export default function AdminWallets() {
   const navigate = useNavigate();
   const { client, logout, isViewer } = useHostelAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const [wallets, setWallets] = useState(null);
+  const initialCache = useMemo(() => readCachedWallets(), []);
+  const [wallets, setWallets] = useState(() => initialCache?.wallets || null);
+  const [cachedAt, setCachedAt] = useState(() => initialCache?.savedAt || null);
+  const [sourcesLoaded, setSourcesLoaded] = useState(() => initialCache?.sourcesLoaded || false);
+
   const [loading, setLoading] = useState(false);
   const [loadedCount, setLoadedCount] = useState(0);
+  const [analyzingSources, setAnalyzingSources] = useState(false);
+  const [sourceProgress, setSourceProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState("");
 
   // Filters & sorting (all client-side, 0 extra DB calls)
   const [search, setSearch] = useState("");
-  const [balanceFilter, setBalanceFilter] = useState("money"); // default: hide ₹0 so active wallets show immediately
-  const [sortBy, setSortBy] = useState("balance_desc"); // default: High -> Low
+  const deferredSearch = useDeferredValue(search);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searchWrapRef = useRef(null);
+  const { history: searchHistory, addHistory, removeHistory, clearHistory } = useSearchHistory("andes_b2b_wallet_search_history_v1", search);
+
+  const [balanceFilter, setBalanceFilter] = useState("money");
+  const [sourceFilter, setSourceFilter] = useState("all");
+  const [sortBy, setSortBy] = useState("balance_desc");
   const [minBalance, setMinBalance] = useState("");
   const [maxBalance, setMaxBalance] = useState("");
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -1039,8 +1474,8 @@ export default function AdminWallets() {
   const [selected, setSelected] = useState(() => new Set());
 
   const [viewing, setViewing] = useState(null);
-  const [adjusting, setAdjusting] = useState(null); // { wallet, mode }
-  const [clearing, setClearing] = useState(null); // { targets, label }
+  const [adjusting, setAdjusting] = useState(null);
+  const [clearing, setClearing] = useState(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
@@ -1058,6 +1493,14 @@ export default function AdminWallets() {
     onResize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  useEffect(() => {
+    const onDocDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) setSearchFocused(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
   }, []);
 
   const onSidebar = useCallback((tab) => {
@@ -1084,16 +1527,22 @@ export default function AdminWallets() {
     setLoading(true);
     setError("");
     setLoadedCount(0);
+    historyCache.clear();
     try {
       const all = [];
       let after = null;
+      // pageSize: 1000 cuts 3,464 wallets from 18 sequential calls down to just 4 fast calls.
       do {
-        const r = await call("adminListWallets", { pageSize: 200, after });
-        all.push(...r.wallets);
+        const r = await call("adminListWallets", { pageSize: 1000, after });
+        all.push(...r.wallets.map(enrichWalletSearch));
         setLoadedCount(all.length);
         after = r.next;
       } while (after);
       setWallets(all);
+      setSourcesLoaded(false);
+      setSourceFilter("all");
+      setCachedAt(Date.now());
+      saveCachedWallets(all, false);
       setSelected(new Set());
       setShown(PAGE);
     } catch (e) {
@@ -1102,9 +1551,41 @@ export default function AdminWallets() {
     setLoading(false);
   }, []);
 
+  // Opt-in money source breakdown (only scans active wallets with balance > 0, in batches of 100).
+  const analyzeMoneySources = useCallback(async () => {
+    if (!wallets || analyzingSources) return;
+    const targets = wallets.filter((w) => Number(w.balance) > 0);
+    if (!targets.length) {
+      showToast("error", "No wallets with money to analyze.");
+      return;
+    }
+    setAnalyzingSources(true);
+    setSourceProgress({ done: 0, total: targets.length });
+    try {
+      const map = new Map();
+      for (let i = 0; i < targets.length; i += 100) {
+        const chunk = targets.slice(i, i + 100).map((w) => w.uid);
+        const r = await call("adminWalletSourceBreakdown", { uids: chunk });
+        (r.breakdowns || []).forEach((b) => map.set(b.uid, b));
+        setSourceProgress({ done: Math.min(i + 100, targets.length), total: targets.length });
+      }
+      setWallets((cur) => {
+        if (!cur) return cur;
+        const next = cur.map((w) => (map.has(w.uid) ? { ...w, breakdown: map.get(w.uid) } : w));
+        saveCachedWallets(next, true);
+        return next;
+      });
+      setSourcesLoaded(true);
+      showToast("success", `Analyzed money sources for ${targets.length} active wallets.`);
+    } catch (e) {
+      showToast("error", e.message || "Could not analyze money sources.");
+    }
+    setAnalyzingSources(false);
+  }, [wallets, analyzingSources, showToast]);
+
   const filtered = useMemo(
-    () => applyWalletFilters(wallets, { search, balanceFilter, minBalance, maxBalance, sortBy }),
-    [wallets, search, balanceFilter, minBalance, maxBalance, sortBy],
+    () => applyWalletFilters(wallets, { search: deferredSearch, balanceFilter, sourceFilter, minBalance, maxBalance, sortBy }),
+    [wallets, deferredSearch, balanceFilter, sourceFilter, minBalance, maxBalance, sortBy],
   );
 
   const stats = useMemo(() => {
@@ -1112,6 +1593,12 @@ export default function AdminWallets() {
     let withMoney = 0;
     let total = 0;
     let totalHeld = 0;
+    let ownMoney = 0;
+    let cashback = 0;
+    let schemes = 0;
+    let referral = 0;
+    let refund = 0;
+    let adminCredit = 0;
     for (const w of list) {
       const b = Number(w.balance) || 0;
       const h = Number(w.held) || 0;
@@ -1120,8 +1607,16 @@ export default function AdminWallets() {
         total += b;
       }
       if (h > 0) totalHeld += h;
+      if (w.breakdown) {
+        ownMoney += Number(w.breakdown.ownMoney) || 0;
+        cashback += Number(w.breakdown.cashback) || 0;
+        schemes += Number(w.breakdown.schemes) || 0;
+        referral += Number(w.breakdown.referral) || 0;
+        refund += Number(w.breakdown.refund) || 0;
+        adminCredit += Number(w.breakdown.adminCredit) || 0;
+      }
     }
-    return { count: list.length, withMoney, total, totalHeld };
+    return { count: list.length, withMoney, total, totalHeld, ownMoney, cashback, schemes, referral, refund, adminCredit };
   }, [wallets]);
 
   const filteredTotal = useMemo(
@@ -1129,25 +1624,31 @@ export default function AdminWallets() {
     [filtered],
   );
 
-  const hasActiveFilters = search.trim() !== "" || balanceFilter !== "all" || minBalance !== "" || maxBalance !== "";
+  const hasActiveFilters = search.trim() !== "" || balanceFilter !== "all" || sourceFilter !== "all" || minBalance !== "" || maxBalance !== "";
 
   const resetFilters = () => {
     setSearch("");
     setBalanceFilter("all");
+    setSourceFilter("all");
     setMinBalance("");
     setMaxBalance("");
     setSortBy("balance_desc");
     setShown(PAGE);
   };
 
-  // Keep the list in step after a change, without reloading everything.
   const patchBalance = (uid, balance) => {
     const now = Date.now();
-    setWallets((cur) => cur && cur.map((w) => (
-      w.uid === uid
-        ? { ...w, balance, spendable: Math.max(0, balance - (Number(w.held) || 0)), updatedAtMs: now }
-        : w
-    )));
+    historyCache.delete(uid);
+    setWallets((cur) => {
+      if (!cur) return cur;
+      const next = cur.map((w) => (
+        w.uid === uid
+          ? { ...w, balance, spendable: Math.max(0, balance - (Number(w.held) || 0)), updatedAtMs: now }
+          : w
+      ));
+      saveCachedWallets(next, sourcesLoaded);
+      return next;
+    });
   };
   const onAdjusted = (message, uid, balance) => {
     patchBalance(uid, balance);
@@ -1156,10 +1657,16 @@ export default function AdminWallets() {
   };
   const onCleared = (out) => {
     const done = new Set(out.cleared.map((c) => c.uid));
+    done.forEach((uid) => historyCache.delete(uid));
     const now = Date.now();
-    setWallets((cur) => cur && cur.map((w) => (
-      done.has(w.uid) ? { ...w, balance: 0, spendable: 0, updatedAtMs: now } : w
-    )));
+    setWallets((cur) => {
+      if (!cur) return cur;
+      const next = cur.map((w) => (
+        done.has(w.uid) ? { ...w, balance: 0, spendable: 0, updatedAtMs: now } : w
+      ));
+      saveCachedWallets(next, sourcesLoaded);
+      return next;
+    });
     setSelected(new Set());
     if (out.cleared.length) showToast("success", `Cleared ${out.cleared.length} wallet${out.cleared.length === 1 ? "" : "s"}.`);
   };
@@ -1214,7 +1721,7 @@ export default function AdminWallets() {
       />
 
       <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"}`}>
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-slate-200/80 bg-white/95 px-6 py-4 backdrop-blur-md">
+        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 px-6 py-4 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="Open navigation menu">
               <FiMenu size={22} />
@@ -1222,16 +1729,30 @@ export default function AdminWallets() {
             <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700"><MdOutlineAccountBalanceWallet size={20} /></span>
             <div>
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Customer Wallets</h1>
-              <p className="mt-0.5 text-xs text-slate-500">Filter, sort, inspect every customer transaction, adjust balances, and export custom reports.</p>
+              <p className="mt-0.5 text-xs text-slate-500">
+                {cachedAt ? `Loaded ${fmtDate(cachedAt)} · instant local cache active` : "Filter, sort, inspect money sources & transactions, and export custom reports."}
+              </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {wallets && (
               <button
                 type="button"
-                onClick={() => setExportOpen(true)}
-                className={`${btn} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50`}
+                disabled={analyzingSources}
+                onClick={analyzeMoneySources}
+                className={`${btn} border ${sourcesLoaded ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100"}`}
+                title="Analyze own money vs 5% cashback vs schemes/offers across all active wallets"
               >
+                <FiPieChart className={analyzingSources ? "animate-spin" : ""} />
+                {analyzingSources
+                  ? `Analyzing ${sourceProgress.done}/${sourceProgress.total}…`
+                  : sourcesLoaded
+                    ? "Refresh Sources"
+                    : `Analyze Money Sources (${stats.withMoney})`}
+              </button>
+            )}
+            {wallets && (
+              <button type="button" onClick={() => setExportOpen(true)} className={`${btn} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50`}>
                 <FiDownload /> Export Report {selected.size > 0 ? `(${selected.size})` : ""}
               </button>
             )}
@@ -1247,9 +1768,9 @@ export default function AdminWallets() {
 
           {!wallets && !noAccess && (
             <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-bold text-slate-800">{loading ? `Loading wallets… ${loadedCount}` : "Wallets are not loaded yet"}</p>
+              <p className="text-sm font-bold text-slate-800">{loading ? `Loading wallets… ${loadedCount.toLocaleString("en-IN")}` : "Wallets are not loaded yet"}</p>
               <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
-                Loading reads every customer wallet and owner profile once, so all filtering, sorting, and balance exports happen instantly with zero extra database calls.
+                Loads in fast 1,000-wallet pages and caches locally for your session so switching tabs, filtering, sorting, and exporting balances use zero extra database calls.
               </p>
               {!loading && (
                 <button type="button" onClick={loadAll} className={`${btn} mt-4 bg-emerald-700 text-white hover:bg-emerald-800`}>
@@ -1284,18 +1805,75 @@ export default function AdminWallets() {
                 </div>
               </div>
 
+              {/* Money Source Totals Strip (shown once Analyze Money Sources has been run) */}
+              {sourcesLoaded && (
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+                  {[
+                    { key: "own", label: "Own Money (Top-ups)", val: stats.ownMoney, cls: "border-emerald-200 bg-emerald-50/80 text-emerald-800" },
+                    { key: "cashback", label: "5% Cashback", val: stats.cashback, cls: "border-amber-200 bg-amber-50/80 text-amber-800" },
+                    { key: "schemes", label: "Schemes / Offers", val: stats.schemes, cls: "border-violet-200 bg-violet-50/80 text-violet-800" },
+                    { key: "referral", label: "Referrals / Coupons", val: stats.referral, cls: "border-sky-200 bg-sky-50/80 text-sky-800" },
+                    { key: "refund", label: "Order Refunds", val: stats.refund, cls: "border-teal-200 bg-teal-50/80 text-teal-800" },
+                    { key: "admin", label: "Admin Credits", val: stats.adminCredit, cls: "border-slate-200 bg-white text-slate-800" },
+                  ].map((tile) => (
+                    <button
+                      key={tile.key}
+                      type="button"
+                      onClick={() => { setSourceFilter((cur) => (cur === tile.key ? "all" : tile.key)); setShown(PAGE); }}
+                      className={`rounded-2xl border p-3 text-left transition ${tile.cls} ${sourceFilter === tile.key ? "ring-2 ring-blue-600" : "hover:opacity-90"}`}
+                      title="Click to filter by this money source"
+                    >
+                      <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">{tile.label}</div>
+                      <div className="mt-0.5 text-base font-black">{inr(tile.val)}</div>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {/* Filter, Sort & Action Toolbar */}
               <div className="space-y-3 rounded-2xl border border-slate-200/70 bg-white p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* Search */}
-                  <div className="relative min-w-[230px] flex-1">
+                  {/* Fast Search + Per-Device History */}
+                  <div ref={searchWrapRef} className="relative min-w-[230px] flex-1">
                     <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
                     <input
-                      className={`${field} pl-9`}
+                      className={`${field} pl-9 pr-8`}
                       placeholder="Search name, mobile, email, ID or amount (250, >100, 100-500)"
                       value={search}
+                      onFocus={() => setSearchFocused(true)}
                       onChange={(e) => { setSearch(e.target.value); setShown(PAGE); }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && search.trim()) { addHistory(search); setSearchFocused(false); }
+                        if (e.key === "Escape") setSearchFocused(false);
+                      }}
                     />
+                    {search && (
+                      <button type="button" onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
+                        <FiX size={14} />
+                      </button>
+                    )}
+                    {searchFocused && searchHistory.length > 0 && (
+                      <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
+                        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                          <span>Recent searches (this device)</span>
+                          <button type="button" onClick={clearHistory} className="text-red-500 hover:text-red-700">Clear</button>
+                        </div>
+                        <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                          {searchHistory
+                            .filter((item) => !search.trim() || item.toLowerCase().includes(search.trim().toLowerCase()))
+                            .map((item) => (
+                              <div
+                                key={item}
+                                onClick={() => { setSearch(item); addHistory(item); setSearchFocused(false); setShown(PAGE); }}
+                                className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                              >
+                                <span className="inline-flex items-center gap-2 truncate"><FiClock size={12} className="shrink-0 text-slate-400" />{item}</span>
+                                <button type="button" onClick={(e) => { e.stopPropagation(); removeHistory(item); }} className="text-slate-400 hover:text-slate-700"><FiX size={12} /></button>
+                              </div>
+                            ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Quick Exclude ₹0 toggle */}
@@ -1310,44 +1888,59 @@ export default function AdminWallets() {
                         ? "border-emerald-600 bg-emerald-50 text-emerald-800"
                         : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
                     }`}
-                    title="Quickly hide or show ₹0 wallets"
                   >
                     <FiFilter size={13} />
                     Hide ₹0: {balanceFilter === "money" ? "Yes" : "No"}
                   </button>
 
                   {/* Balance filter dropdown */}
-                  <select
-                    className={`${field} !w-auto`}
-                    value={balanceFilter}
-                    onChange={(e) => { setBalanceFilter(e.target.value); setShown(PAGE); }}
-                    aria-label="Filter wallets"
-                  >
+                  <select className={`${field} !w-auto`} value={balanceFilter} onChange={(e) => { setBalanceFilter(e.target.value); setShown(PAGE); }} aria-label="Filter wallets">
                     <option value="all">All wallets</option>
                     <option value="money">With money (&gt; ₹0)</option>
                     <option value="zero">Only ₹0 (Empty)</option>
                     <option value="held">Has held balance</option>
                     <option value="plan">Has active plan</option>
+                    <option value="multiname">Multi-name / Shared</option>
                     <option value="named">Has name</option>
                     <option value="unnamed">Missing name</option>
                   </select>
 
-                  {/* Sort dropdown */}
+                  {/* Money source filter dropdown */}
                   <select
                     className={`${field} !w-auto`}
-                    value={sortBy}
-                    onChange={(e) => { setSortBy(e.target.value); setShown(PAGE); }}
-                    aria-label="Sort wallets"
+                    value={sourceFilter}
+                    onChange={(e) => {
+                      if (!sourcesLoaded && e.target.value !== "all") {
+                        analyzeMoneySources();
+                      }
+                      setSourceFilter(e.target.value);
+                      setShown(PAGE);
+                    }}
+                    aria-label="Filter by money source"
                   >
+                    <option value="all">All money sources</option>
+                    <option value="own">Own Money (Top-ups)</option>
+                    <option value="free_only">Only Free / Promo (₹0 own)</option>
+                    <option value="cashback">5% Cashback</option>
+                    <option value="schemes">Schemes / Offers</option>
+                    <option value="referral">Referrals / Coupons</option>
+                    <option value="refund">Order Refunds</option>
+                    <option value="admin">Admin Credits</option>
+                  </select>
+
+                  {/* Sort dropdown */}
+                  <select className={`${field} !w-auto`} value={sortBy} onChange={(e) => { setSortBy(e.target.value); setShown(PAGE); }} aria-label="Sort wallets">
                     <option value="balance_desc">Balance: High → Low</option>
                     <option value="balance_asc">Balance: Low → High</option>
+                    {sourcesLoaded && <option value="own_desc">Own money: High → Low</option>}
+                    {sourcesLoaded && <option value="cashback_desc">5% Cashback: High → Low</option>}
+                    {sourcesLoaded && <option value="schemes_desc">Schemes/Coupons: High → Low</option>}
                     <option value="name_asc">Name: A → Z</option>
                     <option value="name_desc">Name: Z → A</option>
                     <option value="updated_desc">Recently updated</option>
                     <option value="created_desc">Newest wallet</option>
                   </select>
 
-                  {/* Min / Max toggle */}
                   <button
                     type="button"
                     onClick={() => setShowAdvanced((v) => !v)}
@@ -1367,7 +1960,6 @@ export default function AdminWallets() {
                   )}
                 </div>
 
-                {/* Optional Min / Max ₹ range row */}
                 {showAdvanced && (
                   <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 text-xs">
                     <span className="font-bold uppercase tracking-wider text-slate-400">Balance range</span>
@@ -1389,18 +1981,13 @@ export default function AdminWallets() {
                       className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
                     />
                     {(minBalance !== "" || maxBalance !== "") && (
-                      <button
-                        type="button"
-                        onClick={() => { setMinBalance(""); setMaxBalance(""); setShown(PAGE); }}
-                        className="rounded-lg px-2 py-1 text-[11px] font-bold text-slate-500 hover:bg-slate-200/70"
-                      >
+                      <button type="button" onClick={() => { setMinBalance(""); setMaxBalance(""); setShown(PAGE); }} className="rounded-lg px-2 py-1 text-[11px] font-bold text-slate-500 hover:bg-slate-200/70">
                         Clear range
                       </button>
                     )}
                   </div>
                 )}
 
-                {/* Filtered summary + Export & Clear actions */}
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="text-slate-600">
@@ -1411,13 +1998,7 @@ export default function AdminWallets() {
                     {filtered.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => {
-                          if (allFilteredSelected) {
-                            setSelected(new Set());
-                          } else {
-                            setSelected(new Set(filtered.map((w) => w.uid)));
-                          }
-                        }}
+                        onClick={() => setSelected(allFilteredSelected ? new Set() : new Set(filtered.map((w) => w.uid)))}
                         className="font-bold text-blue-600 hover:underline"
                       >
                         {allFilteredSelected ? "Clear selection" : `Select all ${filtered.length.toLocaleString("en-IN")} filtered`}
@@ -1431,11 +2012,7 @@ export default function AdminWallets() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setExportOpen(true)}
-                      className={`${btn} border border-blue-200 bg-blue-50/60 text-blue-700 hover:bg-blue-100/70`}
-                    >
+                    <button type="button" onClick={() => setExportOpen(true)} className={`${btn} border border-blue-200 bg-blue-50/60 text-blue-700 hover:bg-blue-100/70`}>
                       <FiDownload /> Export Report
                     </button>
                     <button
@@ -1498,31 +2075,35 @@ export default function AdminWallets() {
                     {filtered.length === 0 && (
                       <tr>
                         <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                          No wallets match these filters.
+                          {sourceFilter !== "all" && !sourcesLoaded
+                            ? 'Click "Analyze Money Sources" above to filter by Own Money / Cashback / Schemes.'
+                            : "No wallets match these filters."}
                         </td>
                       </tr>
                     )}
                     {shownRows.map((w) => {
                       const hasHeld = Number(w.held) > 0;
+                      const bd = w.breakdown;
                       return (
-                        <tr
-                          key={w.uid}
-                          onClick={() => setViewing(w)}
-                          className="cursor-pointer transition-colors hover:bg-emerald-50/40"
-                        >
+                        <tr key={w.uid} onClick={() => setViewing(w)} className="cursor-pointer transition-colors hover:bg-emerald-50/40">
                           <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                            <input
-                              type="checkbox"
-                              checked={selected.has(w.uid)}
-                              onChange={() => toggle(w.uid)}
-                              aria-label={`Select ${w.name || w.uid}`}
-                            />
+                            <input type="checkbox" checked={selected.has(w.uid)} onChange={() => toggle(w.uid)} aria-label={`Select ${w.name || w.uid}`} />
                           </td>
                           <td className="px-4 py-3">
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="font-bold text-slate-900">
                                 {w.name || <span className="font-normal text-slate-400">(no name)</span>}
                               </span>
+                              {w.isSharedAccount && (
+                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800" title="Shared / Rider account UID">
+                                  Shared / Rider
+                                </span>
+                              )}
+                              {w.altNames?.length > 0 && (
+                                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700" title={`Also known as: ${w.altNames.join(", ")}`}>
+                                  +{w.altNames.length} name{w.altNames.length === 1 ? "" : "s"}
+                                </span>
+                              )}
                               {w.subscriptionActive && (
                                 <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
                                   {w.subscriptionLabel || "Plan"}
@@ -1543,36 +2124,24 @@ export default function AdminWallets() {
                             <div className={`font-mono font-bold ${w.balance > 0 ? "text-emerald-600" : "text-slate-400"}`}>
                               {inr(w.balance)}
                             </div>
-                            {hasHeld && (
-                              <div className="text-[10px] font-semibold text-amber-600">Held {inr(w.held)}</div>
+                            {hasHeld && <div className="text-[10px] font-semibold text-amber-600">Held {inr(w.held)}</div>}
+                            {bd && (
+                              <div className="mt-0.5 flex flex-wrap justify-end gap-1 text-[9px] font-bold">
+                                {bd.ownMoney > 0 && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700">Own {inr(bd.ownMoney)}</span>}
+                                {bd.cashback > 0 && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">CB {inr(bd.cashback)}</span>}
+                                {(bd.schemes + bd.referral) > 0 && (
+                                  <span className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-700">Offer {inr(bd.schemes + bd.referral)}</span>
+                                )}
+                                {bd.refund > 0 && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-teal-700">Ref {inr(bd.refund)}</span>}
+                              </div>
                             )}
                           </td>
-                          <td className="hidden whitespace-nowrap px-4 py-3 text-slate-500 md:table-cell">
-                            {fmtShortDate(w.updatedAtMs)}
-                          </td>
+                          <td className="hidden whitespace-nowrap px-4 py-3 text-slate-500 md:table-cell">{fmtShortDate(w.updatedAtMs)}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                            <button type="button" onClick={() => setViewing(w)} className="rounded-lg px-2 py-1 font-bold text-slate-600 hover:bg-slate-100">
-                              Details
-                            </button>
-                            <button type="button" onClick={() => setAdjusting({ wallet: w, mode: "credit" })} className="rounded-lg px-2 py-1 font-bold text-emerald-600 hover:bg-emerald-50">
-                              Add
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!(w.balance > 0)}
-                              onClick={() => setAdjusting({ wallet: w, mode: "debit" })}
-                              className="rounded-lg px-2 py-1 font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-30"
-                            >
-                              Deduct
-                            </button>
-                            <button
-                              type="button"
-                              disabled={!(w.balance > 0)}
-                              onClick={() => setClearing({ targets: [w], label: `${w.name || "this"} wallet` })}
-                              className="rounded-lg px-2 py-1 font-bold text-red-600 hover:bg-red-50 disabled:opacity-30"
-                            >
-                              Clear
-                            </button>
+                            <button type="button" onClick={() => setViewing(w)} className="rounded-lg px-2 py-1 font-bold text-slate-600 hover:bg-slate-100">Details</button>
+                            <button type="button" onClick={() => setAdjusting({ wallet: w, mode: "credit" })} className="rounded-lg px-2 py-1 font-bold text-emerald-600 hover:bg-emerald-50">Add</button>
+                            <button type="button" disabled={!(w.balance > 0)} onClick={() => setAdjusting({ wallet: w, mode: "debit" })} className="rounded-lg px-2 py-1 font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-30">Deduct</button>
+                            <button type="button" disabled={!(w.balance > 0)} onClick={() => setClearing({ targets: [w], label: `${w.name || "this"} wallet` })} className="rounded-lg px-2 py-1 font-bold text-red-600 hover:bg-red-50 disabled:opacity-30">Clear</button>
                           </td>
                         </tr>
                       );
@@ -1634,6 +2203,7 @@ export default function AdminWallets() {
           filteredWallets={filtered}
           selectedWallets={selectedWallets}
           currentSort={sortBy}
+          hasSourceData={sourcesLoaded}
           onClose={() => setExportOpen(false)}
           toast={showToast}
         />

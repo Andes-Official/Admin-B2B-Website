@@ -1,11 +1,12 @@
-import { useState, useEffect, useMemo, useDeferredValue, useCallback, Fragment } from "react";
-import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX } from "react-icons/fi";
+import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
+import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import EmptyState from "../Shared/EmptyState";
 import AdminOrderModal from "../Shared/AdminOrderModal";
 import FilterPills from "../Shared/FilterPills";
 import TabSectionCard from "../Shared/TabSectionCard";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
+import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { calculateTAT } from "../../utils/dateUtils";
 import { useHostelAuth } from "../../context/HostelAuthContext";
@@ -64,6 +65,17 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const [searchQuery, setSearchQuery] = useState("");
   const deferredSearch = useDeferredValue(searchQuery);
   const clearSearch = useCallback(() => setSearchQuery(""), []);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const searchWrapRef = useRef(null);
+  const { history: searchHistory, addHistory, removeHistory, clearHistory } = useSearchHistory("andes_b2b_orders_search_history_v1", searchQuery);
+
+  useEffect(() => {
+    const onDocDown = (e) => {
+      if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) setSearchFocused(false);
+    };
+    document.addEventListener("mousedown", onDocDown);
+    return () => document.removeEventListener("mousedown", onDocDown);
+  }, []);
   const [currentPage, setCurrentPage] = useState(1);
   const [showZeroChannels, setShowZeroChannels] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState(null);
@@ -167,20 +179,47 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1 min-w-0">
           <FilterPills options={REGULAR_CHANNELS} activeValue={channelFilter} onChange={handleFilterPillChange} />
-          <div className="relative w-full sm:w-64 shrink-0">
+          <div ref={searchWrapRef} className="relative w-full sm:w-72 shrink-0">
             <FiSearch size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
+              onFocus={() => setSearchFocused(true)}
               onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && searchQuery.trim()) { addHistory(searchQuery); setSearchFocused(false); }
+                if (e.key === "Escape") setSearchFocused(false);
+              }}
               style={isSearchStale ? { opacity: 0.8 } : undefined}
-              placeholder="Search name, phone, address…"
+              placeholder="Search name, phone, #ID, payment ID…"
               className="w-full pl-10 pr-9 py-2 bg-white border border-gray-200 rounded-xl text-[13px] font-medium text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-all shadow-sm"
             />
             {searchQuery && (
               <button onClick={clearSearch} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
                 <FiX size={15} />
               </button>
+            )}
+            {searchFocused && searchHistory.length > 0 && (
+              <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
+                <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  <span>Recent searches (this device)</span>
+                  <button type="button" onClick={clearHistory} className="text-red-500 hover:text-red-700">Clear</button>
+                </div>
+                <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                  {searchHistory
+                    .filter((item) => !searchQuery.trim() || item.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+                    .map((item) => (
+                      <div
+                        key={item}
+                        onClick={() => { setSearchQuery(item); addHistory(item); setSearchFocused(false); }}
+                        className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                      >
+                        <span className="inline-flex items-center gap-2 truncate"><FiClock size={12} className="text-slate-400 shrink-0" />{item}</span>
+                        <button type="button" onClick={(e) => { e.stopPropagation(); removeHistory(item); }} className="text-slate-400 hover:text-slate-700"><FiX size={12} /></button>
+                      </div>
+                    ))}
+                </div>
+              </div>
             )}
           </div>
         </div>
@@ -301,11 +340,19 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                       ) : order.isOnlinePayment ? (
                         <div className="flex flex-col items-center">
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            💳 {order.isRiderPayment ? (order.paymentMethodLabel || "Online (Rider)") : "Online"}
+                            💳 {order.paymentMethodLabel || (order.isRiderPayment ? "Online (Rider)" : "Online")}
                           </span>
                           <span className={`text-[9px] font-bold mt-0.5 ${order.isPaid ? "text-emerald-600" : "text-amber-600"}`}>
                             {order.isPaid ? "● Paid" : "○ Pending"}
                           </span>
+                          {order.paymentId && (
+                            <span
+                              className="mt-0.5 max-w-[110px] truncate font-mono text-[9px] text-slate-400"
+                              title={`Payment ID: ${order.paymentId}`}
+                            >
+                              {order.paymentId}
+                            </span>
+                          )}
                         </div>
                       ) : (
                         <div className="flex flex-col items-center">

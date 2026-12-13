@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
-import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload } from "react-icons/fi";
+import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { doc, setDoc } from "firebase/firestore";
 import { CANCELLATION_REASONS } from "../../constants/cancellationReasons";
@@ -19,6 +19,7 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
   const [isEditing, setIsEditing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
+  const [copiedPayId, setCopiedPayId] = useState(false);
   const [editForm, setEditForm] = useState({
     status: "Pending",
     amount: 0,
@@ -496,8 +497,8 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
           <div className="grid grid-cols-2 gap-3 text-[13px]">
             <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-xs">
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-0.5">Payment Mode</span>
-              <span className="font-black text-slate-800 flex items-center gap-1.5">
-                {order.isCashPayment ? "💵 Cash" : order.isOnlinePayment ? "💳 Online" : "—"}
+              <span className="font-black text-slate-800 flex items-center gap-1.5 flex-wrap">
+                {order.isCashPayment ? "💵 Cash" : order.isOnlinePayment ? `💳 ${order.paymentGateway || "Online"}` : "—"}
                 {order.isRiderPayment && (
                   <span className="text-[9px] font-bold px-1.5 py-0.5 bg-blue-50 text-blue-700 rounded border border-blue-100 uppercase">
                     Rider
@@ -507,10 +508,36 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
             </div>
             <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-xs">
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-0.5">Method / Recorded</span>
-              <span className="font-bold text-slate-800 text-[12px] truncate block" title={order.paymentMethodOnDelivery || order.paymentMethod}>
-                {order.paymentMethodOnDelivery || order.paymentMethod || order.paymentMethodLabel || "Not specified"}
+              <span className="font-bold text-slate-800 text-[12px] truncate block" title={order.paymentMethodLabel || order.paymentMethodOnDelivery || order.paymentMethod}>
+                {order.paymentMethodLabel || order.paymentMethodOnDelivery || order.paymentMethod || "Not specified"}
               </span>
             </div>
+            {order.paymentId && (
+              <div className="col-span-2 bg-white p-3 rounded-xl border border-slate-100 shadow-xs flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-0.5">
+                    {order.paymentGateway ? `${order.paymentGateway} Payment ID` : "Online Payment / Transaction ID"}
+                  </span>
+                  <span className="font-mono text-[11px] font-bold text-slate-800 break-all">{order.paymentId}</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(order.paymentId);
+                    setCopiedPayId(true);
+                    setTimeout(() => setCopiedPayId(false), 1800);
+                  }}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  {copiedPayId ? <><FiCheck size={12} className="text-emerald-600" /> Copied</> : <><FiCopy size={12} /> Copy</>}
+                </button>
+              </div>
+            )}
+            {order.walletAmountUsed > 0 && (
+              <div className="col-span-2 text-[11px] text-violet-700 font-bold">
+                👛 Wallet amount used: ₹{Number(order.walletAmountUsed).toLocaleString("en-IN")}
+              </div>
+            )}
             {order.paymentRecordedAt && (
               <div className="col-span-2 text-[11px] text-slate-500 font-medium">
                 ⏱️ Payment recorded on delivery:{" "}

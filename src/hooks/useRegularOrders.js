@@ -73,9 +73,11 @@ export function useRegularOrders(orders, channelFilter, searchQuery = "") {
   const searchedOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return filteredOrders;
-    return filteredOrders.filter((order) =>
-      `${order.customerName || ""}\0${order.customerNumber || ""}\0${order.address || ""}\0${order.riderName || ""}\0${order.pickupRiderName || ""}`.toLowerCase().includes(q)
-    );
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return filteredOrders.filter((order) => {
+      const hay = `${order.customerName || ""}\0${order.customerNumber || ""}\0${order.address || ""}\0${order.riderName || ""}\0${order.pickupRiderName || ""}\0${order.id || ""}\0${order.globalOrderNumber || ""}\0${order.paymentId || ""}\0${order.paymentMethodLabel || ""}\0${order.userId || ""}`.toLowerCase();
+      return tokens.every((t) => hay.includes(t));
+    });
   }, [filteredOrders, searchQuery]);
 
   const channelStats = useMemo(() => {

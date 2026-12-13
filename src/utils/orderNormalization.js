@@ -473,6 +473,40 @@ function normalizeSlot(val) {
   return "—";
 }
 
+/** Extracts the best online payment / transaction reference ID from an order. */
+export function extractOrderPaymentId(rawOrder = {}) {
+  const pd = (rawOrder && typeof rawOrder.paymentData === "object" && rawOrder.paymentData) || {};
+  const candidates = [
+    rawOrder.paymentId,
+    rawOrder.zohoPaymentId,
+    rawOrder.phonepeTransactionId,
+    rawOrder.phonePeTransactionId,
+    rawOrder.razorpayPaymentId,
+    rawOrder.razorpay_payment_id,
+    rawOrder.merchantTransactionId,
+    rawOrder.merchantOrderId,
+    rawOrder.transactionId,
+    rawOrder.txnId,
+    rawOrder.utr,
+    rawOrder.upiRef,
+    rawOrder.paymentRef,
+    pd.paymentId,
+    pd.zohoPaymentId,
+    pd.phonePeTransactionId,
+    pd.phonepeTransactionId,
+    pd.merchantTransactionId,
+    pd.merchantOrderId,
+    pd.transactionId,
+    pd.txnId,
+    pd.utr,
+    rawOrder.zohoPaymentSessionId,
+  ];
+  for (const c of candidates) {
+    if (typeof c === "string" && c.trim()) return c.trim();
+  }
+  return "";
+}
+
 /**
  * Normalizes payment information from both customer checkout and rider app on delivery.
  * Rider-entered payment (paymentMethodOnDelivery, paymentDoneOnDelivery) takes precedence for actual collection.
@@ -483,6 +517,20 @@ export function resolvePaymentInfo(rawOrder = {}) {
   const rawStatus = String(rawOrder.paymentStatus || rawOrder.payment_status || "").toLowerCase();
   const isPaidOnDelivery = rawOrder.paymentDoneOnDelivery === true || rawOrder.payment_done_on_delivery === true;
   const hasPaymentTimestamp = !!(rawOrder.paymentRecordedAt || rawOrder.payment_recorded_at);
+  const pd = (rawOrder && typeof rawOrder.paymentData === "object" && rawOrder.paymentData) || {};
+  const paymentId = extractOrderPaymentId(rawOrder);
+  const walletUsed = Number(rawOrder.walletAmountUsed) || 0;
+  const rawGateway = String(rawOrder.paymentGateway || pd.gateway || "").toLowerCase().trim();
+
+  let paymentGateway = "";
+  const combinedMethod = `${riderMethod || ""} ${initialMethod || ""}`.toLowerCase();
+  if (rawGateway.includes("zoho") || combinedMethod.includes("zoho") || /^zoho/i.test(paymentId) || rawOrder.zohoPaymentId) {
+    paymentGateway = "Zoho";
+  } else if (rawGateway.includes("phonepe") || combinedMethod.includes("phonepe") || rawOrder.phonepeTransactionId || rawOrder.phonePeTransactionId || /^(MT|OM|ANDES_|TXN)/i.test(paymentId)) {
+    paymentGateway = "PhonePe";
+  } else if (rawGateway.includes("razorpay") || combinedMethod.includes("razorpay") || /^pay_/i.test(paymentId)) {
+    paymentGateway = "Razorpay";
+  }
 
   let paymentMode = "pending"; // "cash" | "online" | "pending"
   let paymentMethodLabel = "Pending";
@@ -493,37 +541,60 @@ export function resolvePaymentInfo(rawOrder = {}) {
     const rLower = riderMethod.toLowerCase();
     if (rLower.includes("cash")) {
       paymentMode = "cash";
-      paymentMethodLabel = "Cash (Rider)";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Cash (Rider)" : "Cash (Rider)";
+    } else if (paymentGateway) {
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
     } else if (rLower.includes("app")) {
       paymentMode = "online";
-      paymentMethodLabel = "Online (App)";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Online (App)" : "Online (App)";
     } else if (rLower.includes("online") || rLower.includes("qr") || rLower.includes("upi")) {
       paymentMode = "online";
-      paymentMethodLabel = "Online (UPI/QR)";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI/QR" : "Online (UPI/QR)";
     } else {
       paymentMode = "online";
       paymentMethodLabel = riderMethod;
     }
   } else if (initialMethod && typeof initialMethod === "string") {
     const iLower = initialMethod.toLowerCase();
-    if (iLower === "cod" || iLower.includes("cash")) {
-      paymentMode = "cash";
-      paymentMethodLabel = "Cash (COD)";
-    } else if (iLower.includes("online") || iLower.includes("upi") || iLower.includes("razorpay") || iLower.includes("card") || iLower.includes("wallet")) {
+    if (iLower === "wallet") {
       paymentMode = "online";
-      paymentMethodLabel = "Online (Prepaid)";
+      paymentMethodLabel = "Wallet";
+    } else if (paymentGateway) {
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
+    } else if (iLower === "cod" || iLower.includes("cash")) {
+      paymentMode = "cash";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Cash (COD)" : "Cash (COD)";
+    } else if (iLower.includes("upi") || iLower.includes("qr")) {
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI" : "UPI";
+    } else if (iLower.includes("card")) {
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Card" : "Card";
+    } else if (iLower.includes("wallet")) {
+      paymentMode = "online";
+      paymentMethodLabel = "Wallet";
+    } else if (iLower.includes("online") || iLower.includes("prepaid")) {
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Online" : "Online (Prepaid)";
     } else {
       paymentMode = "online";
       paymentMethodLabel = initialMethod;
     }
+  } else if (paymentGateway) {
+    paymentMode = "online";
+    paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
   }
 
-  const isPaid = isPaidOnDelivery || ["completed", "paid", "success"].includes(rawStatus) || hasPaymentTimestamp;
+  const isPaid = isPaidOnDelivery || ["completed", "paid", "success", "captured"].includes(rawStatus) || hasPaymentTimestamp;
   const paymentStatus = isPaid ? "Paid" : (rawStatus === "failed" ? "Failed" : "Pending");
 
   return {
     paymentMode,
     paymentMethodLabel,
+    paymentGateway,
+    paymentId,
     isRiderPayment,
     isCashPayment: paymentMode === "cash",
     isOnlinePayment: paymentMode === "online",
