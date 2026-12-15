@@ -275,8 +275,29 @@ const ROLE_ALLOWED_TABS = {
   ]),
 };
 
+export const ALL_GRANULAR_TABS = ADMIN_NAV_GROUPS.flatMap((g) =>
+  g.items.map(([key, label]) => ({ key, label, group: g.label }))
+);
+
+export function defaultTabsForRole(role) {
+  const r = String(role || "ops").trim();
+  if (r === "admin") return ALL_GRANULAR_TABS.map((t) => t.key);
+  const set = ROLE_ALLOWED_TABS[r] || ROLE_ALLOWED_TABS.ops;
+  return Array.from(set);
+}
+
 export function getNavGroupsForUser(user) {
   const role = String(user?.role || "admin").trim();
+  // Honor explicit fine-tuned tab list whenever configured on the staff account
+  if (Array.isArray(user?.allowedTabs) && user.allowedTabs.length > 0 && role !== "admin") {
+    const custom = new Set(user.allowedTabs);
+    return ADMIN_NAV_GROUPS
+      .map((group) => ({
+        ...group,
+        items: group.items.filter(([key]) => custom.has(key)),
+      }))
+      .filter((group) => group.items.length > 0);
+  }
   if (role === "admin" || (role === "developer" && user?.adminPermissions)) {
     return ADMIN_NAV_GROUPS;
   }

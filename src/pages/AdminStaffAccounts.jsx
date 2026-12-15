@@ -25,6 +25,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import { ALL_GRANULAR_TABS, defaultTabsForRole } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { functions } from "../firebase";
 import { fetchStaffActivityLog } from "../utils/staffActivityLog";
@@ -149,6 +150,8 @@ export default function AdminStaffAccounts() {
   const [cRole, setCRole] = useState("developer");
   const [cAdminPerm, setCAdminPerm] = useState(false);
   const [cPortals, setCPortals] = useState(["b2b", "manager"]);
+  const [cAllowedTabs, setCAllowedTabs] = useState(() => defaultTabsForRole("developer"));
+  const [cPerms, setCPerms] = useState({ canDelete: false, canExportData: true, canEditDarkStore: false, canManageWallets: false });
   const [cBusy, setCBusy] = useState(false);
   const [cErr, setCErr] = useState("");
 
@@ -158,6 +161,8 @@ export default function AdminStaffAccounts() {
   const [eRole, setERole] = useState("manager");
   const [eAdminPerm, setEAdminPerm] = useState(false);
   const [ePortals, setEPortals] = useState(["manager"]);
+  const [eAllowedTabs, setEAllowedTabs] = useState(() => defaultTabsForRole("manager"));
+  const [ePerms, setEPerms] = useState({ canDelete: false, canExportData: true, canEditDarkStore: false, canManageWallets: false });
   const [eNewPw, setENewPw] = useState("");
   const [eBusy, setEBusy] = useState(false);
   const [eErr, setEErr] = useState("");
@@ -210,7 +215,7 @@ export default function AdminStaffAccounts() {
 
   const onSidebar = (key) => {
     if (key === "staff") return;
-    navigate("/admin", { state: { tab: key } });
+    navigate("/admin", { state: { initialTab: key } });
   };
 
   const filteredStaff = useMemo(() => {
@@ -259,12 +264,25 @@ export default function AdminStaffAccounts() {
     setList((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
   };
 
-  const handleRolePreset = (nextRole, setRoleFn, setPortalsFn, setAdminPermFn) => {
+  const toggleTab = (list, setList, tabKey) => {
+    setList((cur) => (cur.includes(tabKey) ? cur.filter((x) => x !== tabKey) : [...cur, tabKey]));
+  };
+
+  const handleRolePreset = (nextRole, setRoleFn, setPortalsFn, setAdminPermFn, setTabsFn, setPermsFn) => {
     setRoleFn(nextRole);
     if (nextRole === "admin" || nextRole === "developer" || nextRole === "ops") setPortalsFn(["b2b", "manager"]);
     else if (nextRole === "manager") setPortalsFn(["manager"]);
     else setPortalsFn(["b2b"]);
     if (nextRole !== "developer") setAdminPermFn(nextRole === "admin");
+    if (setTabsFn) setTabsFn(defaultTabsForRole(nextRole));
+    if (setPermsFn) {
+      setPermsFn({
+        canDelete: nextRole === "admin",
+        canExportData: nextRole !== "client",
+        canEditDarkStore: nextRole === "admin" || nextRole === "developer",
+        canManageWallets: nextRole === "admin" || nextRole === "finance",
+      });
+    }
   };
 
   const handleCreate = async (e) => {
@@ -287,6 +305,8 @@ export default function AdminStaffAccounts() {
         role: cRole,
         adminPermissions: cRole === "developer" ? cAdminPerm : cRole === "admin",
         portals: cPortals,
+        allowedTabs: cRole === "client" ? [] : cAllowedTabs,
+        permissions: cPerms,
       });
       showToast("success", `Created ${cRole} account for ${cName.trim()} (${cEmail.trim().toLowerCase()}).`);
       setCreateOpen(false);
@@ -305,9 +325,17 @@ export default function AdminStaffAccounts() {
   const openEdit = (s) => {
     setEditing(s);
     setEName(s.name || "");
-    setERole(s.role || "client");
+    const r = s.role || "client";
+    setERole(r);
     setEAdminPerm(Boolean(s.adminPermissions));
     setEPortals(Array.isArray(s.portals) && s.portals.length ? s.portals : ["b2b"]);
+    setEAllowedTabs(Array.isArray(s.allowedTabs) && s.allowedTabs.length ? s.allowedTabs : defaultTabsForRole(r));
+    setEPerms({
+      canDelete: Boolean(s.permissions?.canDelete ?? (r === "admin")),
+      canExportData: Boolean(s.permissions?.canExportData ?? (r !== "client")),
+      canEditDarkStore: Boolean(s.permissions?.canEditDarkStore ?? (r === "admin" || r === "developer")),
+      canManageWallets: Boolean(s.permissions?.canManageWallets ?? (r === "admin" || r === "finance")),
+    });
     setENewPw("");
     setEErr("");
   };
@@ -328,6 +356,8 @@ export default function AdminStaffAccounts() {
         role: eRole,
         adminPermissions: eRole === "developer" ? eAdminPerm : eRole === "admin",
         portals: ePortals,
+        allowedTabs: eRole === "client" ? [] : eAllowedTabs,
+        permissions: ePerms,
         ...(eNewPw ? { newPassword: eNewPw } : {}),
       });
       showToast("success", `Updated ${eName.trim() || editing.email}${eNewPw ? " & reset password" : ""}.`);
@@ -411,7 +441,7 @@ export default function AdminStaffAccounts() {
             <div>
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Staff Accounts</h1>
               <p className="mt-0.5 text-xs text-slate-500">
-                Manage Admin, Developer, Manager, Operations &amp; Client accounts with separate passwords and full activity tracking.
+                Manage Admin, Developer, Manager, Operations &amp; Client dashboard accounts with fine-tuned tab access. (Store Floor Workers are managed in Dark Store -&gt; Workers; Delivery Riders in Riders.)
               </p>
             </div>
           </div>
@@ -447,8 +477,16 @@ export default function AdminStaffAccounts() {
               type="button"
               onClick={() => {
                 setCPassword(genStrongPassword());
-                setCRole(hasAdminPermissions ? "developer" : "manager");
+                const initRole = hasAdminPermissions ? "developer" : "manager";
+                setCRole(initRole);
                 setCPortals(hasAdminPermissions ? ["b2b", "manager"] : ["manager"]);
+                setCAllowedTabs(defaultTabsForRole(initRole));
+                setCPerms({
+                  canDelete: false,
+                  canExportData: true,
+                  canEditDarkStore: initRole === "developer",
+                  canManageWallets: false,
+                });
                 setCAdminPerm(false);
                 setCErr("");
                 setCreateOpen(true);
@@ -701,7 +739,7 @@ export default function AdminStaffAccounts() {
       {/* Create Staff Modal */}
       {createOpen && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={() => !cBusy && setCreateOpen(false)}>
-          <form onSubmit={handleCreate} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <form onSubmit={handleCreate} className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700"><FiShield size={18} /></span>
@@ -744,7 +782,7 @@ export default function AdminStaffAccounts() {
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Role</label>
-              <select className={field} value={cRole} onChange={(e) => handleRolePreset(e.target.value, setCRole, setCPortals, setCAdminPerm)}>
+              <select className={field} value={cRole} onChange={(e) => handleRolePreset(e.target.value, setCRole, setCPortals, setCAdminPerm, setCAllowedTabs, setCPerms)}>
                 {assignableRoles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </div>
@@ -773,6 +811,55 @@ export default function AdminStaffAccounts() {
               </div>
             </div>
 
+            {cRole !== "client" && cRole !== "admin" && (
+              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Fine-Tuned Tab Access ({cAllowedTabs.length}/{ALL_GRANULAR_TABS.length})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCAllowedTabs(defaultTabsForRole(cRole))}
+                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                  >
+                    Reset to role default
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
+                  {ALL_GRANULAR_TABS.map((t) => (
+                    <label key={t.key} className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-2 py-1.5 border border-slate-200/80">
+                      <input
+                        type="checkbox"
+                        checked={cAllowedTabs.includes(t.key)}
+                        onChange={() => toggleTab(cAllowedTabs, setCAllowedTabs, t.key)}
+                      />
+                      <span className="truncate">{t.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="border-t border-slate-200 pt-2">
+                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Action Permissions</div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
+                    {[
+                      ["canEditDarkStore", "Edit Dark Store Racks/Lanes"],
+                      ["canManageWallets", "Manage Customer Wallets"],
+                      ["canExportData", "Export CSV / Excel / PDF"],
+                      ["canDelete", "Delete Records"],
+                    ].map(([k, lbl]) => (
+                      <label key={k} className="flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(cPerms[k])}
+                          onChange={(e) => setCPerms((p) => ({ ...p, [k]: e.target.checked }))}
+                        />
+                        <span>{lbl}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
             {cErr && <p className="rounded-lg bg-red-50 p-2.5 text-xs font-semibold text-red-700">{cErr}</p>}
 
             <div className="flex justify-end gap-2 pt-2">
@@ -788,7 +875,7 @@ export default function AdminStaffAccounts() {
       {/* Edit Staff Modal */}
       {editing && (
         <div className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm" onClick={() => !eBusy && setEditing(null)}>
-          <form onSubmit={handleUpdate} className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+          <form onSubmit={handleUpdate} className="max-h-[90vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="text-base font-extrabold text-slate-900">Edit Staff Account</h2>
@@ -804,7 +891,7 @@ export default function AdminStaffAccounts() {
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Role</label>
-              <select className={field} value={eRole} onChange={(e) => handleRolePreset(e.target.value, setERole, setEPortals, setEAdminPerm)}>
+              <select className={field} value={eRole} onChange={(e) => handleRolePreset(e.target.value, setERole, setEPortals, setEAdminPerm, setEAllowedTabs, setEPerms)}>
                 {assignableRoles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </div>
@@ -832,6 +919,55 @@ export default function AdminStaffAccounts() {
                 </label>
               </div>
             </div>
+
+            {eRole !== "client" && eRole !== "admin" && (
+              <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Fine-Tuned Tab Access ({eAllowedTabs.length}/{ALL_GRANULAR_TABS.length})
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setEAllowedTabs(defaultTabsForRole(eRole))}
+                    className="text-[10px] font-bold text-emerald-700 hover:underline"
+                  >
+                    Reset to role default
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
+                  {ALL_GRANULAR_TABS.map((t) => (
+                    <label key={t.key} className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-2 py-1.5 border border-slate-200/80">
+                      <input
+                        type="checkbox"
+                        checked={eAllowedTabs.includes(t.key)}
+                        onChange={() => toggleTab(eAllowedTabs, setEAllowedTabs, t.key)}
+                      />
+                      <span className="truncate">{t.label}</span>
+                    </label>
+                  ))}
+                </div>
+                <div className="border-t border-slate-200 pt-2">
+                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Action Permissions</div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
+                    {[
+                      ["canEditDarkStore", "Edit Dark Store Racks/Lanes"],
+                      ["canManageWallets", "Manage Customer Wallets"],
+                      ["canExportData", "Export CSV / Excel / PDF"],
+                      ["canDelete", "Delete Records"],
+                    ].map(([k, lbl]) => (
+                      <label key={k} className="flex cursor-pointer items-center gap-1.5">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(ePerms[k])}
+                          onChange={(e) => setEPerms((p) => ({ ...p, [k]: e.target.checked }))}
+                        />
+                        <span>{lbl}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div>
               <div className="mb-1 flex items-center justify-between">

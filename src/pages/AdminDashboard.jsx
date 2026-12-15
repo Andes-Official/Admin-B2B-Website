@@ -71,7 +71,7 @@ export default function AdminDashboard() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showAddOrder, setShowAddOrder] = useState(false);
-  const [activeTab, setActiveTab] = useState(() => location.state?.initialTab || "overview");
+  const [activeTab, setActiveTab] = useState(() => location.state?.initialTab || location.state?.tab || "overview");
   const [dateFrom, setDateFrom] = useState(() => getMonthStartString());
   const [dateTo, setDateTo] = useState(() => getTodayString());
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
@@ -80,22 +80,23 @@ export default function AdminDashboard() {
   const kpiMonths = useKpiMonths();
 
   useEffect(() => {
-    if (location.state?.initialTab) {
-      if (location.state.initialTab === "coupons") {
+    const targetTab = location.state?.initialTab || location.state?.tab;
+    if (targetTab) {
+      if (targetTab === "coupons") {
         navigate("/admin/coupons", { replace: true });
         return;
       }
-      if (location.state.initialTab === "dataExport") {
+      if (targetTab === "dataExport") {
         navigate("/admin/data-export", { replace: true });
         return;
       }
-      if (location.state.initialTab === "wallets") {
+      if (targetTab === "wallets") {
         navigate("/admin/wallets", { replace: true });
         return;
       }
-      setActiveTab(location.state.initialTab);
+      setActiveTab(targetTab);
     }
-  }, [location.state?.initialTab, navigate]);
+  }, [location.state?.initialTab, location.state?.tab, navigate]);
 
   useEffect(() => {
     const handleResize = () => {

@@ -4,11 +4,11 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
@@ -49,6 +49,9 @@ export default function AdminDarkStore() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tab, setTab] = useState("floor");
   const [toast, setToast] = useState("");
+  // Hide ancient stuck/stale orders (> 100h / > 200h / > 7d) from Priority Queue by default
+  const [maxStaleHours, setMaxStaleHours] = useState(200);
+  const [showStaleOnly, setShowStaleOnly] = useState(false);
 
   const role = String(client?.role || "").toLowerCase();
   const canManageDarkStore =
@@ -77,11 +80,6 @@ export default function AdminDarkStore() {
       })
     );
     unsubs.push(
-      onSnapshot(doc(db, "dark_store_config", "lane_rules"), (snap) => {
-        if (snap.exists()) setLaneRules(snap.data());
-      })
-    );
-    unsubs.push(
       onSnapshot(collection(db, "dark_store_slots"), (snap) => {
         setSlots(snap.docs.map((d) => ({ slotId: d.id, ...d.data() })));
       })
@@ -91,17 +89,6 @@ export default function AdminDarkStore() {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
         list.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
         setBags(list);
-      })
-    );
-    unsubs.push(
-      onSnapshot(collection(db, "prices"), (snap) => {
-        setPrices(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-      })
-    );
-    unsubs.push(
-      onSnapshot(collection(db, "salary_workers"), (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setWorkers(mergeWithInitialWorkers(list));
       })
     );
     unsubs.push(
@@ -115,6 +102,33 @@ export default function AdminDarkStore() {
 
     return () => unsubs.forEach((u) => u());
   }, [canManageDarkStore]);
+
+  // Lazy-load `prices` & `lane_rules` only when opening the 5-Lane Mapping tab (faster page load)
+  useEffect(() => {
+    if (!canManageDarkStore || tab !== "lanes") return undefined;
+    let alive = true;
+    const unsubRules = onSnapshot(doc(db, "dark_store_config", "lane_rules"), (snap) => {
+      if (snap.exists()) setLaneRules(snap.data());
+    });
+    if (prices.length === 0) {
+      getDocs(collection(db, "prices")).then((snap) => {
+        if (alive) setPrices(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      }).catch(() => {});
+    }
+    return () => {
+      alive = false;
+      unsubRules();
+    };
+  }, [canManageDarkStore, tab, prices.length]);
+
+  // Subscribe to `salary_workers` only when Workers tab is open
+  useEffect(() => {
+    if (!canManageDarkStore || tab !== "workers") return undefined;
+    return onSnapshot(collection(db, "salary_workers"), (snap) => {
+      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      setWorkers(mergeWithInitialWorkers(list));
+    });
+  }, [canManageDarkStore, tab]);
 
   // Seed default workers into Firestore once if collection only came from fallback
   const handleSaveWorker = async (workerObj) => {
@@ -395,9 +409,9 @@ export default function AdminDarkStore() {
     showToast("5-Lane mapping rules updated");
   };
 
-  const priorityQueue = useMemo(() => {
+  const { visiblePriorityQueue, stalePriorityBags } = useMemo(() => {
     const now = Date.now();
-    return bags
+    const all = bags
       .filter(bagIsInCirculation)
       .map((b) => {
         const assignedMs =
@@ -409,15 +423,49 @@ export default function AdminDarkStore() {
         const ageHours = Math.max(0, (now - assignedMs) / 3600e3);
         const sla = laneMeta(b.service_lane).slaHours || 24;
         const isDelayed = ageHours > sla;
+        const isStale = maxStaleHours > 0 && ageHours > maxStaleHours;
         const score =
           (b.priority_pinned ? 10000 : 0) +
           (isDelayed ? 5000 : 0) +
           (b.is_express ? 3000 : 0) +
           ageHours;
-        return { ...b, ageHours, isDelayed, score };
+        return { ...b, ageHours, isDelayed, isStale, score };
       })
       .sort((a, b) => b.score - a.score);
-  }, [bags]);
+
+    const stale = all.filter((b) => b.isStale);
+    const active = all.filter((b) => !b.isStale);
+    return {
+      visiblePriorityQueue: showStaleOnly ? stale : maxStaleHours === 0 ? all : active,
+      stalePriorityBags: stale,
+    };
+  }, [bags, maxStaleHours, showStaleOnly]);
+
+  const handleBulkFreeStale = async () => {
+    if (!stalePriorityBags.length) return;
+    if (!window.confirm(`Release all ${stalePriorityBags.length} stale/stuck bags (older than ${maxStaleHours}h) back to Free status? Their historical orders are NOT deleted.`)) return;
+    const batch = writeBatch(db);
+    for (const b of stalePriorityBags.slice(0, 400)) {
+      batch.set(
+        doc(db, "jute_bags", b.id),
+        {
+          status: "unassigned",
+          current_order_id: null,
+          current_customer_name: null,
+          current_service: null,
+          bag_stage: null,
+          slot_id: null,
+          priority_pinned: false,
+          priority_pin_note: "",
+          updated_at: serverTimestamp(),
+        },
+        { merge: true }
+      );
+    }
+    await batch.commit();
+    setShowStaleOnly(false);
+    showToast(`Freed ${Math.min(stalePriorityBags.length, 400)} stale bags back to Free`);
+  };
 
   if (!canManageDarkStore) {
     return (
@@ -567,19 +615,61 @@ export default function AdminDarkStore() {
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-extrabold text-slate-900">
-                  Live Auto-Sorted Priority Queue ({priorityQueue.length} Active Bags)
+                  {showStaleOnly
+                    ? `Stale / Stuck Bags (> ${maxStaleHours}h) · ${visiblePriorityQueue.length}`
+                    : `Live Auto-Sorted Priority Queue (${visiblePriorityQueue.length} Active Bags)`}
                 </h2>
                 <p className="text-xs text-slate-500">
                   Order: Admin/Manager Pinned -&gt; Delayed Past SLA -&gt; Oldest Order First (FIFO). Pin heavy jobs (e.g. 8 sarees) to jump straight to the top.
                 </p>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select
+                  value={maxStaleHours}
+                  onChange={(e) => {
+                    setMaxStaleHours(Number(e.target.value));
+                    setShowStaleOnly(false);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                >
+                  <option value={100}>Hide stale &gt; 100 hrs</option>
+                  <option value={200}>Hide stale &gt; 200 hrs (Default)</option>
+                  <option value={168}>Hide stale &gt; 7 days</option>
+                  <option value={720}>Hide stale &gt; 30 days</option>
+                  <option value={0}>Show all ages</option>
+                </select>
+                {stalePriorityBags.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowStaleOnly((v) => !v)}
+                    className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
+                      showStaleOnly
+                        ? "bg-slate-900 text-white"
+                        : "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                    }`}
+                  >
+                    {showStaleOnly ? "Back to Active Queue" : `${stalePriorityBags.length} Stale Hidden · Inspect`}
+                  </button>
+                )}
+                {showStaleOnly && stalePriorityBags.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleBulkFreeStale}
+                    className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                  >
+                    Free All {stalePriorityBags.length} Stale Bags
+                  </button>
+                )}
+              </div>
             </div>
 
-            {priorityQueue.length === 0 ? (
-              <p className="py-10 text-center text-xs text-slate-400">No bags currently in active circulation.</p>
+            {visiblePriorityQueue.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400">
+                {showStaleOnly ? "No stale bags found." : "No active bags in this window."}
+              </p>
             ) : (
               <div className="space-y-2">
-                {priorityQueue.map((b, idx) => {
+                {visiblePriorityQueue.map((b, idx) => {
                   const lm = laneMeta(b.service_lane);
                   const sm = stageMeta(b.bag_stage);
                   return (

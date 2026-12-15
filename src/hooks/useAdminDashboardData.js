@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { collection, deleteDoc, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getCountFromServer, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { recordDeletionReport } from "../utils/deletionReports";
@@ -185,6 +185,13 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
 
       setLoading(true);
 
+      // Use server-side count() (1 read) instead of downloading the entire `users` collection in realtime.
+      getCountFromServer(collection(db, "users"))
+        .then((snap) => {
+          setTotalUsers(snap.data().count || 0);
+        })
+        .catch((error) => console.error("Error counting users:", error));
+
       activeSubscriptions = [
         onSnapshot(collection(db, "b2b_managers"), (snapshot) => {
           const managers = snapshot.docs
@@ -223,14 +230,6 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
             setSearchStats(filteredSearches.slice(0, 10));
           },
           (error) => console.error("Error fetching search stats:", error),
-        ),
-        onSnapshot(
-          collection(db, "users"),
-          (snapshot) => {
-            setTotalUsers(snapshot.size);
-            setRegisteredUserIds(new Set(snapshot.docs.map((d) => d.id)));
-          },
-          (error) => console.error("Error fetching users:", error),
         ),
       ];
 
