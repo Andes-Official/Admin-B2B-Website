@@ -14,6 +14,12 @@ export default function AdminSidebar({ activeTab, setActiveTab, user, onLogout, 
     if (navRef.current && savedSidebarScrollTop > 0) {
       navRef.current.scrollTop = savedSidebarScrollTop;
     }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (navRef.current && savedSidebarScrollTop > 0) {
+      navRef.current.scrollTop = savedSidebarScrollTop;
+    }
   }, [activeTab]);
 
   const open = (key) => {

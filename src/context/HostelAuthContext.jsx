@@ -1,5 +1,5 @@
 import { withoutHiddenIssues } from "../utils/hiddenIssues";
-import { createContext, useContext, useState, useCallback, useEffect, useMemo } from "react";
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { signInWithEmailAndPassword, signOut as firebaseSignOut, onAuthStateChanged, setPersistence, browserSessionPersistence } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { getDoc, doc, onSnapshot, collection, setDoc, query, where, or, limit, orderBy } from "firebase/firestore";
@@ -49,6 +49,7 @@ export function HostelAuthProvider({ children }) {
   const [managerIssues, setManagerIssues] = useState([]); // manager reported issues (B2B & B2C)
   const [managerB2bEntries, setManagerB2bEntries] = useState([]); // factory & store manager B2B batches
   const [isDataLoaded, setIsDataLoaded] = useState(false);
+  const [isIssuesLoaded, setIsIssuesLoaded] = useState(false);
   const [profileNeedsSetup, setProfileNeedsSetup] = useState(false);
   // Who is signed in, once resolved: { uid, role, allowedProperties }.
   const [session, setSession] = useState(null);
@@ -76,6 +77,7 @@ export function HostelAuthProvider({ children }) {
         sessionStorage.removeItem("hostelClient");
         setProfileNeedsSetup(false);
         setIsDataLoaded(true);
+        setIsIssuesLoaded(true);
         setSession(null);
         setAuthResolved(true);
         return;
@@ -124,6 +126,7 @@ export function HostelAuthProvider({ children }) {
       }
 
       setIsDataLoaded(false);
+      setIsIssuesLoaded(false);
       setSession({ uid: firebaseUser.uid, role: resolvedRole, allowedProperties });
       setAuthResolved(true);
     });
@@ -131,16 +134,37 @@ export function HostelAuthProvider({ children }) {
     return () => unsubscribeAuth();
   }, []);
 
+  const loadedSetsRef = useRef(new Set());
+
   useEffect(() => {
     if (!session || !ordersRequested) return undefined;
     const { role: resolvedRole, allowedProperties } = session;
     const activeSubscriptions = [];
+    loadedSetsRef.current = new Set();
 
-      let loadedCount = 0;
-      const checkAllLoaded = () => {
-        loadedCount++;
-        if (loadedCount >= 7) setIsDataLoaded(true);
-      };
+    // Coalesce state updates across all 8 listeners into a single React pass every 50ms
+    const pendingFlushes = new Map();
+    let flushTimer = null;
+    const scheduleSetter = (setter, value) => {
+      pendingFlushes.set(setter, value);
+      if (flushTimer !== null) return;
+      flushTimer = window.setTimeout(() => {
+        flushTimer = null;
+        for (const [fn, val] of pendingFlushes.entries()) fn(val);
+        pendingFlushes.clear();
+      }, 50);
+    };
+
+    const ISSUE_COLLECTIONS = ["b2b_admin_edits", "normal_complaint", "complaint", "manager_issues"];
+    const markCollectionLoaded = (name) => {
+      loadedSetsRef.current.add(name);
+      if (ISSUE_COLLECTIONS.every((c) => loadedSetsRef.current.has(c))) {
+        setIsIssuesLoaded(true);
+      }
+      if (loadedSetsRef.current.size >= 8) {
+        setIsDataLoaded(true);
+      }
+    };
 
       const getAllAliases = (canonicalNames) => {
         const aliases = new Set();
@@ -170,28 +194,25 @@ export function HostelAuthProvider({ children }) {
 
       const setupCollectionListener = (collectionName, normalizeType, setOrdersFn) => {
         if (ADMIN_PORTAL_ROLES.has(resolvedRole)) {
-          let q = query(collection(db, collectionName), limit(5000));
+          const map = new Map();
+          const q = query(collection(db, collectionName), limit(5000));
 
           const unsub = onSnapshot(
             q,
             (snapshot) => {
-              setOrdersFn(prev => {
-                // For the very first load, prev might be empty, but we can still use Map
-                const nextMap = new Map(prev.map(o => [o.id, o]));
-                snapshot.docChanges().forEach(change => {
-                  if (change.type === "removed") {
-                    nextMap.delete(change.doc.id);
-                  } else {
-                    nextMap.set(change.doc.id, normalizeOrder({ id: change.doc.id, ...change.doc.data() }, normalizeType));
-                  }
-                });
-                return Array.from(nextMap.values());
+              snapshot.docChanges().forEach((change) => {
+                if (change.type === "removed") {
+                  map.delete(change.doc.id);
+                } else {
+                  map.set(change.doc.id, normalizeOrder({ id: change.doc.id, ...change.doc.data() }, normalizeType));
+                }
               });
-              checkAllLoaded();
+              scheduleSetter(setOrdersFn, Array.from(map.values()));
+              markCollectionLoaded(collectionName);
             },
             (error) => {
               console.error(`${collectionName} sync error:`, error.message);
-              checkAllLoaded();
+              markCollectionLoaded(collectionName);
             }
           );
           activeSubscriptions.push(unsub);
@@ -199,7 +220,7 @@ export function HostelAuthProvider({ children }) {
           const allowed = allowedProperties.filter(Boolean);
           if (allowed.length === 0) {
             setOrdersFn([]);
-            checkAllLoaded();
+            markCollectionLoaded(collectionName);
             return;
           }
 
@@ -246,12 +267,12 @@ export function HostelAuthProvider({ children }) {
                 // Merge all chunks back into the main state
                 const merged = [];
                 chunksData.forEach(list => merged.push(...list));
-                setOrdersFn(merged);
+                scheduleSetter(setOrdersFn, merged);
 
                 if (initializedChunks < chunks.length) {
                   initializedChunks++;
                   if (initializedChunks === chunks.length) {
-                    checkAllLoaded();
+                    markCollectionLoaded(collectionName);
                   }
                 }
               },
@@ -260,7 +281,7 @@ export function HostelAuthProvider({ children }) {
                 if (initializedChunks < chunks.length) {
                   initializedChunks++;
                   if (initializedChunks === chunks.length) {
-                    checkAllLoaded();
+                    markCollectionLoaded(collectionName);
                   }
                 }
               }
@@ -278,26 +299,45 @@ export function HostelAuthProvider({ children }) {
       setupCollectionListener("complaint", "complaint", setHostelComplaints);
       setupCollectionListener("manager_issues", "manager_issues", setManagerIssues);
 
-      if (resolvedRole === "admin" || resolvedRole === "admin_viewer") {
+      if (ADMIN_PORTAL_ROLES.has(resolvedRole)) {
         setWebsiteOrders([]);
-        
-        const unsubCart = onSnapshot(
-          collection(db, "cartdetails"),
-          (snapshot) => {
-            setCartOrders(snapshot.docs.map((docSnapshot) => normalizeOrder({ id: docSnapshot.id, ...docSnapshot.data() }, "cartdetails")));
-            checkAllLoaded();
-          },
-          (error) => {
-            console.error("Cartdetails sync error:", error.message);
-            checkAllLoaded();
-          }
-        );
-        activeSubscriptions.push(unsubCart);
+        const cartMap = new Map();
+        const attachCartListener = (useOrderBy) => {
+          const cartQ = useOrderBy
+            ? query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(3000))
+            : query(collection(db, "cartdetails"), limit(3000));
+          return onSnapshot(
+            cartQ,
+            (snapshot) => {
+              snapshot.docChanges().forEach((change) => {
+                if (change.type === "removed") {
+                  cartMap.delete(change.doc.id);
+                } else {
+                  cartMap.set(change.doc.id, normalizeOrder({ id: change.doc.id, ...change.doc.data() }, "cartdetails"));
+                }
+              });
+              scheduleSetter(setCartOrders, Array.from(cartMap.values()));
+              markCollectionLoaded("cartdetails");
+            },
+            (error) => {
+              console.error("Cartdetails sync error:", error.message);
+              if (useOrderBy) {
+                activeSubscriptions.push(attachCartListener(false));
+              } else {
+                markCollectionLoaded("cartdetails");
+              }
+            }
+          );
+        };
+        activeSubscriptions.push(attachCartListener(true));
       } else {
-        checkAllLoaded();
+        markCollectionLoaded("cartdetails");
       }
 
-    return () => activeSubscriptions.forEach((unsub) => unsub());
+    return () => {
+      if (flushTimer !== null) window.clearTimeout(flushTimer);
+      activeSubscriptions.forEach((unsub) => unsub());
+    };
   }, [session, ordersRequested]);
 
 
@@ -548,7 +588,7 @@ export function HostelAuthProvider({ children }) {
 
   const orders = useMemo(() => {
     if (!client) return [];
-    if (client.role === "admin" || client.role === "admin_viewer") return allOrdersMerged;
+    if (ADMIN_PORTAL_ROLES.has(client.role)) return allOrdersMerged;
 
     const allowedProperties = client.properties || client.partnernames || [];
     const normalizedAllowed = allowedProperties
@@ -741,6 +781,7 @@ export function HostelAuthProvider({ children }) {
         verifyOrder,
         verifyAllOrders,
         isDataLoaded,
+        isIssuesLoaded,
         authResolved,
         requestOrders,
         isViewer: client?.role === "admin_viewer",
@@ -779,6 +820,7 @@ export function useHostelAuth() {
       isViewer: false,
       profileNeedsSetup: false,
       isDataLoaded: false,
+      isIssuesLoaded: false,
       authResolved: false,
       requestOrders: () => {},
       login: async () => ({ success: false, error: "Context not ready" }),

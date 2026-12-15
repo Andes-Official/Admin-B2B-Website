@@ -29,8 +29,11 @@ const HostelOrderForm = lazy(() => import("./pages/HostelOrderForm"));
 
 function RouteFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[#f3f6f2] text-xs font-bold text-slate-500">
-      Loading workspace...
+    <div className="flex min-h-screen bg-[#f3f6f2]">
+      <div className="hidden lg:block fixed left-0 top-0 h-screen w-[218px] bg-[#112d25]" />
+      <div className="flex flex-1 items-center justify-center lg:pl-[218px] text-xs font-bold text-slate-500">
+        Loading workspace...
+      </div>
     </div>
   );
 }

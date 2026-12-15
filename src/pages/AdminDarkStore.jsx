@@ -55,7 +55,11 @@ export default function AdminDarkStore() {
 
   const role = String(client?.role || "").toLowerCase();
   const canManageDarkStore =
-    role === "admin" || role === "developer" || Boolean(client?.adminPermissions);
+    role === "admin" ||
+    role === "developer" ||
+    Boolean(client?.adminPermissions) ||
+    Boolean(client?.permissions?.canEditDarkStore) ||
+    (Array.isArray(client?.allowedTabs) && client.allowedTabs.includes("darkStore"));
 
   const [layout, setLayout] = useState(null);
   const [laneRules, setLaneRules] = useState(null);
@@ -414,12 +418,18 @@ export default function AdminDarkStore() {
     const all = bags
       .filter(bagIsInCirculation)
       .map((b) => {
-        const assignedMs =
-          typeof b.assigned_at?.toMillis === "function"
-            ? b.assigned_at.toMillis()
-            : typeof b.updated_at?.toMillis === "function"
-              ? b.updated_at.toMillis()
-              : now;
+        const rawTs = b.assigned_at || b.updated_at;
+        let assignedMs = now;
+        if (typeof rawTs?.toMillis === "function") {
+          assignedMs = rawTs.toMillis();
+        } else if (rawTs && typeof rawTs.seconds === "number") {
+          assignedMs = rawTs.seconds * 1000;
+        } else if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
+          assignedMs = rawTs < 1e12 ? rawTs * 1000 : rawTs;
+        } else if (typeof rawTs === "string") {
+          const parsed = Date.parse(rawTs);
+          if (!Number.isNaN(parsed)) assignedMs = parsed;
+        }
         const ageHours = Math.max(0, (now - assignedMs) / 3600e3);
         const sla = laneMeta(b.service_lane).slaHours || 24;
         const isDelayed = ageHours > sla;

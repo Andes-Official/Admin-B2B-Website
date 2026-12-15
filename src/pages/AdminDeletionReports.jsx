@@ -69,7 +69,7 @@ export default function AdminDeletionReports() {
 
   const onSidebar = (key) => {
     if (key === "deletionReports") return;
-    navigate("/admin", { state: { tab: key } });
+    navigate("/admin", { state: { initialTab: key } });
   };
 
   const filtered = useMemo(() => {

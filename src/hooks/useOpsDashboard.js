@@ -467,8 +467,9 @@ function buildAlerts(cur, prev, orders) {
   if (cur.b2b.inProcessKg > 0) alerts.push({ level: "warn", text: `${fmtKg(cur.b2b.inProcessKg)} of B2B weight picked up but not delivered` });
 
   const today = toDateStr(new Date());
-  const delayed = orders.filter((o) => isB2C(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < addDays(today, -3));
-  if (delayed.length) alerts.push({ level: "bad", text: `${delayed.length} B2C deliver${delayed.length === 1 ? "y" : "ies"} delayed (picked up 3+ days ago, not delivered)` });
+  const staleFloor = addDays(today, -30);
+  const delayed = orders.filter((o) => isB2C(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < addDays(today, -3) && o.date >= staleFloor);
+  if (delayed.length) alerts.push({ level: "bad", text: `${delayed.length} B2C deliver${delayed.length === 1 ? "y" : "ies"} delayed (picked up 3–30 days ago, not delivered)` });
 
   for (const c of cur.b2b.clients) {
     if (c.deliveryKg !== null && c.deliveryKg > c.pickupKg + 0.5) alerts.push({ level: "bad", text: `${c.name}: delivery weight (${fmtKg(c.deliveryKg)}) > pickup weight (${fmtKg(c.pickupKg)})` });
@@ -499,8 +500,10 @@ export function useOpsDashboard(orders, range, trendDays) {
     const prev = periodMetrics(orders, prevRange);
     const alerts = buildAlerts(cur, prev, orders);
     const trend = trendSeries(orders, range.to, trendDays);
-    const cutoff = addDays(toDateStr(new Date()), -3);
-    const delayedDeliveries = orders.filter((o) => isB2C(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < cutoff).length;
+    const today = toDateStr(new Date());
+    const cutoff = addDays(today, -3);
+    const staleFloor = addDays(today, -30);
+    const delayedDeliveries = orders.filter((o) => isB2C(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < cutoff && o.date >= staleFloor).length;
     return { ...cur, prev, alerts, trend, delayedDeliveries };
   }, [orders, range, trendDays]);
 }

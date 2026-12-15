@@ -58,6 +58,7 @@ const ACTION_META = {
   wallet_clear: { label: "Wallet Cleared", group: "destructive", color: "bg-red-50 text-red-700 border-red-200" },
   wallet_deduct: { label: "Wallet Deducted", group: "destructive", color: "bg-amber-50 text-amber-800 border-amber-200" },
   deletion_report: { label: "Record Deleted", group: "destructive", color: "bg-rose-50 text-rose-700 border-rose-200" },
+  security_alert: { label: "Security Alert", group: "destructive", color: "bg-red-100 text-red-800 border-red-300" },
 };
 
 const btn =
@@ -441,7 +442,15 @@ export default function AdminStaffAccounts() {
             <div>
               <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Staff Accounts</h1>
               <p className="mt-0.5 text-xs text-slate-500">
-                Manage Admin, Developer, Manager, Operations &amp; Client dashboard accounts with fine-tuned tab access. (Store Floor Workers are managed in Dark Store -&gt; Workers; Delivery Riders in Riders.)
+                Manage Admin, Developer, Manager, Operations &amp; Client dashboard logins with fine-tuned permissions. Store Floor Workers &amp; Riders are separate:
+                {" "}
+                <button type="button" onClick={() => navigate("/admin/dark-store")} className="font-bold text-emerald-700 hover:underline">
+                  Dark Store Workers
+                </button>
+                {" · "}
+                <button type="button" onClick={() => navigate("/admin/riders")} className="font-bold text-emerald-700 hover:underline">
+                  Delivery Riders
+                </button>
               </p>
             </div>
           </div>
@@ -720,8 +729,14 @@ export default function AdminStaffAccounts() {
                             </div>
                           </td>
                           <td className="whitespace-nowrap px-4 py-3">
-                            <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${e.portal === "manager" ? "bg-indigo-50 text-indigo-700" : "bg-emerald-50 text-emerald-700"}`}>
-                              {e.portal === "manager" ? "Manager Dashboard" : "B2B Portal"}
+                            <span className={`rounded px-2 py-0.5 text-[10px] font-bold ${
+                              e.portal === "manager"
+                                ? "bg-indigo-50 text-indigo-700"
+                                : e.portal === "store_app"
+                                  ? "bg-amber-50 text-amber-800"
+                                  : "bg-emerald-50 text-emerald-700"
+                            }`}>
+                              {e.portal === "manager" ? "Manager Dashboard" : e.portal === "store_app" ? "Store App" : "B2B Portal"}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-slate-700">{summarizeAuditEntry(e)}</td>

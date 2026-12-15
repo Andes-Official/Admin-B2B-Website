@@ -67,7 +67,7 @@ const MONTH_NAME = (d) => d.toLocaleDateString("en-IN", { month: "long", year: "
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { client, orders: baseOrders, logout, isDataLoaded, isViewer } = useHostelOrders();
+  const { client, orders: baseOrders, logout, isDataLoaded, isIssuesLoaded, isViewer } = useHostelOrders();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showAddOrder, setShowAddOrder] = useState(false);
@@ -314,8 +314,8 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* Show Skeleton Loader while Firebase initial sync is happening */}
-          {!isDataLoaded ? (
+          {/* Show Skeleton Loader while Firebase initial sync is happening (Issues renders immediately without waiting on orders) */}
+          {!(activeTab === "issues" ? isIssuesLoaded : isDataLoaded) ? (
             <DashboardSkeleton />
           ) : (
             <>

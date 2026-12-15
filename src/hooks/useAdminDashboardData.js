@@ -159,6 +159,8 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
   const [totalUsers, setTotalUsers] = useState(0);
   const [registeredUserIds, setRegisteredUserIds] = useState(null);
 
+  const needOverviewSidecar = activeTab === "overview" || activeTab === "analytics" || activeTab === "kpis";
+
   useEffect(() => {
     let activeSubscriptions = [];
 
@@ -183,7 +185,10 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
         return;
       }
 
-      setLoading(true);
+      if (!needOverviewSidecar) {
+        setLoading(false);
+        return;
+      }
 
       // Use server-side count() (1 read) instead of downloading the entire `users` collection in realtime.
       getCountFromServer(collection(db, "users"))
@@ -241,9 +246,10 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       unsubscribeAuth();
       clearSubscriptions();
     };
-  }, []);
+  }, [needOverviewSidecar]);
 
   const orders = useMemo(() => {
+    if (activeTab === "issues") return [];
     if (!dateFrom && !dateTo) return baseOrders;
 
     return baseOrders.filter((order) => {
@@ -252,11 +258,21 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       if (dateTo && order.date > dateTo) return false;
       return true;
     });
-  }, [baseOrders, dateFrom, dateTo]);
+  }, [activeTab, baseOrders, dateFrom, dateTo]);
 
   const daysInRange = useMemo(() => buildDaysInRange(dateFrom, dateTo), [dateFrom, dateTo]);
   const stats = useMemo(
-    () => buildDashboardStats({ activeTab, allManagers, daysInRange, orders }),
+    () => {
+      if (activeTab === "issues") {
+        return {
+          totalRevenue: 0, totalOrders: 0, totalKg: 0, totalClients: 0, openIssuesCount: 0,
+          breakdown: { hostelRevenue: 0, retailRevenue: 0, hotelRevenue: 0 },
+          b2cPickups: 0, b2cDeliveries: 0, b2bPickups: 0, b2bDeliveries: 0,
+          b2cKg: 0, b2bKg: 0, b2cServicesKg: {}, sparklines: { revenue: [], orders: [], kg: [], clients: [], issues: [] },
+        };
+      }
+      return buildDashboardStats({ activeTab, allManagers, daysInRange, orders });
+    },
     [activeTab, allManagers, daysInRange, orders],
   );
   const clients = useMemo(() => allManagers.filter((manager) => manager.role !== "admin"), [allManagers]);
