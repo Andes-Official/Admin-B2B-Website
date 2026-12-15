@@ -159,10 +159,10 @@ export function HostelAuthProvider({ children }) {
     const markCollectionLoaded = (name) => {
       loadedSetsRef.current.add(name);
       if (ISSUE_COLLECTIONS.every((c) => loadedSetsRef.current.has(c))) {
-        setIsIssuesLoaded(true);
+        scheduleSetter(setIsIssuesLoaded, true);
       }
       if (loadedSetsRef.current.size >= 8) {
-        setIsDataLoaded(true);
+        scheduleSetter(setIsDataLoaded, true);
       }
     };
 

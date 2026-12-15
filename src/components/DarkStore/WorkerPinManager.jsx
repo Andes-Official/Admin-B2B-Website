@@ -100,15 +100,27 @@ export default function WorkerPinManager({
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_|_$/g, "");
+    const resolvedId = id || `worker_${Date.now()}`;
+    const candidateEmail = workerInternalEmail(form.name);
+    if (
+      workers.some(
+        (w) =>
+          w.id === resolvedId ||
+          String(w.internal_email || workerInternalEmail(w.name)).toLowerCase() === candidateEmail
+      )
+    ) {
+      window.alert(`Worker "${form.name.trim()}" (${candidateEmail}) already exists. Edit the existing worker card instead.`);
+      return;
+    }
     const roleLabel = STORE_ROLES.find((r) => r.id === form.store_role)?.label.split(" (")[0] || form.store_role;
     setBusyId("__add");
     try {
       await onSaveWorker({
-        id: id || `worker_${Date.now()}`,
+        id: resolvedId,
         name: form.name.trim(),
         role: roleLabel,
         store_role: form.store_role,
-        internal_email: workerInternalEmail(form.name),
+        internal_email: candidateEmail,
         phone: form.phone.trim(),
         pin_code: form.pin_code,
         shift_start: form.shift_start,
@@ -206,11 +218,56 @@ export default function WorkerPinManager({
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 font-mono text-[11px] text-slate-500">{internalId}</div>
+                  <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
+                    <span>{internalId}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        navigator.clipboard?.writeText(internalId);
+                        const btn = e.currentTarget;
+                        btn.textContent = "Copied";
+                        window.setTimeout(() => {
+                          btn.textContent = "Copy";
+                        }, 1200);
+                      }}
+                      className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-sans text-[10px] font-bold text-slate-600 hover:bg-slate-100"
+                      title="Copy worker internal login ID"
+                    >
+                      Copy
+                    </button>
+                  </div>
                 </div>
 
                 {canEdit && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={busyId === w.id}
+                      onClick={async () => {
+                        const currentlyInactive =
+                          String(w.status || "active").toLowerCase() === "inactive";
+                        setBusyId(w.id);
+                        try {
+                          await onSaveWorker({
+                            ...w,
+                            store_role: storeRole,
+                            internal_email: internalId,
+                            status: currentlyInactive ? "active" : "inactive",
+                          });
+                        } finally {
+                          setBusyId("");
+                        }
+                      }}
+                      className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
+                        String(w.status || "active").toLowerCase() === "inactive"
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                          : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                      }`}
+                    >
+                      {String(w.status || "active").toLowerCase() === "inactive"
+                        ? "Reactivate"
+                        : "Set Inactive"}
+                    </button>
                     <select
                       value={storeRole}
                       onChange={(e) =>

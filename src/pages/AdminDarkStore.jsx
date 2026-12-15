@@ -52,6 +52,11 @@ export default function AdminDarkStore() {
   // Hide ancient stuck/stale orders (> 100h / > 200h / > 7d) from Priority Queue by default
   const [maxStaleHours, setMaxStaleHours] = useState(200);
   const [showStaleOnly, setShowStaleOnly] = useState(false);
+  const [pqSearch, setPqSearch] = useState("");
+  const [pqSortBy, setPqSortBy] = useState("score");
+  const [pqSortDir, setPqSortDir] = useState("desc");
+  const [pqStatusFilter, setPqStatusFilter] = useState("all");
+  const [pqLaneFilter, setPqLaneFilter] = useState("all");
 
   const role = String(client?.role || "").toLowerCase();
   const canManageDarkStore =
@@ -191,12 +196,14 @@ export default function AdminDarkStore() {
       await batch.commit();
     }
 
-    // Rename slots when rack code/alphabet changes
+    // Rename slots when rack code/alphabet changes and migrate jute_bags.slot_id
     if (meta.renameTo && changedRackCode) {
       const oldSlots = slots.filter((s) => s.rackCode === changedRackCode);
       const batch = writeBatch(db);
+      const renamedMap = new Map();
       for (const s of oldSlots) {
         const newSid = `${meta.renameTo}${s.shelf}${s.section}`;
+        renamedMap.set(s.slotId, newSid);
         batch.set(doc(db, "dark_store_slots", newSid), {
           ...s,
           slotId: newSid,
@@ -204,6 +211,15 @@ export default function AdminDarkStore() {
           updatedAt: serverTimestamp(),
         });
         batch.delete(doc(db, "dark_store_slots", s.slotId));
+      }
+      for (const b of bags) {
+        if (b.slot_id && renamedMap.has(b.slot_id)) {
+          batch.set(
+            doc(db, "jute_bags", b.id),
+            { slot_id: renamedMap.get(b.slot_id), updated_at: serverTimestamp() },
+            { merge: true }
+          );
+        }
       }
       await batch.commit();
     }
@@ -246,6 +262,12 @@ export default function AdminDarkStore() {
 
   const handleMoveBag = async (bag, targetSlotId) => {
     const cleanTarget = String(targetSlotId || "").trim().toUpperCase();
+    if (!cleanTarget) return;
+    const newSlot = slots.find((s) => s.slotId === cleanTarget);
+    if (!newSlot) {
+      showToast(`Slot "${cleanTarget}" not found in floor layout`);
+      return;
+    }
     const oldSlotId = bag.slot_id || "";
     const batch = writeBatch(db);
     batch.set(
@@ -264,8 +286,7 @@ export default function AdminDarkStore() {
         );
       }
     }
-    const newSlot = slots.find((s) => s.slotId === cleanTarget);
-    const nextTargetIds = Array.from(new Set([...(newSlot?.bagIds || []), bag.id]));
+    const nextTargetIds = Array.from(new Set([...(newSlot.bagIds || []), bag.id]));
     batch.set(
       doc(db, "dark_store_slots", cleanTarget),
       { bagIds: nextTargetIds, usedUnits: nextTargetIds.length, updatedAt: serverTimestamp() },
@@ -394,6 +415,17 @@ export default function AdminDarkStore() {
 
   const handleDeleteBag = async (bag, reason) => {
     await deleteDoc(doc(db, "jute_bags", bag.id));
+    if (bag.slot_id) {
+      const sl = slots.find((s) => s.slotId === bag.slot_id);
+      if (sl) {
+        const nextIds = (sl.bagIds || []).filter((x) => x !== bag.id);
+        await setDoc(
+          doc(db, "dark_store_slots", bag.slot_id),
+          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      }
+    }
     await recordDeletionReport({
       category: "jute_bag_delete",
       actionLabel: `Deleted jute bag ${bag.id}`,
@@ -413,8 +445,10 @@ export default function AdminDarkStore() {
     showToast("5-Lane mapping rules updated");
   };
 
-  const { visiblePriorityQueue, stalePriorityBags } = useMemo(() => {
+  const { visiblePriorityQueue, stalePriorityBags, priorityLanes } = useMemo(() => {
     const now = Date.now();
+    const q = pqSearch.trim().toLowerCase();
+    const laneSet = new Set();
     const all = bags
       .filter(bagIsInCirculation)
       .map((b) => {
@@ -431,7 +465,9 @@ export default function AdminDarkStore() {
           if (!Number.isNaN(parsed)) assignedMs = parsed;
         }
         const ageHours = Math.max(0, (now - assignedMs) / 3600e3);
-        const sla = laneMeta(b.service_lane).slaHours || 24;
+        const laneKey = String(b.service_lane || "").trim();
+        if (laneKey) laneSet.add(laneKey);
+        const sla = laneMeta(laneKey).slaHours || 24;
         const isDelayed = ageHours > sla;
         const isStale = maxStaleHours > 0 && ageHours > maxStaleHours;
         const score =
@@ -439,23 +475,74 @@ export default function AdminDarkStore() {
           (isDelayed ? 5000 : 0) +
           (b.is_express ? 3000 : 0) +
           ageHours;
-        return { ...b, ageHours, isDelayed, isStale, score };
-      })
-      .sort((a, b) => b.score - a.score);
+        return { ...b, ageHours, isDelayed, isStale, score, assignedMs };
+      });
 
-    const stale = all.filter((b) => b.isStale);
-    const active = all.filter((b) => !b.isStale);
+    const dir = pqSortDir === "asc" ? 1 : -1;
+    const sorted = [...all].sort((a, b) => {
+      let cmp = 0;
+      if (pqSortBy === "age") {
+        cmp = a.ageHours - b.ageHours;
+      } else if (pqSortBy === "slot") {
+        cmp = String(a.slot_id || "ZZZ").localeCompare(String(b.slot_id || "ZZZ"), undefined, {
+          numeric: true,
+        });
+      } else if (pqSortBy === "bagId") {
+        cmp = bagDisplayCode(a).localeCompare(bagDisplayCode(b), undefined, { numeric: true });
+      } else if (pqSortBy === "status") {
+        cmp = String(a.bag_stage || a.status || "").localeCompare(
+          String(b.bag_stage || b.status || "")
+        );
+      } else {
+        cmp = a.score - b.score;
+      }
+      if (cmp === 0) cmp = a.score - b.score;
+      return cmp * dir;
+    });
+
+    const stale = sorted.filter((b) => b.isStale);
+    const active = sorted.filter((b) => !b.isStale);
+    const baseList = showStaleOnly ? stale : maxStaleHours === 0 ? sorted : active;
+    const filtered = baseList.filter((b) => {
+      if (pqLaneFilter !== "all" && String(b.service_lane || "") !== pqLaneFilter) return false;
+      if (pqStatusFilter === "pinned" && !b.priority_pinned) return false;
+      if (pqStatusFilter === "delayed" && !b.isDelayed) return false;
+      if (pqStatusFilter === "express" && !b.is_express) return false;
+      if (pqStatusFilter === "at_store" && b.status !== "at_store") return false;
+      if (pqStatusFilter === "out_for_delivery" && b.status !== "out_for_delivery") return false;
+      if (pqStatusFilter === "assigned" && b.status !== "assigned") return false;
+      if (q) {
+        const hay = [
+          bagDisplayCode(b),
+          b.id,
+          b.short_code,
+          b.current_order_id,
+          b.current_customer_name,
+          b.slot_id,
+          b.current_service,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
     return {
-      visiblePriorityQueue: showStaleOnly ? stale : maxStaleHours === 0 ? all : active,
+      visiblePriorityQueue: filtered,
       stalePriorityBags: stale,
+      priorityLanes: Array.from(laneSet).sort(),
     };
-  }, [bags, maxStaleHours, showStaleOnly]);
+  }, [bags, maxStaleHours, showStaleOnly, pqSearch, pqSortBy, pqSortDir, pqStatusFilter, pqLaneFilter]);
 
   const handleBulkFreeStale = async () => {
     if (!stalePriorityBags.length) return;
-    if (!window.confirm(`Release all ${stalePriorityBags.length} stale/stuck bags (older than ${maxStaleHours}h) back to Free status? Their historical orders are NOT deleted.`)) return;
+    const slice = stalePriorityBags.slice(0, 200);
+    if (!window.confirm(`Release ${slice.length} stale/stuck bags (older than ${maxStaleHours}h) back to Free status? Their historical orders are NOT deleted.`)) return;
     const batch = writeBatch(db);
-    for (const b of stalePriorityBags.slice(0, 400)) {
+    const removedBySlot = new Map();
+    for (const b of slice) {
       batch.set(
         doc(db, "jute_bags", b.id),
         {
@@ -471,10 +558,25 @@ export default function AdminDarkStore() {
         },
         { merge: true }
       );
+      if (b.slot_id) {
+        if (!removedBySlot.has(b.slot_id)) removedBySlot.set(b.slot_id, new Set());
+        removedBySlot.get(b.slot_id).add(b.id);
+      }
+    }
+    for (const [sid, removedIds] of removedBySlot.entries()) {
+      const sl = slots.find((s) => s.slotId === sid);
+      if (sl) {
+        const nextIds = (sl.bagIds || []).filter((x) => !removedIds.has(x));
+        batch.set(
+          doc(db, "dark_store_slots", sid),
+          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      }
     }
     await batch.commit();
     setShowStaleOnly(false);
-    showToast(`Freed ${Math.min(stalePriorityBags.length, 400)} stale bags back to Free`);
+    showToast(`Freed ${slice.length} stale bags back to Free`);
   };
 
   if (!canManageDarkStore) {
@@ -627,13 +729,66 @@ export default function AdminDarkStore() {
                 <h2 className="text-sm font-extrabold text-slate-900">
                   {showStaleOnly
                     ? `Stale / Stuck Bags (> ${maxStaleHours}h) · ${visiblePriorityQueue.length}`
-                    : `Live Auto-Sorted Priority Queue (${visiblePriorityQueue.length} Active Bags)`}
+                    : `Live Priority Queue (${visiblePriorityQueue.length} Active Bags)`}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Order: Admin/Manager Pinned -&gt; Delayed Past SLA -&gt; Oldest Order First (FIFO). Pin heavy jobs (e.g. 8 sarees) to jump straight to the top.
+                  Sort ascending or descending by Priority Score, Age, Rack Slot, Bag ID, or Stage, and filter by lane or flag.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={pqSearch}
+                  onChange={(e) => setPqSearch(e.target.value)}
+                  placeholder="Search bag, order, customer, slot..."
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 placeholder:text-slate-400"
+                />
+                <select
+                  value={pqStatusFilter}
+                  onChange={(e) => setPqStatusFilter(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                >
+                  <option value="all">All flags</option>
+                  <option value="pinned">Pinned only</option>
+                  <option value="delayed">Delayed past SLA</option>
+                  <option value="express">Express only</option>
+                  <option value="at_store">At Store</option>
+                  <option value="assigned">Assigned (Pickup)</option>
+                  <option value="out_for_delivery">Out for Delivery</option>
+                </select>
+                {priorityLanes.length > 0 && (
+                  <select
+                    value={pqLaneFilter}
+                    onChange={(e) => setPqLaneFilter(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                  >
+                    <option value="all">All lanes</option>
+                    {priorityLanes.map((lk) => (
+                      <option key={lk} value={lk}>
+                        {laneMeta(lk).label}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <select
+                  value={pqSortBy}
+                  onChange={(e) => setPqSortBy(e.target.value)}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                >
+                  <option value="score">Sort: Priority Score</option>
+                  <option value="age">Sort: Age / Wait Time</option>
+                  <option value="slot">Sort: Rack / Slot</option>
+                  <option value="bagId">Sort: Bag Code</option>
+                  <option value="status">Sort: Stage / Status</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => setPqSortDir((d) => (d === "desc" ? "asc" : "desc"))}
+                  className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:bg-slate-200"
+                  title="Toggle ascending / descending order"
+                >
+                  {pqSortDir === "desc" ? "Descending ↓" : "Ascending ↑"}
+                </button>
                 <select
                   value={maxStaleHours}
                   onChange={(e) => {

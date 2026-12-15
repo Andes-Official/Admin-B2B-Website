@@ -391,7 +391,11 @@ export default function AdminStaffAccounts() {
       (ACTION_META[e.action]?.label || e.action),
       e.by || e.byName || "",
       e.byRole || "",
-      e.portal === "manager" ? "Manager Dashboard" : "B2B Portal",
+      e.portal === "manager"
+        ? "Manager Dashboard"
+        : e.portal === "store_app"
+          ? "Store App"
+          : "B2B Portal",
       e.device || "",
       summarizeAuditEntry(e),
     ]);
@@ -679,6 +683,7 @@ export default function AdminStaffAccounts() {
                   <option value="all">All portals</option>
                   <option value="b2b">B2B Portal</option>
                   <option value="manager">Manager Dashboard</option>
+                  <option value="store_app">Store App</option>
                 </select>
                 <button type="button" disabled={!filteredAudit.length} onClick={() => exportAudit("csv")} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
                   <FiDownload size={13} /> CSV

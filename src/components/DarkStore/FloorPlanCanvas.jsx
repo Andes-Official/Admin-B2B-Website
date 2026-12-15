@@ -476,6 +476,7 @@ export default function FloorPlanCanvas({
                   <div>
                     <label className="block text-[10px] font-bold uppercase text-slate-500">Rack Code / Alphabet</label>
                     <input
+                      key={`code-${activeRack.code}`}
                       defaultValue={activeRack.code}
                       onBlur={(e) => handleRenameRackCode(activeRack.code, e.target.value)}
                       className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-black uppercase"
@@ -484,6 +485,7 @@ export default function FloorPlanCanvas({
                   <div className="sm:col-span-3">
                     <label className="block text-[10px] font-bold uppercase text-slate-500">Rack Name</label>
                     <input
+                      key={`name-${activeRack.code}`}
                       defaultValue={activeRack.name}
                       onBlur={(e) =>
                         e.target.value.trim() && e.target.value !== activeRack.name
