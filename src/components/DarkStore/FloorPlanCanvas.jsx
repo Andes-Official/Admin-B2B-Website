@@ -1,0 +1,897 @@
+import { useMemo, useState } from "react";
+import {
+  FiCheck,
+  FiEdit2,
+  FiLayers,
+  FiMapPin,
+  FiMove,
+  FiPlus,
+  FiSlash,
+  FiStar,
+  FiX,
+} from "react-icons/fi";
+import {
+  bagDisplayCode,
+  laneMeta,
+  purposeMeta,
+  RACK_PURPOSES,
+  stageMeta,
+} from "../../utils/darkStore";
+
+const SHELF_ORDER = ["U", "4", "3", "2", "1"];
+
+export default function FloorPlanCanvas({
+  layout,
+  slots,
+  bags,
+  canEditLayout,
+  onSaveLayout,
+  onUpdateSlot,
+  onMoveBag,
+  onTogglePinBag,
+}) {
+  const racks = layout?.racks || [];
+  const landmarks = layout?.landmarks || [];
+  const deliveryAreas = layout?.deliveryAreas || [];
+
+  const [selectedRackCode, setSelectedRackCode] = useState(racks[0]?.code || "A");
+  const [selectedSlotId, setSelectedSlotId] = useState(null);
+  const [editingRack, setEditingRack] = useState(false);
+  const [addingRack, setAddingRack] = useState(false);
+  const [newRackForm, setNewRackForm] = useState({
+    code: "G",
+    name: "Rack G · Overflow",
+    purpose: "overflow",
+    upperPurpose: "overflow",
+    defaultCapacity: 2,
+  });
+  const [moveBagModal, setMoveBagModal] = useState(null);
+  const [moveTargetSlot, setMoveTargetSlot] = useState("");
+  const [pinNoteModal, setPinNoteModal] = useState(null);
+  const [pinNoteText, setPinNoteText] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const slotsByRack = useMemo(() => {
+    const map = new Map();
+    for (const s of slots || []) {
+      if (!map.has(s.rackCode)) map.set(s.rackCode, []);
+      map.get(s.rackCode).push(s);
+    }
+    return map;
+  }, [slots]);
+
+  const bagsBySlot = useMemo(() => {
+    const map = new Map();
+    for (const b of bags || []) {
+      const slot = b.slot_id || b.slotId;
+      if (!slot) continue;
+      if (!map.has(slot)) map.set(slot, []);
+      map.get(slot).push(b);
+    }
+    return map;
+  }, [bags]);
+
+  const activeRack = useMemo(
+    () => racks.find((r) => r.code === selectedRackCode) || racks[0] || null,
+    [racks, selectedRackCode]
+  );
+
+  const rackStats = useMemo(() => {
+    const out = {};
+    for (const r of racks) {
+      const rSlots = slotsByRack.get(r.code) || [];
+      let used = 0;
+      let cap = 0;
+      let blockedSlots = 0;
+      for (const s of rSlots) {
+        const liveCount = (bagsBySlot.get(s.slotId) || []).length;
+        used += Math.max(liveCount, Number(s.usedUnits || 0));
+        if (s.excluded) blockedSlots += 1;
+        else cap += Number(s.capacity ?? r.defaultCapacity ?? 2);
+      }
+      out[r.code] = { used, cap, slotCount: rSlots.length, blockedSlots };
+    }
+    return out;
+  }, [racks, slotsByRack, bagsBySlot]);
+
+  const selectedSlot = useMemo(
+    () => (slots || []).find((s) => s.slotId === selectedSlotId) || null,
+    [slots, selectedSlotId]
+  );
+
+  const selectedSlotBags = selectedSlot ? bagsBySlot.get(selectedSlot.slotId) || [] : [];
+
+  const handleRackFieldChange = async (rackCode, patch) => {
+    if (!canEditLayout) return;
+    setSaving(true);
+    try {
+      const updatedRacks = racks.map((r) => (r.code === rackCode ? { ...r, ...patch } : r));
+      await onSaveLayout({ ...layout, racks: updatedRacks }, rackCode, patch);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRenameRackCode = async (oldCode, rawNewCode) => {
+    const nextCode = String(rawNewCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+    if (!nextCode || nextCode === oldCode) return;
+    if (racks.some((r) => r.code === nextCode)) {
+      window.alert(`Rack "${nextCode}" already exists.`);
+      return;
+    }
+    setSaving(true);
+    try {
+      const updatedRacks = racks.map((r) =>
+        r.code === oldCode ? { ...r, id: nextCode, code: nextCode, name: r.name.replace(`Rack ${oldCode}`, `Rack ${nextCode}`) } : r
+      );
+      await onSaveLayout({ ...layout, racks: updatedRacks }, oldCode, { renameTo: nextCode });
+      setSelectedRackCode(nextCode);
+      setSelectedSlotId(null);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleToggleShelfExclude = async (rackCode, shelf) => {
+    const shelfSlots = (slotsByRack.get(rackCode) || []).filter((s) => s.shelf === shelf);
+    const allExcluded = shelfSlots.length > 0 && shelfSlots.every((s) => s.excluded);
+    const reason = allExcluded ? "" : window.prompt(`Temporary exclusion note for Shelf ${rackCode}${shelf} (optional):`, "In use for other storage") ?? "";
+    setSaving(true);
+    try {
+      await Promise.all(
+        shelfSlots.map((s) =>
+          onUpdateSlot(s.slotId, { excluded: !allExcluded, excludeReason: !allExcluded ? reason : "" })
+        )
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateShelfOverride = async (rackCode, shelf, patch) => {
+    if (!canEditLayout) return;
+    const shelfSlots = (slotsByRack.get(rackCode) || []).filter((s) => s.shelf === shelf);
+    setSaving(true);
+    try {
+      const updatedRacks = racks.map((r) => {
+        if (r.code !== rackCode) return r;
+        const ov = { ...(r.shelfOverrides || {}) };
+        ov[shelf] = { ...(ov[shelf] || {}), ...patch };
+        return { ...r, shelfOverrides: ov };
+      });
+      await onSaveLayout({ ...layout, racks: updatedRacks });
+      await Promise.all(
+        shelfSlots.map((s) => {
+          const slotPatch = {};
+          if (patch.purpose !== undefined) slotPatch.purpose = patch.purpose;
+          if (patch.areas !== undefined) slotPatch.areas = patch.areas;
+          if (patch.label !== undefined) slotPatch.label = patch.label;
+          return onUpdateSlot(s.slotId, slotPatch);
+        })
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleAddRack = async (e) => {
+    e.preventDefault();
+    const code = String(newRackForm.code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
+    if (!code) return;
+    if (racks.some((r) => r.code === code)) {
+      window.alert(`Rack "${code}" already exists.`);
+      return;
+    }
+    const newRack = {
+      id: code,
+      code,
+      name: newRackForm.name.trim() || `Rack ${code}`,
+      purpose: newRackForm.purpose,
+      upperPurpose: newRackForm.upperPurpose || newRackForm.purpose,
+      shelves: ["1", "2", "3", "4", "U"],
+      sections: [1, 2, 3],
+      defaultCapacity: Number(newRackForm.defaultCapacity) || 2,
+      excluded: false,
+      excludeReason: "",
+      x: 28,
+      y: 22 + ((racks.length - 6) * 14) % 48,
+      w: 20,
+      h: 10,
+      wall: "center",
+      order: racks.length + 1,
+      areaTags: [],
+      shelfOverrides: {},
+    };
+    setSaving(true);
+    try {
+      await onSaveLayout({ ...layout, racks: [...racks, newRack] }, code, { createdRack: newRack });
+      setSelectedRackCode(code);
+      setAddingRack(false);
+      setNewRackForm({ code: String.fromCharCode(code.charCodeAt(0) + 1), name: "", purpose: "overflow", upperPurpose: "overflow", defaultCapacity: 2 });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+      {/* LEFT: Visual Ground Floor B2C Map matching physical diagram */}
+      <div className="xl:col-span-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-extrabold text-slate-900">
+                {layout?.floorLabel || "Ground Floor · B2C Section"}
+              </h2>
+              <p className="text-xs text-slate-500">
+                Click any rack to inspect shelves (1–4 + U) and live bags
+              </p>
+            </div>
+            {canEditLayout && (
+              <button
+                type="button"
+                onClick={() => setAddingRack((v) => !v)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1a4337]"
+              >
+                <FiPlus size={13} /> Add Rack
+              </button>
+            )}
+          </div>
+
+          {addingRack && canEditLayout && (
+            <form onSubmit={handleAddRack} className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-900">New Rack (15 slots: 1–4 + U, sections 1–3)</span>
+                <button type="button" onClick={() => setAddingRack(false)} className="text-slate-400 hover:text-slate-700"><FiX size={14} /></button>
+              </div>
+              <div className="grid grid-cols-3 gap-2">
+                <input
+                  value={newRackForm.code}
+                  onChange={(e) => setNewRackForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
+                  placeholder="Letter (G)"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                  required
+                />
+                <input
+                  value={newRackForm.name}
+                  onChange={(e) => setNewRackForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="Rack name"
+                  className="col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={newRackForm.purpose}
+                  onChange={(e) => setNewRackForm((p) => ({ ...p, purpose: e.target.value }))}
+                  className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                >
+                  {RACK_PURPOSES.map((p) => (
+                    <option key={p.id} value={p.id}>{p.label}</option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                >
+                  {saving ? "Creating..." : "Create Rack & 15 Slots"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {/* Floor Canvas */}
+          <div
+            className="relative w-full overflow-hidden rounded-2xl border-2 border-slate-800 bg-slate-50"
+            style={{ aspectRatio: "3 / 4", minHeight: 480 }}
+          >
+            {/* Subtle floor grid */}
+            <div
+              className="pointer-events-none absolute inset-0 opacity-40"
+              style={{
+                backgroundImage:
+                  "linear-gradient(to right, #cbd5e1 1px, transparent 1px), linear-gradient(to bottom, #cbd5e1 1px, transparent 1px)",
+                backgroundSize: "24px 24px",
+              }}
+            />
+
+            {/* Static floor landmarks from diagram */}
+            {landmarks.map((lm) => {
+              const isEntrance = lm.kind === "entrance";
+              const isMachine = lm.kind === "machine";
+              const isDesk = lm.kind === "desk";
+              return (
+                <div
+                  key={lm.id}
+                  style={{
+                    left: `${lm.x}%`,
+                    top: `${lm.y}%`,
+                    width: `${lm.w}%`,
+                    height: `${lm.h}%`,
+                  }}
+                  className={`absolute flex flex-col items-center justify-center rounded-xl border px-1.5 text-center select-none ${
+                    isEntrance
+                      ? "border-emerald-600 bg-emerald-700 text-white shadow-sm"
+                      : isMachine
+                        ? "border-sky-300 bg-sky-50/95 text-sky-900"
+                        : isDesk
+                          ? "border-slate-300 bg-slate-200/90 text-slate-800"
+                          : "border-indigo-200 bg-indigo-50/90 text-indigo-900"
+                  }`}
+                >
+                  <span className="text-[10px] font-extrabold leading-tight tracking-tight">
+                    {lm.label}
+                  </span>
+                </div>
+              );
+            })}
+
+            {/* Clickable Racks */}
+            {racks.map((r) => {
+              const st = rackStats[r.code] || { used: 0, cap: 30, blockedSlots: 0 };
+              const pm = purposeMeta(r.purpose);
+              const isSelected = activeRack?.code === r.code;
+              const pct = st.cap > 0 ? Math.min(100, Math.round((st.used / st.cap) * 100)) : 0;
+              return (
+                <button
+                  key={r.code}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRackCode(r.code);
+                    setSelectedSlotId(null);
+                    setEditingRack(false);
+                  }}
+                  style={{
+                    left: `${r.x}%`,
+                    top: `${r.y}%`,
+                    width: `${r.w}%`,
+                    height: `${r.h}%`,
+                    backgroundColor: r.excluded ? "#fef2f2" : pm.bg,
+                    borderColor: isSelected ? "#112d25" : r.excluded ? "#ef4444" : pm.border,
+                  }}
+                  className={`absolute flex flex-col items-center justify-center rounded-xl border-2 px-1 transition-all ${
+                    isSelected ? "z-20 ring-4 ring-[#bceb90] shadow-lg scale-[1.03]" : "z-10 hover:shadow-md"
+                  }`}
+                >
+                  <div className="flex items-center gap-1">
+                    <span
+                      className="text-sm font-black leading-none"
+                      style={{ color: r.excluded ? "#b91c1c" : pm.color }}
+                    >
+                      {r.code}
+                    </span>
+                    {r.excluded && (
+                      <span className="rounded bg-red-600 px-1 py-0.5 text-[8px] font-black uppercase text-white">
+                        OFF
+                      </span>
+                    )}
+                  </div>
+                  <span className="mt-0.5 text-[9px] font-bold text-slate-700 leading-none">
+                    {st.used}/{st.cap} bags
+                  </span>
+                  <div className="mt-1 h-1 w-4/5 overflow-hidden rounded-full bg-white/80">
+                    <div
+                      className="h-full rounded-full transition-all"
+                      style={{
+                        width: `${pct}%`,
+                        backgroundColor: r.excluded ? "#ef4444" : pct >= 85 ? "#dc2626" : pm.color,
+                      }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Legend */}
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {racks.map((r) => {
+              const pm = purposeMeta(r.purpose);
+              return (
+                <button
+                  key={r.code}
+                  type="button"
+                  onClick={() => {
+                    setSelectedRackCode(r.code);
+                    setSelectedSlotId(null);
+                  }}
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
+                    activeRack?.code === r.code
+                      ? "border-[#112d25] bg-[#112d25] text-white"
+                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  }`}
+                >
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: r.excluded ? "#ef4444" : pm.color }} />
+                  {r.code}: {pm.label.split(" (")[0]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* RIGHT: Selected Rack Shelf Matrix (U, 4, 3, 2, 1 x Sections 1, 2, 3) + Slot Inspector */}
+      <div className="space-y-4 xl:col-span-7">
+        {activeRack && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-sm font-black text-white"
+                    style={{ backgroundColor: activeRack.excluded ? "#dc2626" : purposeMeta(activeRack.purpose).color }}
+                  >
+                    {activeRack.code}
+                  </span>
+                  <div>
+                    <h3 className="text-base font-extrabold text-slate-900">{activeRack.name}</h3>
+                    <p className="text-xs text-slate-500">
+                      Main: <strong>{purposeMeta(activeRack.purpose).label}</strong> · Top (U):{" "}
+                      <strong>{purposeMeta(activeRack.upperPurpose || activeRack.purpose).label}</strong>
+                    </p>
+                  </div>
+                </div>
+                {activeRack.excluded && (
+                  <p className="mt-2 inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">
+                    <FiSlash size={12} /> Temporarily excluded from placement
+                    {activeRack.excludeReason ? ` · ${activeRack.excludeReason}` : ""}
+                  </p>
+                )}
+              </div>
+
+              {canEditLayout && (
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingRack((v) => !v)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    <FiEdit2 size={13} /> {editingRack ? "Done Editing" : "Edit Rack / Shelves"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !activeRack.excluded;
+                      const reason = next
+                        ? window.prompt(`Temporary exclusion note for Rack ${activeRack.code}:`, "Temporarily in use for other storage") ?? ""
+                        : "";
+                      handleRackFieldChange(activeRack.code, { excluded: next, excludeReason: reason });
+                    }}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                      activeRack.excluded
+                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                        : "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                    }`}
+                  >
+                    <FiSlash size={13} /> {activeRack.excluded ? "Re-enable Rack" : "Exclude Rack"}
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Inline Rack Editor */}
+            {editingRack && canEditLayout && (
+              <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500">Rack Code / Alphabet</label>
+                    <input
+                      defaultValue={activeRack.code}
+                      onBlur={(e) => handleRenameRackCode(activeRack.code, e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-black uppercase"
+                    />
+                  </div>
+                  <div className="sm:col-span-3">
+                    <label className="block text-[10px] font-bold uppercase text-slate-500">Rack Name</label>
+                    <input
+                      defaultValue={activeRack.name}
+                      onBlur={(e) =>
+                        e.target.value.trim() && e.target.value !== activeRack.name
+                          ? handleRackFieldChange(activeRack.code, { name: e.target.value.trim() })
+                          : null
+                      }
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500">Default Purpose (Shelves 1–4)</label>
+                    <select
+                      value={activeRack.purpose}
+                      onChange={(e) => handleRackFieldChange(activeRack.code, { purpose: e.target.value, syncShelfPurposes: true })}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                    >
+                      {RACK_PURPOSES.map((p) => (
+                        <option key={p.id} value={p.id}>{p.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500">Upper Shelf (U) Purpose</label>
+                    <select
+                      value={activeRack.upperPurpose || activeRack.purpose}
+                      onChange={(e) => handleRackFieldChange(activeRack.code, { upperPurpose: e.target.value, syncUpperPurpose: true })}
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                    >
+                      {RACK_PURPOSES.map((p) => (
+                        <option key={p.id} value={p.id}>{p.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* 5 Shelves (U, 4, 3, 2, 1) x 3 Sections (1 Left, 2 Middle, 3 Right) */}
+            <div className="mt-4 space-y-2">
+              {SHELF_ORDER.map((shelf) => {
+                const rowSlots = [1, 2, 3].map((sec) => {
+                  const sid = `${activeRack.code}${shelf}${sec}`;
+                  return (
+                    (slotsByRack.get(activeRack.code) || []).find((s) => s.slotId === sid) || {
+                      slotId: sid,
+                      rackCode: activeRack.code,
+                      shelf,
+                      section: sec,
+                      purpose: shelf === "U" ? activeRack.upperPurpose || activeRack.purpose : activeRack.purpose,
+                      capacity: activeRack.defaultCapacity || 2,
+                      usedUnits: 0,
+                      bagIds: [],
+                      areas: [],
+                      excluded: false,
+                    }
+                  );
+                });
+                const shelfPurpose = rowSlots[0]?.purpose || activeRack.purpose;
+                const shelfAreas = rowSlots[0]?.areas || [];
+                const allShelfExcluded = rowSlots.every((s) => s.excluded);
+
+                return (
+                  <div
+                    key={shelf}
+                    className={`rounded-xl border p-2.5 ${
+                      allShelfExcluded ? "border-red-200 bg-red-50/40" : "border-slate-200 bg-slate-50/60"
+                    }`}
+                  >
+                    <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-black text-white">
+                          {shelf === "U" ? "TOP (U)" : `Shelf ${shelf}`}
+                        </span>
+                        <span
+                          className="rounded-md px-2 py-0.5 text-[11px] font-bold"
+                          style={{
+                            backgroundColor: purposeMeta(shelfPurpose).bg,
+                            color: purposeMeta(shelfPurpose).color,
+                          }}
+                        >
+                          {purposeMeta(shelfPurpose).label.split(" (")[0]}
+                        </span>
+                        {shelfAreas.length > 0 && (
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                            <FiMapPin size={10} /> {shelfAreas.join(", ")}
+                          </span>
+                        )}
+                      </div>
+
+                      {canEditLayout && editingRack && (
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <select
+                            value={shelfPurpose}
+                            onChange={(e) => handleUpdateShelfOverride(activeRack.code, shelf, { purpose: e.target.value })}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold"
+                          >
+                            {RACK_PURPOSES.map((p) => (
+                              <option key={p.id} value={p.id}>{p.label.split(" (")[0]}</option>
+                            ))}
+                          </select>
+                          {shelfPurpose === "dispatch_ready" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const cur = shelfAreas.join(", ");
+                                const next = window.prompt(
+                                  `Delivery areas for Shelf ${activeRack.code}${shelf} (comma-separated).\nKnown areas: ${deliveryAreas.join(", ")}`,
+                                  cur
+                                );
+                                if (next === null) return;
+                                const parsed = next.split(",").map((x) => x.trim()).filter(Boolean);
+                                handleUpdateShelfOverride(activeRack.code, shelf, { areas: parsed });
+                              }}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              Areas ({shelfAreas.length})
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleShelfExclude(activeRack.code, shelf)}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-red-50 hover:text-red-700"
+                          >
+                            {allShelfExcluded ? "Unblock Shelf" : "Exclude Shelf"}
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2">
+                      {rowSlots.map((slot) => {
+                        const slotBags = bagsBySlot.get(slot.slotId) || [];
+                        const cap = Number(slot.capacity ?? 2);
+                        const isBlocked = activeRack.excluded || slot.excluded;
+                        const isSelected = selectedSlotId === slot.slotId;
+                        return (
+                          <button
+                            key={slot.slotId}
+                            type="button"
+                            onClick={() => setSelectedSlotId(slot.slotId)}
+                            className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
+                              isSelected
+                                ? "border-[#112d25] bg-[#112d25] text-white shadow-md"
+                                : isBlocked
+                                  ? "border-red-200 bg-red-50 text-red-800"
+                                  : slotBags.length >= cap
+                                    ? "border-amber-300 bg-amber-50 text-slate-900"
+                                    : slotBags.length > 0
+                                      ? "border-emerald-200 bg-white text-slate-900 hover:border-emerald-400"
+                                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"
+                            }`}
+                          >
+                            <div className="flex w-full items-center justify-between">
+                              <span className="font-mono text-xs font-black">{slot.slotId}</span>
+                              {isBlocked ? (
+                                <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-black text-white">OFF</span>
+                              ) : (
+                                <span className={`text-[10px] font-bold ${isSelected ? "text-[#bceb90]" : "text-slate-500"}`}>
+                                  {slotBags.length}/{cap}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-1.5 flex flex-wrap gap-1">
+                              {slotBags.length === 0 ? (
+                                <span className={`text-[10px] ${isSelected ? "text-slate-300" : "text-slate-400"}`}>
+                                  {isBlocked ? slot.excludeReason || "Excluded" : "Empty"}
+                                </span>
+                              ) : (
+                                slotBags.map((b) => (
+                                  <span
+                                    key={b.id}
+                                    className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
+                                      b.priority_pinned
+                                        ? "bg-rose-600 text-white"
+                                        : isSelected
+                                          ? "bg-white/20 text-white"
+                                          : "bg-slate-900 text-white"
+                                    }`}
+                                  >
+                                    {b.priority_pinned && <FiStar size={9} />}
+                                    {bagDisplayCode(b)}
+                                  </span>
+                                ))
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Selected Slot Detail Panel */}
+        {selectedSlot && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h4 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                  <FiLayers size={15} className="text-emerald-700" />
+                  Slot <span className="font-mono">{selectedSlot.slotId}</span>
+                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                    {selectedSlotBags.length}/{selectedSlot.capacity ?? 2} bags
+                  </span>
+                </h4>
+                <p className="text-xs text-slate-500">
+                  {purposeMeta(selectedSlot.purpose).label}
+                  {selectedSlot.areas?.length ? ` · Areas: ${selectedSlot.areas.join(", ")}` : ""}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {canEditLayout && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !selectedSlot.excluded;
+                        const reason = next
+                          ? window.prompt(`Reason to temporarily exclude slot ${selectedSlot.slotId}:`, "Temporarily used for other storage") ?? ""
+                          : "";
+                        onUpdateSlot(selectedSlot.slotId, { excluded: next, excludeReason: reason });
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                        selectedSlot.excluded
+                          ? "bg-emerald-600 text-white"
+                          : "border border-red-200 bg-red-50 text-red-700"
+                      }`}
+                    >
+                      <FiSlash size={12} /> {selectedSlot.excluded ? "Re-enable Slot" : "Exclude Slot"}
+                    </button>
+                    <select
+                      value={selectedSlot.purpose}
+                      onChange={(e) => onUpdateSlot(selectedSlot.slotId, { purpose: e.target.value })}
+                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                    >
+                      {RACK_PURPOSES.map((p) => (
+                        <option key={p.id} value={p.id}>{p.label.split(" (")[0]}</option>
+                      ))}
+                    </select>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {selectedSlotBags.length === 0 ? (
+              <p className="py-5 text-center text-xs font-medium text-slate-400">
+                No bags currently in slot {selectedSlot.slotId}.
+              </p>
+            ) : (
+              <div className="mt-3 space-y-2">
+                {selectedSlotBags.map((b) => {
+                  const lm = laneMeta(b.service_lane);
+                  const sm = stageMeta(b.bag_stage);
+                  return (
+                    <div
+                      key={b.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3"
+                    >
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono text-sm font-black text-slate-900">{bagDisplayCode(b)}</span>
+                          <span
+                            className="rounded-md px-2 py-0.5 text-[10px] font-bold text-white"
+                            style={{ backgroundColor: lm.color }}
+                          >
+                            {lm.label}
+                          </span>
+                          <span
+                            className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold border border-slate-200"
+                            style={{ color: sm.color }}
+                          >
+                            {sm.label}
+                          </span>
+                          {b.priority_pinned && (
+                            <span className="rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                              PINNED {b.priority_pin_note ? `· ${b.priority_pin_note}` : ""}
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-1 text-xs text-slate-600">
+                          <strong>{b.current_customer_name || "Customer"}</strong> · Order{" "}
+                          <span className="font-mono">{b.current_order_id || "—"}</span>
+                          {b.current_service ? ` · ${b.current_service}` : ""}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoveBagModal(b);
+                            setMoveTargetSlot(selectedSlot.slotId);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                        >
+                          <FiMove size={12} /> Move
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (b.priority_pinned) {
+                              onTogglePinBag(b, false, "");
+                            } else {
+                              setPinNoteModal(b);
+                              setPinNoteText(b.priority_pin_note || "");
+                            }
+                          }}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                            b.priority_pinned
+                              ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                              : "bg-amber-500 text-white hover:bg-amber-600"
+                          }`}
+                        >
+                          <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin Priority"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Move Bag Modal */}
+      {moveBagModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              Move Bag <span className="font-mono">{bagDisplayCode(moveBagModal)}</span>
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">Enter or choose destination slot (e.g. A12, D23, F11)</p>
+            <input
+              value={moveTargetSlot}
+              onChange={(e) => setMoveTargetSlot(e.target.value.toUpperCase())}
+              placeholder="e.g. A12"
+              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm font-black uppercase"
+              autoFocus
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setMoveBagModal(null)}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!moveTargetSlot.trim()) return;
+                  await onMoveBag(moveBagModal, moveTargetSlot.trim());
+                  setMoveBagModal(null);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white"
+              >
+                <FiCheck size={13} /> Move Bag
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pin Priority Modal */}
+      {pinNoteModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+            <h3 className="text-sm font-extrabold text-slate-900">
+              Pin Priority · <span className="font-mono">{bagDisplayCode(pinNoteModal)}</span>
+            </h3>
+            <p className="mt-1 text-xs text-slate-500">
+              Jumps straight to the top of the worker&apos;s Android queue.
+            </p>
+            <input
+              value={pinNoteText}
+              onChange={(e) => setPinNoteText(e.target.value)}
+              placeholder="e.g. 8 sarees — iron first"
+              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              autoFocus
+            />
+            <div className="mt-4 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPinNoteModal(null)}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await onTogglePinBag(pinNoteModal, true, pinNoteText.trim());
+                  setPinNoteModal(null);
+                }}
+                className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white"
+              >
+                <FiStar size={13} /> Pin to Top
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

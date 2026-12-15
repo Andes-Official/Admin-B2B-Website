@@ -17,6 +17,7 @@ import AdminSubscriptions from "./pages/AdminSubscriptions";
 import AdminWallets from "./pages/AdminWallets";
 import AdminDeletionReports from "./pages/AdminDeletionReports";
 import AdminStaffAccounts from "./pages/AdminStaffAccounts";
+import AdminDarkStore from "./pages/AdminDarkStore";
 import AdminBotRequests from "./pages/AdminBotRequests";
 import AdminRiders from "./pages/AdminRiders";
 import AdminAnalytics from "./pages/AdminAnalytics";
@@ -50,6 +51,7 @@ export default function App() {
           <Route path="/admin/wallets" element={<AdminRoute><AdminWallets /></AdminRoute>} />
           <Route path="/admin/deletion-reports" element={<AdminRoute><AdminDeletionReports /></AdminRoute>} />
           <Route path="/admin/staff" element={<AdminRoute><AdminStaffAccounts /></AdminRoute>} />
+          <Route path="/admin/dark-store" element={<AdminRoute><AdminDarkStore /></AdminRoute>} />
           <Route path="/admin/bot-requests" element={<AdminRoute><AdminBotRequests /></AdminRoute>} />
           <Route path="/admin/riders" element={<AdminRoute><AdminRiders /></AdminRoute>} />
           <Route path="/admin/analytics" element={<AdminRoute><AdminAnalytics /></AdminRoute>} />

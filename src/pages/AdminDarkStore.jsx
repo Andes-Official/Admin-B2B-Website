@@ -1,0 +1,669 @@
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from "firebase/firestore";
+import {
+  FiGrid,
+  FiLayers,
+  FiMenu,
+  FiPackage,
+  FiShield,
+  FiSliders,
+  FiStar,
+  FiUsers,
+} from "react-icons/fi";
+import AdminSidebar from "../components/Layout/AdminSidebar";
+import FloorPlanCanvas from "../components/DarkStore/FloorPlanCanvas";
+import BagStickerManager from "../components/DarkStore/BagStickerManager";
+import LaneMappingEditor from "../components/DarkStore/LaneMappingEditor";
+import WorkerPinManager from "../components/DarkStore/WorkerPinManager";
+import { useHostelAuth } from "../context/HostelAuthContext";
+import { db } from "../firebase";
+import { INITIAL_WORKERS, mergeWithInitialWorkers } from "../hooks/useSalaryData";
+import { recordDeletionReport } from "../utils/deletionReports";
+import { bagDisplayCode, bagIsInCirculation, laneMeta, stageMeta } from "../utils/darkStore";
+
+const SUB_TABS = [
+  { id: "floor", label: "Floor Map & Racks", icon: FiGrid },
+  { id: "bags", label: "Jute Bags & QR Stickers", icon: FiPackage },
+  { id: "lanes", label: "5-Lane Service Mapping", icon: FiSliders },
+  { id: "workers", label: "Workers, PINs & Shifts", icon: FiUsers },
+  { id: "priority", label: "Live Priority Queue", icon: FiStar },
+];
+
+const todayIst = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+
+export default function AdminDarkStore() {
+  const { client, logout } = useHostelAuth();
+  const navigate = useNavigate();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [tab, setTab] = useState("floor");
+  const [toast, setToast] = useState("");
+
+  const role = String(client?.role || "").toLowerCase();
+  const canManageDarkStore =
+    role === "admin" || role === "developer" || Boolean(client?.adminPermissions);
+
+  const [layout, setLayout] = useState(null);
+  const [laneRules, setLaneRules] = useState(null);
+  const [slots, setSlots] = useState([]);
+  const [bags, setBags] = useState([]);
+  const [prices, setPrices] = useState([]);
+  const [workers, setWorkers] = useState(() => mergeWithInitialWorkers([]));
+  const [todayShifts, setTodayShifts] = useState([]);
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? "" : cur)), 3500);
+  };
+
+  useEffect(() => {
+    if (!canManageDarkStore) return undefined;
+    const unsubs = [];
+
+    unsubs.push(
+      onSnapshot(doc(db, "dark_store_config", "layout"), (snap) => {
+        if (snap.exists()) setLayout(snap.data());
+      })
+    );
+    unsubs.push(
+      onSnapshot(doc(db, "dark_store_config", "lane_rules"), (snap) => {
+        if (snap.exists()) setLaneRules(snap.data());
+      })
+    );
+    unsubs.push(
+      onSnapshot(collection(db, "dark_store_slots"), (snap) => {
+        setSlots(snap.docs.map((d) => ({ slotId: d.id, ...d.data() })));
+      })
+    );
+    unsubs.push(
+      onSnapshot(collection(db, "jute_bags"), (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        list.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
+        setBags(list);
+      })
+    );
+    unsubs.push(
+      onSnapshot(collection(db, "prices"), (snap) => {
+        setPrices(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      })
+    );
+    unsubs.push(
+      onSnapshot(collection(db, "salary_workers"), (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setWorkers(mergeWithInitialWorkers(list));
+      })
+    );
+    unsubs.push(
+      onSnapshot(
+        query(collection(db, "worker_shifts"), where("date", "==", todayIst())),
+        (snap) => {
+          setTodayShifts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        }
+      )
+    );
+
+    return () => unsubs.forEach((u) => u());
+  }, [canManageDarkStore]);
+
+  // Seed default workers into Firestore once if collection only came from fallback
+  const handleSaveWorker = async (workerObj) => {
+    const clean = {
+      ...workerObj,
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, "salary_workers", clean.id), clean, { merge: true });
+    showToast(`Saved worker ${clean.name}`);
+  };
+
+  const handleDeleteWorker = async (worker, reason) => {
+    await deleteDoc(doc(db, "salary_workers", worker.id));
+    await recordDeletionReport({
+      category: "manager_delete",
+      actionLabel: `Deleted store worker ${worker.name}`,
+      reason,
+      records: [worker],
+      app: "b2b_portal",
+    });
+    setWorkers((prev) => prev.filter((x) => x.id !== worker.id));
+    showToast(`Removed worker ${worker.name}`);
+  };
+
+  const handleSaveLayout = async (nextLayout, changedRackCode, meta = {}) => {
+    await setDoc(
+      doc(db, "dark_store_config", "layout"),
+      { ...nextLayout, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
+      { merge: true }
+    );
+
+    // Create 15 slots if a new rack was added
+    if (meta.createdRack) {
+      const r = meta.createdRack;
+      const batch = writeBatch(db);
+      for (const shelf of r.shelves || ["1", "2", "3", "4", "U"]) {
+        for (const sec of r.sections || [1, 2, 3]) {
+          const sid = `${r.code}${shelf}${sec}`;
+          batch.set(doc(db, "dark_store_slots", sid), {
+            slotId: sid,
+            rackCode: r.code,
+            shelf,
+            section: sec,
+            purpose: shelf === "U" ? r.upperPurpose || r.purpose : r.purpose,
+            label: `${r.name} · Shelf ${shelf} Sec ${sec}`,
+            areas: [],
+            capacity: r.defaultCapacity || 2,
+            usedUnits: 0,
+            bagIds: [],
+            excluded: false,
+            excludeReason: "",
+            updatedAt: serverTimestamp(),
+          });
+        }
+      }
+      await batch.commit();
+    }
+
+    // Rename slots when rack code/alphabet changes
+    if (meta.renameTo && changedRackCode) {
+      const oldSlots = slots.filter((s) => s.rackCode === changedRackCode);
+      const batch = writeBatch(db);
+      for (const s of oldSlots) {
+        const newSid = `${meta.renameTo}${s.shelf}${s.section}`;
+        batch.set(doc(db, "dark_store_slots", newSid), {
+          ...s,
+          slotId: newSid,
+          rackCode: meta.renameTo,
+          updatedAt: serverTimestamp(),
+        });
+        batch.delete(doc(db, "dark_store_slots", s.slotId));
+      }
+      await batch.commit();
+    }
+
+    // Propagate default shelf purpose edits to existing non-upper slots
+    if (meta.syncShelfPurposes && changedRackCode) {
+      const targetSlots = slots.filter((s) => s.rackCode === changedRackCode && s.shelf !== "U");
+      const batch = writeBatch(db);
+      for (const s of targetSlots) {
+        batch.update(doc(db, "dark_store_slots", s.slotId), {
+          purpose: meta.purpose,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+    if (meta.syncUpperPurpose && changedRackCode) {
+      const targetSlots = slots.filter((s) => s.rackCode === changedRackCode && s.shelf === "U");
+      const batch = writeBatch(db);
+      for (const s of targetSlots) {
+        batch.update(doc(db, "dark_store_slots", s.slotId), {
+          purpose: meta.upperPurpose,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    showToast("Floor layout saved");
+  };
+
+  const handleUpdateSlot = async (slotId, patch) => {
+    await setDoc(
+      doc(db, "dark_store_slots", slotId),
+      { ...patch, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    showToast(`Updated slot ${slotId}`);
+  };
+
+  const handleMoveBag = async (bag, targetSlotId) => {
+    const cleanTarget = String(targetSlotId || "").trim().toUpperCase();
+    const oldSlotId = bag.slot_id || "";
+    const batch = writeBatch(db);
+    batch.set(
+      doc(db, "jute_bags", bag.id),
+      { slot_id: cleanTarget, updated_at: serverTimestamp() },
+      { merge: true }
+    );
+    if (oldSlotId && oldSlotId !== cleanTarget) {
+      const oldSlot = slots.find((s) => s.slotId === oldSlotId);
+      if (oldSlot) {
+        const nextIds = (oldSlot.bagIds || []).filter((x) => x !== bag.id);
+        batch.set(
+          doc(db, "dark_store_slots", oldSlotId),
+          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      }
+    }
+    const newSlot = slots.find((s) => s.slotId === cleanTarget);
+    const nextTargetIds = Array.from(new Set([...(newSlot?.bagIds || []), bag.id]));
+    batch.set(
+      doc(db, "dark_store_slots", cleanTarget),
+      { bagIds: nextTargetIds, usedUnits: nextTargetIds.length, updatedAt: serverTimestamp() },
+      { merge: true }
+    );
+    await batch.commit();
+    showToast(`Moved ${bagDisplayCode(bag)} -> ${cleanTarget}`);
+  };
+
+  const handleTogglePinBag = async (bag, pinned, note) => {
+    await setDoc(
+      doc(db, "jute_bags", bag.id),
+      {
+        priority_pinned: Boolean(pinned),
+        priority_pin_note: pinned ? note : "",
+        priority_pinned_at: pinned ? serverTimestamp() : null,
+        priority_pinned_by: pinned ? client?.email || "admin" : null,
+        updated_at: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    showToast(pinned ? `Pinned ${bagDisplayCode(bag)} to top of queue` : `Unpinned ${bagDisplayCode(bag)}`);
+  };
+
+  const handleGenerateShortCode = async (bag, code) => {
+    await setDoc(
+      doc(db, "jute_bags", bag.id),
+      {
+        pending_short_code: code,
+        qr_version: 2,
+        updated_at: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    showToast(`Generated 4-char QR ${code} for ${bag.id}`);
+  };
+
+  const handleConfirmPasted = async (bag) => {
+    const code = bag.pending_short_code || bag.short_code;
+    if (!code) return;
+    const legacyIds = Array.from(new Set([...(bag.legacy_ids || []), bag.id]));
+    await setDoc(
+      doc(db, "jute_bags", bag.id),
+      {
+        short_code: code,
+        pending_short_code: null,
+        legacy_ids: legacyIds,
+        pasted_confirmed_at: serverTimestamp(),
+        pasted_confirmed_by: client?.email || "admin",
+        qr_version: 2,
+        updated_at: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    showToast(`Activated ${code} as primary QR for ${bag.id}`);
+  };
+
+  const handleReassignShortCode = async (bag, code) => {
+    const legacyIds = Array.from(new Set([...(bag.legacy_ids || []), bag.id]));
+    await setDoc(
+      doc(db, "jute_bags", bag.id),
+      {
+        pending_short_code: code,
+        legacy_ids: legacyIds,
+        pasted_confirmed_at: null,
+        qr_version: 2,
+        updated_at: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    showToast(`Reassigned QR ${code} to ${bag.id} (confirm paste when ready)`);
+  };
+
+  const handleCreateNewBags = async (codes) => {
+    const batch = writeBatch(db);
+    const created = [];
+    for (const code of codes) {
+      const obj = {
+        id: code,
+        bag_id: code,
+        short_code: code,
+        pending_short_code: code,
+        legacy_ids: [],
+        status: "unassigned",
+        qr_version: 2,
+        created_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      };
+      batch.set(doc(db, "jute_bags", code), obj, { merge: true });
+      created.push(obj);
+    }
+    await batch.commit();
+    showToast(`Added ${codes.length} new 4-char bag${codes.length === 1 ? "" : "s"}`);
+    return created;
+  };
+
+  const handleUnassignBag = async (bag) => {
+    await setDoc(
+      doc(db, "jute_bags", bag.id),
+      {
+        status: "unassigned",
+        current_order_id: null,
+        current_customer_name: null,
+        current_service: null,
+        bag_stage: null,
+        slot_id: null,
+        priority_pinned: false,
+        priority_pin_note: "",
+        updated_at: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    if (bag.slot_id) {
+      const sl = slots.find((s) => s.slotId === bag.slot_id);
+      if (sl) {
+        const nextIds = (sl.bagIds || []).filter((x) => x !== bag.id);
+        await setDoc(
+          doc(db, "dark_store_slots", bag.slot_id),
+          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+          { merge: true }
+        );
+      }
+    }
+    showToast(`Freed bag ${bagDisplayCode(bag)}`);
+  };
+
+  const handleDeleteBag = async (bag, reason) => {
+    await deleteDoc(doc(db, "jute_bags", bag.id));
+    await recordDeletionReport({
+      category: "jute_bag_delete",
+      actionLabel: `Deleted jute bag ${bag.id}`,
+      reason,
+      records: [bag],
+      app: "b2b_portal",
+    });
+    showToast(`Deleted bag ${bag.id} (logged in Deletion Reports)`);
+  };
+
+  const handleSaveLaneRules = async (nextRules) => {
+    await setDoc(
+      doc(db, "dark_store_config", "lane_rules"),
+      { ...nextRules, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
+      { merge: true }
+    );
+    showToast("5-Lane mapping rules updated");
+  };
+
+  const priorityQueue = useMemo(() => {
+    const now = Date.now();
+    return bags
+      .filter(bagIsInCirculation)
+      .map((b) => {
+        const assignedMs =
+          typeof b.assigned_at?.toMillis === "function"
+            ? b.assigned_at.toMillis()
+            : typeof b.updated_at?.toMillis === "function"
+              ? b.updated_at.toMillis()
+              : now;
+        const ageHours = Math.max(0, (now - assignedMs) / 3600e3);
+        const sla = laneMeta(b.service_lane).slaHours || 24;
+        const isDelayed = ageHours > sla;
+        const score =
+          (b.priority_pinned ? 10000 : 0) +
+          (isDelayed ? 5000 : 0) +
+          (b.is_express ? 3000 : 0) +
+          ageHours;
+        return { ...b, ageHours, isDelayed, score };
+      })
+      .sort((a, b) => b.score - a.score);
+  }, [bags]);
+
+  if (!canManageDarkStore) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
+        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
+          <FiShield size={32} className="mx-auto text-rose-600" />
+          <h1 className="mt-3 text-base font-extrabold text-slate-900">Admin &amp; Developer Access Only</h1>
+          <p className="mt-1 text-xs text-slate-500">
+            Dark Store structural configuration (racks, lanes, bag IDs, worker PINs) is restricted to Admin and Developer accounts. Managers operate from the Manager Dashboard.
+          </p>
+          <button
+            type="button"
+            onClick={() => navigate("/admin")}
+            className="mt-4 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white"
+          >
+            Back to Dashboard
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f5f7f6] lg:pl-[218px]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+      <AdminSidebar
+        activeTab="darkStore"
+        user={client}
+        onLogout={logout}
+        isMobileOpen={mobileMenuOpen}
+        setIsMobileOpen={setMobileMenuOpen}
+      />
+
+      {/* Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3.5 backdrop-blur-sm lg:px-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="rounded-lg border border-slate-200 p-2 text-slate-700 lg:hidden"
+            >
+              <FiMenu size={18} />
+            </button>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
+                  Dark Store Operations Control
+                </h1>
+                <span className="rounded-full bg-[#bceb90] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#112d25]">
+                  B2C Live
+                </span>
+              </div>
+              <p className="text-xs text-slate-500">
+                Ground Floor Racks (A–F · 90 slots), 5-Lane Service Routing, Jute Bag QR Studio &amp; Worker 4-Digit PINs
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700">
+              <FiLayers size={13} className="text-emerald-700" />
+              {bags.filter(bagIsInCirculation).length} Active Bags / {bags.length} Total
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700">
+              <FiUsers size={13} className="text-emerald-700" />
+              {todayShifts.filter((s) => s.check_in_at && !s.check_out_at).length} On Floor
+            </span>
+          </div>
+        </div>
+
+        {/* Sub-tab bar */}
+        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-0.5">
+          {SUB_TABS.map((t) => {
+            const Icon = t.icon;
+            const active = tab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
+                  active
+                    ? "bg-[#112d25] text-white shadow-xs"
+                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
+                }`}
+              >
+                <Icon size={13} /> {t.label}
+              </button>
+            );
+          })}
+        </div>
+      </header>
+
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#112d25] px-4 py-2.5 text-xs font-bold text-white shadow-xl">
+          {toast}
+        </div>
+      )}
+
+      <main className="mx-auto max-w-[1440px] p-4 lg:p-7">
+        {tab === "floor" && (
+          <FloorPlanCanvas
+            layout={layout}
+            slots={slots}
+            bags={bags}
+            canEditLayout={canManageDarkStore}
+            onSaveLayout={handleSaveLayout}
+            onUpdateSlot={handleUpdateSlot}
+            onMoveBag={handleMoveBag}
+            onTogglePinBag={handleTogglePinBag}
+          />
+        )}
+
+        {tab === "bags" && (
+          <BagStickerManager
+            bags={bags}
+            onGenerateShortCode={handleGenerateShortCode}
+            onConfirmPasted={handleConfirmPasted}
+            onReassignShortCode={handleReassignShortCode}
+            onCreateNewBags={handleCreateNewBags}
+            onDeleteBag={handleDeleteBag}
+            onUnassignBag={handleUnassignBag}
+            canDelete={canManageDarkStore}
+          />
+        )}
+
+        {tab === "lanes" && (
+          <LaneMappingEditor
+            prices={prices}
+            laneRules={laneRules}
+            onSaveLaneRules={handleSaveLaneRules}
+          />
+        )}
+
+        {tab === "workers" && (
+          <WorkerPinManager
+            workers={workers}
+            todayShifts={todayShifts}
+            canEdit={canManageDarkStore}
+            onSaveWorker={handleSaveWorker}
+            onDeleteWorker={handleDeleteWorker}
+          />
+        )}
+
+        {tab === "priority" && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-extrabold text-slate-900">
+                  Live Auto-Sorted Priority Queue ({priorityQueue.length} Active Bags)
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Order: Admin/Manager Pinned -&gt; Delayed Past SLA -&gt; Oldest Order First (FIFO). Pin heavy jobs (e.g. 8 sarees) to jump straight to the top.
+                </p>
+              </div>
+            </div>
+
+            {priorityQueue.length === 0 ? (
+              <p className="py-10 text-center text-xs text-slate-400">No bags currently in active circulation.</p>
+            ) : (
+              <div className="space-y-2">
+                {priorityQueue.map((b, idx) => {
+                  const lm = laneMeta(b.service_lane);
+                  const sm = stageMeta(b.bag_stage);
+                  return (
+                    <div
+                      key={b.id}
+                      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ${
+                        b.priority_pinned
+                          ? "border-rose-300 bg-rose-50/50"
+                          : b.isDelayed
+                            ? "border-amber-300 bg-amber-50/40"
+                            : "border-slate-200 bg-white"
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-xs font-black text-white">
+                          #{idx + 1}
+                        </span>
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-mono text-sm font-black text-slate-900">
+                              {bagDisplayCode(b)}
+                            </span>
+                            {b.slot_id && (
+                              <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#bceb90]">
+                                {b.slot_id}
+                              </span>
+                            )}
+                            <span
+                              className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
+                              style={{ backgroundColor: lm.color }}
+                            >
+                              {lm.label}
+                            </span>
+                            <span className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                              {sm.label}
+                            </span>
+                            {b.isDelayed && (
+                              <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                DELAYED ({Math.round(b.ageHours)}h)
+                              </span>
+                            )}
+                            {b.priority_pinned && (
+                              <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                                PINNED{b.priority_pin_note ? ` · ${b.priority_pin_note}` : ""}
+                              </span>
+                            )}
+                          </div>
+                          <p className="mt-0.5 text-xs text-slate-600">
+                            <strong>{b.current_customer_name || "Customer"}</strong> · Order{" "}
+                            <span className="font-mono">{b.current_order_id}</span> · Age {Math.round(b.ageHours)}h
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (b.priority_pinned) {
+                            handleTogglePinBag(b, false, "");
+                          } else {
+                            const note = window.prompt(
+                              `Priority note for ${bagDisplayCode(b)} (shown to workers):`,
+                              "Heavy load / priority"
+                            );
+                            if (note === null) return;
+                            handleTogglePinBag(b, true, note.trim());
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                          b.priority_pinned
+                            ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                            : "bg-amber-500 text-white hover:bg-amber-600"
+                        }`}
+                      >
+                        <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin to Top"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}
