@@ -1,12 +1,16 @@
 import { useMemo, useState } from "react";
 import {
+  FiActivity,
   FiClock,
   FiCoffee,
+  FiExternalLink,
   FiEye,
   FiEyeOff,
   FiKey,
+  FiMapPin,
   FiPlus,
   FiRefreshCw,
+  FiRotateCcw,
   FiTrash2,
   FiUserCheck,
   FiX,
@@ -54,11 +58,14 @@ function fmtDuration(mins) {
 export default function WorkerPinManager({
   workers,
   todayShifts,
+  activityLogs = [],
   canEdit = true,
   onSaveWorker,
   onDeleteWorker,
+  onReopenShift,
 }) {
   const [revealedPins, setRevealedPins] = useState(() => new Set());
+  const [logWorkerFilter, setLogWorkerFilter] = useState("all");
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -175,9 +182,10 @@ export default function WorkerPinManager({
           const pin = w.pin_code || "";
           const shown = revealedPins.has(w.id);
 
-          const onBreak = Boolean(shift?.break_start_at && !shift?.break_end_at);
-          const checkedIn = Boolean(shift?.check_in_at && !shift?.check_out_at);
           const checkedOut = Boolean(shift?.check_out_at);
+          const reopened = shift?.status === "reopened" && !checkedOut;
+          const onBreak = Boolean(shift?.break_start_at && !shift?.break_end_at && !checkedOut && !reopened);
+          const checkedIn = Boolean(shift?.check_in_at && !checkedOut && !reopened);
 
           let breakMins = 0;
           if (shift?.break_start_at) {
@@ -200,7 +208,11 @@ export default function WorkerPinManager({
                     {w.status === "inactive" && (
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">Inactive</span>
                     )}
-                    {onBreak ? (
+                    {reopened ? (
+                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
+                        Re-Check-In Allowed
+                      </span>
+                    ) : onBreak ? (
                       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${breakOverdue ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
                         <FiCoffee size={10} /> On Break ({breakMins}m{breakOverdue ? " · OVER 1HR" : ""})
                       </span>
@@ -321,6 +333,16 @@ export default function WorkerPinManager({
 
                 {canEdit && (
                   <div className="flex items-center gap-1.5">
+                    {checkedOut && onReopenShift && (
+                      <button
+                        type="button"
+                        disabled={busyId === w.id}
+                        onClick={() => onReopenShift(w)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-[#bceb90] hover:bg-[#1a4337]"
+                      >
+                        <FiRotateCcw size={11} /> Allow Re-Check-In
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={busyId === w.id}
@@ -357,6 +379,16 @@ export default function WorkerPinManager({
                 <div className="rounded-lg bg-slate-50 p-2">
                   <div className="text-[9px] font-bold uppercase text-slate-400">Check In</div>
                   <div className="mt-0.5 font-bold text-slate-800">{fmtTime(shift?.check_in_at)}</div>
+                  {shift?.check_in_location?.lat != null && (
+                    <a
+                      href={shift.check_in_location.mapsUrl || `https://www.google.com/maps?q=${shift.check_in_location.lat},${shift.check_in_location.lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                    >
+                      <FiMapPin size={9} /> Map
+                    </a>
+                  )}
                 </div>
                 <div className="rounded-lg bg-slate-50 p-2">
                   <div className="text-[9px] font-bold uppercase text-slate-400">1-Hr Break</div>
@@ -367,6 +399,16 @@ export default function WorkerPinManager({
                 <div className="rounded-lg bg-slate-50 p-2">
                   <div className="text-[9px] font-bold uppercase text-slate-400">Check Out</div>
                   <div className="mt-0.5 font-bold text-slate-800">{fmtTime(shift?.check_out_at)}</div>
+                  {shift?.check_out_location?.lat != null && (
+                    <a
+                      href={shift.check_out_location.mapsUrl || `https://www.google.com/maps?q=${shift.check_out_location.lat},${shift.check_out_location.lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                    >
+                      <FiMapPin size={9} /> Map
+                    </a>
+                  )}
                 </div>
                 <div className="rounded-lg bg-emerald-50 p-2">
                   <div className="text-[9px] font-bold uppercase text-emerald-700">Bags / Hrs</div>
@@ -384,6 +426,99 @@ export default function WorkerPinManager({
             </div>
           );
         })}
+      </div>
+
+      {/* Live Worker Activity & GPS Feed */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <FiActivity className="text-emerald-700" size={16} />
+            <h3 className="text-sm font-extrabold text-slate-900">
+              Live Worker Activity &amp; GPS Feed ({activityLogs.length})
+            </h3>
+          </div>
+          <select
+            value={logWorkerFilter}
+            onChange={(e) => setLogWorkerFilter(e.target.value)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+          >
+            <option value="all">All Workers</option>
+            {(workers || []).map((w) => (
+              <option key={w.id} value={w.id}>
+                {w.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {activityLogs.filter((l) => logWorkerFilter === "all" || l.workerId === logWorkerFilter).length === 0 ? (
+          <p className="py-6 text-center text-xs text-slate-400">
+            No worker check-in, break, or check-out events logged yet today.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
+            {activityLogs
+              .filter((l) => logWorkerFilter === "all" || l.workerId === logWorkerFilter)
+              .slice(0, 60)
+              .map((item) => {
+                const loc = item.location;
+                const mapUrl =
+                  loc && loc.lat != null && loc.lng != null
+                    ? loc.mapsUrl || `https://www.google.com/maps?q=${loc.lat},${loc.lng}`
+                    : null;
+                const badgeMap = {
+                  check_in: "bg-emerald-100 text-emerald-800",
+                  break_start: "bg-amber-100 text-amber-800",
+                  break_end: "bg-sky-100 text-sky-800",
+                  check_out: "bg-red-100 text-red-700",
+                  shift_reopened: "bg-violet-100 text-violet-800",
+                };
+                const labelMap = {
+                  check_in: "Checked In",
+                  break_start: "Break Started",
+                  break_end: "Returned from Break",
+                  check_out: "Checked Out",
+                  shift_reopened: "Shift Reopened",
+                };
+                return (
+                  <div key={item.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${badgeMap[item.action] || "bg-slate-200 text-slate-700"}`}>
+                        {labelMap[item.action] || item.action}
+                      </span>
+                      <span className="font-semibold text-slate-500">
+                        {fmtTime(item.timestamp || item.timestampMs)}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 font-extrabold text-slate-900">
+                      {item.workerName || item.workerId}
+                    </div>
+                    {item.note && <div className="mt-0.5 text-[11px] text-slate-600">{item.note}</div>}
+                    {mapUrl ? (
+                      <div className="mt-2 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] text-slate-500">
+                          {Number(loc.lat).toFixed(5)}, {Number(loc.lng).toFixed(5)}
+                          {loc.accuracy != null ? ` (~${Math.round(loc.accuracy)}m)` : ""}
+                        </span>
+                        <a
+                          href={mapUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline"
+                        >
+                          <FiExternalLink size={11} /> Google Maps
+                        </a>
+                      </div>
+                    ) : (
+                      item.action !== "shift_reopened" && (
+                        <div className="mt-1.5 text-[10px] text-slate-400">GPS unavailable on device</div>
+                      )
+                    )}
+                  </div>
+                );
+              })}
+          </div>
+        )}
       </div>
 
       {/* Add Worker Modal */}

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -73,6 +74,7 @@ export default function AdminDarkStore() {
   const [prices, setPrices] = useState([]);
   const [workers, setWorkers] = useState(() => mergeWithInitialWorkers([]));
   const [todayShifts, setTodayShifts] = useState([]);
+  const [workerActivityLogs, setWorkerActivityLogs] = useState([]);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -130,13 +132,26 @@ export default function AdminDarkStore() {
     };
   }, [canManageDarkStore, tab, prices.length]);
 
-  // Subscribe to `salary_workers` only when Workers tab is open
+  // Subscribe to `salary_workers` & today's `worker_activity_logs` only when Workers tab is open
   useEffect(() => {
     if (!canManageDarkStore || tab !== "workers") return undefined;
-    return onSnapshot(collection(db, "salary_workers"), (snap) => {
+    const unsubWorkers = onSnapshot(collection(db, "salary_workers"), (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       setWorkers(mergeWithInitialWorkers(list));
     });
+    const unsubLogs = onSnapshot(
+      query(collection(db, "worker_activity_logs"), where("date", "==", todayIst())),
+      (snap) => {
+        const logs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        logs.sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
+        setWorkerActivityLogs(logs);
+      },
+      () => {}
+    );
+    return () => {
+      unsubWorkers();
+      unsubLogs();
+    };
   }, [canManageDarkStore, tab]);
 
   // Seed default workers into Firestore once if collection only came from fallback
@@ -160,6 +175,40 @@ export default function AdminDarkStore() {
     });
     setWorkers((prev) => prev.filter((x) => x.id !== worker.id));
     showToast(`Removed worker ${worker.name}`);
+  };
+
+  const handleReopenWorkerShift = async (worker) => {
+    if (!window.confirm(`Allow ${worker.name} to re-check in today?`)) return;
+    const actor = client?.email || "admin";
+    const sid = `${worker.id}_${todayIst()}`;
+    await setDoc(
+      doc(db, "worker_shifts", sid),
+      {
+        workerId: worker.id,
+        workerName: worker.name,
+        storeRole: worker.store_role || worker.role || "",
+        internalEmail: worker.internal_email || "",
+        date: todayIst(),
+        check_out_at: null,
+        status: "reopened",
+        reopened_by: actor,
+        reopened_at: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    await addDoc(collection(db, "worker_activity_logs"), {
+      workerId: worker.id,
+      workerName: worker.name,
+      storeRole: worker.store_role || worker.role || "",
+      date: todayIst(),
+      action: "shift_reopened",
+      timestamp: serverTimestamp(),
+      timestampMs: Date.now(),
+      actor,
+      note: `Re-check-in enabled by ${actor}`,
+    });
+    showToast(`Allowed re-check-in for ${worker.name}`);
   };
 
   const handleSaveLayout = async (nextLayout, changedRackCode, meta = {}) => {
@@ -716,9 +765,11 @@ export default function AdminDarkStore() {
           <WorkerPinManager
             workers={workers}
             todayShifts={todayShifts}
+            activityLogs={workerActivityLogs}
             canEdit={canManageDarkStore}
             onSaveWorker={handleSaveWorker}
             onDeleteWorker={handleDeleteWorker}
+            onReopenShift={handleReopenWorkerShift}
           />
         )}
 
