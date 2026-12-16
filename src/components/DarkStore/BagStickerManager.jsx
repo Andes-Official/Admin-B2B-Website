@@ -5,19 +5,33 @@ import {
   FiPlus,
   FiPrinter,
   FiRefreshCw,
+  FiRotateCcw,
   FiSearch,
+  FiSliders,
   FiTrash2,
   FiX,
 } from "react-icons/fi";
+import { useHostelAuth } from "../../context/HostelAuthContext";
+import { auth } from "../../firebase";
 import {
   bagIsInCirculation,
+  computeQrLabelMetrics,
+  DEFAULT_QR_PRINT_DIMS,
   generateQrDataUrl,
   generateShortCode,
   isShortCode,
   laneMeta,
+  normalizeQrPrintDims,
   printBagStickers,
   stageMeta,
 } from "../../utils/darkStore";
+import {
+  loadProfileQrPrintDims,
+  QR_PRINT_PRESETS,
+  readCachedQrPrintDims,
+  saveProfileQrPrintDims,
+  subscribeQrPrintDimsEvent,
+} from "../../utils/qrPrintSettings";
 import DestructiveConfirmModal from "../Shared/DestructiveConfirmModal";
 
 const FILTERS = [
@@ -42,12 +56,25 @@ export default function BagStickerManager({
   canEditOrders = true,
   canDelete = true,
 }) {
+  const { client } = useHostelAuth();
+  const profileUid = client?.uid || auth.currentUser?.uid || null;
+
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [busyId, setBusyId] = useState("");
 
-  // 45x45mm Thermal QR Print modal
+  // Per-profile default QR print dimensions (defaults to 45x45mm, 1mm margin)
+  const [printDims, setPrintDims] = useState(() => readCachedQrPrintDims(profileUid));
+  const [showDimSettings, setShowDimSettings] = useState(false);
+  const [draftW, setDraftW] = useState(() => readCachedQrPrintDims(profileUid).widthMm);
+  const [draftH, setDraftH] = useState(() => readCachedQrPrintDims(profileUid).heightMm);
+  const [draftM, setDraftM] = useState(() => readCachedQrPrintDims(profileUid).marginMm);
+  const [savingDims, setSavingDims] = useState(false);
+  const [dimsSavedMsg, setDimsSavedMsg] = useState("");
+  const [dimsErr, setDimsErr] = useState("");
+
+  // Thermal QR Print modal
   const [stickerModalBags, setStickerModalBags] = useState(null);
   const [previewQrUrl, setPreviewQrUrl] = useState("");
 
@@ -104,13 +131,42 @@ export default function BagStickerManager({
 
   useEffect(() => {
     let alive = true;
+    const cached = readCachedQrPrintDims(profileUid);
+    setPrintDims(cached);
+    setDraftW(cached.widthMm);
+    setDraftH(cached.heightMm);
+    setDraftM(cached.marginMm);
+
+    loadProfileQrPrintDims(profileUid).then((loaded) => {
+      if (!alive) return;
+      setPrintDims(loaded);
+      setDraftW(loaded.widthMm);
+      setDraftH(loaded.heightMm);
+      setDraftM(loaded.marginMm);
+    });
+
+    const unsub = subscribeQrPrintDimsEvent(profileUid, (nextDims) => {
+      setPrintDims(nextDims);
+      setDraftW(nextDims.widthMm);
+      setDraftH(nextDims.heightMm);
+      setDraftM(nextDims.marginMm);
+    });
+
+    return () => {
+      alive = false;
+      unsub();
+    };
+  }, [profileUid]);
+
+  useEffect(() => {
+    let alive = true;
     const first = stickerModalBags?.[0];
     if (!first) {
       setPreviewQrUrl("");
       return undefined;
     }
     const code = first.pending_short_code || first.short_code || first.id;
-    generateQrDataUrl(code, 220).then((url) => {
+    generateQrDataUrl(code, 360).then((url) => {
       if (alive) setPreviewQrUrl(url);
     });
     return () => {
@@ -136,13 +192,35 @@ export default function BagStickerManager({
     setStickerModalBags(ready);
   };
 
+  const handleSaveDefaultDims = async (nextRaw) => {
+    setDimsErr("");
+    setDimsSavedMsg("");
+    setSavingDims(true);
+    try {
+      const saved = await saveProfileQrPrintDims(
+        nextRaw || { widthMm: draftW, heightMm: draftH, marginMm: draftM },
+        profileUid
+      );
+      setPrintDims(saved);
+      setDraftW(saved.widthMm);
+      setDraftH(saved.heightMm);
+      setDraftM(saved.marginMm);
+      setDimsSavedMsg(`Saved ${saved.widthMm} × ${saved.heightMm} mm for your profile.`);
+    } catch (err) {
+      setDimsErr(err?.message || "Could not save print dimensions.");
+    } finally {
+      setSavingDims(false);
+    }
+  };
+
   const handlePrintNow = async () => {
     if (!stickerModalBags?.length) return;
     try {
       await printBagStickers(
         stickerModalBags.map((b) => ({
           code: b.pending_short_code || b.short_code || b.id,
-        }))
+        })),
+        printDims
       );
     } catch (err) {
       window.alert(err?.message || "Could not open print sheet (check pop-up blocker).");
@@ -216,6 +294,21 @@ export default function BagStickerManager({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDimsSavedMsg("");
+              setDimsErr("");
+              setShowDimSettings((v) => !v);
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+              showDimSettings
+                ? "border-[#112d25] bg-[#112d25] text-white"
+                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <FiSliders size={13} /> Print Size: {printDims.widthMm}×{printDims.heightMm} mm
+          </button>
           {selectedIds.size > 0 && (
             <button
               type="button"
@@ -236,6 +329,109 @@ export default function BagStickerManager({
           )}
         </div>
       </div>
+
+      {/* Inline Default Print Dimensions Card (per-profile) */}
+      {showDimSettings && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div>
+              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-900">
+                Default Print Dimensions (Saved to Your Profile)
+              </h4>
+              <p className="mt-0.5 text-[11px] text-slate-500">
+                Starts at 45 × 45 mm (1 mm margin). Any change you save stays set for {client?.email || auth.currentUser?.email || "your account"} whenever you log back in.
+              </p>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {QR_PRINT_PRESETS.map((p) => (
+                <button
+                  key={p.label}
+                  type="button"
+                  onClick={() => {
+                    setDraftW(p.widthMm);
+                    setDraftH(p.heightMm);
+                    setDraftM(p.marginMm);
+                    setDimsSavedMsg("");
+                  }}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:border-slate-300"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-3 flex flex-wrap items-end gap-3">
+            <div className="w-28">
+              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Width (mm)</label>
+              <input
+                type="number"
+                step="0.5"
+                min={15}
+                max={210}
+                value={draftW}
+                onChange={(e) => {
+                  setDraftW(e.target.value);
+                  setDimsSavedMsg("");
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+              />
+            </div>
+            <div className="w-28">
+              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Height (mm)</label>
+              <input
+                type="number"
+                step="0.5"
+                min={15}
+                max={297}
+                value={draftH}
+                onChange={(e) => {
+                  setDraftH(e.target.value);
+                  setDimsSavedMsg("");
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+              />
+            </div>
+            <div className="w-28">
+              <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Margin (mm)</label>
+              <input
+                type="number"
+                step="0.5"
+                min={0}
+                max={10}
+                value={draftM}
+                onChange={(e) => {
+                  setDraftM(e.target.value);
+                  setDimsSavedMsg("");
+                }}
+                className="w-full rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+              />
+            </div>
+            <button
+              type="button"
+              disabled={savingDims}
+              onClick={() => handleSaveDefaultDims(DEFAULT_QR_PRINT_DIMS)}
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <FiRotateCcw size={12} /> Reset 45×45 mm
+            </button>
+            <button
+              type="button"
+              disabled={savingDims}
+              onClick={() => handleSaveDefaultDims()}
+              className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50"
+            >
+              {savingDims ? "Saving..." : "Save as My Default"}
+            </button>
+          </div>
+          {dimsSavedMsg && (
+            <p className="mt-2.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
+              <FiCheckCircle size={13} /> {dimsSavedMsg}
+            </p>
+          )}
+          {dimsErr && <p className="mt-2 text-xs font-semibold text-red-600">{dimsErr}</p>}
+        </div>
+      )}
 
       {/* Bag Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -462,67 +658,94 @@ export default function BagStickerManager({
         </div>
       </div>
 
-      {/* 45x45mm Thermal QR Print Modal */}
-      {stickerModalBags && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
-              <div>
-                <h3 className="text-base font-extrabold text-slate-900">
-                  45 × 45 mm Thermal QR Print ({stickerModalBags.length} label{stickerModalBags.length === 1 ? "" : "s"})
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Borderless 45 × 45 mm label (1 mm margin) matching the Andes Store printer, QR code and bag code only.
-                </p>
+      {/* Thermal QR Print Modal */}
+      {stickerModalBags && (() => {
+        const previewCode = stickerModalBags[0].pending_short_code || stickerModalBags[0].short_code || stickerModalBags[0].id;
+        const metrics = computeQrLabelMetrics(printDims, previewCode);
+        const scale = Math.min(170 / metrics.widthMm, 170 / metrics.heightMm);
+        const boxW = Math.round(metrics.widthMm * scale);
+        const boxH = Math.round(metrics.heightMm * scale);
+        const padPx = Math.max(1, Math.round(metrics.marginMm * scale));
+        const qrPx = Math.max(24, Math.round(metrics.qrMm * scale));
+        const codePx = Math.max(10, Math.round(metrics.fontPt * 0.3528 * scale));
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+            <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    {printDims.widthMm} × {printDims.heightMm} mm Thermal QR Print ({stickerModalBags.length} label{stickerModalBags.length === 1 ? "" : "s"})
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Borderless {printDims.widthMm} × {printDims.heightMm} mm label ({printDims.marginMm} mm margin), QR code and bag code only.
+                  </p>
+                </div>
+                <button type="button" onClick={() => setStickerModalBags(null)} className="text-slate-400 hover:text-slate-700">
+                  <FiX size={18} />
+                </button>
               </div>
-              <button type="button" onClick={() => setStickerModalBags(null)} className="text-slate-400 hover:text-slate-700">
-                <FiX size={18} />
-              </button>
-            </div>
 
-            <div className="mt-4 flex flex-col items-center justify-center rounded-xl bg-slate-100 p-5">
-              {/* Live 45x45mm Borderless Label Preview */}
-              <div className="flex h-[170px] w-[170px] flex-col items-center justify-center gap-1 bg-white p-1 text-center shadow-sm">
-                {previewQrUrl ? (
-                  <img
-                    src={previewQrUrl}
-                    alt="QR preview"
-                    className="block h-[124px] w-[124px] object-contain"
-                    style={{ imageRendering: "pixelated" }}
-                  />
-                ) : (
-                  <div className="h-[124px] w-[124px] animate-pulse bg-slate-100" />
+              <div className="mt-4 flex flex-col items-center justify-center rounded-xl bg-slate-100 p-5">
+                {/* Live Borderless Label Preview */}
+                <div
+                  className="flex flex-col items-center justify-center overflow-hidden bg-white text-center shadow-sm"
+                  style={{ width: boxW, height: boxH, padding: padPx, gap: Math.max(1, Math.round(metrics.gapMm * scale)) }}
+                >
+                  {previewQrUrl ? (
+                    <img
+                      src={previewQrUrl}
+                      alt="QR preview"
+                      style={{ width: qrPx, height: qrPx, objectFit: "contain", display: "block", imageRendering: "pixelated" }}
+                    />
+                  ) : (
+                    <div className="animate-pulse bg-slate-100" style={{ width: qrPx, height: qrPx }} />
+                  )}
+                  <div
+                    className="max-w-full overflow-hidden text-ellipsis whitespace-nowrap font-mono font-black uppercase leading-none tracking-[0.12em] text-black"
+                    style={{ fontSize: codePx }}
+                  >
+                    {previewCode}
+                  </div>
+                </div>
+                {stickerModalBags.length > 1 && (
+                  <div className="mt-2.5 max-w-full break-words text-center text-[11px] font-medium text-slate-600">
+                    Labels: {stickerModalBags.map((b) => b.pending_short_code || b.short_code || b.id).join(", ")}
+                  </div>
                 )}
-                <div className="max-w-full overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xl font-black uppercase leading-none tracking-[0.12em] text-black">
-                  {stickerModalBags[0].pending_short_code || stickerModalBags[0].short_code || stickerModalBags[0].id}
+              </div>
+
+              <div className="mt-5 flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStickerModalBags(null);
+                    setShowDimSettings(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <FiSliders size={13} /> Edit Default Size
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStickerModalBags(null)}
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handlePrintNow}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+                  >
+                    <FiPrinter size={14} /> Print {printDims.widthMm}×{printDims.heightMm} mm
+                  </button>
                 </div>
               </div>
-              {stickerModalBags.length > 1 && (
-                <div className="mt-2.5 max-w-full break-words text-center text-[11px] font-medium text-slate-600">
-                  Labels: {stickerModalBags.map((b) => b.pending_short_code || b.short_code || b.id).join(", ")}
-                </div>
-              )}
-            </div>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setStickerModalBags(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={handlePrintNow}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
-              >
-                <FiPrinter size={14} /> Print 45×45 mm Labels
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Add New Bag(s) Modal */}
       {addOpen && (
