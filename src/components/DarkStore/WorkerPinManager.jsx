@@ -48,10 +48,19 @@ function randomPin() {
   return String(Math.floor(1000 + Math.random() * 9000));
 }
 
+function tsToDate(val) {
+  if (!val) return null;
+  if (typeof val?.toDate === "function") return val.toDate();
+  if (val instanceof Date) return val;
+  if (typeof val === "number" && Number.isFinite(val)) return new Date(val < 1e12 ? val * 1000 : val);
+  if (typeof val?.seconds === "number") return new Date(val.seconds * 1000);
+  const d = new Date(val);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
 function fmtTime(val) {
-  if (!val) return "—";
-  const d = typeof val?.toDate === "function" ? val.toDate() : new Date(val);
-  if (Number.isNaN(d.getTime())) return "—";
+  const d = tsToDate(val);
+  if (!d) return "—";
   return d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
 }
 
@@ -60,6 +69,19 @@ function fmtDuration(mins) {
   const h = Math.floor(m / 60);
   const rem = m % 60;
   return h > 0 ? `${h}h ${rem}m` : `${rem}m`;
+}
+
+function normalizeRolesArray(primaryRole, rawRoles) {
+  const p = inferStoreRole(primaryRole);
+  const out = [p];
+  if (Array.isArray(rawRoles)) {
+    for (const r of rawRoles) {
+      if (!r) continue;
+      const norm = STORE_ROLES.some((x) => x.id === r) ? r : inferStoreRole(r);
+      if (!out.includes(norm)) out.push(norm);
+    }
+  }
+  return out;
 }
 
 export default function WorkerPinManager({
@@ -79,6 +101,7 @@ export default function WorkerPinManager({
   const [form, setForm] = useState({
     name: "",
     store_role: "washer",
+    roles: ["washer"],
     phone: "",
     shift_start: "09:00",
     shift_end: "19:00",
@@ -91,7 +114,15 @@ export default function WorkerPinManager({
   const [historyWorker, setHistoryWorker] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [pinResetTarget, setPinResetTarget] = useState(null); // { worker, nextPin, isCheckedIn }
+  const [roleChangeConfirm, setRoleChangeConfirm] = useState(null); // { worker, nextRole, nextLabel, roles, isCheckedIn }
   const [busyId, setBusyId] = useState("");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
 
   const shiftByWorker = useMemo(() => {
     const m = new Map();
@@ -135,6 +166,7 @@ export default function WorkerPinManager({
       return;
     }
     const roleLabel = STORE_ROLES.find((r) => r.id === form.store_role)?.label.split(" (")[0] || form.store_role;
+    const rolesList = normalizeRolesArray(form.store_role, form.roles);
     setBusyId("__add");
     try {
       await onSaveWorker({
@@ -142,6 +174,7 @@ export default function WorkerPinManager({
         name: form.name.trim(),
         role: roleLabel,
         store_role: form.store_role,
+        roles: rolesList,
         internal_email: candidateEmail,
         phone: form.phone.trim(),
         pin_code: form.pin_code,
@@ -158,6 +191,7 @@ export default function WorkerPinManager({
       setForm({
         name: "",
         store_role: "washer",
+        roles: ["washer"],
         phone: "",
         shift_start: "09:00",
         shift_end: "19:00",
@@ -196,7 +230,8 @@ export default function WorkerPinManager({
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {(workers || []).map((w) => {
           const shift = shiftByWorker.get(w.id);
-          const storeRole = w.store_role || inferStoreRole(w.role);
+          const storeRole = w.store_role && STORE_ROLES.some((r) => r.id === w.store_role) ? w.store_role : inferStoreRole(w.role);
+          const workerRoles = normalizeRolesArray(storeRole, w.roles);
           const internalId = w.internal_email || workerInternalEmail(w.name);
           const pin = w.pin_code || "";
           const shown = revealedPins.has(w.id);
@@ -206,21 +241,37 @@ export default function WorkerPinManager({
           const reopened = shift?.status === "reopened" && !checkedOut;
           const onBreak = Boolean(shift?.break_start_at && !shift?.break_end_at && !checkedOut && !reopened);
           const checkedIn = Boolean(shift?.check_in_at && !checkedOut && !reopened && !betweenBlocks);
+          const hasLiveShift = checkedIn || onBreak || betweenBlocks;
           const signOutWarning = Boolean(shift?.signed_out_warning);
           const shiftBlocks = Array.isArray(w.shift_blocks) ? w.shift_blocks : [];
           const breakAllowance = Number(w.break_duration_mins ?? w.break_allowance_mins ?? 60);
 
           let breakMins = 0;
+          let activeBreakMins = 0;
           if (shift?.break_start_at) {
-            const bs = typeof shift.break_start_at?.toDate === "function" ? shift.break_start_at.toDate() : new Date(shift.break_start_at);
-            const be = shift.break_end_at
-              ? typeof shift.break_end_at?.toDate === "function"
-                ? shift.break_end_at.toDate()
-                : new Date(shift.break_end_at)
-              : new Date();
-            breakMins = Math.max(0, Math.round((be - bs) / 60000));
+            const bs = tsToDate(shift.break_start_at);
+            const be = shift.break_end_at ? tsToDate(shift.break_end_at) : new Date(nowMs);
+            if (bs && be) {
+              breakMins = Math.max(0, Math.round((be.getTime() - bs.getTime()) / 60000));
+              if (!shift.break_end_at) activeBreakMins = breakMins;
+            }
           }
           const breakOverdue = breakMins > breakAllowance;
+
+          const firstCheckInDate = tsToDate(shift?.first_check_in_at || shift?.check_in_at);
+          const activeBlockCheckInDate = tsToDate(shift?.check_in_at);
+          const elapsedSinceCheckInMins =
+            hasLiveShift && firstCheckInDate
+              ? Math.max(0, Math.round((nowMs - firstCheckInDate.getTime()) / 60000))
+              : 0;
+          const currentSessionMins =
+            (checkedIn || onBreak) && activeBlockCheckInDate
+              ? Math.max(0, Math.round((nowMs - activeBlockCheckInDate.getTime()) / 60000))
+              : 0;
+          const liveWorkedMins =
+            checkedIn || onBreak
+              ? Number(shift?.worked_minutes || 0) + Math.max(0, currentSessionMins - activeBreakMins)
+              : Number(shift?.worked_minutes || 0);
 
           return (
             <div key={w.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -235,17 +286,21 @@ export default function WorkerPinManager({
                       <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
                         Re-Check-In Allowed
                       </span>
+                    ) : onBreak && betweenBlocks ? (
+                      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${breakOverdue ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
+                        <FiCoffee size={10} /> Between Shifts Break ({breakMins}m)
+                      </span>
                     ) : betweenBlocks ? (
                       <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
-                        Between Shifts (Block {(Number(shift?.active_block_index) || 0) + 1})
+                        Between Shifts (Block {(Number(shift?.active_block_index) || 0) + 1} · {fmtDuration(elapsedSinceCheckInMins)})
                       </span>
                     ) : onBreak ? (
                       <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${breakOverdue ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
-                        <FiCoffee size={10} /> On Break ({breakMins}m{breakOverdue ? ` · OVER ${breakAllowance}m` : ""})
+                        <FiCoffee size={10} /> On Break ({breakMins}m{breakOverdue ? ` · OVER ${breakAllowance}m` : ""} · {fmtDuration(elapsedSinceCheckInMins)} on shift)
                       </span>
                     ) : checkedIn ? (
                       <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                        <FiUserCheck size={10} /> Working Now
+                        <FiUserCheck size={10} /> Working Now · {fmtDuration(elapsedSinceCheckInMins)}
                       </span>
                     ) : checkedOut ? (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
@@ -290,9 +345,9 @@ export default function WorkerPinManager({
                     <>
                       <button
                         type="button"
-                        onClick={() => setEditingWorker({ ...w, store_role: storeRole, internal_email: internalId })}
+                        onClick={() => setEditingWorker({ ...w, store_role: storeRole, roles: workerRoles, internal_email: internalId, _isLiveCheckedIn: hasLiveShift })}
                         className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
-                        title="Edit profile, break & multi-shift blocks"
+                        title="Edit profile, roles, break & multi-shift blocks"
                       >
                         <FiEdit3 size={11} /> Edit
                       </button>
@@ -332,12 +387,26 @@ export default function WorkerPinManager({
                         value={storeRole}
                         onChange={(e) => {
                           const nextRole = e.target.value;
+                          if (nextRole === storeRole) return;
                           const nextLabel = STORE_ROLES.find((r) => r.id === nextRole)?.label.split(" (")[0] || nextRole;
+                          const updatedRoles = normalizeRolesArray(nextRole, workerRoles.filter((r) => r !== storeRole));
+                          if (hasLiveShift) {
+                            setRoleChangeConfirm({
+                              worker: { ...w, internal_email: internalId },
+                              nextRole,
+                              nextLabel,
+                              roles: updatedRoles,
+                              isCheckedIn: true,
+                            });
+                            return;
+                          }
                           onSaveWorker({
                             ...w,
                             role: nextLabel,
                             store_role: nextRole,
+                            roles: updatedRoles,
                             internal_email: internalId,
+                            role_updated_at: new Date().toISOString(),
                           });
                         }}
                         className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700"
@@ -416,26 +485,13 @@ export default function WorkerPinManager({
                     <button
                       type="button"
                       disabled={busyId === w.id}
-                      onClick={async () => {
-                        const nextPin = window.prompt(`Set 4-digit passcode for ${w.name}:`, pin || randomPin());
-                        if (!nextPin) return;
-                        if (!/^\d{4}$/.test(nextPin.trim())) {
-                          window.alert("Passcode must be exactly 4 digits.");
-                          return;
-                        }
-                        setBusyId(w.id);
-                        try {
-                          await onSaveWorker({
-                            ...w,
-                            store_role: storeRole,
-                            internal_email: internalId,
-                            pin_code: nextPin.trim(),
-                            pin_updated_at: new Date().toISOString(),
-                          });
-                        } finally {
-                          setBusyId("");
-                        }
-                      }}
+                      onClick={() =>
+                        setPinResetTarget({
+                          worker: { ...w, store_role: storeRole, roles: workerRoles, internal_email: internalId },
+                          nextPin: pin || randomPin(),
+                          isCheckedIn: hasLiveShift,
+                        })
+                      }
                       className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
                     >
                       <FiRefreshCw size={11} /> {pin ? "Reset PIN" : "Set PIN"}
@@ -448,7 +504,10 @@ export default function WorkerPinManager({
               <div className="mt-3 grid grid-cols-4 gap-2 text-center text-[11px]">
                 <div className="rounded-lg bg-slate-50 p-2">
                   <div className="text-[9px] font-bold uppercase text-slate-400">Check In</div>
-                  <div className="mt-0.5 font-bold text-slate-800">{fmtTime(shift?.check_in_at)}</div>
+                  <div className="mt-0.5 font-bold text-slate-800">{fmtTime(shift?.first_check_in_at || shift?.check_in_at)}</div>
+                  {hasLiveShift && elapsedSinceCheckInMins > 0 && (
+                    <div className="text-[9.5px] font-extrabold text-emerald-700">{fmtDuration(elapsedSinceCheckInMins)} ago</div>
+                  )}
                   {shift?.check_in_location?.lat != null && (
                     <a
                       href={shift.check_in_location.mapsUrl || `https://www.google.com/maps?q=${shift.check_in_location.lat},${shift.check_in_location.lng}`}
@@ -483,16 +542,29 @@ export default function WorkerPinManager({
                 <div className="rounded-lg bg-emerald-50 p-2">
                   <div className="text-[9px] font-bold uppercase text-emerald-700">Bags / Hrs</div>
                   <div className="mt-0.5 font-extrabold text-emerald-900">
-                    {shift?.bags_processed || 0} · {fmtDuration(shift?.worked_minutes || 0)}
+                    {shift?.bags_processed || 0} · {fmtDuration(liveWorkedMins)}
                   </div>
+                  {hasLiveShift && <div className="text-[9px] font-bold text-emerald-700">live net</div>}
                 </div>
               </div>
 
-              {(w.shift_start || w.shift_end || shiftBlocks.length > 0) && (
+              {(workerRoles.length > 1 || w.shift_start || w.shift_end || shiftBlocks.length > 0) && (
                 <div className="mt-2 space-y-1 text-[11px] text-slate-500">
-                  <div className="flex items-center gap-1">
-                    <FiClock size={11} /> Planned shift: {w.shift_start || "09:00"} – {w.shift_end || "19:00"} ({breakAllowance} min break)
-                  </div>
+                  {workerRoles.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] font-bold uppercase text-slate-400">Multi-Role:</span>
+                      {workerRoles.map((rId) => (
+                        <span key={rId} className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                          {STORE_ROLES.find((r) => r.id === rId)?.label.split(" (")[0] || rId}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {(w.shift_start || w.shift_end) && (
+                    <div className="flex items-center gap-1">
+                      <FiClock size={11} /> Planned shift: {w.shift_start || "09:00"} – {w.shift_end || "19:00"} ({breakAllowance} min break)
+                    </div>
+                  )}
                   {shiftBlocks.length > 0 && (
                     <div className="flex flex-wrap gap-1">
                       {shiftBlocks.map((b, idx) => (
@@ -631,10 +703,17 @@ export default function WorkerPinManager({
                 )}
               </div>
               <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500">Store Role</label>
+                <label className="block text-[10px] font-bold uppercase text-slate-500">Primary Store Role</label>
                 <select
                   value={form.store_role}
-                  onChange={(e) => setForm((p) => ({ ...p, store_role: e.target.value }))}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setForm((p) => ({
+                      ...p,
+                      store_role: next,
+                      roles: normalizeRolesArray(next, (p.roles || []).filter((r) => r !== p.store_role)),
+                    }));
+                  }}
                   className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold"
                 >
                   {STORE_ROLES.map((r) => (
@@ -651,6 +730,34 @@ export default function WorkerPinManager({
                   required
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm font-black tracking-widest"
                 />
+              </div>
+              <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                <div className="mb-1.5 text-[10px] font-bold uppercase text-slate-500">Multi-Role Access (Optional)</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {STORE_ROLES.map((r) => {
+                    const isPrimary = r.id === form.store_role;
+                    const checked = isPrimary || (form.roles || []).includes(r.id);
+                    return (
+                      <label key={r.id} className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-bold ${checked ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-white text-slate-600"}`}>
+                        <input
+                          type="checkbox"
+                          disabled={isPrimary}
+                          checked={checked}
+                          onChange={() =>
+                            setForm((p) => {
+                              const cur = new Set(p.roles || [p.store_role]);
+                              if (cur.has(r.id)) cur.delete(r.id);
+                              else cur.add(r.id);
+                              cur.add(p.store_role);
+                              return { ...p, roles: Array.from(cur) };
+                            })
+                          }
+                        />
+                        {r.label.split(" (")[0]}
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-500">Shift Start</label>
@@ -762,13 +869,153 @@ export default function WorkerPinManager({
         }}
         onClose={() => setDeactivateTarget(null)}
       />
+
+      {pinResetTarget && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs" onClick={() => busyId !== pinResetTarget.worker.id && setPinResetTarget(null)}>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const cleanPin = String(pinResetTarget.nextPin || "").trim();
+              if (!/^\d{4}$/.test(cleanPin)) {
+                window.alert("Passcode must be exactly 4 digits.");
+                return;
+              }
+              const w = pinResetTarget.worker;
+              setBusyId(w.id);
+              try {
+                await onSaveWorker({
+                  ...w,
+                  pin_code: cleanPin,
+                  pin_updated_at: new Date().toISOString(),
+                  session_revoked_at: Date.now(),
+                  session_revoke_reason: "pin_reset",
+                });
+                setPinResetTarget(null);
+              } finally {
+                setBusyId("");
+              }
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-3.5"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  {pinResetTarget.worker.pin_code ? "Reset 4-Digit Worker PIN" : "Set 4-Digit Worker PIN"}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {pinResetTarget.worker.name} ({pinResetTarget.worker.internal_email || pinResetTarget.worker.id})
+                </p>
+              </div>
+              <button type="button" onClick={() => setPinResetTarget(null)} className="text-slate-400 hover:text-slate-700"><FiX size={16} /></button>
+            </div>
+
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 space-y-1">
+              <div className="font-extrabold">
+                Warning: Any active Store App session for {pinResetTarget.worker.name} will be logged out immediately.
+              </div>
+              <p className="text-[11px] leading-relaxed text-amber-900">
+                {pinResetTarget.isCheckedIn
+                  ? "This worker is currently checked in. Their active shift and checked-in hours stay safe, and they will need to sign back in using this new 4-digit PIN."
+                  : "Their old PIN stops working right away and no automatic SMS is sent, so share the new PIN with them directly."}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold uppercase text-slate-500">New 4-Digit Passcode</label>
+              <div className="mt-1 flex items-center gap-2">
+                <input
+                  value={pinResetTarget.nextPin}
+                  onChange={(e) => setPinResetTarget((p) => p ? { ...p, nextPin: e.target.value.replace(/\D/g, "").slice(0, 4) } : null)}
+                  maxLength={4}
+                  required
+                  autoFocus
+                  className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-lg font-black tracking-[0.35em]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPinResetTarget((p) => p ? { ...p, nextPin: randomPin() } : null)}
+                  className="shrink-0 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                >
+                  Random
+                </button>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setPinResetTarget(null)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
+                Cancel
+              </button>
+              <button type="submit" disabled={busyId === pinResetTarget.worker.id} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]">
+                {busyId === pinResetTarget.worker.id ? "Resetting..." : "Confirm & Reset PIN"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {roleChangeConfirm && (
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs" onClick={() => busyId !== roleChangeConfirm.worker.id && setRoleChangeConfirm(null)}>
+          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">Change Role While Checked In?</h3>
+                <p className="text-xs text-slate-500">
+                  {roleChangeConfirm.worker.name} &rarr; <strong>{roleChangeConfirm.nextLabel}</strong>
+                </p>
+              </div>
+              <button type="button" onClick={() => setRoleChangeConfirm(null)} className="text-slate-400 hover:text-slate-700"><FiX size={16} /></button>
+            </div>
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-xs text-indigo-950 space-y-1">
+              <div className="font-extrabold">Worker will be signed out of the Store App immediately.</div>
+              <p className="text-[11px] leading-relaxed text-indigo-900">
+                Because {roleChangeConfirm.worker.name} has an active shift today, changing their role signs them out so the new queue and role permissions load cleanly. Their check-in stays intact and they can sign straight back in with their 4-digit PIN.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRoleChangeConfirm(null)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === roleChangeConfirm.worker.id}
+                onClick={async () => {
+                  const { worker: w, nextRole, nextLabel, roles } = roleChangeConfirm;
+                  setBusyId(w.id);
+                  try {
+                    await onSaveWorker({
+                      ...w,
+                      role: nextLabel,
+                      store_role: nextRole,
+                      roles,
+                      role_updated_at: new Date().toISOString(),
+                      session_revoked_at: Date.now(),
+                      session_revoke_reason: "role_changed",
+                    });
+                    setRoleChangeConfirm(null);
+                  } finally {
+                    setBusyId("");
+                  }
+                }}
+                className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+              >
+                {busyId === roleChangeConfirm.worker.id ? "Updating..." : "Update Role & Sign Out"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 function EditWorkerModal({ worker, onClose, onSave }) {
+  const initialPrimaryRole = worker.store_role && STORE_ROLES.some((r) => r.id === worker.store_role)
+    ? worker.store_role
+    : inferStoreRole(worker.role);
   const [name, setName] = useState(worker.name || "");
-  const [storeRole, setStoreRole] = useState(worker.store_role || inferStoreRole(worker.role));
+  const [storeRole, setStoreRole] = useState(initialPrimaryRole);
+  const [roles, setRoles] = useState(() => normalizeRolesArray(initialPrimaryRole, worker.roles));
   const [phone, setPhone] = useState(worker.phone || "");
   const [pinCode, setPinCode] = useState(worker.pin_code || "");
   const [shiftStart, setShiftStart] = useState(worker.shift_start || "09:00");
@@ -779,7 +1026,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   const [blocks, setBlocks] = useState(() =>
     Array.isArray(worker.shift_blocks) ? worker.shift_blocks.map((b, i) => ({
       id: b.id || `block_${i + 1}`,
-      role: b.role || "b2b",
+      role: STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role),
       label: b.label || "",
       start: b.start || "09:00",
       end: b.end || "13:00",
@@ -788,6 +1035,17 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   );
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
+
+  const pinChanged = pinCode.trim() !== (worker.pin_code || "").trim();
+  const normalizedInitialRoles = useMemo(() => normalizeRolesArray(initialPrimaryRole, worker.roles), [initialPrimaryRole, worker.roles]);
+  const rolesChanged = storeRole !== initialPrimaryRole || JSON.stringify([...roles].sort()) !== JSON.stringify([...normalizedInitialRoles].sort());
+  const blocksSignature = JSON.stringify(blocks.map((b) => ({ r: b.role, s: b.start, e: b.end })));
+  const initialBlocksSignature = JSON.stringify((Array.isArray(worker.shift_blocks) ? worker.shift_blocks : []).map((b) => ({
+    r: STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role),
+    s: b.start || "09:00",
+    e: b.end || "13:00",
+  })));
+  const scheduleRolesChanged = rolesChanged || blocksSignature !== initialBlocksSignature;
 
   const addBlock = () => {
     setBlocks((prev) => [
@@ -811,22 +1069,28 @@ function EditWorkerModal({ worker, onClose, onSave }) {
     setErr("");
     try {
       const roleLabel = STORE_ROLES.find((r) => r.id === storeRole)?.label.split(" (")[0] || storeRole;
-      const cleanBlocks = blocks.map((b, idx) => ({
-        id: b.id || `block_${idx + 1}`,
-        role: b.role,
-        label: STORE_ROLES.find((r) => r.id === b.role)?.label.split(" (")[0] || b.label || b.role,
-        start: b.start || "09:00",
-        end: b.end || "19:00",
-        breakMins: Number(b.breakMins) || 0,
-      }));
-      await onSave({
+      const finalRoles = normalizeRolesArray(storeRole, roles);
+      const cleanBlocks = blocks.map((b, idx) => {
+        const normRole = STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role);
+        return {
+          id: b.id || `block_${idx + 1}`,
+          role: normRole,
+          label: STORE_ROLES.find((r) => r.id === normRole)?.label.split(" (")[0] || b.label || normRole,
+          start: b.start || "09:00",
+          end: b.end || "19:00",
+          breakMins: Number(b.breakMins) || 0,
+        };
+      });
+      const patch = {
         ...worker,
         name: name.trim(),
         role: roleLabel,
         store_role: storeRole,
+        roles: finalRoles,
         phone: phone.trim(),
         pin_code: pinCode.trim(),
-        pin_updated_at: pinCode.trim() !== (worker.pin_code || "") ? new Date().toISOString() : worker.pin_updated_at,
+        pin_updated_at: pinChanged ? new Date().toISOString() : worker.pin_updated_at || null,
+        role_updated_at: scheduleRolesChanged ? new Date().toISOString() : worker.role_updated_at || null,
         shift_start: shiftStart,
         shift_end: shiftEnd,
         break_allowance_mins: Number(breakMins) || 60,
@@ -834,7 +1098,13 @@ function EditWorkerModal({ worker, onClose, onSave }) {
         currentMonthlySalary: Number(salary) || 0,
         status,
         shift_blocks: cleanBlocks,
-      });
+      };
+      delete patch._isLiveCheckedIn;
+      if (pinChanged || scheduleRolesChanged) {
+        patch.session_revoked_at = Date.now();
+        patch.session_revoke_reason = pinChanged ? "pin_reset" : "role_changed";
+      }
+      await onSave(patch);
     } catch (e2) {
       setErr(e2?.message || "Failed to save worker changes.");
       setSaving(false);
@@ -859,13 +1129,49 @@ function EditWorkerModal({ worker, onClose, onSave }) {
           </div>
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500">Primary Store Role</label>
-            <select value={storeRole} onChange={(e) => setStoreRole(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold">
+            <select
+              value={storeRole}
+              onChange={(e) => {
+                const next = e.target.value;
+                setRoles((prev) => normalizeRolesArray(next, prev.filter((r) => r !== storeRole)));
+                setStoreRole(next);
+              }}
+              className="mt-1 w-full rounded-xl border border-slate-200 px-2.5 py-2 font-bold"
+            >
               {STORE_ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
             </select>
           </div>
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500">4-Digit PIN</label>
             <input value={pinCode} maxLength={4} onChange={(e) => setPinCode(e.target.value.replace(/\D/g, "").slice(0, 4))} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-black tracking-widest" />
+          </div>
+          <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="mb-1.5 text-[10px] font-bold uppercase text-slate-500">Multi-Role Floor Access (Optional — combine any roles)</div>
+            <div className="flex flex-wrap gap-1.5">
+              {STORE_ROLES.map((r) => {
+                const isPrimary = r.id === storeRole;
+                const checked = isPrimary || roles.includes(r.id);
+                return (
+                  <label key={r.id} className={`inline-flex cursor-pointer items-center gap-1 rounded-lg border px-2 py-1 text-[10.5px] font-bold ${checked ? "border-emerald-300 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-white text-slate-600"}`}>
+                    <input
+                      type="checkbox"
+                      disabled={isPrimary}
+                      checked={checked}
+                      onChange={() =>
+                        setRoles((prev) => {
+                          const s = new Set(prev);
+                          if (s.has(r.id)) s.delete(r.id);
+                          else s.add(r.id);
+                          s.add(storeRole);
+                          return Array.from(s);
+                        })
+                      }
+                    />
+                    {r.label.split(" (")[0]}
+                  </label>
+                );
+              })}
+            </div>
           </div>
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500">Account Status</label>
@@ -948,6 +1254,15 @@ function EditWorkerModal({ worker, onClose, onSave }) {
           )}
         </div>
 
+        {(pinChanged || scheduleRolesChanged) && (
+          <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
+            <strong>Live Session Notice:</strong>{" "}
+            {pinChanged
+              ? "Saving this new PIN will immediately sign out any active Store App session for this worker. Their current shift stays saved so they can sign back in with the new PIN."
+              : "Saving role or schedule changes will immediately sign out their Store App session so the updated permissions take effect right away (their checked-in shift stays intact)."}
+          </div>
+        )}
+
         {err && <p className="rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-700">{err}</p>}
 
         <div className="flex justify-end gap-2 pt-2">
@@ -959,6 +1274,22 @@ function EditWorkerModal({ worker, onClose, onSave }) {
       </form>
     </div>
   );
+}
+
+function liveWorkedForHistoryRow(s) {
+  const recorded = Number(s?.worked_minutes) || 0;
+  if (!s || s.check_out_at || !s.check_in_at || s.status === "checked_out" || s.status === "reopened") {
+    return recorded;
+  }
+  const cin = tsToDate(s.check_in_at);
+  if (!cin) return recorded;
+  const elapsed = Math.max(0, Math.round((Date.now() - cin.getTime()) / 60000));
+  let curBreak = 0;
+  if (s.break_start_at && !s.break_end_at) {
+    const bs = tsToDate(s.break_start_at);
+    if (bs) curBreak = Math.max(0, Math.round((Date.now() - bs.getTime()) / 60000));
+  }
+  return recorded + Math.max(0, elapsed - curBreak);
 }
 
 function WorkerHistoryModal({ worker, onClose }) {
@@ -993,7 +1324,7 @@ function WorkerHistoryModal({ worker, onClose }) {
 
   const summary = useMemo(() => {
     const days = shifts.length;
-    const totalWorked = shifts.reduce((acc, s) => acc + (Number(s.worked_minutes) || 0), 0);
+    const totalWorked = shifts.reduce((acc, s) => acc + liveWorkedForHistoryRow(s), 0);
     const totalBreak = shifts.reduce((acc, s) => acc + (Number(s.break_minutes) || 0), 0);
     const totalBags = shifts.reduce((acc, s) => acc + (Number(s.bags_processed) || 0), 0);
     const overruns = shifts.filter((s) => s.break_overdue).length;
@@ -1065,19 +1396,23 @@ function WorkerHistoryModal({ worker, onClose }) {
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {shifts.slice(0, 60).map((s) => (
+                      {shifts.slice(0, 60).map((s) => {
+                        const rowWorked = liveWorkedForHistoryRow(s);
+                        const isLive = !s.check_out_at && Boolean(s.check_in_at) && s.status !== "checked_out" && s.status !== "reopened";
+                        return (
                         <tr key={s.id}>
                           <td className="px-3 py-2 font-mono font-bold text-slate-800">{s.date}</td>
                           <td className="px-3 py-2">{fmtTime(s.first_check_in_at || s.check_in_at)}</td>
                           <td className={`px-3 py-2 ${s.break_overdue ? "font-bold text-red-600" : ""}`}>{fmtDuration(s.break_minutes || 0)}</td>
-                          <td className="px-3 py-2">{fmtTime(s.check_out_at)}</td>
-                          <td className="px-3 py-2 font-extrabold text-emerald-800">{fmtDuration(s.worked_minutes || 0)}</td>
+                          <td className="px-3 py-2">{isLive ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Active</span> : fmtTime(s.check_out_at)}</td>
+                          <td className="px-3 py-2 font-extrabold text-emerald-800">{fmtDuration(rowWorked)}{isLive ? " (live)" : ""}</td>
                           <td className="px-3 py-2 text-[11px] text-slate-600">
                             {s.bags_processed || 0} bags · {s.storeRole || worker.store_role || "floor"}
                             {s.signed_out_warning && <span className="ml-1 rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">Sign-out warn</span>}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>

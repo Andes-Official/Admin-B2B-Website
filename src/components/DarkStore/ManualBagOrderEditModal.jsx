@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDoc, collection, doc, getDoc, serverTimestamp, writeBatch } from "firebase/firestore";
-import { FiEdit3, FiLock, FiPackage, FiRefreshCw, FiSave, FiX } from "react-icons/fi";
-import { db } from "../../firebase";
+import { getDownloadURL, listAll, ref } from "firebase/storage";
+import { FiCamera, FiEdit3, FiLock, FiPackage, FiRefreshCw, FiSave, FiX } from "react-icons/fi";
+import { db, storage } from "../../firebase";
 import { BAG_STAGES, bagDisplayCode, WORKFLOW_LANES } from "../../utils/darkStore";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
@@ -62,6 +63,8 @@ export default function ManualBagOrderEditModal({
   }));
   const [orderDoc, setOrderDoc] = useState(null);
   const [orderLoading, setOrderLoading] = useState(Boolean(bag?.current_order_id));
+  const [extraStoragePhotos, setExtraStoragePhotos] = useState([]);
+  const [lightboxUrl, setLightboxUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -69,6 +72,7 @@ export default function ManualBagOrderEditModal({
 
   useEffect(() => {
     let live = true;
+    setExtraStoragePhotos([]);
     if (!resolvedOrderId) {
       setOrderDoc(null);
       setOrderLoading(false);
@@ -76,7 +80,7 @@ export default function ManualBagOrderEditModal({
     }
     setOrderLoading(true);
     getDoc(doc(db, "cartdetails", resolvedOrderId))
-      .then((snap) => {
+      .then(async (snap) => {
         if (!live) return;
         if (snap.exists()) {
           const data = snap.data() || {};
@@ -87,6 +91,25 @@ export default function ManualBagOrderEditModal({
             orderZoneStatus: data.zoneStatus || "",
             orderNote: data.dark_store_note || "",
           }));
+          const hasDocPhotos =
+            (Array.isArray(data.photoUrls) && data.photoUrls.length > 0) ||
+            (Array.isArray(data.rewashPhotoUrls) && data.rewashPhotoUrls.length > 0) ||
+            (Array.isArray(data.imageUrls) && data.imageUrls.length > 0);
+          if (!hasDocPhotos) {
+            const rawName = String(data.userName || data.customerName || "").trim();
+            const safeFolder = rawName.toLowerCase().replace(/[^a-z0-9]/g, "_") || "unknown_user";
+            const candidates = [`order_photos/${resolvedOrderId}`, `order_photos/${safeFolder}/${resolvedOrderId}`];
+            for (const p of candidates) {
+              try {
+                const listed = await listAll(ref(storage, p));
+                if (listed.items.length > 0) {
+                  const urls = await Promise.all(listed.items.slice(0, 12).map((item) => getDownloadURL(item)));
+                  if (live) setExtraStoragePhotos(urls.filter(Boolean));
+                  break;
+                }
+              } catch (_) {}
+            }
+          }
         } else {
           setOrderDoc(null);
         }
@@ -101,6 +124,22 @@ export default function ManualBagOrderEditModal({
       live = false;
     };
   }, [resolvedOrderId]);
+
+  const orderPhotos = useMemo(() => {
+    const items = [];
+    const seen = new Set();
+    const pushUrl = (url, tag) => {
+      const s = String(url || "").trim();
+      if (!s || seen.has(s)) return;
+      seen.add(s);
+      items.push({ url: s, tag });
+    };
+    (Array.isArray(orderDoc?.photoUrls) ? orderDoc.photoUrls : []).forEach((u) => pushUrl(u, "Rider / Order"));
+    (Array.isArray(orderDoc?.rewashPhotoUrls) ? orderDoc.rewashPhotoUrls : []).forEach((u) => pushUrl(u, "Rewash"));
+    (Array.isArray(orderDoc?.imageUrls) ? orderDoc.imageUrls : []).forEach((u) => pushUrl(u, "Pickup Photo"));
+    extraStoragePhotos.forEach((u) => pushUrl(u, "Storage Photo"));
+    return items;
+  }, [orderDoc, extraStoragePhotos]);
 
   const sortedSlots = useMemo(
     () => [...slots].sort((a, b) => String(a.slotId || "").localeCompare(String(b.slotId || ""), undefined, { numeric: true })),
@@ -463,6 +502,29 @@ export default function ManualBagOrderEditModal({
                     className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
                   />
                 </div>
+                {orderPhotos.length > 0 && (
+                  <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-600">
+                      <FiCamera size={12} /> Order &amp; Rider Photos ({orderPhotos.length})
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {orderPhotos.map((p) => (
+                        <button
+                          key={p.url}
+                          type="button"
+                          onClick={() => setLightboxUrl(p.url)}
+                          className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs hover:ring-2 hover:ring-emerald-600"
+                          title="Click to enlarge photo"
+                        >
+                          <img src={p.url} alt={p.tag} className="h-full w-full object-cover" loading="lazy" />
+                          <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 px-1 py-0.5 text-[9px] font-bold text-white truncate">
+                            {p.tag}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -503,6 +565,26 @@ export default function ManualBagOrderEditModal({
           )}
         </div>
       </form>
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/85 p-4"
+          onClick={() => setLightboxUrl("")}
+        >
+          <button
+            type="button"
+            onClick={() => setLightboxUrl("")}
+            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
+          >
+            <FiX size={20} />
+          </button>
+          <img
+            src={lightboxUrl}
+            alt="Order enlargement"
+            className="max-h-[88vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   );
 }
