@@ -146,7 +146,7 @@ export async function downloadExcelFile(filename, sheets) {
 
 const pdfText = (v) => String(v ?? "").replace(/₹/g, "Rs. ");
 
-function buildSinglePdf({ title, subtitle, summaryLines, head, body, partLabel }) {
+function buildSinglePdf({ title, subtitle, summaryLines, head, body, partLabel, footerLabel = "Andes Wallet Audit Report" }) {
   const landscape = head.length >= 7;
   const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "pt", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -197,7 +197,7 @@ function buildSinglePdf({ title, subtitle, summaryLines, head, body, partLabel }
       doc.setFontSize(7.5);
       doc.setTextColor(120, 130, 140);
       doc.text(
-        `Andes Wallet Audit Report${partLabel ? ` (${partLabel})` : ""}  —  Page ${data.pageNumber} of ${pageNum}`,
+        `${pdfText(footerLabel)}${partLabel ? ` (${partLabel})` : ""}  —  Page ${data.pageNumber} of ${pageNum}`,
         24,
         doc.internal.pageSize.getHeight() - 12,
       );
@@ -221,12 +221,13 @@ export async function downloadPdfReport({
   splitPdf = true,
   maxRowsPerPdf = 200,
   onPartProgress,
+  footerLabel = "Andes Wallet Audit Report",
 }) {
   const chunkSize = splitPdf && maxRowsPerPdf > 0 ? maxRowsPerPdf : Math.max(body.length, 1);
   const totalParts = Math.max(1, Math.ceil(body.length / chunkSize));
 
   if (totalParts === 1) {
-    const doc = buildSinglePdf({ title, subtitle, summaryLines, head, body, partLabel: "" });
+    const doc = buildSinglePdf({ title, subtitle, summaryLines, head, body, partLabel: "", footerLabel });
     doc.save(`${baseName}.pdf`);
     return { parts: 1, zipped: false };
   }
@@ -245,6 +246,7 @@ export async function downloadPdfReport({
         head,
         body: slice,
         partLabel: `Part ${p + 1} of ${totalParts} (rows ${p * chunkSize + 1}–${p * chunkSize + slice.length})`,
+        footerLabel,
       });
       zip.file(`${baseName}_part${p + 1}_of_${totalParts}.pdf`, doc.output("arraybuffer"));
     }
@@ -264,6 +266,7 @@ export async function downloadPdfReport({
       head,
       body: slice,
       partLabel: `Part ${p + 1} of ${totalParts} (rows ${p * chunkSize + 1}–${p * chunkSize + slice.length})`,
+      footerLabel,
     });
     doc.save(`${baseName}_part${p + 1}_of_${totalParts}.pdf`);
   }

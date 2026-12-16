@@ -3,7 +3,6 @@ import {
   FiActivity,
   FiClock,
   FiCoffee,
-  FiExternalLink,
   FiEdit3,
   FiEye,
   FiEyeOff,
@@ -20,7 +19,12 @@ import {
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "../../firebase";
 import { workerInternalEmail } from "../../utils/darkStore";
+import { formatBreakPolicySummary, normalizeBreakPolicyPayload } from "../../utils/orderBagDetails";
 import DestructiveConfirmModal from "../Shared/DestructiveConfirmModal";
+import WorkerBreakPolicyModal, {
+  BreakPolicyEditorFields,
+  extractBreakPolicyFromWorker,
+} from "./WorkerBreakPolicyModal";
 
 const STORE_ROLES = [
   { id: "washer", label: "Washer (Washing & Dry Clean)" },
@@ -94,9 +98,9 @@ export default function WorkerPinManager({
   onDeleteWorker,
   onReopenShift,
   onDismissSignOutWarning,
+  onOpenLiveBoard,
 }) {
   const [revealedPins, setRevealedPins] = useState(() => new Set());
-  const [logWorkerFilter, setLogWorkerFilter] = useState("all");
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({
     name: "",
@@ -106,11 +110,19 @@ export default function WorkerPinManager({
     shift_start: "09:00",
     shift_end: "19:00",
     break_duration_mins: 60,
+    break_policy_mode: "anytime",
+    break_window_start: "",
+    break_window_end: "",
+    break_window_allowance_mins: 60,
+    break_grace_mins: 0,
+    break_max_splits: 1,
+    break_enforce_window: false,
     pin_code: randomPin(),
     currentMonthlySalary: 20000,
     shift_blocks: [],
   });
   const [editingWorker, setEditingWorker] = useState(null);
+  const [breakModalWorker, setBreakModalWorker] = useState(null);
   const [historyWorker, setHistoryWorker] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
@@ -167,6 +179,7 @@ export default function WorkerPinManager({
     }
     const roleLabel = STORE_ROLES.find((r) => r.id === form.store_role)?.label.split(" (")[0] || form.store_role;
     const rolesList = normalizeRolesArray(form.store_role, form.roles);
+    const breakPolicy = normalizeBreakPolicyPayload(form);
     setBusyId("__add");
     try {
       await onSaveWorker({
@@ -180,8 +193,7 @@ export default function WorkerPinManager({
         pin_code: form.pin_code,
         shift_start: form.shift_start,
         shift_end: form.shift_end,
-        break_allowance_mins: Number(form.break_duration_mins) || 60,
-        break_duration_mins: Number(form.break_duration_mins) || 60,
+        ...breakPolicy,
         shift_blocks: Array.isArray(form.shift_blocks) ? form.shift_blocks : [],
         status: "active",
         currentMonthlySalary: Number(form.currentMonthlySalary) || 0,
@@ -196,6 +208,13 @@ export default function WorkerPinManager({
         shift_start: "09:00",
         shift_end: "19:00",
         break_duration_mins: 60,
+        break_policy_mode: "anytime",
+        break_window_start: "",
+        break_window_end: "",
+        break_window_allowance_mins: 60,
+        break_grace_mins: 0,
+        break_max_splits: 1,
+        break_enforce_window: false,
         pin_code: randomPin(),
         currentMonthlySalary: 20000,
         shift_blocks: [],
@@ -244,7 +263,8 @@ export default function WorkerPinManager({
           const hasLiveShift = checkedIn || onBreak || betweenBlocks;
           const signOutWarning = Boolean(shift?.signed_out_warning);
           const shiftBlocks = Array.isArray(w.shift_blocks) ? w.shift_blocks : [];
-          const breakAllowance = Number(w.break_duration_mins ?? w.break_allowance_mins ?? 60);
+          const breakAllowance = Number(shift?.break_allowance_mins ?? w.break_window_allowance_mins ?? w.break_duration_mins ?? w.break_allowance_mins ?? 60);
+          const breakSummary = formatBreakPolicySummary(w);
 
           let breakMins = 0;
           let activeBreakMins = 0;
@@ -350,6 +370,14 @@ export default function WorkerPinManager({
                         title="Edit profile, roles, break & multi-shift blocks"
                       >
                         <FiEdit3 size={11} /> Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBreakModalWorker({ ...w, store_role: storeRole, roles: workerRoles, internal_email: internalId })}
+                        className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                        title="Edit break time, time period window & grace policy"
+                      >
+                        <FiCoffee size={11} /> Break
                       </button>
                       <button
                         type="button"
@@ -520,9 +548,9 @@ export default function WorkerPinManager({
                   )}
                 </div>
                 <div className="rounded-lg bg-slate-50 p-2">
-                  <div className="text-[9px] font-bold uppercase text-slate-400">1-Hr Break</div>
+                  <div className="text-[9px] font-bold uppercase text-slate-400">Break</div>
                   <div className={`mt-0.5 font-bold ${breakOverdue ? "text-red-600" : "text-slate-800"}`}>
-                    {shift?.break_start_at ? fmtDuration(breakMins) : "—"}
+                    {shift?.break_start_at ? `${fmtDuration(breakMins)} / ${breakAllowance}m` : "—"}
                   </div>
                 </div>
                 <div className="rounded-lg bg-slate-50 p-2">
@@ -561,8 +589,13 @@ export default function WorkerPinManager({
                     </div>
                   )}
                   {(w.shift_start || w.shift_end) && (
-                    <div className="flex items-center gap-1">
-                      <FiClock size={11} /> Planned shift: {w.shift_start || "09:00"} – {w.shift_end || "19:00"} ({breakAllowance} min break)
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1">
+                        <FiClock size={11} /> Planned shift: {w.shift_start || "09:00"} – {w.shift_end || "19:00"}
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                        <FiCoffee size={10} /> {breakSummary}
+                      </span>
                     </div>
                   )}
                   {shiftBlocks.length > 0 && (
@@ -581,107 +614,36 @@ export default function WorkerPinManager({
         })}
       </div>
 
-      {/* Live Worker Activity & GPS Feed */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <FiActivity className="text-emerald-700" size={16} />
+      {/* Live Worker Activity moved to dedicated Trello-style tab */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm">
+        <div className="flex items-center gap-2.5">
+          <span className="rounded-xl bg-[#112d25] p-2 text-[#bceb90]">
+            <FiActivity size={16} />
+          </span>
+          <div>
             <h3 className="text-sm font-extrabold text-slate-900">
-              Live Worker Activity &amp; GPS Feed ({activityLogs.length})
+              Live Worker &amp; Rider Activity Board ({activityLogs.length} events today)
             </h3>
+            <p className="text-xs text-slate-600">
+              Moved to its own dedicated Trello-style board tab with live floor status columns, completed vs pending breakdown, and End-of-Day export.
+            </p>
           </div>
-          <select
-            value={logWorkerFilter}
-            onChange={(e) => setLogWorkerFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
-          >
-            <option value="all">All Workers</option>
-            {(workers || []).map((w) => (
-              <option key={w.id} value={w.id}>
-                {w.name}
-              </option>
-            ))}
-          </select>
         </div>
-
-        {activityLogs.filter((l) => logWorkerFilter === "all" || l.workerId === logWorkerFilter).length === 0 ? (
-          <p className="py-6 text-center text-xs text-slate-400">
-            No worker check-in, break, or check-out events logged yet today.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:grid-cols-3">
-            {activityLogs
-              .filter((l) => logWorkerFilter === "all" || l.workerId === logWorkerFilter)
-              .slice(0, 60)
-              .map((item) => {
-                const loc = item.location;
-                const mapUrl =
-                  loc && loc.lat != null && loc.lng != null
-                    ? loc.mapsUrl || `https://www.google.com/maps?q=${loc.lat},${loc.lng}`
-                    : null;
-                const badgeMap = {
-                  check_in: "bg-emerald-100 text-emerald-800",
-                  break_start: "bg-amber-100 text-amber-800",
-                  break_end: "bg-sky-100 text-sky-800",
-                  check_out: "bg-red-100 text-red-700",
-                  block_check_out: "bg-indigo-100 text-indigo-800",
-                  shift_reopened: "bg-violet-100 text-violet-800",
-                  signed_out_while_checked_in: "bg-rose-100 text-rose-800",
-                };
-                const labelMap = {
-                  check_in: "Checked In",
-                  break_start: "Break Started",
-                  break_end: "Returned from Break",
-                  check_out: "Checked Out",
-                  block_check_out: "Shift Block Done",
-                  shift_reopened: "Shift Reopened",
-                  signed_out_while_checked_in: "Signed Out While Checked In",
-                };
-                return (
-                  <div key={item.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${badgeMap[item.action] || "bg-slate-200 text-slate-700"}`}>
-                        {labelMap[item.action] || item.action}
-                      </span>
-                      <span className="font-semibold text-slate-500">
-                        {fmtTime(item.timestamp || item.timestampMs)}
-                      </span>
-                    </div>
-                    <div className="mt-1.5 font-extrabold text-slate-900">
-                      {item.workerName || item.workerId}
-                    </div>
-                    {item.note && <div className="mt-0.5 text-[11px] text-slate-600">{item.note}</div>}
-                    {mapUrl ? (
-                      <div className="mt-2 flex items-center justify-between gap-2">
-                        <span className="font-mono text-[10px] text-slate-500">
-                          {Number(loc.lat).toFixed(5)}, {Number(loc.lng).toFixed(5)}
-                          {loc.accuracy != null ? ` (~${Math.round(loc.accuracy)}m)` : ""}
-                        </span>
-                        <a
-                          href={mapUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-bold text-emerald-700 hover:underline"
-                        >
-                          <FiExternalLink size={11} /> Google Maps
-                        </a>
-                      </div>
-                    ) : (
-                      item.action !== "shift_reopened" && (
-                        <div className="mt-1.5 text-[10px] text-slate-400">GPS unavailable on device</div>
-                      )
-                    )}
-                  </div>
-                );
-              })}
-          </div>
+        {onOpenLiveBoard && (
+          <button
+            type="button"
+            onClick={onOpenLiveBoard}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+          >
+            Open Live Activity Board
+          </button>
         )}
       </div>
 
       {/* Add Worker Modal */}
       {addOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <form onSubmit={handleAdd} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-3">
+          <form onSubmit={handleAdd} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-slate-900">Add Store Floor Worker</h3>
               <button type="button" onClick={() => setAddOpen(false)} className="text-slate-400 hover:text-slate-700"><FiX size={16} /></button>
@@ -795,6 +757,12 @@ export default function WorkerPinManager({
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
                 />
               </div>
+              <div className="col-span-2">
+                <BreakPolicyEditorFields
+                  value={form}
+                  onChange={(next) => setForm((p) => ({ ...p, ...next }))}
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button type="button" onClick={() => setAddOpen(false)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
@@ -806,6 +774,14 @@ export default function WorkerPinManager({
             </div>
           </form>
         </div>
+      )}
+
+      {breakModalWorker && (
+        <WorkerBreakPolicyModal
+          worker={breakModalWorker}
+          onClose={() => setBreakModalWorker(null)}
+          onSave={onSaveWorker}
+        />
       )}
 
       {editingWorker && (
@@ -1020,7 +996,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   const [pinCode, setPinCode] = useState(worker.pin_code || "");
   const [shiftStart, setShiftStart] = useState(worker.shift_start || "09:00");
   const [shiftEnd, setShiftEnd] = useState(worker.shift_end || "19:00");
-  const [breakMins, setBreakMins] = useState(Number(worker.break_duration_mins ?? worker.break_allowance_mins ?? 60));
+  const [breakPolicy, setBreakPolicy] = useState(() => extractBreakPolicyFromWorker(worker));
   const [salary, setSalary] = useState(worker.currentMonthlySalary ?? 0);
   const [status, setStatus] = useState(String(worker.status || "active").toLowerCase());
   const [blocks, setBlocks] = useState(() =>
@@ -1093,8 +1069,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
         role_updated_at: scheduleRolesChanged ? new Date().toISOString() : worker.role_updated_at || null,
         shift_start: shiftStart,
         shift_end: shiftEnd,
-        break_allowance_mins: Number(breakMins) || 60,
-        break_duration_mins: Number(breakMins) || 60,
+        ...normalizeBreakPolicyPayload(breakPolicy),
         currentMonthlySalary: Number(salary) || 0,
         status,
         shift_blocks: cleanBlocks,
@@ -1189,16 +1164,15 @@ function EditWorkerModal({ worker, onClose, onSave }) {
             <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
           </div>
           <div>
-            <label className="block text-[10px] font-bold uppercase text-slate-500">Break Allowance (mins)</label>
-            <input type="number" min={0} max={240} value={breakMins} onChange={(e) => setBreakMins(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
-          </div>
-          <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500">Monthly Salary (₹)</label>
             <input type="number" value={salary} onChange={(e) => setSalary(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
           </div>
-          <div className="col-span-2">
+          <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500">Phone</label>
             <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" />
+          </div>
+          <div className="col-span-2">
+            <BreakPolicyEditorFields value={breakPolicy} onChange={setBreakPolicy} />
           </div>
         </div>
 

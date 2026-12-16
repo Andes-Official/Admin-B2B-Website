@@ -38,6 +38,15 @@ export default function FloorPlanCanvas({
   const landmarks = layout?.landmarks || [];
   const deliveryAreas = layout?.deliveryAreas || [];
 
+  const orderBagCounts = useMemo(() => {
+    const m = new Map();
+    for (const b of bags || []) {
+      const oid = String(b?.current_order_id || "").trim();
+      if (oid) m.set(oid, (m.get(oid) || 0) + 1);
+    }
+    return m;
+  }, [bags]);
+
   const [localRackCode, setLocalRackCode] = useState(racks[0]?.code || "A");
   const selectedRackCode = controlledRackCode || localRackCode;
   const setSelectedRackCode = (val) => {
@@ -792,10 +801,29 @@ export default function FloorPlanCanvas({
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 text-xs text-slate-600">
-                          <strong>{b.current_customer_name || "Customer"}</strong> · Order{" "}
-                          <span className="font-mono">{b.current_order_id || "—"}</span>
-                          {b.current_service ? ` · ${b.current_service}` : ""}
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
+                          <strong>{b.current_customer_name || "Customer"}</strong>
+                          {b.current_order_id ? (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onInspectBag?.(b);
+                              }}
+                              className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                              title="Click for order contents & linked bags"
+                            >
+                              Order #{b.current_order_id}
+                              {(orderBagCounts.get(String(b.current_order_id).trim()) || 0) > 1 && (
+                                <span className="rounded bg-indigo-600 px-1 text-[9px] font-black text-white">
+                                  {orderBagCounts.get(String(b.current_order_id).trim())} bags
+                                </span>
+                              )}
+                            </button>
+                          ) : (
+                            <span className="font-mono">—</span>
+                          )}
+                          {b.current_service ? `· ${b.current_service}` : ""}
                         </p>
                       </div>
 

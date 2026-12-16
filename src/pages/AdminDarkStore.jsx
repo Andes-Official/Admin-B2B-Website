@@ -6,10 +6,13 @@ import {
   deleteDoc,
   doc,
   getDocs,
+  limit,
   onSnapshot,
+  orderBy,
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   where,
   writeBatch,
 } from "firebase/firestore";
@@ -22,6 +25,7 @@ import {
   FiShield,
   FiSliders,
   FiStar,
+  FiTrello,
   FiUsers,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
@@ -29,6 +33,8 @@ import FloorPlanCanvas from "../components/DarkStore/FloorPlanCanvas";
 import BagStickerManager from "../components/DarkStore/BagStickerManager";
 import LaneMappingEditor from "../components/DarkStore/LaneMappingEditor";
 import WorkerPinManager from "../components/DarkStore/WorkerPinManager";
+import LiveActivityBoard from "../components/DarkStore/LiveActivityBoard";
+import WorkerBreakPolicyModal from "../components/DarkStore/WorkerBreakPolicyModal";
 import ManualBagOrderEditModal from "../components/DarkStore/ManualBagOrderEditModal";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
@@ -43,10 +49,20 @@ const SUB_TABS = [
   { id: "bags", label: "Jute Bags & QR Stickers", icon: FiPackage },
   { id: "lanes", label: "5-Lane Service Mapping", icon: FiSliders },
   { id: "workers", label: "Workers, PINs & Shifts", icon: FiUsers },
+  { id: "live_board", label: "Live Activity Board", icon: FiTrello },
   { id: "priority", label: "Live Priority Queue", icon: FiStar },
 ];
 
 const todayIst = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+
+function istDayBounds(dateStr) {
+  const startMs = Date.parse(`${dateStr}T00:00:00.000+05:30`);
+  const endMs = Date.parse(`${dateStr}T23:59:59.999+05:30`);
+  return {
+    startTs: Timestamp.fromMillis(Number.isFinite(startMs) ? startMs : Date.now() - 86400000),
+    endTs: Timestamp.fromMillis(Number.isFinite(endMs) ? endMs : Date.now()),
+  };
+}
 
 export default function AdminDarkStore() {
   const { client, logout, permissions, canAccessTab } = useHostelAuth();
@@ -80,6 +96,14 @@ export default function AdminDarkStore() {
   const [workers, setWorkers] = useState(() => mergeWithInitialWorkers([]));
   const [todayShifts, setTodayShifts] = useState([]);
   const [workerActivityLogs, setWorkerActivityLogs] = useState([]);
+  const [boardDate, setBoardDate] = useState(() => todayIst());
+  const [boardShifts, setBoardShifts] = useState([]);
+  const [boardLogs, setBoardLogs] = useState([]);
+  const [boardBagHistory, setBoardBagHistory] = useState([]);
+  const [boardRiders, setBoardRiders] = useState([]);
+  const [boardOrders, setBoardOrders] = useState([]);
+  const [boardLoading, setBoardLoading] = useState(false);
+  const [breakPolicyWorker, setBreakPolicyWorker] = useState(null);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -153,9 +177,9 @@ export default function AdminDarkStore() {
     };
   }, [canViewDarkStore, tab, prices.length]);
 
-  // Subscribe to `salary_workers` & today's `worker_activity_logs` only when Workers tab is open
+  // Subscribe to `salary_workers` & today's `worker_activity_logs` when Workers or Live Board tab is open
   useEffect(() => {
-    if (!canViewDarkStore || tab !== "workers") return undefined;
+    if (!canViewDarkStore || (tab !== "workers" && tab !== "live_board")) return undefined;
     const unsubWorkers = onSnapshot(
       collection(db, "salary_workers"),
       (snap) => {
@@ -178,6 +202,98 @@ export default function AdminDarkStore() {
       unsubLogs();
     };
   }, [canViewDarkStore, tab]);
+
+  // Lazy-load Trello Live Activity Board & EOD data only when `live_board` tab is active
+  useEffect(() => {
+    if (!canViewDarkStore || tab !== "live_board") return undefined;
+    let alive = true;
+    const viewingToday = boardDate === todayIst();
+    const { startTs, endTs } = istDayBounds(boardDate);
+    setBoardLoading(true);
+
+    const unsubRiders = onSnapshot(
+      query(collection(db, "riders"), limit(300)),
+      (snap) => {
+        if (alive) setBoardRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    );
+
+    let unsubOrders = () => {};
+    let triedFallbackOrders = false;
+    const subOrders = (ordered) => {
+      const qOrders = ordered
+        ? query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(250))
+        : query(collection(db, "cartdetails"), limit(250));
+      return onSnapshot(
+        qOrders,
+        (snap) => {
+          if (alive) setBoardOrders(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        },
+        () => {
+          if (ordered && !triedFallbackOrders) {
+            triedFallbackOrders = true;
+            unsubOrders = subOrders(false);
+          }
+        }
+      );
+    };
+    unsubOrders = subOrders(true);
+
+    let unsubDayShifts = () => {};
+    let unsubDayLogs = () => {};
+    let unsubBagHist = () => {};
+
+    if (viewingToday) {
+      unsubBagHist = onSnapshot(
+        query(
+          collection(db, "bag_assignment_history"),
+          where("timestamp", ">=", startTs),
+          where("timestamp", "<=", endTs),
+          limit(800)
+        ),
+        (snap) => {
+          if (alive) {
+            setBoardBagHistory(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+            setBoardLoading(false);
+          }
+        },
+        () => { if (alive) setBoardLoading(false); }
+      );
+    } else {
+      Promise.all([
+        getDocs(query(collection(db, "worker_shifts"), where("date", "==", boardDate))),
+        getDocs(query(collection(db, "worker_activity_logs"), where("date", "==", boardDate))),
+        getDocs(
+          query(
+            collection(db, "bag_assignment_history"),
+            where("timestamp", ">=", startTs),
+            where("timestamp", "<=", endTs),
+            limit(800)
+          )
+        ).catch(() => ({ docs: [] })),
+      ])
+        .then(([sSnap, lSnap, hSnap]) => {
+          if (!alive) return;
+          setBoardShifts(sSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
+          const logs = lSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          logs.sort((a, b) => Number(b.timestampMs || 0) - Number(a.timestampMs || 0));
+          setBoardLogs(logs);
+          setBoardBagHistory((hSnap.docs || []).map((d) => ({ id: d.id, ...d.data() })));
+        })
+        .catch(() => {})
+        .finally(() => { if (alive) setBoardLoading(false); });
+    }
+
+    return () => {
+      alive = false;
+      unsubRiders();
+      unsubOrders();
+      unsubDayShifts();
+      unsubDayLogs();
+      unsubBagHist();
+    };
+  }, [canViewDarkStore, tab, boardDate]);
 
   // Seed default workers into Firestore once if collection only came from fallback
   const handleSaveWorker = async (workerObj) => {
@@ -886,6 +1002,28 @@ export default function AdminDarkStore() {
             onDeleteWorker={handleDeleteWorker}
             onReopenShift={handleReopenWorkerShift}
             onDismissSignOutWarning={handleDismissSignOutWarning}
+            onOpenLiveBoard={() => setTab("live_board")}
+          />
+        )}
+
+        {tab === "live_board" && (
+          <LiveActivityBoard
+            workers={workers}
+            shifts={boardDate === todayIst() ? todayShifts : boardShifts}
+            activityLogs={boardDate === todayIst() ? workerActivityLogs : boardLogs}
+            bagHistory={boardBagHistory}
+            riders={boardRiders}
+            orders={boardOrders}
+            bags={bags}
+            selectedDate={boardDate}
+            onDateChange={setBoardDate}
+            isToday={boardDate === todayIst()}
+            loadingHistory={boardLoading}
+            canEdit={canManageDarkStore}
+            onEditWorkerBreak={(w) => setBreakPolicyWorker(w)}
+            onReopenShift={handleReopenWorkerShift}
+            onDismissSignOutWarning={handleDismissSignOutWarning}
+            onInspectBag={(b) => setInspectingBag(b)}
           />
         )}
 
@@ -1102,11 +1240,21 @@ export default function AdminDarkStore() {
       {inspectingBag && (
         <ManualBagOrderEditModal
           bag={inspectingBag}
+          bags={bags}
           slots={slots}
           user={client}
           canEdit={canEditDarkStoreOrders}
+          onSelectBag={(nextBag) => setInspectingBag(nextBag)}
           onClose={() => setInspectingBag(null)}
           onSaved={(msg) => showToast(msg)}
+        />
+      )}
+
+      {breakPolicyWorker && (
+        <WorkerBreakPolicyModal
+          worker={breakPolicyWorker}
+          onClose={() => setBreakPolicyWorker(null)}
+          onSave={handleSaveWorker}
         />
       )}
 

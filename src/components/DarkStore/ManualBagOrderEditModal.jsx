@@ -1,9 +1,25 @@
 import { useEffect, useMemo, useState } from "react";
 import { addDoc, collection, doc, getDoc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { getDownloadURL, listAll, ref } from "firebase/storage";
-import { FiCamera, FiEdit3, FiLock, FiPackage, FiRefreshCw, FiSave, FiX } from "react-icons/fi";
+import {
+  FiCamera,
+  FiChevronDown,
+  FiChevronUp,
+  FiEdit3,
+  FiLayers,
+  FiLock,
+  FiMapPin,
+  FiPackage,
+  FiPhone,
+  FiRefreshCw,
+  FiSave,
+  FiTruck,
+  FiUser,
+  FiX,
+} from "react-icons/fi";
 import { db, storage } from "../../firebase";
 import { BAG_STAGES, bagDisplayCode, WORKFLOW_LANES } from "../../utils/darkStore";
+import { parseOrderContents, resolveOrderLinkedBags } from "../../utils/orderBagDetails";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
 const BAG_STATUSES = [
@@ -40,28 +56,34 @@ const ZONE_STATUSES = [
 
 export default function ManualBagOrderEditModal({
   bag,
+  bags = [],
   slots = [],
   user,
   canEdit = false,
+  onSelectBag,
   onClose,
   onSaved,
 }) {
-  const [form, setForm] = useState(() => ({
-    status: bag?.status || "unassigned",
-    bag_stage: bag?.bag_stage || "",
-    service_lane: bag?.service_lane || WORKFLOW_LANES[0].id,
-    slot_id: bag?.slot_id || "",
-    current_order_id: bag?.current_order_id || "",
-    current_customer_name: bag?.current_customer_name || "",
-    current_service: bag?.current_service || "",
-    priority_pinned: Boolean(bag?.priority_pinned),
-    priority_pin_note: bag?.priority_pin_note || "",
+  const buildFormFromBag = (b) => ({
+    status: b?.status || "unassigned",
+    bag_stage: b?.bag_stage || "",
+    service_lane: b?.service_lane || WORKFLOW_LANES[0].id,
+    slot_id: b?.slot_id || "",
+    current_order_id: b?.current_order_id || "",
+    current_customer_name: b?.current_customer_name || "",
+    current_service: b?.current_service || "",
+    priority_pinned: Boolean(b?.priority_pinned),
+    priority_pin_note: b?.priority_pin_note || "",
     orderStatus: "",
     orderZoneStatus: "",
     orderNote: "",
     reason: "",
-  }));
+  });
+
+  const [form, setForm] = useState(() => buildFormFromBag(bag));
   const [orderDoc, setOrderDoc] = useState(null);
+  const [orderCollection, setOrderCollection] = useState("cartdetails");
+  const [orderDetailsOpen, setOrderDetailsOpen] = useState(true);
   const [orderLoading, setOrderLoading] = useState(Boolean(bag?.current_order_id));
   const [extraStoragePhotos, setExtraStoragePhotos] = useState([]);
   const [lightboxUrl, setLightboxUrl] = useState("");
@@ -69,6 +91,11 @@ export default function ManualBagOrderEditModal({
   const [error, setError] = useState("");
 
   const resolvedOrderId = String(bag?.current_order_id || "").trim();
+
+  useEffect(() => {
+    setForm(buildFormFromBag(bag));
+    setError("");
+  }, [bag?.id]);
 
   useEffect(() => {
     let live = true;
@@ -79,12 +106,26 @@ export default function ManualBagOrderEditModal({
       return undefined;
     }
     setOrderLoading(true);
-    getDoc(doc(db, "cartdetails", resolvedOrderId))
-      .then(async (snap) => {
+    const cols = Array.from(
+      new Set([bag?.current_collection || "cartdetails", "cartdetails", "hostels_orders"].filter(Boolean))
+    );
+    (async () => {
+      try {
+        let foundSnap = null;
+        let foundCol = "cartdetails";
+        for (const colName of cols) {
+          const snap = await getDoc(doc(db, colName, resolvedOrderId));
+          if (snap.exists()) {
+            foundSnap = snap;
+            foundCol = colName;
+            break;
+          }
+        }
         if (!live) return;
-        if (snap.exists()) {
-          const data = snap.data() || {};
-          setOrderDoc({ id: snap.id, ...data });
+        if (foundSnap) {
+          const data = foundSnap.data() || {};
+          setOrderCollection(foundCol);
+          setOrderDoc({ id: foundSnap.id, _collection: foundCol, ...data });
           setForm((prev) => ({
             ...prev,
             orderStatus: data.status || "",
@@ -107,23 +148,28 @@ export default function ManualBagOrderEditModal({
                   if (live) setExtraStoragePhotos(urls.filter(Boolean));
                   break;
                 }
-              } catch (_) {}
+              } catch { /* ignore storage fallback error */ }
             }
           }
         } else {
           setOrderDoc(null);
         }
-      })
-      .catch(() => {
+      } catch {
         if (live) setOrderDoc(null);
-      })
-      .finally(() => {
+      } finally {
         if (live) setOrderLoading(false);
-      });
+      }
+    })();
     return () => {
       live = false;
     };
-  }, [resolvedOrderId]);
+  }, [resolvedOrderId, bag?.current_collection]);
+
+  const parsedContents = useMemo(() => parseOrderContents(orderDoc), [orderDoc]);
+  const linkedBags = useMemo(
+    () => resolveOrderLinkedBags(resolvedOrderId, orderDoc, bags),
+    [resolvedOrderId, orderDoc, bags]
+  );
 
   const orderPhotos = useMemo(() => {
     const items = [];
@@ -145,6 +191,12 @@ export default function ManualBagOrderEditModal({
     () => [...slots].sort((a, b) => String(a.slotId || "").localeCompare(String(b.slotId || ""), undefined, { numeric: true })),
     [slots]
   );
+
+  const statusChoices = useMemo(() => {
+    const setVals = new Set(ORDER_STATUSES);
+    if (orderDoc?.status) setVals.add(orderDoc.status);
+    return Array.from(setVals);
+  }, [orderDoc]);
 
   if (!bag) return null;
 
@@ -226,7 +278,7 @@ export default function ManualBagOrderEditModal({
         }
         if (Object.keys(orderChanges).length > 0) {
           orderChanges.updatedAt = serverTimestamp();
-          batch.set(doc(db, "cartdetails", orderDoc.id), orderChanges, { merge: true });
+          batch.set(doc(db, orderCollection || "cartdetails", orderDoc.id), orderChanges, { merge: true });
         }
       }
 
@@ -259,6 +311,7 @@ export default function ManualBagOrderEditModal({
         by: user?.email || "admin",
         portal: "b2b",
         at: serverTimestamp(),
+        timestamp: serverTimestamp(),
       }).catch(() => {});
 
       logStaffActivity({
@@ -279,12 +332,6 @@ export default function ManualBagOrderEditModal({
       setSaving(false);
     }
   };
-
-  const statusChoices = useMemo(() => {
-    const setVals = new Set(ORDER_STATUSES);
-    if (orderDoc?.status) setVals.add(orderDoc.status);
-    return Array.from(setVals);
-  }, [orderDoc]);
 
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs" onClick={() => !saving && onClose?.()}>
@@ -443,88 +490,283 @@ export default function ManualBagOrderEditModal({
           </div>
         </div>
 
-        {/* Linked CartDetails Order fields */}
+        {/* Linked Order Details, Contents & All Linked Bags */}
         {resolvedOrderId && (
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-                Linked Order (<span className="font-mono">{resolvedOrderId}</span>)
-              </h3>
-              {orderDoc && (
-                <span className="text-[11px] font-semibold text-slate-500">
-                  {orderDoc.customerName || orderDoc.userName || bag.current_customer_name || "Customer"}
-                  {orderDoc.customerPhone || orderDoc.phone ? ` · ${orderDoc.customerPhone || orderDoc.phone}` : ""}
+            <button
+              type="button"
+              onClick={() => setOrderDetailsOpen((v) => !v)}
+              className="flex w-full flex-wrap items-center justify-between gap-2 text-left"
+              title="Click to toggle full order contents and linked bags"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                  Order <span className="font-mono text-emerald-800">#{orderDoc?.globalOrderNumber || resolvedOrderId}</span>
+                </h3>
+                {linkedBags.length > 0 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800 border border-indigo-200">
+                    <FiLayers size={10} /> {linkedBags.length} Linked Bag{linkedBags.length === 1 ? "" : "s"}
+                  </span>
+                )}
+                {parsedContents.totalPieces > 0 && (
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                    {parsedContents.totalPieces} pcs{parsedContents.weightKg > 0 ? ` · ${parsedContents.weightKg} kg` : ""}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2">
+                {orderDoc && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    {parsedContents.customerName || bag.current_customer_name || "Customer"}
+                    {parsedContents.customerPhone ? ` · ${parsedContents.customerPhone}` : ""}
+                  </span>
+                )}
+                <span className="rounded-lg bg-slate-100 p-1 text-slate-600">
+                  {orderDetailsOpen ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
                 </span>
-              )}
-            </div>
+              </div>
+            </button>
 
             {orderLoading ? (
               <p className="text-xs text-slate-400">Loading order record...</p>
             ) : !orderDoc ? (
-              <p className="text-xs text-amber-700">Order document not found in cartdetails (bag record can still be corrected above).</p>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Order Status</label>
-                  <select
-                    disabled={!canEdit || saving}
-                    value={form.orderStatus}
-                    onChange={(e) => set({ orderStatus: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
-                  >
-                    {statusChoices.map((st) => (
-                      <option key={st} value={st}>{st}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Dark Store Zone Status</label>
-                  <select
-                    disabled={!canEdit || saving}
-                    value={form.orderZoneStatus}
-                    onChange={(e) => set({ orderZoneStatus: e.target.value })}
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
-                  >
-                    {ZONE_STATUSES.map((z) => (
-                      <option key={z.id} value={z.id}>{z.label}</option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Dark Store / Floor Note</label>
-                  <input
-                    disabled={!canEdit || saving}
-                    value={form.orderNote}
-                    onChange={(e) => set({ orderNote: e.target.value })}
-                    placeholder="Optional note for skipped stage or manual fix"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
-                  />
-                </div>
-                {orderPhotos.length > 0 && (
-                  <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                    <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-600">
-                      <FiCamera size={12} /> Order &amp; Rider Photos ({orderPhotos.length})
+              <div className="space-y-2">
+                <p className="text-xs text-amber-700">Order document not found in cartdetails or hostels_orders (bag record can still be edited above).</p>
+                {linkedBags.length > 0 && (
+                  <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-2.5">
+                    <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900">
+                      Other Bags Sharing Order {resolvedOrderId} ({linkedBags.length})
                     </div>
-                    <div className="flex flex-wrap gap-2">
-                      {orderPhotos.map((p) => (
-                        <button
-                          key={p.url}
-                          type="button"
-                          onClick={() => setLightboxUrl(p.url)}
-                          className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs hover:ring-2 hover:ring-emerald-600"
-                          title="Click to enlarge photo"
-                        >
-                          <img src={p.url} alt={p.tag} className="h-full w-full object-cover" loading="lazy" />
-                          <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 px-1 py-0.5 text-[9px] font-bold text-white truncate">
-                            {p.tag}
-                          </span>
-                        </button>
-                      ))}
+                    <div className="flex flex-wrap gap-1.5">
+                      {linkedBags.map((lb) => {
+                        const isCur = lb.id === bag.id;
+                        return (
+                          <button
+                            key={lb.id}
+                            type="button"
+                            disabled={isCur}
+                            onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: resolvedOrderId })}
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
+                              isCur
+                                ? "border-[#112d25] bg-[#112d25] text-white"
+                                : "border-indigo-200 bg-white text-slate-800 hover:border-emerald-400"
+                            }`}
+                          >
+                            <span className="font-mono font-black">{lb.displayCode}</span>
+                            {lb.slot_id && <span className="font-mono text-[10px] opacity-80">[{lb.slot_id}]</span>}
+                            {isCur && <span className="text-[9px] uppercase text-[#bceb90]">This Bag</span>}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {orderDetailsOpen && (
+                  <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-slate-50/80 p-3 sm:grid-cols-2">
+                    {/* Customer & Riders */}
+                    <div className="space-y-1.5 text-xs">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Customer &amp; Riders</div>
+                      <div className="flex items-center gap-1.5 font-bold text-slate-900">
+                        <FiUser size={12} className="text-emerald-700" />
+                        {parsedContents.customerName || bag.current_customer_name || "Customer"}
+                      </div>
+                      {parsedContents.customerPhone && (
+                        <div className="flex items-center gap-1.5 text-slate-600">
+                          <FiPhone size={11} className="text-slate-400" /> {parsedContents.customerPhone}
+                        </div>
+                      )}
+                      {parsedContents.addressText && (
+                        <div className="flex items-start gap-1.5 text-[11px] text-slate-600">
+                          <FiMapPin size={11} className="mt-0.5 shrink-0 text-slate-400" />
+                          <span>{parsedContents.addressText}</span>
+                        </div>
+                      )}
+                      {(parsedContents.pickupRider || parsedContents.deliveryRider) && (
+                        <div className="flex items-start gap-1.5 text-[11px] text-slate-600">
+                          <FiTruck size={11} className="mt-0.5 shrink-0 text-slate-400" />
+                          <span>
+                            {parsedContents.pickupRider ? `Pickup: ${parsedContents.pickupRider}` : ""}
+                            {parsedContents.pickupRider && parsedContents.deliveryRider ? " · " : ""}
+                            {parsedContents.deliveryRider ? `Delivery: ${parsedContents.deliveryRider}` : ""}
+                          </span>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-1.5 pt-1 text-[10.5px]">
+                        {parsedContents.amount > 0 && (
+                          <span className="rounded-md bg-white px-2 py-0.5 font-bold text-slate-800 border border-slate-200">
+                            ₹{parsedContents.amount.toLocaleString("en-IN")}
+                            {parsedContents.paymentStatus ? ` · ${parsedContents.paymentStatus}` : ""}
+                          </span>
+                        )}
+                        {orderDoc.pickupDate && (
+                          <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-slate-600 border border-slate-200">
+                            Pickup: {String(orderDoc.pickupDate)}
+                          </span>
+                        )}
+                        {orderDoc.dropDate && (
+                          <span className="rounded-md bg-white px-2 py-0.5 font-semibold text-slate-600 border border-slate-200">
+                            Drop: {String(orderDoc.dropDate)}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Order Contents */}
+                    <div className="space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Order Contents</span>
+                        <span className="text-[10px] font-bold text-slate-600">
+                          {parsedContents.totalPieces || 0} pcs{parsedContents.weightKg > 0 ? ` · ${parsedContents.weightKg} kg` : ""}
+                        </span>
+                      </div>
+                      {parsedContents.lines.length === 0 ? (
+                        <p className="text-[11px] text-slate-400">No itemized services recorded on order.</p>
+                      ) : (
+                        <div className="max-h-36 space-y-1 overflow-y-auto pr-1">
+                          {parsedContents.lines.map((line, idx) => (
+                            <div
+                              key={`${line.label}-${idx}`}
+                              className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px]"
+                            >
+                              <div className="min-w-0 truncate font-semibold text-slate-800">
+                                {line.label}
+                                {line.note ? <span className="ml-1 text-[10px] text-slate-400">({line.note})</span> : null}
+                              </div>
+                              <div className="shrink-0 font-mono text-[10.5px] font-bold text-slate-700">
+                                {line.kg > 0 ? `${line.kg} kg` : ""}
+                                {line.kg > 0 && line.qty > 0 ? " · " : ""}
+                                {line.qty > 0 ? `×${line.qty}` : ""}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {parsedContents.notes && (
+                        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[10.5px] text-amber-900">
+                          Note: {parsedContents.notes}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* All Linked Bags */}
+                    {linkedBags.length > 0 && (
+                      <div className="sm:col-span-2 rounded-xl border border-indigo-200 bg-white p-2.5">
+                        <div className="mb-1.5 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-indigo-900">
+                          <span>All Bags Linked to This Order ({linkedBags.length})</span>
+                          <span className="font-normal normal-case text-slate-500">Click another bag to inspect it</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {linkedBags.map((lb) => {
+                            const isCur = lb.id === bag.id;
+                            return (
+                              <button
+                                key={lb.id}
+                                type="button"
+                                disabled={isCur}
+                                onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: resolvedOrderId })}
+                                className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
+                                  isCur
+                                    ? "border-[#112d25] bg-[#112d25] text-white"
+                                    : "border-slate-200 bg-slate-50 text-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50"
+                                }`}
+                              >
+                                <span className="font-mono font-black">{lb.displayCode}</span>
+                                {lb.service && (
+                                  <span className={`text-[10px] font-semibold ${isCur ? "text-slate-200" : "text-slate-600"}`}>
+                                    · {lb.service}
+                                  </span>
+                                )}
+                                {lb.slot_id && (
+                                  <span className={`rounded px-1 py-0.2 font-mono text-[9.5px] font-bold ${isCur ? "bg-white/15 text-[#bceb90]" : "bg-slate-900 text-[#bceb90]"}`}>
+                                    {lb.slot_id}
+                                  </span>
+                                )}
+                                {lb.stageLabel && (
+                                  <span className={`text-[9.5px] font-bold ${isCur ? "text-[#bceb90]" : "text-slate-500"}`}>
+                                    {lb.stageLabel}
+                                  </span>
+                                )}
+                                {lb.isReady && (
+                                  <span className="rounded bg-emerald-600 px-1 py-0.2 text-[9px] font-black text-white">READY</span>
+                                )}
+                                {isCur && (
+                                  <span className="rounded bg-[#bceb90] px-1 py-0.2 text-[9px] font-black text-[#112d25]">THIS</span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Order Status</label>
+                    <select
+                      disabled={!canEdit || saving}
+                      value={form.orderStatus}
+                      onChange={(e) => set({ orderStatus: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
+                    >
+                      {statusChoices.map((st) => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Dark Store Zone Status</label>
+                    <select
+                      disabled={!canEdit || saving}
+                      value={form.orderZoneStatus}
+                      onChange={(e) => set({ orderZoneStatus: e.target.value })}
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
+                    >
+                      {ZONE_STATUSES.map((z) => (
+                        <option key={z.id} value={z.id}>{z.label}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Dark Store / Floor Note</label>
+                    <input
+                      disabled={!canEdit || saving}
+                      value={form.orderNote}
+                      onChange={(e) => set({ orderNote: e.target.value })}
+                      placeholder="Optional note for skipped stage or manual fix"
+                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
+                    />
+                  </div>
+                  {orderPhotos.length > 0 && (
+                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-600">
+                        <FiCamera size={12} /> Order &amp; Rider Photos ({orderPhotos.length})
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        {orderPhotos.map((p) => (
+                          <button
+                            key={p.url}
+                            type="button"
+                            onClick={() => setLightboxUrl(p.url)}
+                            className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs hover:ring-2 hover:ring-emerald-600"
+                            title="Click to enlarge photo"
+                          >
+                            <img src={p.url} alt={p.tag} className="h-full w-full object-cover" loading="lazy" />
+                            <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 px-1 py-0.5 text-[9px] font-bold text-white truncate">
+                              {p.tag}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
             )}
           </div>

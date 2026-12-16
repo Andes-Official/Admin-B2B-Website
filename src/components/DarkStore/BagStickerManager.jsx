@@ -94,6 +94,17 @@ export default function BagStickerManager({
     return s;
   }, [bags]);
 
+  const orderBagCounts = useMemo(() => {
+    const m = new Map();
+    for (const b of bags || []) {
+      const oid = String(b?.current_order_id || "").trim();
+      if (!oid) continue;
+      if (!m.has(oid)) m.set(oid, []);
+      m.get(oid).push(b);
+    }
+    return m;
+  }, [bags]);
+
   const counts = useMemo(() => {
     let circulation = 0;
     let free = 0;
@@ -530,9 +541,26 @@ export default function BagStickerManager({
                     <td className="px-3 py-2.5">
                       {inCirc ? (
                         <div>
-                          <div className="font-bold text-slate-800">
-                            {b.current_customer_name || "Customer"}{" "}
-                            <span className="font-mono font-normal text-slate-500">#{b.current_order_id}</span>
+                          <div className="flex flex-wrap items-center gap-1.5 font-bold text-slate-800">
+                            <span>{b.current_customer_name || "Customer"}</span>
+                            {b.current_order_id && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onInspectBag?.(b);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                                title="Click to view order contents & all linked bags"
+                              >
+                                #{b.current_order_id}
+                                {(orderBagCounts.get(String(b.current_order_id).trim())?.length || 0) > 1 && (
+                                  <span className="rounded bg-indigo-600 px-1 text-[9px] font-black text-white">
+                                    {orderBagCounts.get(String(b.current_order_id).trim()).length} bags
+                                  </span>
+                                )}
+                              </button>
+                            )}
                           </div>
                           {b.service_lane && (
                             <span
