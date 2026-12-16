@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   FiActivity,
   FiClock,
@@ -966,7 +966,7 @@ function WorkerHistoryModal({ worker, onClose }) {
   const [shifts, setShifts] = useState([]);
   const [logs, setLogs] = useState([]);
 
-  useMemo(() => {
+  useEffect(() => {
     let alive = true;
     (async () => {
       setLoading(true);

@@ -399,6 +399,9 @@ export function getEffectiveAllowedTabs(user) {
     const set = ROLE_ALLOWED_TABS[role];
     tabs = set ? Array.from(set) : [];
   }
+  if (isFullAccessStaff(user) && !user.storeAppConfigured && !tabs.includes("liveTracking")) {
+    tabs.push("liveTracking");
+  }
   if (isSuperAdminEmail(user) && !tabs.includes("staff")) {
     tabs.push("staff");
   }
