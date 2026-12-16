@@ -40,6 +40,7 @@ import {
 import { db } from "../firebase";
 import { recordDeletionReport } from "../utils/deletionReports";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DashboardSkeleton from "../components/Shared/DashboardSkeleton";
 import { useHostelAuth } from "../context/HostelAuthContext";
@@ -284,37 +285,33 @@ export default function AdminCouponsOffers() {
   };
 
   // Delete coupon
-  const handleDeleteCoupon = async () => {
+  const handleDeleteCoupon = async (reason) => {
     if (!deleteConfirm) return;
     if (!canDeleteCoupons) {
       showToast("error", "Delete permission is required to delete coupons.");
       return;
     }
     const target = deleteConfirm;
-    try {
-      await deleteDoc(doc(db, "available_coupons", target.id));
-      const report = await recordDeletionReport({
-        category: "coupon_delete",
-        actionLabel: `Deleted coupon "${target.code || target.id}"`,
-        records: [
-          {
-            id: target.id,
-            code: target.code || target.id,
-            title: target.title || target.code || target.id,
-            collection: "available_coupons",
-            amount: target.discountValue ?? target.discount ?? "",
-            status: target.isActive ? "was_active" : "was_inactive",
-            details: target.description || `${target.discountType || ""} ${target.discountValue || ""}`.trim(),
-          },
-        ],
-      });
-      setDeletionReport(report);
-      showToast("success", `Coupon "${target.code}" deleted and archived to Deletion Reports.`);
-      setDeleteConfirm(null);
-    } catch (err) {
-      console.error("Error deleting coupon:", err);
-      showToast("error", "Failed to delete coupon: " + err.message);
-    }
+    await deleteDoc(doc(db, "available_coupons", target.id));
+    const report = await recordDeletionReport({
+      category: "coupon_delete",
+      actionLabel: `Deleted coupon "${target.code || target.id}"`,
+      reason,
+      records: [
+        {
+          id: target.id,
+          code: target.code || target.id,
+          title: target.title || target.code || target.id,
+          collection: "available_coupons",
+          amount: target.discountValue ?? target.discount ?? "",
+          status: target.isActive ? "was_active" : "was_inactive",
+          details: target.description || `${target.discountType || ""} ${target.discountValue || ""}`.trim(),
+        },
+      ],
+    });
+    setDeletionReport(report);
+    showToast("success", `Coupon "${target.code}" deleted and archived to Deletion Reports.`);
+    setDeleteConfirm(null);
   };
 
   // Save Category Promotion Config
@@ -1375,38 +1372,24 @@ export default function AdminCouponsOffers() {
         />
       )}
 
-      {deleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in">
-          <div className="bg-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-slate-100 text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-              <FiTrash2 size={22} />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-slate-900">Delete Coupon?</h3>
-              <p className="text-xs text-slate-500 mt-1">
-                Are you sure you want to permanently delete coupon{" "}
-                <span className="font-mono font-bold text-slate-800">{deleteConfirm.code}</span>? This code will no longer be usable by any customer.
-              </p>
-            </div>
-            <div className="flex items-center gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeleteConfirm(null)}
-                className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteCoupon}
-                className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-bold hover:bg-red-700 transition-colors shadow-sm"
-              >
-                Yes, Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DestructiveConfirmModal
+        open={Boolean(deleteConfirm)}
+        tone="danger"
+        requireReason
+        confirmKeyword="DELETE"
+        title="Delete Promo Coupon?"
+        subtitle="Permanent removal (logged in Deletion Reports)"
+        targetLabel={deleteConfirm ? `${deleteConfirm.code}${deleteConfirm.title ? ` (${deleteConfirm.title})` : ""}` : ""}
+        defaultReason="Expired / campaign ended"
+        consequences={[
+          `Permanently removes coupon "${deleteConfirm?.code || ""}" from available_coupons.`,
+          "Customers will immediately stop being able to apply this code at checkout.",
+          "An audit record is archived under Deletion Reports.",
+        ]}
+        confirmLabel="Delete Coupon"
+        onConfirm={handleDeleteCoupon}
+        onClose={() => setDeleteConfirm(null)}
+      />
     </div>
   );
 }

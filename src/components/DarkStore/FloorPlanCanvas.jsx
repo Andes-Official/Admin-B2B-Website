@@ -18,7 +18,7 @@ import {
   stageMeta,
 } from "../../utils/darkStore";
 
-const SHELF_ORDER = ["U", "4", "3", "2", "1"];
+const SHELF_ORDER = ["U", "1", "2", "3", "4"];
 
 export default function FloorPlanCanvas({
   layout,

@@ -30,6 +30,7 @@ import BagStickerManager from "../components/DarkStore/BagStickerManager";
 import LaneMappingEditor from "../components/DarkStore/LaneMappingEditor";
 import WorkerPinManager from "../components/DarkStore/WorkerPinManager";
 import ManualBagOrderEditModal from "../components/DarkStore/ManualBagOrderEditModal";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { INITIAL_WORKERS, mergeWithInitialWorkers } from "../hooks/useSalaryData";
@@ -55,6 +56,8 @@ export default function AdminDarkStore() {
   const [selectedRack, setSelectedRack] = useUrlState("rack", "A");
   const [toast, setToast] = useState("");
   const [inspectingBag, setInspectingBag] = useState(null);
+  const [confirmReopenWorker, setConfirmReopenWorker] = useState(null);
+  const [confirmStaleOpen, setConfirmStaleOpen] = useState(false);
   // Hide ancient stuck/stale orders (> 100h / > 168h / > 200h / > 720h) from Priority Queue by default
   const [maxStaleHours, setMaxStaleHours] = useUrlState("stale", 200);
   const [showStaleOnly, setShowStaleOnly] = useUrlState("staleOnly", false);
@@ -199,41 +202,61 @@ export default function AdminDarkStore() {
     showToast(`Removed worker ${worker.name}`);
   };
 
-  const handleReopenWorkerShift = async (worker) => {
-    if (!window.confirm(`Allow ${worker.name} to re-check in today?`)) return;
+  const handleReopenWorkerShift = (worker) => {
+    setConfirmReopenWorker(worker);
+  };
+
+  const executeReopenWorkerShift = async () => {
+    const worker = confirmReopenWorker;
+    if (!worker) return;
+    const actor = client?.email || "admin";
+    const sid = `${worker.id}_${todayIst()}`;
+    await setDoc(
+      doc(db, "worker_shifts", sid),
+      {
+        workerId: worker.id,
+        workerName: worker.name,
+        storeRole: worker.store_role || worker.role || "",
+        internalEmail: worker.internal_email || "",
+        date: todayIst(),
+        check_out_at: null,
+        status: "reopened",
+        reopened_by: actor,
+        reopened_at: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true }
+    );
+    await addDoc(collection(db, "worker_activity_logs"), {
+      workerId: worker.id,
+      workerName: worker.name,
+      storeRole: worker.store_role || worker.role || "",
+      date: todayIst(),
+      action: "shift_reopened",
+      timestamp: serverTimestamp(),
+      timestampMs: Date.now(),
+      actor,
+      note: `Re-check-in enabled by ${actor}`,
+    });
+    showToast(`Allowed re-check-in for ${worker.name}`);
+  };
+
+  const handleDismissSignOutWarning = async (worker) => {
     try {
-      const actor = client?.email || "admin";
       const sid = `${worker.id}_${todayIst()}`;
       await setDoc(
         doc(db, "worker_shifts", sid),
         {
-          workerId: worker.id,
-          workerName: worker.name,
-          storeRole: worker.store_role || worker.role || "",
-          internalEmail: worker.internal_email || "",
-          date: todayIst(),
-          check_out_at: null,
-          status: "reopened",
-          reopened_by: actor,
-          reopened_at: serverTimestamp(),
+          signed_out_warning: false,
+          signed_out_warning_dismissed_by: client?.email || "admin",
+          signed_out_warning_dismissed_at: serverTimestamp(),
           updatedAt: serverTimestamp(),
         },
         { merge: true }
       );
-      await addDoc(collection(db, "worker_activity_logs"), {
-        workerId: worker.id,
-        workerName: worker.name,
-        storeRole: worker.store_role || worker.role || "",
-        date: todayIst(),
-        action: "shift_reopened",
-        timestamp: serverTimestamp(),
-        timestampMs: Date.now(),
-        actor,
-        note: `Re-check-in enabled by ${actor}`,
-      });
-      showToast(`Allowed re-check-in for ${worker.name}`);
+      showToast(`Dismissed sign-out warning for ${worker.name}`);
     } catch (err) {
-      showToast(err?.message || "Could not reopen shift");
+      showToast(err?.message || "Could not dismiss warning");
     }
   };
 
@@ -249,7 +272,7 @@ export default function AdminDarkStore() {
       if (meta.createdRack) {
         const r = meta.createdRack;
         const batch = writeBatch(db);
-        for (const shelf of r.shelves || ["1", "2", "3", "4", "U"]) {
+        for (const shelf of r.shelves || ["U", "1", "2", "3", "4"]) {
           for (const sec of r.sections || [1, 2, 3]) {
             const sid = `${r.code}${shelf}${sec}`;
             batch.set(doc(db, "dark_store_slots", sid), {
@@ -656,59 +679,59 @@ export default function AdminDarkStore() {
     };
   }, [bags, maxStaleHours, showStaleOnly, pqSearch, pqSortBy, pqSortDir, pqStatusFilter, pqLaneFilter]);
 
-  const handleBulkFreeStale = async () => {
+  const handleBulkFreeStale = () => {
     if (!stalePriorityBags.length) return;
-    if (!window.confirm(`Release all ${stalePriorityBags.length} stale/stuck bags (older than ${maxStaleHours}h) back to Free status? Their historical orders are NOT deleted.`)) return;
-    try {
-      const removedBySlot = new Map();
-      for (const b of stalePriorityBags) {
-        if (b.slot_id) {
-          if (!removedBySlot.has(b.slot_id)) removedBySlot.set(b.slot_id, new Set());
-          removedBySlot.get(b.slot_id).add(b.id);
-        }
+    setConfirmStaleOpen(true);
+  };
+
+  const executeBulkFreeStale = async () => {
+    if (!stalePriorityBags.length) return;
+    const removedBySlot = new Map();
+    for (const b of stalePriorityBags) {
+      if (b.slot_id) {
+        if (!removedBySlot.has(b.slot_id)) removedBySlot.set(b.slot_id, new Set());
+        removedBySlot.get(b.slot_id).add(b.id);
       }
-      for (let i = 0; i < stalePriorityBags.length; i += 200) {
-        const batch = writeBatch(db);
-        for (const b of stalePriorityBags.slice(i, i + 200)) {
+    }
+    for (let i = 0; i < stalePriorityBags.length; i += 200) {
+      const batch = writeBatch(db);
+      for (const b of stalePriorityBags.slice(i, i + 200)) {
+        batch.set(
+          doc(db, "jute_bags", b.id),
+          {
+            status: "unassigned",
+            current_order_id: null,
+            current_customer_name: null,
+            current_service: null,
+            bag_stage: null,
+            slot_id: null,
+            priority_pinned: false,
+            priority_pin_note: "",
+            updated_at: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
+      await batch.commit();
+    }
+    const slotEntries = Array.from(removedBySlot.entries());
+    for (let i = 0; i < slotEntries.length; i += 200) {
+      const batch = writeBatch(db);
+      for (const [sid, removedIds] of slotEntries.slice(i, i + 200)) {
+        const sl = slots.find((s) => s.slotId === sid);
+        if (sl) {
+          const nextIds = (sl.bagIds || []).filter((x) => !removedIds.has(x));
           batch.set(
-            doc(db, "jute_bags", b.id),
-            {
-              status: "unassigned",
-              current_order_id: null,
-              current_customer_name: null,
-              current_service: null,
-              bag_stage: null,
-              slot_id: null,
-              priority_pinned: false,
-              priority_pin_note: "",
-              updated_at: serverTimestamp(),
-            },
+            doc(db, "dark_store_slots", sid),
+            { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
             { merge: true }
           );
         }
-        await batch.commit();
       }
-      const slotEntries = Array.from(removedBySlot.entries());
-      for (let i = 0; i < slotEntries.length; i += 200) {
-        const batch = writeBatch(db);
-        for (const [sid, removedIds] of slotEntries.slice(i, i + 200)) {
-          const sl = slots.find((s) => s.slotId === sid);
-          if (sl) {
-            const nextIds = (sl.bagIds || []).filter((x) => !removedIds.has(x));
-            batch.set(
-              doc(db, "dark_store_slots", sid),
-              { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
-              { merge: true }
-            );
-          }
-        }
-        await batch.commit();
-      }
-      setShowStaleOnly(false);
-      showToast(`Freed ${stalePriorityBags.length} stale bags back to Free`);
-    } catch (err) {
-      showToast(err?.message || "Failed to release stale bags");
+      await batch.commit();
     }
+    setShowStaleOnly(false);
+    showToast(`Freed ${stalePriorityBags.length} stale bags back to Free`);
   };
 
   if (!canViewDarkStore) {
@@ -862,6 +885,7 @@ export default function AdminDarkStore() {
             onSaveWorker={handleSaveWorker}
             onDeleteWorker={handleDeleteWorker}
             onReopenShift={handleReopenWorkerShift}
+            onDismissSignOutWarning={handleDismissSignOutWarning}
           />
         )}
 
@@ -1085,6 +1109,37 @@ export default function AdminDarkStore() {
           onSaved={(msg) => showToast(msg)}
         />
       )}
+
+      <DestructiveConfirmModal
+        open={Boolean(confirmReopenWorker)}
+        tone="warning"
+        confirmKeyword=""
+        title="Allow Worker Re-Check-In Today?"
+        targetLabel={confirmReopenWorker?.name || ""}
+        consequences={[
+          "Unlocks the worker's checked-out state for today so they can sign back in with their PIN.",
+          "Previously completed bags and worked minutes today remain preserved and add to the next session.",
+        ]}
+        confirmLabel="Allow Re-Check-In"
+        onConfirm={executeReopenWorkerShift}
+        onClose={() => setConfirmReopenWorker(null)}
+      />
+
+      <DestructiveConfirmModal
+        open={confirmStaleOpen}
+        tone="danger"
+        confirmKeyword="RELEASE"
+        title="Release All Stale Bags?"
+        targetLabel={`${stalePriorityBags.length} stale bags (>${maxStaleHours}h old)`}
+        consequences={[
+          `Resets all ${stalePriorityBags.length} listed bags to Free / Unassigned and clears their rack slot occupation.`,
+          "Any bag physically still in a rack will lose its bag-to-order link on the floor queue.",
+          "Historical orders in cartdetails / hostels_orders are NOT deleted.",
+        ]}
+        confirmLabel={`Release ${stalePriorityBags.length} Bags`}
+        onConfirm={executeBulkFreeStale}
+        onClose={() => setConfirmStaleOpen(false)}
+      />
     </div>
   );
 }

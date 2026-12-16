@@ -13,6 +13,7 @@ import AdminIssuesTab from "../components/Issues/AdminIssuesTab";
 import AdminExpensesTab from "../components/Expenses/AdminExpensesTab";
 import InvoiceGeneratorModal from "../components/Shared/InvoiceGeneratorModal";
 import AdminAddOrderModal from "../components/Shared/AdminAddOrderModal";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import AdminPageActions from "../components/Shared/AdminPageActions";
 import OrderAcceptanceToggle from "../components/Shared/OrderAcceptanceToggle";
 import { FiFileText } from "react-icons/fi";
@@ -118,6 +119,9 @@ export default function AdminDashboard() {
     handleAddIssue,
     handleAddOrder,
     handleDeleteData,
+    pendingDelete,
+    confirmPendingDelete,
+    cancelPendingDelete,
     handleEditIssue,
     handleEditOrder,
     loading,
@@ -307,6 +311,23 @@ export default function AdminDashboard() {
               : `Order saved for ${propertyName} on ${orderDate}. It may be hidden by the current date filter.`
           );
         }}
+      />
+
+      <DestructiveConfirmModal
+        open={Boolean(pendingDelete)}
+        tone="danger"
+        requireReason
+        confirmKeyword="DELETE"
+        title="Permanently Delete Record?"
+        subtitle="Archived to Deletion Reports"
+        targetLabel={pendingDelete?.label || ""}
+        consequences={pendingDelete?.consequences || []}
+        confirmLabel="Permanently Delete"
+        onConfirm={async (reason) => {
+          await confirmPendingDelete(reason);
+          setSaveMessage(`Deleted ${pendingDelete?.label || "record"} and archived to Deletion Reports.`);
+        }}
+        onClose={cancelPendingDelete}
       />
 
     </div>

@@ -21,6 +21,7 @@ import readXlsxFile from "read-excel-file/browser";
 import { collection, getDocs, writeBatch, doc, getDoc, setDoc, Timestamp, query, orderBy } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db, auth } from "../firebase";
 import {
@@ -132,6 +133,7 @@ export default function AdminMetaAdsLeads() {
   const [cpcInput,    setCpcInput]    = useState("");      // editing input value
   const [isEditingCpc, setIsEditingCpc] = useState(false);
   const [isSavingCpc,  setIsSavingCpc]  = useState(false);
+  const [confirmDeleteDate, setConfirmDeleteDate] = useState("");
 
   // ── Sidebar resize ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -278,15 +280,14 @@ export default function AdminMetaAdsLeads() {
     }
   };
 
-  const handleDeleteDailyReport = async (date) => {
-    if (!window.confirm(`Are you sure you want to delete Meta leads entry for ${date}?`)) return;
-    try {
-      await deleteMetaAdsDailyReport(date);
-      showToast("success", `Deleted record for ${date}.`);
-    } catch (err) {
-      console.error("Delete report error:", err);
-      showToast("error", "Failed to delete record.");
-    }
+  const handleDeleteDailyReport = (date) => {
+    setConfirmDeleteDate(date);
+  };
+
+  const executeDeleteDailyReport = async () => {
+    if (!confirmDeleteDate) return;
+    await deleteMetaAdsDailyReport(confirmDeleteDate);
+    showToast("success", `Deleted record for ${confirmDeleteDate}.`);
   };
 
   // ── Save CPC to Firestore ───────────────────────────────────────────────
@@ -1413,6 +1414,20 @@ export default function AdminMetaAdsLeads() {
           </div>
         )}
       </main>
+      <DestructiveConfirmModal
+        open={Boolean(confirmDeleteDate)}
+        tone="danger"
+        confirmKeyword="DELETE"
+        title="Delete Meta Ads Daily Entry?"
+        targetLabel={confirmDeleteDate}
+        consequences={[
+          `Permanently removes meta_ads_daily/${confirmDeleteDate} from Firestore.`,
+          "Lead totals and acquisition metrics for this date will no longer appear in Analytics.",
+        ]}
+        confirmLabel="Delete Entry"
+        onConfirm={executeDeleteDailyReport}
+        onClose={() => setConfirmDeleteDate("")}
+      />
     </div>
   );
 }

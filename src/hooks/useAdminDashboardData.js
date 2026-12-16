@@ -281,6 +281,8 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
   const clients = useMemo(() => allManagers.filter((manager) => manager.role !== "admin"), [allManagers]);
   const managers = useMemo(() => allManagers, [allManagers]);
 
+  const [pendingDelete, setPendingDelete] = useState(null); // { kind: "data" | "manager", target, label, consequences }
+
   const handleUpsertManager = useCallback(async (manager) => {
     try {
       const uid = String(manager?.uid || "").trim();
@@ -295,22 +297,20 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
     }
   }, []);
 
-  const handleDeleteManager = useCallback(async (uid) => {
+  const handleDeleteManager = useCallback((uid) => {
     if (!uid) return;
-    if (!window.confirm("Delete this client profile from Firestore? This does NOT delete the Firebase Auth user.")) return;
-
-    try {
-      await deleteDoc(doc(db, "b2b_managers", String(uid)));
-      recordDeletionReport({
-        category: "manager_delete",
-        actionLabel: `Deleted manager/client profile (${uid})`,
-        records: [{ id: String(uid), title: String(uid), collection: "b2b_managers", status: "deleted" }],
-      }).catch(() => {});
-    } catch (error) {
-      console.error("Failed to delete manager profile", error);
-      throw error;
-    }
-  }, []);
+    const mgr = allManagers.find((m) => String(m.uid) === String(uid));
+    setPendingDelete({
+      kind: "manager",
+      target: String(uid),
+      label: mgr ? `${mgr.name || mgr.email || uid}` : String(uid),
+      consequences: [
+        "Deletes this client profile document from b2b_managers in Firestore.",
+        "The user loses access to the B2B Client Portal (Firebase Auth account itself is not deleted).",
+        "Archived permanently in Deletion Reports.",
+      ],
+    });
+  }, [allManagers]);
 
   const handleAddOrder = useCallback(async (order) => {
     try {
@@ -426,49 +426,80 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
     }
   }, []);
 
-  const handleDeleteData = useCallback(async (item) => {
-    if (!window.confirm("Are you sure you want to permanently remove this record from Firebase? This action cannot be undone.")) return;
-
-    try {
-      if (!item.id) throw new Error("ID missing for delete action");
-      const id = String(item.id);
-      const targetCollection = getTargetCollection(item);
-
-      const batch = writeBatch(db);
-      batch.delete(doc(db, targetCollection, id));
-      if (targetCollection !== "b2b_admin_edits") {
-        batch.delete(doc(db, "b2b_admin_edits", id));
-      }
-      await batch.commit();
-
-      const isIssue = item.type === "issue" || item.isIssue || targetCollection === "complaint";
-      const amt = Number(item.totalAmount ?? item.totalPrice ?? item.price ?? item.amount);
-      recordDeletionReport({
-        category: isIssue ? "issue_delete" : "order_delete",
-        actionLabel: isIssue
-          ? `Deleted Issue ${item.title || item.subject || id}`
-          : `Deleted Order ${item.orderNumber ? `#${item.orderNumber}` : id}`,
-        totalAmount: !isIssue && Number.isFinite(amt) && amt > 0 ? amt : null,
-        records: [
-          {
-            id,
-            title: item.customerName || item.name || item.hostelName || item.title || item.orderNumber || id,
-            mobile: item.customerPhone || item.userMobile || item.phone || "",
-            orderNumber: item.orderNumber || "",
-            collection: targetCollection,
-            amount: Number.isFinite(amt) ? amt : "",
-            status: item.status || "deleted",
-            details: item.description || item.issue || item.serviceName || item.category || "",
-          },
-        ],
-      }).catch(() => {});
-
-      alert("Record permanently deleted. A copy has been archived in Deletion Reports.");
-    } catch (error) {
-      console.error("Failed to delete record", error);
-      alert("Error deleting record. Check your Firestore permissions.");
-    }
+  const handleDeleteData = useCallback((item) => {
+    if (!item?.id) return;
+    const isIssue = item.type === "issue" || item.isIssue || getTargetCollection(item) === "complaint";
+    const id = String(item.id);
+    const label = isIssue
+      ? `${item.title || item.subject || id}`
+      : `${item.customerName || item.name || item.hostelName || "Order"} (#${item.orderNumber || id})`;
+    setPendingDelete({
+      kind: "data",
+      target: item,
+      label,
+      consequences: isIssue
+        ? [
+            `Permanently removes issue "${label}" from Firestore (${getTargetCollection(item)} & b2b_admin_edits).`,
+            "Customers and ops teams will no longer see this issue ticket.",
+            "A backup snapshot will be archived under Deletion Reports.",
+          ]
+        : [
+            `Permanently removes order "${label}" from Firestore (${getTargetCollection(item)} & b2b_admin_edits).`,
+            "Revenue totals and customer/order tables will no longer count this record.",
+            "A backup snapshot will be archived under Deletion Reports.",
+          ],
+    });
   }, []);
+
+  const confirmPendingDelete = useCallback(async (reason = "") => {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === "manager") {
+      const uid = pendingDelete.target;
+      await deleteDoc(doc(db, "b2b_managers", uid));
+      await recordDeletionReport({
+        category: "manager_delete",
+        actionLabel: `Deleted manager/client profile (${pendingDelete.label || uid})`,
+        reason,
+        records: [{ id: uid, title: pendingDelete.label || uid, collection: "b2b_managers", status: "deleted" }],
+      }).catch(() => {});
+      return;
+    }
+    const item = pendingDelete.target;
+    if (!item?.id) throw new Error("ID missing for delete action");
+    const id = String(item.id);
+    const targetCollection = getTargetCollection(item);
+    const batch = writeBatch(db);
+    batch.delete(doc(db, targetCollection, id));
+    if (targetCollection !== "b2b_admin_edits") {
+      batch.delete(doc(db, "b2b_admin_edits", id));
+    }
+    await batch.commit();
+
+    const isIssue = item.type === "issue" || item.isIssue || targetCollection === "complaint";
+    const amt = Number(item.totalAmount ?? item.totalPrice ?? item.price ?? item.amount);
+    await recordDeletionReport({
+      category: isIssue ? "issue_delete" : "order_delete",
+      actionLabel: isIssue
+        ? `Deleted Issue ${item.title || item.subject || id}`
+        : `Deleted Order ${item.orderNumber ? `#${item.orderNumber}` : id}`,
+      reason,
+      totalAmount: !isIssue && Number.isFinite(amt) && amt > 0 ? amt : null,
+      records: [
+        {
+          id,
+          title: item.customerName || item.name || item.hostelName || item.title || item.orderNumber || id,
+          mobile: item.customerPhone || item.userMobile || item.phone || "",
+          orderNumber: item.orderNumber || "",
+          collection: targetCollection,
+          amount: Number.isFinite(amt) ? amt : "",
+          status: item.status || "deleted",
+          details: item.description || item.issue || item.serviceName || item.category || "",
+        },
+      ],
+    }).catch(() => {});
+  }, [pendingDelete]);
+
+  const cancelPendingDelete = useCallback(() => setPendingDelete(null), []);
 
   return {
     clients,
@@ -477,6 +508,9 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
     handleAddOrder,
     handleDeleteManager,
     handleDeleteData,
+    pendingDelete,
+    confirmPendingDelete,
+    cancelPendingDelete,
     handleEditIssue,
     handleEditOrder,
     handleUpsertManager,

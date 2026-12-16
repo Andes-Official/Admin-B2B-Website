@@ -18,6 +18,7 @@ import {
   printBagStickers,
   stageMeta,
 } from "../../utils/darkStore";
+import DestructiveConfirmModal from "../Shared/DestructiveConfirmModal";
 
 const FILTERS = [
   { id: "all", label: "All Bags" },
@@ -58,6 +59,7 @@ export default function BagStickerManager({
   const [addOpen, setAddOpen] = useState(false);
   const [newBagCount, setNewBagCount] = useState(1);
   const [customBagCode, setCustomBagCode] = useState("");
+  const [confirmBagAction, setConfirmBagAction] = useState(null); // { kind: "delete" | "free" | "paste", bag, pendingShort }
 
   const existingCodesSet = useMemo(() => {
     const s = new Set();
@@ -407,15 +409,7 @@ export default function BagStickerManager({
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={async () => {
-                              if (!window.confirm(`Confirm you physically pasted QR "${pendingShort}" on bag "${b.id}"? It will become the primary code (old QR stays readable).`)) return;
-                              setBusyId(b.id);
-                              try {
-                                await onConfirmPasted(b);
-                              } finally {
-                                setBusyId("");
-                              }
-                            }}
+                            onClick={() => setConfirmBagAction({ kind: "paste", bag: b, pendingShort })}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
                           >
                             <FiCheckCircle size={11} /> Pasted? Activate
@@ -453,15 +447,7 @@ export default function BagStickerManager({
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={async () => {
-                              if (!window.confirm(`Force-release bag "${b.id}" from order #${b.current_order_id}?`)) return;
-                              setBusyId(b.id);
-                              try {
-                                await onUnassignBag(b);
-                              } finally {
-                                setBusyId("");
-                              }
-                            }}
+                            onClick={() => setConfirmBagAction({ kind: "free", bag: b })}
                             className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
                           >
                             Free
@@ -473,16 +459,7 @@ export default function BagStickerManager({
                             type="button"
                             disabled={busy || inCirc}
                             title={inCirc ? "Free bag before deleting" : "Delete bag (logged in Deletion Reports)"}
-                            onClick={async () => {
-                              const reason = window.prompt(`Delete bag "${b.id}"? Enter reason (logged in Deletion Reports):`, "Damaged / junk bag audit");
-                              if (reason === null) return;
-                              setBusyId(b.id);
-                              try {
-                                await onDeleteBag(b, reason);
-                              } finally {
-                                setBusyId("");
-                              }
-                            }}
+                            onClick={() => setConfirmBagAction({ kind: "delete", bag: b })}
                             className="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-35"
                           >
                             <FiTrash2 size={11} />
@@ -643,6 +620,58 @@ export default function BagStickerManager({
           </form>
         </div>
       )}
+
+      <DestructiveConfirmModal
+        open={Boolean(confirmBagAction)}
+        tone={confirmBagAction?.kind === "delete" ? "danger" : "warning"}
+        confirmKeyword={confirmBagAction?.kind === "delete" ? "DELETE" : ""}
+        requireReason={confirmBagAction?.kind === "delete"}
+        defaultReason={confirmBagAction?.kind === "delete" ? "Damaged / junk bag audit" : ""}
+        title={
+          confirmBagAction?.kind === "delete"
+            ? "Delete Jute Bag?"
+            : confirmBagAction?.kind === "free"
+              ? "Force-Release Active Bag?"
+              : "Activate Pasted 4-Char QR?"
+        }
+        targetLabel={confirmBagAction?.bag ? `${confirmBagAction.bag.id}${confirmBagAction.pendingShort ? ` -> ${confirmBagAction.pendingShort}` : ""}` : ""}
+        consequences={
+          confirmBagAction?.kind === "delete"
+            ? [
+                "Permanently deletes this jute bag record from Firestore (jute_bags).",
+                "Clears its rack slot occupancy if assigned and logs the removal in Deletion Reports.",
+              ]
+            : confirmBagAction?.kind === "free"
+              ? [
+                  `Detaches bag ${confirmBagAction?.bag?.id} from order #${confirmBagAction?.bag?.current_order_id || ""}.`,
+                  "Frees any occupied dark store slot and resets the bag to Unassigned.",
+                ]
+              : [
+                  `Activates ${confirmBagAction?.pendingShort} as the primary QR code on bag ${confirmBagAction?.bag?.id}.`,
+                  "Old bag ID remains readable in legacy_ids.",
+                ]
+        }
+        confirmLabel={
+          confirmBagAction?.kind === "delete"
+            ? "Delete Bag"
+            : confirmBagAction?.kind === "free"
+              ? "Force-Free Bag"
+              : "Activate QR"
+        }
+        onConfirm={async (reason) => {
+          const act = confirmBagAction;
+          if (!act?.bag) return;
+          setBusyId(act.bag.id);
+          try {
+            if (act.kind === "delete") await onDeleteBag(act.bag, reason);
+            else if (act.kind === "free") await onUnassignBag(act.bag);
+            else if (act.kind === "paste") await onConfirmPasted(act.bag);
+          } finally {
+            setBusyId("");
+          }
+        }}
+        onClose={() => setConfirmBagAction(null)}
+      />
     </div>
   );
 }

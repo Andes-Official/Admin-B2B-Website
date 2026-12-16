@@ -10,6 +10,7 @@ import LoadingSpinner from "../components/Shared/LoadingSpinner";
 import DashboardSkeleton from "../components/Shared/DashboardSkeleton";
 
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 
 export default function AdminRegularOrders() {
   const navigate = useNavigate();
@@ -31,6 +32,9 @@ export default function AdminRegularOrders() {
   const {
     handleAddOrder,
     handleDeleteData,
+    pendingDelete,
+    confirmPendingDelete,
+    cancelPendingDelete,
     handleEditOrder,
     loading,
     registeredUserIds,
@@ -102,6 +106,19 @@ export default function AdminRegularOrders() {
           )}
         </div>
       </main>
+      <DestructiveConfirmModal
+        open={Boolean(pendingDelete)}
+        tone="danger"
+        requireReason
+        confirmKeyword="DELETE"
+        title="Permanently Delete Order?"
+        subtitle="Archived to Deletion Reports"
+        targetLabel={pendingDelete?.label || ""}
+        consequences={pendingDelete?.consequences || []}
+        confirmLabel="Permanently Delete Order"
+        onConfirm={confirmPendingDelete}
+        onClose={cancelPendingDelete}
+      />
     </div>
   );
 }

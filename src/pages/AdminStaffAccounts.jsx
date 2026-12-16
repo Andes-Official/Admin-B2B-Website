@@ -26,7 +26,8 @@ import {
   FiX,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import { ALL_GRANULAR_TABS, defaultTabsForRole } from "../config/adminTabs";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import { ALL_GRANULAR_TABS, defaultPermissionsForRole, defaultTabsForRole } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { functions } from "../firebase";
 import { fetchStaffActivityLog } from "../utils/staffActivityLog";
@@ -157,7 +158,7 @@ export default function AdminStaffAccounts() {
   const [cShowPw, setCShowPw] = useState(true);
   const [cRole, setCRole] = useState("developer");
   const [cAdminPerm, setCAdminPerm] = useState(false);
-  const [cPortals, setCPortals] = useState(["b2b", "manager"]);
+  const [cPortals, setCPortals] = useState(["b2b", "manager", "store_app"]);
   const [cAllowedTabs, setCAllowedTabs] = useState(() => defaultTabsForRole("developer"));
   const [cPerms, setCPerms] = useState({
     canDelete: false,
@@ -186,6 +187,7 @@ export default function AdminStaffAccounts() {
   const [eNewPw, setENewPw] = useState("");
   const [eBusy, setEBusy] = useState(false);
   const [eErr, setEErr] = useState("");
+  const [confirmToggleStaff, setConfirmToggleStaff] = useState(null);
 
   const showToast = useCallback((type, message) => {
     setToast({ type, message });
@@ -303,19 +305,13 @@ export default function AdminStaffAccounts() {
 
   const handleRolePreset = (nextRole, setRoleFn, setPortalsFn, setAdminPermFn, setTabsFn, setPermsFn) => {
     setRoleFn(nextRole);
-    if (nextRole === "admin" || nextRole === "developer" || nextRole === "ops") setPortalsFn(["b2b", "manager"]);
-    else if (nextRole === "manager") setPortalsFn(["manager"]);
+    if (nextRole === "admin" || nextRole === "developer" || nextRole === "ops") setPortalsFn(["b2b", "manager", "store_app"]);
+    else if (nextRole === "manager") setPortalsFn(["manager", "store_app"]);
     else setPortalsFn(["b2b"]);
     if (nextRole !== "developer") setAdminPermFn(nextRole === "admin");
     if (setTabsFn) setTabsFn(defaultTabsForRole(nextRole));
     if (setPermsFn) {
-      setPermsFn({
-        canDelete: nextRole === "admin" || nextRole === "developer",
-        canExportData: nextRole !== "client" && nextRole !== "admin_viewer" && nextRole !== "ops",
-        canEditDarkStore: nextRole === "admin" || nextRole === "developer" || nextRole === "manager" || nextRole === "ops",
-        canEditDarkStoreOrders: nextRole === "admin" || nextRole === "developer" || nextRole === "manager" || nextRole === "ops",
-        canManageWallets: nextRole === "admin" || nextRole === "developer",
-      });
+      setPermsFn(defaultPermissionsForRole(nextRole));
     }
   };
 
@@ -327,7 +323,7 @@ export default function AdminStaffAccounts() {
       return;
     }
     if (!cPortals.length) {
-      setCErr("Select at least one portal (B2B Portal or Manager Dashboard).");
+      setCErr("Select at least one portal (B2B Portal, Manager Dashboard, or Store App).");
       return;
     }
     setCBusy(true);
@@ -362,7 +358,8 @@ export default function AdminStaffAccounts() {
     const r = s.role || "client";
     setERole(r);
     setEAdminPerm(Boolean(s.adminPermissions));
-    setEPortals(Array.isArray(s.portals) && s.portals.length ? s.portals : ["b2b"]);
+    const defaultPortals = r === "manager" ? ["manager", "store_app"] : (r === "admin" || r === "developer" || r === "ops") ? ["b2b", "manager", "store_app"] : ["b2b"];
+    setEPortals(Array.isArray(s.portals) && s.portals.length ? s.portals : defaultPortals);
     setEAllowedTabs(Array.isArray(s.allowedTabs) && s.allowedTabs.length ? s.allowedTabs : defaultTabsForRole(r));
     setEPerms({
       canDelete: Boolean(s.permissions?.canDelete ?? (r === "admin" || r === "developer")),
@@ -380,7 +377,7 @@ export default function AdminStaffAccounts() {
     if (!editing) return;
     setEErr("");
     if (eRole !== "client" && (!ePortals || ePortals.length === 0)) {
-      setEErr("Select at least one portal (Admin/B2B Portal or Manager Dashboard).");
+      setEErr("Select at least one portal (B2B Portal, Manager Dashboard, or Store App).");
       return;
     }
     if (eNewPw && eNewPw.length < 6) {
@@ -409,17 +406,18 @@ export default function AdminStaffAccounts() {
     setEBusy(false);
   };
 
-  const handleToggleDisable = async (s) => {
+  const handleToggleDisable = (s) => {
+    setConfirmToggleStaff(s);
+  };
+
+  const executeToggleDisable = async () => {
+    if (!confirmToggleStaff) return;
+    const s = confirmToggleStaff;
     const nextDisabled = !s.disabled;
-    if (!window.confirm(`${nextDisabled ? "Disable" : "Re-enable"} login for ${s.name || s.email}?`)) return;
-    try {
-      await call("adminUpdateStaff", { uid: s.uid, disabled: nextDisabled });
-      showToast("success", `${nextDisabled ? "Disabled" : "Enabled"} ${s.name || s.email}.`);
-      loadStaff();
-      if (activeTab === "audit") loadAudit(true);
-    } catch (err) {
-      showToast("error", err?.message || "Could not update status.");
-    }
+    await call("adminUpdateStaff", { uid: s.uid, disabled: nextDisabled });
+    showToast("success", `${nextDisabled ? "Disabled" : "Enabled"} ${s.name || s.email}.`);
+    loadStaff();
+    if (activeTab === "audit") loadAudit(true);
   };
 
   const exportAudit = async (format) => {
@@ -527,15 +525,9 @@ export default function AdminStaffAccounts() {
                 setCPassword(genStrongPassword());
                 const initRole = hasAdminPermissions ? "developer" : "manager";
                 setCRole(initRole);
-                setCPortals(hasAdminPermissions ? ["b2b", "manager"] : ["manager"]);
+                setCPortals(hasAdminPermissions ? ["b2b", "manager", "store_app"] : ["manager", "store_app"]);
                 setCAllowedTabs(defaultTabsForRole(initRole));
-                setCPerms({
-                  canDelete: initRole === "developer" || initRole === "admin",
-                  canExportData: true,
-                  canEditDarkStore: initRole === "developer" || initRole === "admin" || initRole === "manager",
-                  canEditDarkStoreOrders: initRole === "developer" || initRole === "admin" || initRole === "manager",
-                  canManageWallets: initRole === "developer" || initRole === "admin",
-                });
+                setCPerms(defaultPermissionsForRole(initRole));
                 setCAdminPerm(false);
                 setCErr("");
                 setCreateOpen(true);
@@ -649,6 +641,7 @@ export default function AdminStaffAccounts() {
                             <div className="flex flex-wrap gap-1">
                               {(s.portals || []).includes("b2b") && <span className="rounded bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">B2B Portal</span>}
                               {(s.portals || []).includes("manager") && <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">Manager Dashboard</span>}
+                              {(s.portals || []).includes("store_app") && <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">Store App</span>}
                             </div>
                           </td>
                           <td className="px-4 py-3">
@@ -859,7 +852,7 @@ export default function AdminStaffAccounts() {
 
             <div>
               <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Portal Access</label>
-              <div className="flex gap-3 text-xs font-semibold text-slate-700">
+              <div className="flex flex-wrap gap-2 text-xs font-semibold text-slate-700">
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
                   <input type="checkbox" checked={cPortals.includes("b2b")} onChange={() => togglePortal(cPortals, setCPortals, "b2b")} />
                   B2B Portal
@@ -868,10 +861,17 @@ export default function AdminStaffAccounts() {
                   <input type="checkbox" checked={cPortals.includes("manager")} onChange={() => togglePortal(cPortals, setCPortals, "manager")} />
                   Manager Dashboard
                 </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-2 text-amber-900">
+                  <input type="checkbox" checked={cPortals.includes("store_app")} onChange={() => togglePortal(cPortals, setCPortals, "store_app")} />
+                  Store App
+                </label>
               </div>
+              <p className="mt-1 text-[10.5px] text-slate-400">
+                Store App controls staff/manager login on the Android Store App. Floor Workers remain under Dark Store &rarr; Workers; Riders stay separate.
+              </p>
             </div>
 
-            {cRole !== "client" && cRole !== "admin" && (
+            {cRole !== "client" && (
               <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
@@ -879,7 +879,10 @@ export default function AdminStaffAccounts() {
                   </label>
                   <button
                     type="button"
-                    onClick={() => setCAllowedTabs(defaultTabsForRole(cRole))}
+                    onClick={() => {
+                      setCAllowedTabs(defaultTabsForRole(cRole));
+                      setCPerms(defaultPermissionsForRole(cRole));
+                    }}
                     className="text-[10px] font-bold text-emerald-700 hover:underline"
                   >
                     Reset to role default
@@ -969,7 +972,7 @@ export default function AdminStaffAccounts() {
 
             <div>
               <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Portal Access</label>
-              <div className="flex gap-3 text-xs font-semibold text-slate-700">
+              <div className="flex flex-wrap gap-2 text-xs font-semibold text-slate-700">
                 <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 py-2">
                   <input type="checkbox" checked={ePortals.includes("b2b")} onChange={() => togglePortal(ePortals, setEPortals, "b2b")} />
                   B2B Portal
@@ -978,10 +981,17 @@ export default function AdminStaffAccounts() {
                   <input type="checkbox" checked={ePortals.includes("manager")} onChange={() => togglePortal(ePortals, setEPortals, "manager")} />
                   Manager Dashboard
                 </label>
+                <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/40 px-3 py-2 text-amber-900">
+                  <input type="checkbox" checked={ePortals.includes("store_app")} onChange={() => togglePortal(ePortals, setEPortals, "store_app")} />
+                  Store App
+                </label>
               </div>
+              <p className="mt-1 text-[10.5px] text-slate-400">
+                Store App controls staff/manager login on the Android Store App. Floor Workers remain under Dark Store &rarr; Workers; Riders stay separate.
+              </p>
             </div>
 
-            {eRole !== "client" && eRole !== "admin" && (
+            {eRole !== "client" && (
               <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3">
                 <div className="flex items-center justify-between">
                   <label className="text-[11px] font-bold uppercase tracking-wider text-slate-600">
@@ -989,23 +999,33 @@ export default function AdminStaffAccounts() {
                   </label>
                   <button
                     type="button"
-                    onClick={() => setEAllowedTabs(defaultTabsForRole(eRole))}
+                    onClick={() => {
+                      setEAllowedTabs(defaultTabsForRole(eRole));
+                      setEPerms(defaultPermissionsForRole(eRole));
+                    }}
                     className="text-[10px] font-bold text-emerald-700 hover:underline"
                   >
                     Reset to role default
                   </button>
                 </div>
                 <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
-                  {ALL_GRANULAR_TABS.map((t) => (
-                    <label key={t.key} className="flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-2 py-1.5 border border-slate-200/80">
-                      <input
-                        type="checkbox"
-                        checked={eAllowedTabs.includes(t.key)}
-                        onChange={() => toggleTab(eAllowedTabs, setEAllowedTabs, t.key)}
-                      />
-                      <span className="truncate">{t.label}</span>
-                    </label>
-                  ))}
+                  {ALL_GRANULAR_TABS.map((t) => {
+                    const selfLockedStaff =
+                      t.key === "staff" &&
+                      (editing.uid === client?.uid ||
+                        ["ceo@andes.co.in", "andesnow1604@gmail.com"].includes(String(editing.email || "").toLowerCase()));
+                    return (
+                      <label key={t.key} className={`flex cursor-pointer items-center gap-1.5 rounded-lg bg-white px-2 py-1.5 border border-slate-200/80 ${selfLockedStaff ? "opacity-75" : ""}`}>
+                        <input
+                          type="checkbox"
+                          disabled={selfLockedStaff}
+                          checked={eAllowedTabs.includes(t.key)}
+                          onChange={() => !selfLockedStaff && toggleTab(eAllowedTabs, setEAllowedTabs, t.key)}
+                        />
+                        <span className="truncate">{t.label}</span>
+                      </label>
+                    );
+                  })}
                 </div>
                 <div className="border-t border-slate-200 pt-2">
                   <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Action Permissions</div>
@@ -1054,6 +1074,28 @@ export default function AdminStaffAccounts() {
           </form>
         </div>
       )}
+      <DestructiveConfirmModal
+        open={Boolean(confirmToggleStaff)}
+        tone={confirmToggleStaff?.disabled ? "warning" : "danger"}
+        confirmKeyword={confirmToggleStaff?.disabled ? "" : "DISABLE"}
+        title={confirmToggleStaff?.disabled ? "Re-enable Staff Login?" : "Disable Staff Login?"}
+        subtitle="Account access change (logged in audit trail)"
+        targetLabel={confirmToggleStaff ? `${confirmToggleStaff.name || confirmToggleStaff.email} (${confirmToggleStaff.role})` : ""}
+        consequences={
+          confirmToggleStaff?.disabled
+            ? [
+                "Restores Firebase Authentication sign-in for this account.",
+                "Access applies according to their configured portals and fine-tuned tab rules.",
+              ]
+            : [
+                "Immediately blocks this person from logging into B2B Portal, Manager Dashboard, and Store App.",
+                "Their Firestore data and historical audit entries remain preserved.",
+              ]
+        }
+        confirmLabel={confirmToggleStaff?.disabled ? "Re-enable Login" : "Disable Account"}
+        onConfirm={executeToggleDisable}
+        onClose={() => setConfirmToggleStaff(null)}
+      />
     </div>
   );
 }

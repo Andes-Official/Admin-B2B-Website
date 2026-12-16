@@ -6,6 +6,7 @@ import { httpsCallable } from "firebase/functions";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
@@ -232,6 +233,7 @@ function RidersPanel() {
     .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))), [riders, showRemoved, search]);
 
   const [removing, setRemoving] = useState(null); // { rider, orders }
+  const [confirmNoOrderRemove, setConfirmNoOrderRemove] = useState(null);
 
   const doRemove = async (r, unassignOrders) => {
     setBusyId(r.id);
@@ -251,7 +253,7 @@ function RidersPanel() {
     catch (err) { setError(errText(err)); setBusyId(""); return; }
     setBusyId("");
     if (orders.length === 0) {
-      if (window.confirm(`Remove ${r.name}? Their login is switched off and they leave the area list. Past orders are kept.`)) doRemove(r, false);
+      setConfirmNoOrderRemove(r);
       return;
     }
     setRemoving({ rider: r, orders });
@@ -356,6 +358,22 @@ function RidersPanel() {
       )}
       {adding && <AddRiderModal onClose={() => setAdding(false)} onDone={say} />}
       {editing && <EditRiderModal rider={editing} allRiders={riders || []} onClose={() => setEditing(null)} onDone={say} />}
+      <DestructiveConfirmModal
+        open={Boolean(confirmNoOrderRemove)}
+        tone="danger"
+        confirmKeyword="REMOVE"
+        title="Remove Delivery Rider?"
+        subtitle="Disables rider app access"
+        targetLabel={confirmNoOrderRemove ? `${confirmNoOrderRemove.name || confirmNoOrderRemove.email} (${confirmNoOrderRemove.phone || ""})` : ""}
+        consequences={[
+          "Switches off this rider's login immediately in Firebase Auth.",
+          "Removes the rider from active area assignments.",
+          "Historical completed orders remain linked for billing and audit.",
+        ]}
+        confirmLabel="Remove Rider"
+        onConfirm={() => doRemove(confirmNoOrderRemove, false)}
+        onClose={() => setConfirmNoOrderRemove(null)}
+      />
     </div>
   );
 }

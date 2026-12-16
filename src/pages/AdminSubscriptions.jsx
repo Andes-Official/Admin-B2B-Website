@@ -5,6 +5,7 @@ import { httpsCallable } from "firebase/functions";
 import { FiClock, FiEdit2, FiMenu, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import StallCodesPanel from "../components/Services/StallCodesPanel";
 import SubscriptionCouponsPanel from "../components/Services/SubscriptionCouponsPanel";
 import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage";
@@ -515,6 +516,7 @@ function SubscriptionsMasterSwitch({ isViewer }) {
   const [cfg, setCfg] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [confirmFlipNext, setConfirmFlipNext] = useState(null);
 
   useEffect(() => onSnapshot(doc(db, "store_settings", "config"), (snap) => {
     const d = snap.data() || {};
@@ -532,11 +534,12 @@ function SubscriptionsMasterSwitch({ isViewer }) {
       ? `Paused until ${cfg.until.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}. It turns back on by itself then.`
       : "Off: customers can't see or buy plans. Customers who already have a plan keep it.";
 
-  const flip = async () => {
-    const next = !on;
-    if (!window.confirm(next
-      ? "Turn subscriptions ON? Customers on the latest app can see and buy plans straight away."
-      : "Turn subscriptions OFF? The Subscribe screen and Profile tile disappear for customers without a plan. Customers who already have one keep it and can still book pickups.")) return;
+  const flip = () => {
+    setConfirmFlipNext(!on);
+  };
+
+  const executeFlip = async () => {
+    const next = Boolean(confirmFlipNext);
     setSaving(true); setError("");
     try {
       const batch = writeBatch(db);
@@ -554,8 +557,10 @@ function SubscriptionsMasterSwitch({ isViewer }) {
       setError(e?.code === "permission-denied"
         ? "Your account can't change store settings. Only the owner accounts can turn subscriptions on or off."
         : e?.message || "Couldn't save.");
+      throw e;
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
   return (
@@ -575,6 +580,26 @@ function SubscriptionsMasterSwitch({ isViewer }) {
           <span className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${on ? "translate-x-7" : "translate-x-0.5"}`} />
         </button>
       </div>
+      <DestructiveConfirmModal
+        open={confirmFlipNext !== null}
+        tone="warning"
+        confirmKeyword=""
+        title={confirmFlipNext ? "Turn Subscriptions ON?" : "Turn Subscriptions OFF?"}
+        targetLabel="store_settings/config (subscriptions_enabled)"
+        consequences={
+          confirmFlipNext
+            ? [
+                "Customers on the latest app will immediately see and be able to buy subscription plans.",
+              ]
+            : [
+                "Removes the Subscribe screen and Profile tile for customers without an active plan.",
+                "Existing subscribers keep their plans and can still book pickups.",
+              ]
+        }
+        confirmLabel={confirmFlipNext ? "Turn Subscriptions ON" : "Turn Subscriptions OFF"}
+        onConfirm={executeFlip}
+        onClose={() => setConfirmFlipNext(null)}
+      />
     </div>
   );
 }
@@ -732,7 +757,8 @@ export default function AdminSubscriptions() {
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [editing, setEditing] = useState(undefined); // undefined: closed, null: new
-  const [busyId, setBusyId] = useState(null); // plan whose on/off switch is saving
+  const [busyId, setBusyId] = useState(null);
+  const [confirmPlanModal, setConfirmPlanModal] = useState(null); // { kind: "toggle" | "move", plan } // plan whose on/off switch is saving
   const [deleting, setDeleting] = useState(null); // plan in the delete dialog
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
@@ -785,9 +811,17 @@ export default function AdminSubscriptions() {
   const nextOrder = sorted.reduce((m, p) => Math.max(m, Number(p.sortOrder) || 0), 0) + 1;
   const isActive = (p) => p.active !== false && p.isActive !== false;
 
-  const toggle = async (p) => {
+  const toggle = (p) => {
     const hiding = isActive(p);
-    if (hiding && !window.confirm(`Turn off "${p.label || p.kg + " kg"}"? Customers will no longer see it in the app. Payments already made still activate.`)) return;
+    if (hiding) {
+      setConfirmPlanModal({ kind: "toggle", plan: p });
+      return;
+    }
+    executeToggle(p);
+  };
+
+  const executeToggle = async (p) => {
+    const hiding = isActive(p);
     setActionError("");
     setBusyId(p.id);
     try {
@@ -805,14 +839,13 @@ export default function AdminSubscriptions() {
   // (society plans need a soc_ id, which is how the server tells them apart)
   // and the original is switched off and hidden. Customers who already hold
   // the plan keep it, and payments already started for it still activate.
-  const movePlan = async (p) => {
+  const movePlan = (p) => {
+    setConfirmPlanModal({ kind: "move", plan: p });
+  };
+
+  const executeMovePlan = async (p) => {
     const toSociety = !isSocietySection;
     const dest = toSociety ? "society_plans" : "subscription_plans";
-    const name = p.label || `${p.kg} kg plan`;
-    const msg = toSociety
-      ? `Move "${name}" to Society plans? Only customers who signed up with a stall code (and haven't bought a plan) will see it. Regular customers will no longer see it, and any coupon set on it stops working.`
-      : `Move "${name}" to Regular plans? Every regular customer will see it, and society customers see it when they renew.`;
-    if (!window.confirm(msg)) return;
     setActionError("");
     setBusyId(p.id);
     try {
@@ -844,6 +877,40 @@ export default function AdminSubscriptions() {
       {deleting && (
         <DeleteModal plan={deleting} defaultName={client?.name || auth.currentUser?.displayName || ""} onClose={() => setDeleting(null)} />
       )}
+      <DestructiveConfirmModal
+        open={Boolean(confirmPlanModal)}
+        tone="warning"
+        confirmKeyword=""
+        title={
+          confirmPlanModal?.kind === "toggle"
+            ? "Hide Subscription Plan?"
+            : `Move Plan to ${isSocietySection ? "Regular" : "Society"}?`
+        }
+        targetLabel={confirmPlanModal?.plan ? (confirmPlanModal.plan.label || `${confirmPlanModal.plan.kg} kg plan`) : ""}
+        consequences={
+          confirmPlanModal?.kind === "toggle"
+            ? [
+                "Customers in the app will stop seeing this plan immediately.",
+                "Existing subscribers keep their active plan and in-flight payments still activate.",
+              ]
+            : isSocietySection
+              ? [
+                  "Moves this plan to Regular plans visible to all regular customers.",
+                  "Society customers see it when they renew.",
+                ]
+              : [
+                  "Moves this plan to Society plans (only visible to customers who signed up with a stall code and haven't bought yet).",
+                  "Regular customers stop seeing it and coupons on the original ID stop applying.",
+                ]
+        }
+        confirmLabel={confirmPlanModal?.kind === "toggle" ? "Turn Off Plan" : "Move Plan"}
+        onConfirm={() =>
+          confirmPlanModal?.kind === "toggle"
+            ? executeToggle(confirmPlanModal.plan)
+            : executeMovePlan(confirmPlanModal.plan)
+        }
+        onClose={() => setConfirmPlanModal(null)}
+      />
       <main className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${isSidebarCollapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 shadow-sm backdrop-blur">
           <div className="flex items-center justify-between gap-4 px-4 py-4 lg:px-8">

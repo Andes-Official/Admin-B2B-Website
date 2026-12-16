@@ -1,4 +1,4 @@
-import { FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiInbox, FiLayout, FiPieChart, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiInbox, FiLayout, FiNavigation, FiPieChart, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -165,6 +165,16 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  liveTracking: {
+    key: "liveTracking",
+    title: "Rider Live Tracking",
+    navLabel: "Live Tracking",
+    navIcon: FiNavigation,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
   dataExport: {
     key: "dataExport",
     title: "Data Export",
@@ -233,7 +243,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 export const ADMIN_NAV_GROUPS = [
   { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
-  { label: "Operations", items: [["darkStore", "Dark Store"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
+  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Tracking"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
 ];
@@ -251,6 +261,7 @@ export const ADMIN_TAB_ROUTES = {
   deletionReports: "/admin/deletion-reports",
   staff: "/admin/staff",
   darkStore: "/admin/dark-store",
+  liveTracking: "/admin/live-tracking",
   botRequests: "/admin/bot-requests",
   riders: "/admin/riders",
   analytics: "/admin/analytics",
@@ -265,7 +276,7 @@ const ROLE_ALLOWED_TABS = {
   developer: new Set([
     "overview", "analytics", "kpis",
     "b2b", "regular",
-    "darkStore", "issues", "botRequests", "riders", "deletionReports", "staff",
+    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staff",
     "salaries", "investors",
     "services", "coupons", "subscriptions", "wallets",
   ]),
@@ -279,19 +290,19 @@ const ROLE_ALLOWED_TABS = {
   ops: new Set([
     "overview",
     "b2b", "regular",
-    "darkStore", "issues", "botRequests", "riders", "deletionReports",
+    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports",
     "services", "coupons", "subscriptions",
   ]),
   manager: new Set([
     "overview",
     "b2b", "regular",
-    "darkStore", "issues", "botRequests", "riders", "deletionReports",
+    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports",
     "services", "coupons", "subscriptions",
   ]),
   admin_viewer: new Set([
     "overview", "analytics", "kpis",
     "b2b", "regular",
-    "issues", "riders", "deletionReports",
+    "liveTracking", "issues", "riders", "deletionReports",
     "subscriptions",
   ]),
 };
@@ -357,6 +368,13 @@ export function defaultPermissionsForRole(role) {
   return { ...(ROLE_DEFAULT_PERMISSIONS[r] || ROLE_DEFAULT_PERMISSIONS.client) };
 }
 
+const PROTECTED_STAFF_EMAILS = new Set(["ceo@andes.co.in", "andesnow1604@gmail.com"]);
+
+export function isSuperAdminEmail(user) {
+  const email = String(user?.email || "").trim().toLowerCase();
+  return PROTECTED_STAFF_EMAILS.has(email);
+}
+
 export function isFullAccessStaff(user) {
   const role = String(user?.role || "").trim();
   return role === "admin" || role === "developer" || user?.adminPermissions === true;
@@ -371,30 +389,37 @@ export function defaultTabsForRole(role) {
 
 export function getEffectiveAllowedTabs(user) {
   if (!user) return [];
-  if (isFullAccessStaff(user)) {
-    return ALL_GRANULAR_TABS.map((t) => t.key);
-  }
   const role = String(user.role || "").trim();
+  let tabs;
   if (Array.isArray(user.allowedTabs) && user.allowedTabs.length > 0) {
-    return user.allowedTabs;
+    tabs = [...user.allowedTabs];
+  } else if (isFullAccessStaff(user)) {
+    tabs = ALL_GRANULAR_TABS.map((t) => t.key);
+  } else {
+    const set = ROLE_ALLOWED_TABS[role];
+    tabs = set ? Array.from(set) : [];
   }
-  const set = ROLE_ALLOWED_TABS[role];
-  return set ? Array.from(set) : [];
+  if (isSuperAdminEmail(user) && !tabs.includes("staff")) {
+    tabs.push("staff");
+  }
+  return tabs;
 }
 
 export function canAccessTab(user, tabKey) {
   if (!tabKey) return true;
-  if (isFullAccessStaff(user)) return true;
+  if (isSuperAdminEmail(user)) return true;
   return getEffectiveAllowedTabs(user).includes(tabKey);
 }
 
 export function getEffectivePermissions(user) {
   if (!user) return { ...ROLE_DEFAULT_PERMISSIONS.client };
-  const role = String(user.role || "client").trim();
-  if (isFullAccessStaff(user)) {
+  if (isSuperAdminEmail(user)) {
     return { ...ROLE_DEFAULT_PERMISSIONS.admin };
   }
-  const defaults = defaultPermissionsForRole(role);
+  const role = String(user.role || "client").trim();
+  const defaults = (isFullAccessStaff(user)
+    ? ROLE_DEFAULT_PERMISSIONS.admin
+    : defaultPermissionsForRole(role));
   const p = user.permissions && typeof user.permissions === "object" ? user.permissions : {};
   return {
     canDelete: typeof p.canDelete === "boolean" ? p.canDelete : defaults.canDelete,
@@ -419,7 +444,7 @@ export function getFirstAllowedRouteForUser(user) {
 }
 
 export function getNavGroupsForUser(user) {
-  if (isFullAccessStaff(user)) {
+  if (isSuperAdminEmail(user)) {
     return ADMIN_NAV_GROUPS;
   }
   const allowed = new Set(getEffectiveAllowedTabs(user));
