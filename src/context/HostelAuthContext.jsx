@@ -9,8 +9,41 @@ import { cleanFirestoreData } from "../utils/cleanFirestoreData";
 import { isHostel99Client, calculateBatchRevenue } from "../config/orderRateCard";
 import { B2C_OCTOBER_2026_ORDERS } from "../data/b2cVerifiedLedger";
 import { logStaffActivity } from "../utils/staffActivityLog";
+import {
+  canAccessTab as checkCanAccessTab,
+  getEffectiveAllowedTabs,
+  getEffectivePermissions,
+  isFullAccessStaff,
+} from "../config/adminTabs";
 
 const ADMIN_PORTAL_ROLES = new Set(["admin", "developer", "manager", "ops", "finance", "admin_viewer"]);
+
+function defaultPortalsForRole(role) {
+  if (role === "manager") return ["manager"];
+  if (role === "admin" || role === "developer" || role === "ops") return ["b2b", "manager"];
+  return ["b2b"];
+}
+
+function checkB2bPortalAllowed(userData) {
+  if (!userData) return { ok: false, reason: "User record not found in b2b_managers collection." };
+  if (userData.disabled === true) {
+    return { ok: false, reason: "Your staff account has been disabled. Please contact an administrator." };
+  }
+  const role = String(userData.role || "client").trim();
+  if (role === "client" || isFullAccessStaff(userData)) {
+    return { ok: true };
+  }
+  const portals = Array.isArray(userData.portals) && userData.portals.length > 0
+    ? userData.portals
+    : defaultPortalsForRole(role);
+  if (!portals.includes("b2b")) {
+    return {
+      ok: false,
+      reason: "This account only has access to the Manager Dashboard (not the Admin/B2B Portal).",
+    };
+  }
+  return { ok: true };
+}
 
 const HostelAuthContext = createContext(null);
 const EXTERNAL_ORDER_SOURCES = new Set(["website", "cartdetails"]);
@@ -90,6 +123,20 @@ export function HostelAuthProvider({ children }) {
         const userDoc = await getDoc(doc(db, "b2b_managers", firebaseUser.uid));
         if (userDoc.exists()) {
           const userData = userDoc.data() || {};
+          const portalCheck = checkB2bPortalAllowed(userData);
+          if (!portalCheck.ok) {
+            await firebaseSignOut(auth).catch(() => {});
+            setClient(null);
+            setIsAdmin(false);
+            sessionStorage.removeItem("hostelClient");
+            setProfileNeedsSetup(false);
+            setIsDataLoaded(true);
+            setIsIssuesLoaded(true);
+            setSession(null);
+            setAuthResolved(true);
+            return;
+          }
+
           resolvedRole = userData.role || "client";
 
           const rawPartnernames = userData.partnernames || userData.properties || [];
@@ -667,6 +714,14 @@ export function HostelAuthProvider({ children }) {
       }
 
       const userData = userDoc.data() || {};
+      const portalCheck = checkB2bPortalAllowed(userData);
+      if (!portalCheck.ok) {
+        await firebaseSignOut(auth).catch(() => {});
+        const portalErr = new Error(portalCheck.reason);
+        portalErr.isPortalAccessError = true;
+        throw portalErr;
+      }
+
       const rawPartnernames = userData.partnernames || userData.properties || [];
       const partnernames = rawPartnernames.map(name => normalizePropertyName(name));
       const clientData = {
@@ -704,6 +759,8 @@ export function HostelAuthProvider({ children }) {
         message = "This account has been disabled. Please contact support.";
       } else if (code === "auth/network-request-failed") {
         message = "Network error. Please check your internet connection and try again.";
+      } else if (error.isPortalAccessError) {
+        message = error.message;
       } else if (error.message === "User record not found in b2b_managers collection.") {
         message = "Your account is not authorized for portal access. Please contact administrator.";
       }
@@ -764,6 +821,10 @@ export function HostelAuthProvider({ children }) {
     await Promise.all(unverified.map(o => verifyOrder(o.id, o.source)));
   }, [verifyOrder]);
 
+  const permissions = useMemo(() => getEffectivePermissions(client), [client]);
+  const allowedTabs = useMemo(() => getEffectiveAllowedTabs(client), [client]);
+  const canAccessTab = useCallback((tabKey) => checkCanAccessTab(client, tabKey), [client]);
+
   return (
     <HostelAuthContext.Provider
       value={{
@@ -773,6 +834,9 @@ export function HostelAuthProvider({ children }) {
         isDeveloper: client?.role === "developer",
         isSuperAdmin: client?.role === "admin",
         hasAdminPermissions: client?.role === "admin" || (client?.role === "developer" && Boolean(client?.adminPermissions)),
+        permissions,
+        allowedTabs,
+        canAccessTab,
         profileNeedsSetup,
         login,
         logout,
@@ -818,6 +882,9 @@ export function useHostelAuth() {
       orders: [],
       isAdmin: false,
       isViewer: false,
+      permissions: getEffectivePermissions(null),
+      allowedTabs: [],
+      canAccessTab: () => false,
       profileNeedsSetup: false,
       isDataLoaded: false,
       isIssuesLoaded: false,

@@ -89,7 +89,7 @@ function Chart({ rows, start, end, metric = "revenue" }) {
 
 const csvCell = (v) => `"${String(v ?? "").replaceAll('"', '""')}"`;
 
-function OrderRecords({ rows }) {
+function OrderRecords({ rows, canExport = true }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("All statuses");
   const [page, setPage] = useState(0);
@@ -121,7 +121,7 @@ function OrderRecords({ rows }) {
         <select aria-label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
           {["All statuses", ...statuses].map((s) => <option key={s}>{s}</option>)}
         </select>
-        <button type="button" onClick={exportCsv}>Export CSV</button>
+        {canExport && <button type="button" onClick={exportCsv}>Export CSV</button>}
       </div>
       <Table headers={headers} rows={visible.map((r) => r.map((c, i) => (i === r.length - 1 ? <span className={`tag ${/Cancel|Pending/i.test(c) ? "warn" : ""}`}>{c}</span> : c)))} />
       <div className="tablefoot">
@@ -336,13 +336,13 @@ function reportBody(report, ctx) {
       );
     }
     case "Order Records":
-      return <OrderRecords rows={r} />;
+      return <OrderRecords rows={r} canExport={ctx.canExport} />;
     default:
       return null;
   }
 }
 
-export function AnalyticsView({ orders, catalog }) {
+export function AnalyticsView({ orders, catalog, canExport = true }) {
   const navigate = useNavigate();
   const { report: slug } = useParams();
   const [days, setDays] = useState("30");
@@ -388,9 +388,9 @@ export function AnalyticsView({ orders, catalog }) {
     const e = new Date(`${end}T00:00:00Z`).getTime() / 86400000;
     return {
       all, r, d: delivered(r), previous, prevComplete: prevStart >= earliest, start, end, span, firstOrders,
-      startIdx: Math.round(s), endIdx: Math.round(e), issuesCount: issues,
+      startIdx: Math.round(s), endIdx: Math.round(e), issuesCount: issues, canExport,
     };
-  }, [all, firstOrders, valid, service, channel, start, end, span, orders]);
+  }, [all, firstOrders, valid, service, channel, start, end, span, orders, canExport]);
 
 
   const bounds = all.reduce((m, o) => (o.dayStr < m ? o.dayStr : m), today());
@@ -468,7 +468,7 @@ export function AnalyticsView({ orders, catalog }) {
 
 // Loads the live orders and the `prices` catalog, then shows the workspace.
 export default function AdminAnalytics() {
-  const { orders, isDataLoaded } = useHostelOrders();
+  const { orders, isDataLoaded, permissions } = useHostelOrders();
   const [catalog, setCatalog] = useState(null);
   useEffect(() => {
     let live = true;
@@ -478,5 +478,5 @@ export default function AdminAnalytics() {
     return () => { live = false; };
   }, []);
   if (!isDataLoaded || !catalog) return <LoadingSpinner fullscreen />;
-  return <AnalyticsView orders={orders} catalog={catalog} />;
+  return <AnalyticsView orders={orders} catalog={catalog} canExport={Boolean(permissions?.canExportData)} />;
 }

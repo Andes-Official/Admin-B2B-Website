@@ -67,11 +67,15 @@ const MONTH_NAME = (d) => d.toLocaleDateString("en-IN", { month: "long", year: "
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { client, orders: baseOrders, logout, isDataLoaded, isIssuesLoaded, isViewer } = useHostelOrders();
+  const { client, orders: baseOrders, logout, isDataLoaded, isIssuesLoaded, isViewer, canAccessTab, permissions } = useHostelOrders();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showAddOrder, setShowAddOrder] = useState(false);
-  const [activeTab, setActiveTab] = useState(() => location.state?.initialTab || location.state?.tab || "overview");
+  const [activeTab, setActiveTab] = useState(() => {
+    const requested = location.state?.initialTab || location.state?.tab || "overview";
+    if (canAccessTab(requested)) return requested;
+    return ["overview", "issues", "kpis", "analytics"].find((t) => canAccessTab(t)) || "overview";
+  });
   const [dateFrom, setDateFrom] = useState(() => getMonthStartString());
   const [dateTo, setDateTo] = useState(() => getTodayString());
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
@@ -250,7 +254,7 @@ export default function AdminDashboard() {
           orders={baseOrders}
           onAddIssue={!isViewer ? handleAddIssue : undefined}
           onEditIssue={!isViewer ? handleEditIssue : undefined}
-          onDeleteIssue={!isViewer ? handleDeleteData : undefined}
+          onDeleteIssue={!isViewer && permissions.canDelete ? handleDeleteData : undefined}
         />
       ),
       expenses: null, // Handled by dedicated /admin/expenses route

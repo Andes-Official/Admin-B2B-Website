@@ -32,7 +32,8 @@ const btn =
   "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40";
 
 export default function AdminDeletionReports() {
-  const { client, logout } = useHostelAuth();
+  const { client, logout, permissions } = useHostelAuth();
+  const canExport = Boolean(permissions?.canExportData);
   const navigate = useNavigate();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -186,30 +187,34 @@ export default function AdminDeletionReports() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={!filtered.length || Boolean(exporting)}
-              onClick={() => handleBulkExport("csv")}
-              className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}
-            >
-              <FiDownload size={13} /> CSV
-            </button>
-            <button
-              type="button"
-              disabled={!filtered.length || Boolean(exporting)}
-              onClick={() => handleBulkExport("xlsx")}
-              className={`${btn} border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}
-            >
-              <FiDownload size={13} /> Excel
-            </button>
-            <button
-              type="button"
-              disabled={!filtered.length || Boolean(exporting)}
-              onClick={() => handleBulkExport("pdf")}
-              className={`${btn} border border-slate-200 bg-slate-900 text-white hover:bg-slate-800`}
-            >
-              <FiFileText size={13} /> PDF
-            </button>
+            {canExport && (
+              <>
+                <button
+                  type="button"
+                  disabled={!filtered.length || Boolean(exporting)}
+                  onClick={() => handleBulkExport("csv")}
+                  className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}
+                >
+                  <FiDownload size={13} /> CSV
+                </button>
+                <button
+                  type="button"
+                  disabled={!filtered.length || Boolean(exporting)}
+                  onClick={() => handleBulkExport("xlsx")}
+                  className={`${btn} border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}
+                >
+                  <FiDownload size={13} /> Excel
+                </button>
+                <button
+                  type="button"
+                  disabled={!filtered.length || Boolean(exporting)}
+                  onClick={() => handleBulkExport("pdf")}
+                  className={`${btn} border border-slate-200 bg-slate-900 text-white hover:bg-slate-800`}
+                >
+                  <FiFileText size={13} /> PDF
+                </button>
+              </>
+            )}
             <button
               type="button"
               disabled={loading}
@@ -380,20 +385,24 @@ export default function AdminDeletionReports() {
                           >
                             <FiEye size={12} /> Inspect
                           </button>
-                          <button
-                            type="button"
-                            onClick={(e) => handleQuickExport(e, report, "xlsx")}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
-                          >
-                            <FiDownload size={12} /> Excel
-                          </button>
-                          <button
-                            type="button"
-                            onClick={(e) => handleQuickExport(e, report, "pdf")}
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800"
-                          >
-                            <FiFileText size={12} /> PDF
-                          </button>
+                          {canExport && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => handleQuickExport(e, report, "xlsx")}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <FiDownload size={12} /> Excel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => handleQuickExport(e, report, "pdf")}
+                                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800"
+                              >
+                                <FiFileText size={12} /> PDF
+                              </button>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>

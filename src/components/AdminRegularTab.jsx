@@ -13,10 +13,13 @@ import RegularOrderFormModal from "./RegularOrders/RegularOrderFormModal";
 
 import { useRegularAnalytics } from "../hooks/useRegularAnalytics";
 import { getTodayString, getMonthStartString } from "../utils/dateUtils";
+import { useHostelAuth } from "../context/HostelAuthContext";
 
 const SUB_TABS = ["Overview", "Customers", "Analytics", "Placed Orders"];
 
 export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder, onEditOrder, onDeleteOrder }) {
+  const { permissions } = useHostelAuth();
+  const canExport = Boolean(permissions?.canExportData);
   const [activeSubTab, setActiveSubTab] = useState("Overview");
   const [localDateFrom, setLocalDateFrom] = useState(() => getMonthStartString());
   const [localDateTo, setLocalDateTo] = useState(() => getTodayString());
@@ -86,8 +89,8 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
             setDateTo={setLocalDateTo}
             compact
           />
-          <CartDetailsExport defaultFrom={localDateFrom} defaultTo={localDateTo} />
-          <ExportReports analytics={analytics} />
+          {canExport && <CartDetailsExport defaultFrom={localDateFrom} defaultTo={localDateTo} />}
+          {canExport && <ExportReports analytics={analytics} />}
         </div>
       </div>
 

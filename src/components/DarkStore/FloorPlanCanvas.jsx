@@ -25,10 +25,12 @@ export default function FloorPlanCanvas({
   slots,
   bags,
   canEditLayout,
+  canEditOrders = true,
   onSaveLayout,
   onUpdateSlot,
   onMoveBag,
   onTogglePinBag,
+  onInspectBag,
 }) {
   const racks = layout?.racks || [];
   const landmarks = layout?.landmarks || [];
@@ -747,7 +749,8 @@ export default function FloorPlanCanvas({
                   return (
                     <div
                       key={b.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3"
+                      onClick={() => onInspectBag?.(b)}
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 hover:border-emerald-300"
                     >
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
@@ -777,35 +780,48 @@ export default function FloorPlanCanvas({
                         </p>
                       </div>
 
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMoveBagModal(b);
-                            setMoveTargetSlot(selectedSlot.slotId);
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
-                        >
-                          <FiMove size={12} /> Move
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (b.priority_pinned) {
-                              onTogglePinBag(b, false, "");
-                            } else {
-                              setPinNoteModal(b);
-                              setPinNoteText(b.priority_pin_note || "");
-                            }
-                          }}
-                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
-                            b.priority_pinned
-                              ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                              : "bg-amber-500 text-white hover:bg-amber-600"
-                          }`}
-                        >
-                          <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin Priority"}
-                        </button>
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        {onInspectBag && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectBag(b)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            <FiEdit2 size={12} /> {canEditOrders ? "Edit" : "Inspect"}
+                          </button>
+                        )}
+                        {canEditOrders && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMoveBagModal(b);
+                                setMoveTargetSlot(selectedSlot.slotId);
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                            >
+                              <FiMove size={12} /> Move
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (b.priority_pinned) {
+                                  onTogglePinBag(b, false, "");
+                                } else {
+                                  setPinNoteModal(b);
+                                  setPinNoteText(b.priority_pin_note || "");
+                                }
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                                b.priority_pinned
+                                  ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                                  : "bg-amber-500 text-white hover:bg-amber-600"
+                              }`}
+                            >
+                              <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin Priority"}
+                            </button>
+                          </>
+                        )}
                       </div>
                     </div>
                   );

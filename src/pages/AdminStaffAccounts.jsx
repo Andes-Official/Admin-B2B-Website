@@ -90,6 +90,10 @@ function genStrongPassword() {
 
 function summarizeAuditEntry(e) {
   if (e.details) return e.details;
+  if (e.action === "security_alert") {
+    const target = e.by || e.targetEmail || e.email || "";
+    return e.details || (target ? `Security alert: 4-digit PIN attempted on manager/store account (${target})` : "Security alert");
+  }
   if (e.action === "create_staff") {
     return `Created ${e.targetName || e.targetEmail} (${e.targetEmail}) as ${e.role || "staff"}${e.adminPermissions ? " + Admin permissions" : ""}${e.portals?.length ? ` · Portals: ${e.portals.join(", ")}` : ""}`;
   }
@@ -115,8 +119,10 @@ function summarizeAuditEntry(e) {
 }
 
 export default function AdminStaffAccounts() {
-  const { client, logout, isDeveloper, hasAdminPermissions } = useHostelAuth();
+  const { client, logout, isDeveloper, hasAdminPermissions, permissions } = useHostelAuth();
   const navigate = useNavigate();
+
+  const canExportAudit = Boolean(permissions?.canExportData);
 
   const canViewAuditTab = client?.role === "admin" || client?.role === "developer";
   const assignableRoles = useMemo(
@@ -152,7 +158,13 @@ export default function AdminStaffAccounts() {
   const [cAdminPerm, setCAdminPerm] = useState(false);
   const [cPortals, setCPortals] = useState(["b2b", "manager"]);
   const [cAllowedTabs, setCAllowedTabs] = useState(() => defaultTabsForRole("developer"));
-  const [cPerms, setCPerms] = useState({ canDelete: false, canExportData: true, canEditDarkStore: false, canManageWallets: false });
+  const [cPerms, setCPerms] = useState({
+    canDelete: false,
+    canExportData: true,
+    canEditDarkStore: true,
+    canEditDarkStoreOrders: true,
+    canManageWallets: false,
+  });
   const [cBusy, setCBusy] = useState(false);
   const [cErr, setCErr] = useState("");
 
@@ -163,7 +175,13 @@ export default function AdminStaffAccounts() {
   const [eAdminPerm, setEAdminPerm] = useState(false);
   const [ePortals, setEPortals] = useState(["manager"]);
   const [eAllowedTabs, setEAllowedTabs] = useState(() => defaultTabsForRole("manager"));
-  const [ePerms, setEPerms] = useState({ canDelete: false, canExportData: true, canEditDarkStore: false, canManageWallets: false });
+  const [ePerms, setEPerms] = useState({
+    canDelete: false,
+    canExportData: true,
+    canEditDarkStore: true,
+    canEditDarkStoreOrders: true,
+    canManageWallets: false,
+  });
   const [eNewPw, setENewPw] = useState("");
   const [eBusy, setEBusy] = useState(false);
   const [eErr, setEErr] = useState("");
@@ -193,10 +211,23 @@ export default function AdminStaffAccounts() {
         call("adminListStaffAudit", {}).catch(() => ({ entries: [] })),
         fetchStaffActivityLog({ force }),
       ]);
-      const merged = [
-        ...(cfRes.entries || []).map((e) => ({ ...e, _source: "staff_audit" })),
+      const rawMerged = [
         ...(actRes || []).map((e) => ({ ...e, _source: "activity" })),
+        ...(cfRes.entries || []).map((e) => ({ ...e, _source: "staff_audit" })),
       ].sort((a, b) => (Number(b.atMs) || 0) - (Number(a.atMs) || 0));
+
+      // Historical security_alert events were mirrored to both staff_admin_audit and __staff_activity;
+      // collapse matching pairs within 10s so each alert shows once with the full actor/details.
+      const seenAlerts = [];
+      const merged = rawMerged.filter((e) => {
+        if (e.action !== "security_alert") return true;
+        const actor = String(e.by || e.byName || e.targetEmail || e.email || "").toLowerCase();
+        const t = Number(e.atMs) || 0;
+        const isDup = seenAlerts.some((s) => Math.abs(s.t - t) <= 10000 && (!actor || !s.actor || s.actor === actor));
+        if (isDup) return false;
+        seenAlerts.push({ t, actor });
+        return true;
+      });
       setAuditEntries(merged);
     } catch (err) {
       showToast("error", err?.message || "Could not load activity log.");
@@ -278,10 +309,11 @@ export default function AdminStaffAccounts() {
     if (setTabsFn) setTabsFn(defaultTabsForRole(nextRole));
     if (setPermsFn) {
       setPermsFn({
-        canDelete: nextRole === "admin",
-        canExportData: nextRole !== "client",
-        canEditDarkStore: nextRole === "admin" || nextRole === "developer",
-        canManageWallets: nextRole === "admin" || nextRole === "finance",
+        canDelete: nextRole === "admin" || nextRole === "developer",
+        canExportData: nextRole !== "client" && nextRole !== "admin_viewer" && nextRole !== "ops",
+        canEditDarkStore: nextRole === "admin" || nextRole === "developer" || nextRole === "manager" || nextRole === "ops",
+        canEditDarkStoreOrders: nextRole === "admin" || nextRole === "developer" || nextRole === "manager" || nextRole === "ops",
+        canManageWallets: nextRole === "admin" || nextRole === "developer",
       });
     }
   };
@@ -332,10 +364,11 @@ export default function AdminStaffAccounts() {
     setEPortals(Array.isArray(s.portals) && s.portals.length ? s.portals : ["b2b"]);
     setEAllowedTabs(Array.isArray(s.allowedTabs) && s.allowedTabs.length ? s.allowedTabs : defaultTabsForRole(r));
     setEPerms({
-      canDelete: Boolean(s.permissions?.canDelete ?? (r === "admin")),
-      canExportData: Boolean(s.permissions?.canExportData ?? (r !== "client")),
-      canEditDarkStore: Boolean(s.permissions?.canEditDarkStore ?? (r === "admin" || r === "developer")),
-      canManageWallets: Boolean(s.permissions?.canManageWallets ?? (r === "admin" || r === "finance")),
+      canDelete: Boolean(s.permissions?.canDelete ?? (r === "admin" || r === "developer")),
+      canExportData: Boolean(s.permissions?.canExportData ?? (r !== "client" && r !== "admin_viewer" && r !== "ops")),
+      canEditDarkStore: Boolean(s.permissions?.canEditDarkStore ?? (r === "admin" || r === "developer" || r === "manager" || r === "ops")),
+      canEditDarkStoreOrders: Boolean(s.permissions?.canEditDarkStoreOrders ?? (r === "admin" || r === "developer" || r === "manager" || r === "ops")),
+      canManageWallets: Boolean(s.permissions?.canManageWallets ?? (r === "admin" || r === "developer")),
     });
     setENewPw("");
     setEErr("");
@@ -495,10 +528,11 @@ export default function AdminStaffAccounts() {
                 setCPortals(hasAdminPermissions ? ["b2b", "manager"] : ["manager"]);
                 setCAllowedTabs(defaultTabsForRole(initRole));
                 setCPerms({
-                  canDelete: false,
+                  canDelete: initRole === "developer" || initRole === "admin",
                   canExportData: true,
-                  canEditDarkStore: initRole === "developer",
-                  canManageWallets: false,
+                  canEditDarkStore: initRole === "developer" || initRole === "admin" || initRole === "manager",
+                  canEditDarkStoreOrders: initRole === "developer" || initRole === "admin" || initRole === "manager",
+                  canManageWallets: initRole === "developer" || initRole === "admin",
                 });
                 setCAdminPerm(false);
                 setCErr("");
@@ -685,12 +719,16 @@ export default function AdminStaffAccounts() {
                   <option value="manager">Manager Dashboard</option>
                   <option value="store_app">Store App</option>
                 </select>
-                <button type="button" disabled={!filteredAudit.length} onClick={() => exportAudit("csv")} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
-                  <FiDownload size={13} /> CSV
-                </button>
-                <button type="button" disabled={!filteredAudit.length} onClick={() => exportAudit("xlsx")} className={`${btn} border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}>
-                  <FiDownload size={13} /> Excel
-                </button>
+                {canExportAudit && (
+                  <>
+                    <button type="button" disabled={!filteredAudit.length} onClick={() => exportAudit("csv")} className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}>
+                      <FiDownload size={13} /> CSV
+                    </button>
+                    <button type="button" disabled={!filteredAudit.length} onClick={() => exportAudit("xlsx")} className={`${btn} border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}>
+                      <FiDownload size={13} /> Excel
+                    </button>
+                  </>
+                )}
                 <button type="button" disabled={auditLoading} onClick={() => loadAudit(true)} className={`${btn} bg-slate-900 text-white hover:bg-slate-800`}>
                   <FiRefreshCw className={auditLoading ? "animate-spin" : ""} size={13} /> Refresh
                 </button>
@@ -727,7 +765,7 @@ export default function AdminStaffAccounts() {
                             </span>
                           </td>
                           <td className="px-4 py-3">
-                            <div className="font-bold text-slate-900">{e.by || e.byName || "—"}</div>
+                            <div className="font-bold text-slate-900">{e.by || e.byName || e.targetEmail || e.email || "—"}</div>
                             <div className="flex items-center gap-1.5 text-[10px] text-slate-400">
                               {e.byRole && <span className="font-bold uppercase text-violet-700">{e.byRole}</span>}
                               {e.device && <span>· {e.device}</span>}
@@ -862,6 +900,7 @@ export default function AdminStaffAccounts() {
                   <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
                     {[
                       ["canEditDarkStore", "Edit Dark Store Racks/Lanes"],
+                      ["canEditDarkStoreOrders", "Manual Edit Dark Store Orders/Bags"],
                       ["canManageWallets", "Manage Customer Wallets"],
                       ["canExportData", "Export CSV / Excel / PDF"],
                       ["canDelete", "Delete Records"],
@@ -971,6 +1010,7 @@ export default function AdminStaffAccounts() {
                   <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
                     {[
                       ["canEditDarkStore", "Edit Dark Store Racks/Lanes"],
+                      ["canEditDarkStoreOrders", "Manual Edit Dark Store Orders/Bags"],
                       ["canManageWallets", "Manage Customer Wallets"],
                       ["canExportData", "Export CSV / Excel / PDF"],
                       ["canDelete", "Delete Records"],

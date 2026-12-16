@@ -68,7 +68,8 @@ function toInputDate(val) {
 
 export default function AdminCouponsOffers() {
   const navigate = useNavigate();
-  const { client, logout, isViewer } = useHostelAuth();
+  const { client, logout, isViewer, permissions } = useHostelAuth();
+  const canDeleteCoupons = !isViewer && Boolean(permissions?.canDelete);
 
   // Responsive sidebar
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -281,8 +282,8 @@ export default function AdminCouponsOffers() {
   // Delete coupon
   const handleDeleteCoupon = async () => {
     if (!deleteConfirm) return;
-    if (isViewer) {
-      showToast("error", "Viewer accounts cannot delete coupons.");
+    if (!canDeleteCoupons) {
+      showToast("error", "Delete permission is required to delete coupons.");
       return;
     }
     const target = deleteConfirm;
@@ -777,13 +778,15 @@ export default function AdminCouponsOffers() {
                                 <FiEdit2 size={13} />
                                 <span>Edit</span>
                               </button>
-                              <button
-                                onClick={() => setDeleteConfirm(coupon)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
-                              >
-                                <FiTrash2 size={13} />
-                                <span>Delete</span>
-                              </button>
+                              {canDeleteCoupons && (
+                                <button
+                                  onClick={() => setDeleteConfirm(coupon)}
+                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                >
+                                  <FiTrash2 size={13} />
+                                  <span>Delete</span>
+                                </button>
+                              )}
                             </>
                           )}
                         </div>

@@ -60,6 +60,7 @@ export default function WorkerPinManager({
   todayShifts,
   activityLogs = [],
   canEdit = true,
+  canDelete = true,
   onSaveWorker,
   onDeleteWorker,
   onReopenShift,
@@ -295,18 +296,20 @@ export default function WorkerPinManager({
                         <option key={r.id} value={r.id}>{r.label.split(" (")[0]}</option>
                       ))}
                     </select>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const reason = window.prompt(`Delete worker "${w.name}"? Enter reason (logged in Deletion Reports):`, "Left team / cleanup");
-                        if (reason === null) return;
-                        onDeleteWorker(w, reason);
-                      }}
-                      className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"
-                      title="Delete worker"
-                    >
-                      <FiTrash2 size={12} />
-                    </button>
+                    {canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const reason = window.prompt(`Delete worker "${w.name}"? Enter reason (logged in Deletion Reports):`, "Left team / cleanup");
+                          if (reason === null) return;
+                          onDeleteWorker(w, reason);
+                        }}
+                        className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"
+                        title="Delete worker"
+                      >
+                        <FiTrash2 size={12} />
+                      </button>
+                    )}
                   </div>
                 )}
               </div>

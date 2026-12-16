@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { FiCheck, FiSearch, FiSliders } from "react-icons/fi";
 import { resolveLaneForItem, WORKFLOW_LANES } from "../../utils/darkStore";
 
-export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules }) {
+export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules, canEdit = true }) {
   const [search, setSearch] = useState("");
   const [laneFilter, setLaneFilter] = useState("all");
   const [saving, setSaving] = useState(false);
@@ -107,6 +107,7 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules }
           </div>
           <input
             type="checkbox"
+            disabled={!canEdit || saving}
             checked={laneRules?.allowPartialDeliveryMixedOrders !== false}
             onChange={(e) => toggleFlag("allowPartialDeliveryMixedOrders", e.target.checked)}
             className="h-4 w-4 accent-emerald-700"
@@ -124,6 +125,7 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules }
           </div>
           <input
             type="checkbox"
+            disabled={!canEdit || saving}
             checked={laneRules?.premiumDryCleanOnHold !== false}
             onChange={(e) => toggleFlag("premiumDryCleanOnHold", e.target.checked)}
             className="h-4 w-4 accent-emerald-700"
@@ -184,9 +186,10 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules }
                   </td>
                   <td className="px-3 py-2 text-right">
                     <select
+                      disabled={!canEdit || saving}
                       value={it.resolvedLane}
                       onChange={(e) => updateItemLane(it.name, e.target.value)}
-                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800"
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 disabled:bg-slate-100"
                     >
                       {WORKFLOW_LANES.map((l) => (
                         <option key={l.id} value={l.id}>

@@ -36,6 +36,9 @@ export default function BagStickerManager({
   onCreateNewBags,
   onDeleteBag,
   onUnassignBag,
+  onInspectBag,
+  canEdit = true,
+  canEditOrders = true,
   canDelete = true,
 }) {
   const [filter, setFilter] = useState("all");
@@ -229,13 +232,15 @@ export default function BagStickerManager({
               <FiPrinter size={13} /> Print Selected ({selectedIds.size})
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
-          >
-            <FiPlus size={14} /> Add New Bag(s)
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+            >
+              <FiPlus size={14} /> Add New Bag(s)
+            </button>
+          )}
         </div>
       </div>
 
@@ -281,8 +286,12 @@ export default function BagStickerManager({
                 const busy = busyId === b.id;
 
                 return (
-                  <tr key={b.id} className="hover:bg-slate-50/70">
-                    <td className="px-3 py-2.5">
+                  <tr
+                    key={b.id}
+                    onClick={() => onInspectBag?.(b)}
+                    className="cursor-pointer hover:bg-slate-50/70"
+                  >
+                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <input
                         type="checkbox"
                         checked={selectedIds.has(b.id)}
@@ -299,7 +308,7 @@ export default function BagStickerManager({
                             ACTIVE · Old: {b.id}
                           </span>
                         )}
-                        {pendingShort && (
+                        {canEdit && pendingShort && (
                           <span className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-[10px] font-black text-amber-900">
                             New QR: {pendingShort} (Not pasted yet)
                           </span>
@@ -349,9 +358,19 @@ export default function BagStickerManager({
                         <span className="text-slate-400">Ready for next pickup</span>
                       )}
                     </td>
-                    <td className="px-3 py-2.5">
+                    <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
                       <div className="flex flex-wrap items-center justify-end gap-1.5">
-                        {!activeShort && !pendingShort && (
+                        {onInspectBag && (
+                          <button
+                            type="button"
+                            onClick={() => onInspectBag(b)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            title="Inspect or override bag & linked order"
+                          >
+                            <FiEdit3 size={11} /> {canEditOrders ? "Edit" : "Inspect"}
+                          </button>
+                        )}
+                        {canEdit && !activeShort && !pendingShort && (
                           <button
                             type="button"
                             disabled={busy}
@@ -380,7 +399,7 @@ export default function BagStickerManager({
                           </button>
                         )}
 
-                        {pendingShort && (
+                        {canEdit && pendingShort && (
                           <button
                             type="button"
                             disabled={busy}
@@ -399,32 +418,34 @@ export default function BagStickerManager({
                           </button>
                         )}
 
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={async () => {
-                            const suggested = generateShortCode(existingCodesSet);
-                            const custom = window.prompt(`Reassign 4-char ID for bag "${b.id}":`, pendingShort || activeShort || suggested);
-                            if (!custom) return;
-                            const clean = custom.trim().toUpperCase();
-                            if (!isShortCode(clean)) {
-                              window.alert("Use 4 characters from 2-9 and A-Z (excluding 0, O, 1, I, L).");
-                              return;
-                            }
-                            setBusyId(b.id);
-                            try {
-                              await onReassignShortCode(b, clean);
-                            } finally {
-                              setBusyId("");
-                            }
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                          title="Reassign 4-char ID"
-                        >
-                          <FiEdit3 size={11} /> ID
-                        </button>
+                        {canEdit && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              const suggested = generateShortCode(existingCodesSet);
+                              const custom = window.prompt(`Reassign 4-char ID for bag "${b.id}":`, pendingShort || activeShort || suggested);
+                              if (!custom) return;
+                              const clean = custom.trim().toUpperCase();
+                              if (!isShortCode(clean)) {
+                                window.alert("Use 4 characters from 2-9 and A-Z (excluding 0, O, 1, I, L).");
+                                return;
+                              }
+                              setBusyId(b.id);
+                              try {
+                                await onReassignShortCode(b, clean);
+                              } finally {
+                                setBusyId("");
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                            title="Reassign 4-char ID"
+                          >
+                            <FiEdit3 size={11} /> ID
+                          </button>
+                        )}
 
-                        {inCirc && (
+                        {canEditOrders && inCirc && (
                           <button
                             type="button"
                             disabled={busy}

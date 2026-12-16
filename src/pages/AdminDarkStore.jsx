@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import {
+  FiEdit2,
   FiGrid,
   FiLayers,
   FiMenu,
@@ -28,6 +29,7 @@ import FloorPlanCanvas from "../components/DarkStore/FloorPlanCanvas";
 import BagStickerManager from "../components/DarkStore/BagStickerManager";
 import LaneMappingEditor from "../components/DarkStore/LaneMappingEditor";
 import WorkerPinManager from "../components/DarkStore/WorkerPinManager";
+import ManualBagOrderEditModal from "../components/DarkStore/ManualBagOrderEditModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { INITIAL_WORKERS, mergeWithInitialWorkers } from "../hooks/useSalaryData";
@@ -45,11 +47,12 @@ const SUB_TABS = [
 const todayIst = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
 
 export default function AdminDarkStore() {
-  const { client, logout } = useHostelAuth();
+  const { client, logout, permissions, canAccessTab } = useHostelAuth();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [tab, setTab] = useState("floor");
   const [toast, setToast] = useState("");
+  const [inspectingBag, setInspectingBag] = useState(null);
   // Hide ancient stuck/stale orders (> 100h / > 200h / > 7d) from Priority Queue by default
   const [maxStaleHours, setMaxStaleHours] = useState(200);
   const [showStaleOnly, setShowStaleOnly] = useState(false);
@@ -59,13 +62,10 @@ export default function AdminDarkStore() {
   const [pqStatusFilter, setPqStatusFilter] = useState("all");
   const [pqLaneFilter, setPqLaneFilter] = useState("all");
 
-  const role = String(client?.role || "").toLowerCase();
-  const canManageDarkStore =
-    role === "admin" ||
-    role === "developer" ||
-    Boolean(client?.adminPermissions) ||
-    Boolean(client?.permissions?.canEditDarkStore) ||
-    (Array.isArray(client?.allowedTabs) && client.allowedTabs.includes("darkStore"));
+  const canViewDarkStore = canAccessTab("darkStore");
+  const canManageDarkStore = Boolean(permissions?.canEditDarkStore);
+  const canEditDarkStoreOrders = Boolean(permissions?.canEditDarkStoreOrders);
+  const canDeleteRecords = Boolean(permissions?.canDelete);
 
   const [layout, setLayout] = useState(null);
   const [laneRules, setLaneRules] = useState(null);
@@ -82,7 +82,7 @@ export default function AdminDarkStore() {
   };
 
   useEffect(() => {
-    if (!canManageDarkStore) return undefined;
+    if (!canViewDarkStore) return undefined;
     const unsubs = [];
 
     unsubs.push(
@@ -112,11 +112,11 @@ export default function AdminDarkStore() {
     );
 
     return () => unsubs.forEach((u) => u());
-  }, [canManageDarkStore]);
+  }, [canViewDarkStore]);
 
   // Lazy-load `prices` & `lane_rules` only when opening the 5-Lane Mapping tab (faster page load)
   useEffect(() => {
-    if (!canManageDarkStore || tab !== "lanes") return undefined;
+    if (!canViewDarkStore || tab !== "lanes") return undefined;
     let alive = true;
     const unsubRules = onSnapshot(doc(db, "dark_store_config", "lane_rules"), (snap) => {
       if (snap.exists()) setLaneRules(snap.data());
@@ -130,11 +130,11 @@ export default function AdminDarkStore() {
       alive = false;
       unsubRules();
     };
-  }, [canManageDarkStore, tab, prices.length]);
+  }, [canViewDarkStore, tab, prices.length]);
 
   // Subscribe to `salary_workers` & today's `worker_activity_logs` only when Workers tab is open
   useEffect(() => {
-    if (!canManageDarkStore || tab !== "workers") return undefined;
+    if (!canViewDarkStore || tab !== "workers") return undefined;
     const unsubWorkers = onSnapshot(collection(db, "salary_workers"), (snap) => {
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       setWorkers(mergeWithInitialWorkers(list));
@@ -152,7 +152,7 @@ export default function AdminDarkStore() {
       unsubWorkers();
       unsubLogs();
     };
-  }, [canManageDarkStore, tab]);
+  }, [canViewDarkStore, tab]);
 
   // Seed default workers into Firestore once if collection only came from fallback
   const handleSaveWorker = async (workerObj) => {
@@ -628,14 +628,14 @@ export default function AdminDarkStore() {
     showToast(`Freed ${slice.length} stale bags back to Free`);
   };
 
-  if (!canManageDarkStore) {
+  if (!canViewDarkStore) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
         <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
           <FiShield size={32} className="mx-auto text-rose-600" />
-          <h1 className="mt-3 text-base font-extrabold text-slate-900">Admin &amp; Developer Access Only</h1>
+          <h1 className="mt-3 text-base font-extrabold text-slate-900">Dark Store Access Required</h1>
           <p className="mt-1 text-xs text-slate-500">
-            Dark Store structural configuration (racks, lanes, bag IDs, worker PINs) is restricted to Admin and Developer accounts. Managers operate from the Manager Dashboard.
+            Your account does not have Dark Store Operations access enabled. Contact an Admin or Developer to grant the Dark Store tab.
           </p>
           <button
             type="button"
@@ -733,10 +733,12 @@ export default function AdminDarkStore() {
             slots={slots}
             bags={bags}
             canEditLayout={canManageDarkStore}
+            canEditOrders={canEditDarkStoreOrders}
             onSaveLayout={handleSaveLayout}
             onUpdateSlot={handleUpdateSlot}
             onMoveBag={handleMoveBag}
             onTogglePinBag={handleTogglePinBag}
+            onInspectBag={(b) => setInspectingBag(b)}
           />
         )}
 
@@ -749,7 +751,10 @@ export default function AdminDarkStore() {
             onCreateNewBags={handleCreateNewBags}
             onDeleteBag={handleDeleteBag}
             onUnassignBag={handleUnassignBag}
-            canDelete={canManageDarkStore}
+            onInspectBag={(b) => setInspectingBag(b)}
+            canEdit={canManageDarkStore}
+            canEditOrders={canEditDarkStoreOrders}
+            canDelete={canDeleteRecords}
           />
         )}
 
@@ -758,6 +763,7 @@ export default function AdminDarkStore() {
             prices={prices}
             laneRules={laneRules}
             onSaveLaneRules={handleSaveLaneRules}
+            canEdit={canManageDarkStore}
           />
         )}
 
@@ -767,6 +773,7 @@ export default function AdminDarkStore() {
             todayShifts={todayShifts}
             activityLogs={workerActivityLogs}
             canEdit={canManageDarkStore}
+            canDelete={canDeleteRecords}
             onSaveWorker={handleSaveWorker}
             onDeleteWorker={handleDeleteWorker}
             onReopenShift={handleReopenWorkerShift}
@@ -867,7 +874,7 @@ export default function AdminDarkStore() {
                     {showStaleOnly ? "Back to Active Queue" : `${stalePriorityBags.length} Stale Hidden · Inspect`}
                   </button>
                 )}
-                {showStaleOnly && stalePriorityBags.length > 0 && (
+                {canEditDarkStoreOrders && showStaleOnly && stalePriorityBags.length > 0 && (
                   <button
                     type="button"
                     onClick={handleBulkFreeStale}
@@ -891,7 +898,8 @@ export default function AdminDarkStore() {
                   return (
                     <div
                       key={b.id}
-                      className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3 ${
+                      onClick={() => setInspectingBag(b)}
+                      className={`flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition hover:border-emerald-400 ${
                         b.priority_pinned
                           ? "border-rose-300 bg-rose-50/50"
                           : b.isDelayed
@@ -940,28 +948,39 @@ export default function AdminDarkStore() {
                         </div>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (b.priority_pinned) {
-                            handleTogglePinBag(b, false, "");
-                          } else {
-                            const note = window.prompt(
-                              `Priority note for ${bagDisplayCode(b)} (shown to workers):`,
-                              "Heavy load / priority"
-                            );
-                            if (note === null) return;
-                            handleTogglePinBag(b, true, note.trim());
-                          }
-                        }}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
-                          b.priority_pinned
-                            ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                            : "bg-amber-500 text-white hover:bg-amber-600"
-                        }`}
-                      >
-                        <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin to Top"}
-                      </button>
+                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => setInspectingBag(b)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          <FiEdit2 size={12} /> {canEditDarkStoreOrders ? "Edit Order / Bag" : "Inspect"}
+                        </button>
+                        {canEditDarkStoreOrders && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (b.priority_pinned) {
+                                handleTogglePinBag(b, false, "");
+                              } else {
+                                const note = window.prompt(
+                                  `Priority note for ${bagDisplayCode(b)} (shown to workers):`,
+                                  "Heavy load / priority"
+                                );
+                                if (note === null) return;
+                                handleTogglePinBag(b, true, note.trim());
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                              b.priority_pinned
+                                ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
+                                : "bg-amber-500 text-white hover:bg-amber-600"
+                            }`}
+                          >
+                            <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin to Top"}
+                          </button>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -970,6 +989,17 @@ export default function AdminDarkStore() {
           </div>
         )}
       </main>
+
+      {inspectingBag && (
+        <ManualBagOrderEditModal
+          bag={inspectingBag}
+          slots={slots}
+          user={client}
+          canEdit={canEditDarkStoreOrders}
+          onClose={() => setInspectingBag(null)}
+          onSaved={(msg) => showToast(msg)}
+        />
+      )}
     </div>
   );
 }

@@ -13,7 +13,7 @@ import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 
 export default function AdminRegularOrders() {
   const navigate = useNavigate();
-  const { client, orders: baseOrders, logout, isDataLoaded, isViewer } = useHostelOrders();
+  const { client, orders: baseOrders, logout, isDataLoaded, isViewer, permissions } = useHostelOrders();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
@@ -96,7 +96,7 @@ export default function AdminRegularOrders() {
                 registeredUserIds={registeredUserIds}
                 onAddOrder={!isViewer ? handleAddOrder : undefined}
                 onEditOrder={!isViewer ? handleEditOrder : undefined}
-                onDeleteOrder={!isViewer ? handleDeleteData : undefined}
+                onDeleteOrder={!isViewer && permissions?.canDelete ? handleDeleteData : undefined}
               />
             </SectionErrorBoundary>
           )}

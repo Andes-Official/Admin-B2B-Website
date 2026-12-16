@@ -50,26 +50,26 @@ export default function App() {
             <Route path="/hostel-order" element={<HostelOrderForm />} />
 
             {/* Admin */}
-            <Route path="/admin" element={<AdminRoute><AdminDashboard /></AdminRoute>} />
-            <Route path="/admin/b2b-orders" element={<AdminRoute><AdminB2BOrders /></AdminRoute>} />
-            <Route path="/admin/regular-orders" element={<AdminRoute><AdminRegularOrders /></AdminRoute>} />
+            <Route path="/admin" element={<AdminRoute tabKey="overview"><AdminDashboard /></AdminRoute>} />
+            <Route path="/admin/b2b-orders" element={<AdminRoute tabKey="b2b"><AdminB2BOrders /></AdminRoute>} />
+            <Route path="/admin/regular-orders" element={<AdminRoute tabKey="regular"><AdminRegularOrders /></AdminRoute>} />
             <Route path="/admin/expenses" element={<Navigate to="/admin" replace />} />
-            <Route path="/admin/salaries" element={<AdminRoute><AdminSalaries /></AdminRoute>} />
-            <Route path="/admin/investors" element={<AdminRoute><InvestorDashboard /></AdminRoute>} />
+            <Route path="/admin/salaries" element={<AdminRoute tabKey="salaries"><AdminSalaries /></AdminRoute>} />
+            <Route path="/admin/investors" element={<AdminRoute tabKey="investors"><InvestorDashboard /></AdminRoute>} />
             <Route path="/admin/calculator" element={<Navigate to="/admin" replace />} />
             <Route path="/admin/meta-leads" element={<Navigate to="/admin" replace />} />
             <Route path="/admin/daily-report" element={<Navigate to="/admin" replace />} />
-            <Route path="/admin/services" element={<AdminRoute><AdminServices /></AdminRoute>} />
-            <Route path="/admin/subscriptions" element={<AdminRoute><AdminSubscriptions /></AdminRoute>} />
-            <Route path="/admin/coupons" element={<AdminRoute><AdminCouponsOffers /></AdminRoute>} />
-            <Route path="/admin/wallets" element={<AdminRoute><AdminWallets /></AdminRoute>} />
-            <Route path="/admin/deletion-reports" element={<AdminRoute><AdminDeletionReports /></AdminRoute>} />
-            <Route path="/admin/staff" element={<AdminRoute><AdminStaffAccounts /></AdminRoute>} />
-            <Route path="/admin/dark-store" element={<AdminRoute><AdminDarkStore /></AdminRoute>} />
-            <Route path="/admin/bot-requests" element={<AdminRoute><AdminBotRequests /></AdminRoute>} />
-            <Route path="/admin/riders" element={<AdminRoute><AdminRiders /></AdminRoute>} />
-            <Route path="/admin/analytics" element={<AdminRoute><AdminAnalytics /></AdminRoute>} />
-            <Route path="/admin/analytics/:report" element={<AdminRoute><AdminAnalytics /></AdminRoute>} />
+            <Route path="/admin/services" element={<AdminRoute tabKey="services"><AdminServices /></AdminRoute>} />
+            <Route path="/admin/subscriptions" element={<AdminRoute tabKey="subscriptions"><AdminSubscriptions /></AdminRoute>} />
+            <Route path="/admin/coupons" element={<AdminRoute tabKey="coupons"><AdminCouponsOffers /></AdminRoute>} />
+            <Route path="/admin/wallets" element={<AdminRoute tabKey="wallets"><AdminWallets /></AdminRoute>} />
+            <Route path="/admin/deletion-reports" element={<AdminRoute tabKey="deletionReports"><AdminDeletionReports /></AdminRoute>} />
+            <Route path="/admin/staff" element={<AdminRoute tabKey="staff"><AdminStaffAccounts /></AdminRoute>} />
+            <Route path="/admin/dark-store" element={<AdminRoute tabKey="darkStore"><AdminDarkStore /></AdminRoute>} />
+            <Route path="/admin/bot-requests" element={<AdminRoute tabKey="botRequests"><AdminBotRequests /></AdminRoute>} />
+            <Route path="/admin/riders" element={<AdminRoute tabKey="riders"><AdminRiders /></AdminRoute>} />
+            <Route path="/admin/analytics" element={<AdminRoute tabKey="analytics"><AdminAnalytics /></AdminRoute>} />
+            <Route path="/admin/analytics/:report" element={<AdminRoute tabKey="analytics"><AdminAnalytics /></AdminRoute>} />
             <Route path="/admin/data-export" element={<Navigate to="/admin" replace />} />
 
             {/* Client Portal */}

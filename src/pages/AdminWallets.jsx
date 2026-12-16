@@ -951,7 +951,7 @@ function ClearModal({ targets, label, onClose, onDone }) {
   );
 }
 
-function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
+function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWallets = true, canExportData = true, canDelete = true }) {
   const [data, setData] = useState(() => historyCache.get(wallet.uid) || null);
   const [error, setError] = useState("");
   const [txSearch, setTxSearch] = useState("");
@@ -1149,30 +1149,38 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast }) {
 
       {/* Actions */}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => onAdjust(current, "credit")} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}>
-          <FiPlus /> Add money
-        </button>
-        <button type="button" disabled={!(current.balance > 0)} onClick={() => onAdjust(current, "debit")} className={`${btn} bg-amber-600 text-white hover:bg-amber-700`}>
-          <FiMinus /> Take money (3-step)
-        </button>
-        <button
-          type="button"
-          disabled={!(current.balance > 0)}
-          onClick={() => onClear([current], `${current.name || "this"} wallet`)}
-          className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
-        >
-          <FiTrash2 /> Clear wallet (3-step)
-        </button>
-        <div className="ml-auto flex flex-wrap gap-2">
-          {hasTxFilter && data && (
-            <button type="button" onClick={() => exportOne(true)} className={`${btn} border border-blue-200 text-blue-700 hover:bg-blue-50`}>
-              <FiDownload /> Export filtered ({filteredTx.length})
+        {canManageWallets && (
+          <>
+            <button type="button" onClick={() => onAdjust(current, "credit")} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}>
+              <FiPlus /> Add money
             </button>
-          )}
-          <button type="button" disabled={!data} onClick={() => exportOne(false)} className={`${btn} border border-slate-200 text-slate-700 hover:bg-slate-50`}>
-            <FiDownload /> Download CSV
+            <button type="button" disabled={!(current.balance > 0)} onClick={() => onAdjust(current, "debit")} className={`${btn} bg-amber-600 text-white hover:bg-amber-700`}>
+              <FiMinus /> Take money (3-step)
+            </button>
+          </>
+        )}
+        {canManageWallets && canDelete && (
+          <button
+            type="button"
+            disabled={!(current.balance > 0)}
+            onClick={() => onClear([current], `${current.name || "this"} wallet`)}
+            className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
+          >
+            <FiTrash2 /> Clear wallet (3-step)
           </button>
-        </div>
+        )}
+        {canExportData && (
+          <div className="ml-auto flex flex-wrap gap-2">
+            {hasTxFilter && data && (
+              <button type="button" onClick={() => exportOne(true)} className={`${btn} border border-blue-200 text-blue-700 hover:bg-blue-50`}>
+                <FiDownload /> Export filtered ({filteredTx.length})
+              </button>
+            )}
+            <button type="button" disabled={!data} onClick={() => exportOne(false)} className={`${btn} border border-slate-200 text-slate-700 hover:bg-slate-50`}>
+              <FiDownload /> Download CSV
+            </button>
+          </div>
+        )}
       </div>
 
       {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
@@ -1983,7 +1991,10 @@ function saveCachedWallets(wallets, sourcesLoaded = false) {
 
 export default function AdminWallets() {
   const navigate = useNavigate();
-  const { client, logout, isViewer } = useHostelAuth();
+  const { client, logout, isViewer, permissions } = useHostelAuth();
+  const canManageWallets = Boolean(permissions?.canManageWallets);
+  const canExportWallets = Boolean(permissions?.canExportData);
+  const canDeleteWallets = canManageWallets && Boolean(permissions?.canDelete);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -2246,7 +2257,7 @@ export default function AdminWallets() {
     setShown(PAGE);
   };
 
-  const noAccess = isViewer;
+  const noAccess = isViewer || !canManageWallets;
 
   return (
     <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
@@ -2301,7 +2312,7 @@ export default function AdminWallets() {
                     : `Analyze Money Sources (${stats.withMoney})`}
               </button>
             )}
-            {wallets && (
+            {wallets && canExportWallets && (
               <button type="button" onClick={() => setExportOpen(true)} className={`${btn} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50`}>
                 <FiDownload /> Export Report {selected.size > 0 ? `(${selected.size})` : ""}
               </button>
@@ -2586,25 +2597,31 @@ export default function AdminWallets() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => setExportOpen(true)} className={`${btn} border border-blue-200 bg-blue-50/60 text-blue-700 hover:bg-blue-100/70`}>
-                      <FiDownload /> Export Report
-                    </button>
-                    <button
-                      type="button"
-                      disabled={selected.size === 0}
-                      onClick={() => setClearing({ targets: selectedWallets, label: `${selected.size} selected wallet${selected.size === 1 ? "" : "s"}` })}
-                      className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
-                    >
-                      <FiTrash2 /> Clear selected ({selected.size})
-                    </button>
-                    <button
-                      type="button"
-                      disabled={stats.withMoney === 0}
-                      onClick={() => setClearing({ targets: wallets, label: "ALL wallets" })}
-                      className={`${btn} bg-red-600 text-white hover:bg-red-700`}
-                    >
-                      <FiTrash2 /> Clear ALL ({stats.withMoney})
-                    </button>
+                    {canExportWallets && (
+                      <button type="button" onClick={() => setExportOpen(true)} className={`${btn} border border-blue-200 bg-blue-50/60 text-blue-700 hover:bg-blue-100/70`}>
+                        <FiDownload /> Export Report
+                      </button>
+                    )}
+                    {canDeleteWallets && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={selected.size === 0}
+                          onClick={() => setClearing({ targets: selectedWallets, label: `${selected.size} selected wallet${selected.size === 1 ? "" : "s"}` })}
+                          className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
+                        >
+                          <FiTrash2 /> Clear selected ({selected.size})
+                        </button>
+                        <button
+                          type="button"
+                          disabled={stats.withMoney === 0}
+                          onClick={() => setClearing({ targets: wallets, label: "ALL wallets" })}
+                          className={`${btn} bg-red-600 text-white hover:bg-red-700`}
+                        >
+                          <FiTrash2 /> Clear ALL ({stats.withMoney})
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
               </div>
@@ -2726,9 +2743,15 @@ export default function AdminWallets() {
                           <td className="hidden whitespace-nowrap px-4 py-3 text-slate-500 md:table-cell">{fmtShortDate(w.updatedAtMs)}</td>
                           <td className="whitespace-nowrap px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
                             <button type="button" onClick={() => setViewing(w)} className="rounded-lg px-2 py-1 font-bold text-slate-600 hover:bg-slate-100">Details</button>
-                            <button type="button" onClick={() => setAdjusting({ wallet: w, mode: "credit" })} className="rounded-lg px-2 py-1 font-bold text-emerald-600 hover:bg-emerald-50">Add</button>
-                            <button type="button" disabled={!(w.balance > 0)} onClick={() => setAdjusting({ wallet: w, mode: "debit" })} className="rounded-lg px-2 py-1 font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-30">Deduct</button>
-                            <button type="button" disabled={!(w.balance > 0)} onClick={() => setClearing({ targets: [w], label: `${w.name || "this"} wallet` })} className="rounded-lg px-2 py-1 font-bold text-red-600 hover:bg-red-50 disabled:opacity-30">Clear</button>
+                            {canManageWallets && (
+                              <>
+                                <button type="button" onClick={() => setAdjusting({ wallet: w, mode: "credit" })} className="rounded-lg px-2 py-1 font-bold text-emerald-600 hover:bg-emerald-50">Add</button>
+                                <button type="button" disabled={!(w.balance > 0)} onClick={() => setAdjusting({ wallet: w, mode: "debit" })} className="rounded-lg px-2 py-1 font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-30">Deduct</button>
+                              </>
+                            )}
+                            {canDeleteWallets && (
+                              <button type="button" disabled={!(w.balance > 0)} onClick={() => setClearing({ targets: [w], label: `${w.name || "this"} wallet` })} className="rounded-lg px-2 py-1 font-bold text-red-600 hover:bg-red-50 disabled:opacity-30">Clear</button>
+                            )}
                           </td>
                         </tr>
                       );
@@ -2757,6 +2780,9 @@ export default function AdminWallets() {
         <HistoryModal
           wallet={viewing}
           toast={showToast}
+          canManageWallets={canManageWallets}
+          canExportData={canExportWallets}
+          canDelete={canDeleteWallets}
           onClose={() => setViewing(null)}
           onAdjust={(w, mode) => setAdjusting({ wallet: w, mode })}
           onClear={(targets, label) => setClearing({ targets, label })}

@@ -246,6 +246,7 @@ const ROLE_ALLOWED_TABS = {
     "overview", "analytics", "kpis",
     "b2b", "regular",
     "darkStore", "issues", "botRequests", "riders", "deletionReports", "staff",
+    "salaries", "investors",
     "services", "coupons", "subscriptions", "wallets",
   ]),
   finance: new Set([
@@ -258,13 +259,13 @@ const ROLE_ALLOWED_TABS = {
   ops: new Set([
     "overview",
     "b2b", "regular",
-    "issues", "botRequests", "riders", "deletionReports",
+    "darkStore", "issues", "botRequests", "riders", "deletionReports",
     "services", "coupons", "subscriptions",
   ]),
   manager: new Set([
     "overview",
     "b2b", "regular",
-    "issues", "botRequests", "riders", "deletionReports",
+    "darkStore", "issues", "botRequests", "riders", "deletionReports",
     "services", "coupons", "subscriptions",
   ]),
   admin_viewer: new Set([
@@ -279,29 +280,129 @@ export const ALL_GRANULAR_TABS = ADMIN_NAV_GROUPS.flatMap((g) =>
   g.items.map(([key, label]) => ({ key, label, group: g.label }))
 );
 
+export const ROLE_DEFAULT_PERMISSIONS = {
+  admin: {
+    canDelete: true,
+    canExportData: true,
+    canEditDarkStore: true,
+    canEditDarkStoreOrders: true,
+    canManageWallets: true,
+  },
+  developer: {
+    canDelete: true,
+    canExportData: true,
+    canEditDarkStore: true,
+    canEditDarkStoreOrders: true,
+    canManageWallets: true,
+  },
+  manager: {
+    canDelete: false,
+    canExportData: true,
+    canEditDarkStore: true,
+    canEditDarkStoreOrders: true,
+    canManageWallets: false,
+  },
+  ops: {
+    canDelete: false,
+    canExportData: false,
+    canEditDarkStore: true,
+    canEditDarkStoreOrders: true,
+    canManageWallets: false,
+  },
+  finance: {
+    canDelete: false,
+    canExportData: true,
+    canEditDarkStore: false,
+    canEditDarkStoreOrders: false,
+    canManageWallets: false,
+  },
+  admin_viewer: {
+    canDelete: false,
+    canExportData: false,
+    canEditDarkStore: false,
+    canEditDarkStoreOrders: false,
+    canManageWallets: false,
+  },
+  client: {
+    canDelete: false,
+    canExportData: false,
+    canEditDarkStore: false,
+    canEditDarkStoreOrders: false,
+    canManageWallets: false,
+  },
+};
+
+export function defaultPermissionsForRole(role) {
+  const r = String(role || "ops").trim();
+  return { ...(ROLE_DEFAULT_PERMISSIONS[r] || ROLE_DEFAULT_PERMISSIONS.client) };
+}
+
+export function isFullAccessStaff(user) {
+  const role = String(user?.role || "").trim();
+  return role === "admin" || role === "developer" || user?.adminPermissions === true;
+}
+
 export function defaultTabsForRole(role) {
   const r = String(role || "ops").trim();
-  if (r === "admin") return ALL_GRANULAR_TABS.map((t) => t.key);
+  if (r === "admin" || r === "developer") return ALL_GRANULAR_TABS.map((t) => t.key);
   const set = ROLE_ALLOWED_TABS[r] || ROLE_ALLOWED_TABS.ops;
   return Array.from(set);
 }
 
-export function getNavGroupsForUser(user) {
-  const role = String(user?.role || "admin").trim();
-  // Honor explicit fine-tuned tab list whenever configured on the staff account
-  if (Array.isArray(user?.allowedTabs) && user.allowedTabs.length > 0 && role !== "admin") {
-    const custom = new Set(user.allowedTabs);
-    return ADMIN_NAV_GROUPS
-      .map((group) => ({
-        ...group,
-        items: group.items.filter(([key]) => custom.has(key)),
-      }))
-      .filter((group) => group.items.length > 0);
+export function getEffectiveAllowedTabs(user) {
+  if (!user) return [];
+  if (isFullAccessStaff(user)) {
+    return ALL_GRANULAR_TABS.map((t) => t.key);
   }
-  if (role === "admin" || (role === "developer" && user?.adminPermissions)) {
+  const role = String(user.role || "").trim();
+  if (Array.isArray(user.allowedTabs) && user.allowedTabs.length > 0) {
+    return user.allowedTabs;
+  }
+  const set = ROLE_ALLOWED_TABS[role];
+  return set ? Array.from(set) : [];
+}
+
+export function canAccessTab(user, tabKey) {
+  if (!tabKey) return true;
+  if (isFullAccessStaff(user)) return true;
+  return getEffectiveAllowedTabs(user).includes(tabKey);
+}
+
+export function getEffectivePermissions(user) {
+  if (!user) return { ...ROLE_DEFAULT_PERMISSIONS.client };
+  const role = String(user.role || "client").trim();
+  if (isFullAccessStaff(user)) {
+    return { ...ROLE_DEFAULT_PERMISSIONS.admin };
+  }
+  const defaults = defaultPermissionsForRole(role);
+  const p = user.permissions && typeof user.permissions === "object" ? user.permissions : {};
+  return {
+    canDelete: typeof p.canDelete === "boolean" ? p.canDelete : defaults.canDelete,
+    canExportData: typeof p.canExportData === "boolean" ? p.canExportData : defaults.canExportData,
+    canEditDarkStore: typeof p.canEditDarkStore === "boolean" ? p.canEditDarkStore : defaults.canEditDarkStore,
+    canEditDarkStoreOrders: typeof p.canEditDarkStoreOrders === "boolean"
+      ? p.canEditDarkStoreOrders
+      : defaults.canEditDarkStoreOrders,
+    canManageWallets: typeof p.canManageWallets === "boolean" ? p.canManageWallets : defaults.canManageWallets,
+  };
+}
+
+export function getFirstAllowedRouteForUser(user) {
+  const allowed = getEffectiveAllowedTabs(user);
+  for (const key of allowed) {
+    if (ADMIN_TAB_ROUTES[key]) return { path: ADMIN_TAB_ROUTES[key], tabKey: key };
+    if (key === "overview" || key === "analytics" || key === "kpis" || key === "issues") {
+      return { path: "/admin", tabKey: key };
+    }
+  }
+  return { path: "/admin", tabKey: "overview" };
+}
+
+export function getNavGroupsForUser(user) {
+  if (isFullAccessStaff(user)) {
     return ADMIN_NAV_GROUPS;
   }
-  const allowed = ROLE_ALLOWED_TABS[role] || ROLE_ALLOWED_TABS.ops;
+  const allowed = new Set(getEffectiveAllowedTabs(user));
   return ADMIN_NAV_GROUPS
     .map((group) => ({
       ...group,

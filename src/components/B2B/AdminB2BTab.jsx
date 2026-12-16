@@ -9,6 +9,7 @@ import {
 import { FaIndianRupeeSign, FaWeightHanging } from "react-icons/fa6";
 import LoadingSpinner from "../Shared/LoadingSpinner";
 import EmptyState from "../Shared/EmptyState";
+import { useHostelAuth } from "../../context/HostelAuthContext";
 import {
   ONE8_RATE_MAP,
   ZOLO_RATE_MAP,
@@ -30,6 +31,9 @@ const getDaysAgoStr = (days) => {
 };
 
 export default function AdminB2BTab() {
+  const { permissions } = useHostelAuth();
+  const canDelete = Boolean(permissions?.canDelete);
+  const canExport = Boolean(permissions?.canExportData);
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedPhoto, setSelectedPhoto] = useState(null);
@@ -402,12 +406,14 @@ export default function AdminB2BTab() {
             <FiPlus size={14} /> Add B2B entry
           </button>
 
-          <button
-            onClick={handleExportCSV}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-slate-800 transition-colors shadow-sm"
-          >
-            <FiDownload size={14} /> Export CSV
-          </button>
+          {canExport && (
+            <button
+              onClick={handleExportCSV}
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-slate-800 transition-colors shadow-sm"
+            >
+              <FiDownload size={14} /> Export CSV
+            </button>
+          )}
         </div>
 
         {/* Date pickers, Client filter, Status, Search */}
@@ -735,7 +741,7 @@ export default function AdminB2BTab() {
         </div>
       )}
 
-      {showProps && <B2BPropertiesModal onClose={() => setShowProps(false)} />}
+      {showProps && <B2BPropertiesModal canDelete={canDelete} onClose={() => setShowProps(false)} />}
 
       {/* ADD B2B ENTRY MODAL (single date or a date range) */}
       {showAdd && (
@@ -754,6 +760,7 @@ export default function AdminB2BTab() {
       {editingEntry && (
         <B2BEditModal
           entry={editingEntry}
+          canDelete={canDelete}
           onClose={() => setEditingEntry(null)}
           onSuccess={(msg) => {
             setToastMessage(msg);
@@ -769,7 +776,7 @@ export default function AdminB2BTab() {
  * B2B properties: name + area + location. The manager dashboard reads these
  * so the manager can enter each property's order for the day.
  */
-function B2BPropertiesModal({ onClose }) {
+function B2BPropertiesModal({ onClose, canDelete = true }) {
   const [props, setProps] = useState([]);
   const [form, setForm] = useState({ id: null, name: "", area: "", location: "" });
   const [saving, setSaving] = useState(false);
@@ -859,7 +866,9 @@ function B2BPropertiesModal({ onClose }) {
                 <div className="flex items-center gap-1 shrink-0">
                   <button type="button" onClick={() => setForm({ id: p.id, name: p.name, area: p.area || "", location: p.location || "" })} className="px-2.5 py-1 font-bold text-blue-600 bg-blue-50 rounded-lg">Edit</button>
                   <button type="button" onClick={() => toggle(p)} className="px-2.5 py-1 font-bold text-slate-600 bg-slate-100 rounded-lg">{p.active === false ? "Enable" : "Disable"}</button>
-                  <button type="button" onClick={() => remove(p)} className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"><FiTrash2 size={14} /></button>
+                  {canDelete && (
+                    <button type="button" onClick={() => remove(p)} className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"><FiTrash2 size={14} /></button>
+                  )}
                 </div>
               </div>
             ))}
@@ -1054,7 +1063,7 @@ function B2BAddModal({ clients, defaultDate, onClose, onSuccess }) {
   );
 }
 
-function B2BEditModal({ entry, onClose, onSuccess }) {
+function B2BEditModal({ entry, onClose, onSuccess, canDelete = true }) {
   const [form, setForm] = useState(() => ({
     date: entry.date || "",
     client: entry.client || "",
@@ -1369,14 +1378,16 @@ function B2BEditModal({ entry, onClose, onSuccess }) {
 
           {/* Footer Actions */}
           <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={handleDelete}
-              disabled={saving || deleting}
-              className="px-4 py-2 font-bold text-red-600 hover:text-red-700 hover:bg-red-50 rounded-xl transition-colors flex items-center gap-1.5"
-            >
-              <FiTrash2 size={15} /> {deleting ? "Deleting..." : "Delete Batch"}
-            </button>
+            {canDelete ? (
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={saving || deleting}
+                className="px-4 py-2 font-bold text-red-600 hover:text-red-700 hover:bg-red-50 rounded-xl transition-colors flex items-center gap-1.5"
+              >
+                <FiTrash2 size={15} /> {deleting ? "Deleting..." : "Delete Batch"}
+              </button>
+            ) : <span />}
             <div className="flex items-center gap-3">
               <button
                 type="button"
