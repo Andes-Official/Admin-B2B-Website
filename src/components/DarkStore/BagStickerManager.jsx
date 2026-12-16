@@ -64,7 +64,7 @@ export default function BagStickerManager({
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [busyId, setBusyId] = useState("");
 
-  // Per-profile default QR print dimensions (defaults to 45x45mm, 1mm margin)
+  // Per-profile default QR print dimensions (defaults to 60x60mm, 1mm margin)
   const [printDims, setPrintDims] = useState(() => readCachedQrPrintDims(profileUid));
   const [showDimSettings, setShowDimSettings] = useState(false);
   const [draftW, setDraftW] = useState(() => readCachedQrPrintDims(profileUid).widthMm);
@@ -339,7 +339,7 @@ export default function BagStickerManager({
                 Default Print Dimensions (Saved to Your Profile)
               </h4>
               <p className="mt-0.5 text-[11px] text-slate-500">
-                Starts at 45 × 45 mm (1 mm margin). Any change you save stays set for {client?.email || auth.currentUser?.email || "your account"} whenever you log back in.
+                Starts at 60 × 60 mm (1 mm margin). Any change you save stays set for {client?.email || auth.currentUser?.email || "your account"} whenever you log back in.
               </p>
             </div>
             <div className="flex flex-wrap gap-1.5">
@@ -413,7 +413,7 @@ export default function BagStickerManager({
               onClick={() => handleSaveDefaultDims(DEFAULT_QR_PRINT_DIMS)}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
             >
-              <FiRotateCcw size={12} /> Reset 45×45 mm
+              <FiRotateCcw size={12} /> Reset 60×60 mm
             </button>
             <button
               type="button"

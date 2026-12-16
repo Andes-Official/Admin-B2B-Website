@@ -117,7 +117,7 @@ export default function PrintSettingsModal({ open, onClose }) {
 
         <form onSubmit={handleSave} className="space-y-4 p-5">
           <p className="text-xs leading-relaxed text-slate-600">
-            Default printer size is <span className="font-bold text-slate-900">45 × 45 mm</span> (1 mm margin). Any change you save stays on your profile across logins and portals.
+            Default printer size is <span className="font-bold text-slate-900">60 × 60 mm</span> (1 mm margin). Any change you save stays on your profile across logins and portals.
           </p>
 
           <div className="flex flex-wrap gap-1.5">
@@ -246,7 +246,7 @@ export default function PrintSettingsModal({ open, onClose }) {
               onClick={() => applyPreset(DEFAULT_QR_PRINT_DIMS)}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
             >
-              <FiRotateCcw size={13} /> Reset 45×45
+              <FiRotateCcw size={13} /> Reset 60×60
             </button>
             <div className="flex gap-2">
               <button

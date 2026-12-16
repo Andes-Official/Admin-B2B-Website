@@ -185,8 +185,8 @@ export function pickBestSlot({ slots, racks, purpose, area = "", sizeUnits = 1, 
 }
 
 export const DEFAULT_QR_PRINT_DIMS = Object.freeze({
-  widthMm: 45,
-  heightMm: 45,
+  widthMm: 60,
+  heightMm: 60,
   marginMm: 1,
 });
 
@@ -221,7 +221,7 @@ export function computeQrLabelMetrics(dims, code = "ABCD") {
 }
 
 /**
- * Opens a print-ready thermal label sheet (default 45mm x 45mm, 1mm margin, pure black monochrome)
+ * Opens a print-ready thermal label sheet (default 60mm x 60mm, 1mm margin, pure black monochrome)
  * with no boundaries: only the QR code and the bag code below.
  */
 export async function printBagStickers(stickers, options = {}) {
