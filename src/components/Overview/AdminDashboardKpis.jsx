@@ -131,7 +131,7 @@ function getKpiDefinitions({ activeTab, onTabChange, stats }) {
         ),
         icon: GiWeight,
         color: "green",
-        onClick: () => onTabChange("hostels"),
+        onClick: () => onTabChange("b2b"),
         sparklineData: stats.sparklines.kg,
       },
       {

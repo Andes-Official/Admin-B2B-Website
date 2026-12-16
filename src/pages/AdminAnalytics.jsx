@@ -3,7 +3,9 @@ import { collection, getDocs } from "firebase/firestore";
 import { db } from "../firebase";
 import { SERVICE_CATEGORIES, canonicalCategory } from "../constants/serviceCatalog";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { useHostelOrders } from "../context/HostelAuthContext";
+import { useHostelAuth, useHostelOrders } from "../context/HostelAuthContext";
+import { getFirstAllowedRouteForUser } from "../config/adminTabs";
+import { useUrlState } from "../hooks/useUrlState";
 import LoadingSpinner from "../components/Shared/LoadingSpinner";
 import {
   OTHER_SERVICE, addDays, avg, between, bins, breakdown, buildCatalog, cohorts, count, delivered, delta, dayToStr, firstOrderMap, fmtDay, buildRows,
@@ -344,12 +346,17 @@ function reportBody(report, ctx) {
 
 export function AnalyticsView({ orders, catalog, canExport = true }) {
   const navigate = useNavigate();
+  const { client } = useHostelAuth();
   const { report: slug } = useParams();
-  const [days, setDays] = useState("30");
-  const [customStart, setCustomStart] = useState(() => addDays(today(), -29));
-  const [customEnd, setCustomEnd] = useState(today());
-  const [service, setService] = useState("All services");
-  const [channel, setChannel] = useState("All channels");
+  const [days, setDays] = useUrlState("days", "30");
+  const [customStart, setCustomStart] = useUrlState("from", () => addDays(today(), -29));
+  const [customEnd, setCustomEnd] = useUrlState("to", today());
+  const [service, setService] = useUrlState("service", "All services");
+  const [channel, setChannel] = useUrlState("channel", "All channels");
+  const backTarget = useMemo(() => {
+    const first = getFirstAllowedRouteForUser(client || { role: "admin" });
+    return first.path === "/admin/analytics" ? null : first.path;
+  }, [client]);
 
   const entry = REPORTS.find(([s]) => s === slug) || REPORTS[0];
   const report = entry[1];
@@ -399,7 +406,9 @@ export function AnalyticsView({ orders, catalog, canExport = true }) {
     <div className="an">
       <header className="top">
         <div className="scope">
-          <button type="button" className="back" onClick={() => navigate("/admin")}>← Back to Admin</button>
+          {backTarget && (
+            <button type="button" className="back" onClick={() => navigate(backTarget)}>← Back</button>
+          )}
           <span className="analyticsName">Andes Analytics</span>
         </div>
       </header>

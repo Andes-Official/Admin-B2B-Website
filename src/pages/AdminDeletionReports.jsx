@@ -18,6 +18,7 @@ import {
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
 import {
   DELETION_CATEGORIES,
   exportAllDeletionReports,
@@ -42,8 +43,8 @@ export default function AdminDeletionReports() {
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("all");
-  const [appFilter, setAppFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useUrlState("cat", "all");
+  const [appFilter, setAppFilter] = useUrlState("app", "all");
   const [selectedReport, setSelectedReport] = useState(null);
   const [exporting, setExporting] = useState("");
   const [toast, setToast] = useState(null);

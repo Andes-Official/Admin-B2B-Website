@@ -38,10 +38,16 @@ export default function CashbackSettings({ isViewer, showToast }) {
   if (!form) return error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null;
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
-  const dirty = JSON.stringify(form) !== JSON.stringify(saved);
   const pct = Number(form.percent);
   const min = Number(form.minOrder);
   const cap = Number(form.cap);
+  const dirty = Boolean(
+    saved &&
+      (Boolean(form.enabled) !== Boolean(saved.enabled) ||
+        pct !== Number(saved.percent) ||
+        min !== Number(saved.minOrder) ||
+        cap !== Number(saved.cap))
+  );
   const example = (amount) => (!form.enabled || amount < min ? 0 : Math.min(cap, Math.floor((amount * pct) / 100)));
 
   const save = async () => {

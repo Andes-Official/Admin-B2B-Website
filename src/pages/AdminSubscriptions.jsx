@@ -11,6 +11,7 @@ import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage"
 import SubscribersLivePanel from "../components/Services/SubscribersLivePanel";
 import { serviceStatusOf, uploadServiceImage } from "../utils/serviceCatalog";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
 
 // Plans the user app offers (`subscription_plans`). The app reads active plans;
 // the activateSubscription function checks the amount paid against `price`.
@@ -97,8 +98,9 @@ const pick = (p) => (p ? Object.fromEntries(PLAN_FIELDS.filter((k) => p[k] !== u
 
 /** Audit record written in the same batch as the plan change. */
 function auditEntry(planId, action, before, after, coll = "subscription_plans") {
+  const kind = coll === "society_plans" ? "society_plan" : coll === "student_plans" ? "student_plan" : "subscription_plan";
   return {
-    kind: coll === "society_plans" ? "society_plan" : "subscription_plan", target: `${coll}/${planId}`, action,
+    kind, target: `${coll}/${planId}`, action,
     before: pick(before), after: pick(after),
     by: auth.currentUser?.email || null, byUid: auth.currentUser?.uid || null, at: serverTimestamp(),
   };
@@ -186,7 +188,17 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     (snap) => setCatalog(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
     () => setCatalog([])), []);
   const groups = useMemo(() => groupCatalog(catalog), [catalog]);
-  const imagePreview = useMemo(() => (imageFile ? URL.createObjectURL(imageFile) : form.imageUrl || ""), [imageFile, form.imageUrl]);
+  const [objectPreviewUrl, setObjectPreviewUrl] = useState("");
+  useEffect(() => {
+    if (!imageFile) {
+      setObjectPreviewUrl("");
+      return undefined;
+    }
+    const url = URL.createObjectURL(imageFile);
+    setObjectPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [imageFile]);
+  const imagePreview = objectPreviewUrl || form.imageUrl || "";
   const pickImage = (e) => {
     const f = e.target.files?.[0];
     e.target.value = "";
@@ -695,7 +707,8 @@ function DeleteModal({ plan, defaultName, onClose }) {
 }
 
 export default function AdminSubscriptions() {
-  const { client, logout, isViewer } = useHostelAuth();
+  const { client, logout, isViewer, permissions } = useHostelAuth();
+  const canDeletePlans = !isViewer && Boolean(permissions?.canDelete);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
@@ -715,7 +728,7 @@ export default function AdminSubscriptions() {
   const [plans, setPlans] = useState(null);
   const [societyPlans, setSocietyPlans] = useState(null);
   const [studentPlans, setStudentPlans] = useState(null);
-  const [section, setSection] = useState("regular"); // regular | society | student
+  const [section, setSection] = useUrlState("section", "regular"); // regular | society | student | subscribers
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [editing, setEditing] = useState(undefined); // undefined: closed, null: new
@@ -846,7 +859,7 @@ export default function AdminSubscriptions() {
                 </h1>
               </div>
             </div>
-            {!isViewer && (
+            {!isViewer && section !== "subscribers" && (
               <button type="button" onClick={() => setEditing(null)}
                 className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow hover:bg-blue-700">
                 <FiPlus size={16} /> {isSocietySection ? "New society plan" : isStudentSection ? "New student plan" : "New plan"}
@@ -947,7 +960,7 @@ export default function AdminSubscriptions() {
                           <FiRepeat size={13} /> {isSocietySection ? "Move to Regular" : "Move to Society"}
                         </button>
                       )}
-                      {!isSocietySection && !isStudentSection && (
+                      {!isSocietySection && !isStudentSection && canDeletePlans && (
                         <button type="button" onClick={() => setDeleting(p)}
                           className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">
                           <FiTrash2 size={13} /> Delete

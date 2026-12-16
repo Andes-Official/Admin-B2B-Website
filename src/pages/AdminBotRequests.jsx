@@ -4,7 +4,8 @@ import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, up
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
-import { useHostelOrders } from "../context/HostelAuthContext";
+import { useHostelAuth } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
 import { db } from "../firebase";
 
 // Requests created by the WhatsApp bot / AI-calling vendor through the Bot API:
@@ -32,7 +33,7 @@ const fmt = (ts) => {
     : "—";
 };
 
-function Row({ r, onSet, busy }) {
+function Row({ r, onSet, busy, isViewer }) {
   const urgent = r.status === "open" && (r.type === "cancel_request" || r.type === "reschedule_request");
   return (
     <div className={`rounded-xl border bg-white p-4 ${urgent ? "border-amber-300" : "border-[#dfe8e2]"}`}>
@@ -58,7 +59,7 @@ function Row({ r, onSet, busy }) {
         {r.handledAt && <span>Handled {fmt(r.handledAt)}{r.handledBy ? ` by ${r.handledBy}` : ""}</span>}
       </div>
 
-      {r.status === "open" && (
+      {!isViewer && r.status === "open" && (
         <div className="mt-3 flex gap-2">
           <button type="button" disabled={busy} onClick={() => onSet(r, "done")}
             className="rounded-lg bg-[#16654e] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Mark done</button>
@@ -70,11 +71,11 @@ function Row({ r, onSet, busy }) {
   );
 }
 
-function BotRequestsList({ adminEmail }) {
+function BotRequestsList({ adminEmail, isViewer }) {
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
-  const [filter, setFilter] = useState("open");
-  const [type, setType] = useState("all");
+  const [filter, setFilter] = useUrlState("status", "open");
+  const [type, setType] = useUrlState("type", "all");
   const [busyId, setBusyId] = useState("");
 
   useEffect(() => {
@@ -124,7 +125,7 @@ function BotRequestsList({ adminEmail }) {
       {shown.length === 0 ? (
         <p className="rounded-xl border border-dashed border-[#dfe8e2] p-8 text-center text-sm text-[#58706a]">Nothing here.</p>
       ) : (
-        <div className="space-y-3">{shown.map((r) => <Row key={r.id} r={r} onSet={setStatus} busy={busyId === r.id} />)}</div>
+        <div className="space-y-3">{shown.map((r) => <Row key={r.id} r={r} onSet={setStatus} busy={busyId === r.id} isViewer={isViewer} />)}</div>
       )}
     </div>
   );
@@ -132,7 +133,7 @@ function BotRequestsList({ adminEmail }) {
 
 export default function AdminBotRequests() {
   const navigate = useNavigate();
-  const { client, logout } = useHostelOrders();
+  const { client, logout, isViewer } = useHostelAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -161,7 +162,7 @@ export default function AdminBotRequests() {
         />
         <div className="px-4 pb-10 pt-6 lg:px-10">
           <SectionErrorBoundary section="bot-requests" title="Bot requests could not be displayed">
-            <BotRequestsList adminEmail={client && client.email} />
+            <BotRequestsList adminEmail={client && client.email} isViewer={isViewer} />
           </SectionErrorBoundary>
         </div>
       </main>

@@ -6,7 +6,8 @@ import { httpsCallable } from "firebase/functions";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
-import { useHostelOrders } from "../context/HostelAuthContext";
+import { useHostelAuth } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
 
 // Riders: everyone with a rider login. Admin adds a rider (name, mobile, email
@@ -205,12 +206,14 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
 }
 
 function RidersPanel() {
+  const { isViewer, permissions } = useHostelAuth();
+  const canDeleteRiders = !isViewer && Boolean(permissions?.canDelete);
   const [riders, setRiders] = useState(null);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
-  const [showRemoved, setShowRemoved] = useState(false);
+  const [showRemoved, setShowRemoved] = useUrlState("removed", false);
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState("");
 
@@ -267,7 +270,9 @@ function RidersPanel() {
         <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
           <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} /> Show removed
         </label>
-        <button onClick={() => setAdding(true)} className="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700">+ Add rider</button>
+        {!isViewer && (
+          <button onClick={() => setAdding(true)} className="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700">+ Add rider</button>
+        )}
       </div>
 
       {riders === null && !error ? (
@@ -306,10 +311,10 @@ function RidersPanel() {
                       </span>
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      {!removed && (
+                      {!removed && !isViewer && (
                         <>
                           <button onClick={() => setEditing(r)} className="mr-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-600 hover:bg-blue-100">Edit</button>
-                          {isRider && (
+                          {isRider && canDeleteRiders && (
                             <button disabled={busyId === r.id} onClick={() => remove(r)} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 font-bold text-rose-600 hover:bg-rose-100 disabled:opacity-60">
                               {busyId === r.id ? "Removing…" : "Remove"}
                             </button>
@@ -357,7 +362,7 @@ function RidersPanel() {
 
 export default function AdminRiders() {
   const navigate = useNavigate();
-  const { client, logout } = useHostelOrders();
+  const { client, logout } = useHostelAuth();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 

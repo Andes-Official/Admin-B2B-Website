@@ -354,8 +354,9 @@ function toDayString(rawDate) {
  * donut distributions, and daily orders trend chart.
  */
 export function computeAcquisitionAnalytics({ orders = [], customerSourcesMap = new Map(), metaAdsReports = [], dateFrom, dateTo }) {
-  const fromDay = dateFrom || '2026-10-01';
-  const toDay = dateTo || '2026-10-21';
+  const istToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+  const fromDay = dateFrom || `${istToday.slice(0, 7)}-01`;
+  const toDay = dateTo || istToday;
 
   // Process Meta Ads Daily Reports for this period
   const metaReportsInPeriod = (metaAdsReports || []).filter((r) => {

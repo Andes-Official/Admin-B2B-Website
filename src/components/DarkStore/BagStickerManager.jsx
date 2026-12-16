@@ -140,20 +140,24 @@ export default function BagStickerManager({
 
   const handlePrintNow = async () => {
     if (!stickerModalBags?.length) return;
-    await printBagStickers(
-      stickerModalBags.map((b) => ({
-        code: b.pending_short_code || b.short_code || b.id,
-        legacyId: b.id,
-        headerText: stickerHeader,
-        customNote: stickerFooter,
-      })),
-      {
-        columns: stickerCols,
-        showLegacy: showLegacyOnSticker,
-        headerText: stickerHeader,
-        footerNote: stickerFooter,
-      }
-    );
+    try {
+      await printBagStickers(
+        stickerModalBags.map((b) => ({
+          code: b.pending_short_code || b.short_code || b.id,
+          legacyId: b.id,
+          headerText: stickerHeader,
+          customNote: stickerFooter,
+        })),
+        {
+          columns: stickerCols,
+          showLegacy: showLegacyOnSticker,
+          headerText: stickerHeader,
+          footerNote: stickerFooter,
+        }
+      );
+    } catch (err) {
+      window.alert(err?.message || "Could not open print sheet (check pop-up blocker).");
+    }
   };
 
   const handleCreateBagsSubmit = async (e) => {

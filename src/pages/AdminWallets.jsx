@@ -1963,6 +1963,7 @@ function ExportModal({
 /* ---------------- page ---------------- */
 
 const PAGE = 100;
+const WALLET_CACHE_TTL_MS = 5 * 60 * 1000;
 
 function readCachedWallets() {
   try {
@@ -1970,6 +1971,10 @@ function readCachedWallets() {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed?.wallets)) return null;
+    if (parsed.savedAt && Date.now() - parsed.savedAt > WALLET_CACHE_TTL_MS) {
+      window.sessionStorage.removeItem(CACHE_KEY);
+      return null;
+    }
     return {
       wallets: parsed.wallets.map(enrichWalletSearch),
       savedAt: parsed.savedAt || Date.now(),
@@ -1991,8 +1996,9 @@ function saveCachedWallets(wallets, sourcesLoaded = false) {
 
 export default function AdminWallets() {
   const navigate = useNavigate();
-  const { client, logout, isViewer, permissions } = useHostelAuth();
-  const canManageWallets = Boolean(permissions?.canManageWallets);
+  const { client, logout, isViewer, permissions, canAccessTab } = useHostelAuth();
+  const canViewWallets = canAccessTab("wallets");
+  const canManageWallets = !isViewer && Boolean(permissions?.canManageWallets);
   const canExportWallets = Boolean(permissions?.canExportData);
   const canDeleteWallets = canManageWallets && Boolean(permissions?.canDelete);
   const [collapsed, setCollapsed] = useState(false);
@@ -2257,7 +2263,7 @@ export default function AdminWallets() {
     setShown(PAGE);
   };
 
-  const noAccess = isViewer || !canManageWallets;
+  const noAccess = !canViewWallets;
 
   return (
     <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
@@ -2296,7 +2302,7 @@ export default function AdminWallets() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {wallets && (
+            {!noAccess && wallets && (
               <button
                 type="button"
                 disabled={analyzingSources}
@@ -2332,7 +2338,7 @@ export default function AdminWallets() {
         </header>
 
         <div className="mx-auto w-full max-w-7xl space-y-5 p-6">
-          {noAccess && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">Wallet tools are for admin accounts only.</p>}
+          {noAccess && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">You do not have access to view Customer Wallets.</p>}
           {error && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>}
 
           {!wallets && !noAccess && (
@@ -2349,7 +2355,7 @@ export default function AdminWallets() {
             </div>
           )}
 
-          {wallets && (
+          {!noAccess && wallets && (
             <>
               {/* Top KPI cards */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">

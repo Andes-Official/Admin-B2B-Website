@@ -33,6 +33,7 @@ import ManualBagOrderEditModal from "../components/DarkStore/ManualBagOrderEditM
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { INITIAL_WORKERS, mergeWithInitialWorkers } from "../hooks/useSalaryData";
+import { useUrlState } from "../hooks/useUrlState";
 import { recordDeletionReport } from "../utils/deletionReports";
 import { bagDisplayCode, bagIsInCirculation, laneMeta, stageMeta } from "../utils/darkStore";
 
@@ -50,12 +51,13 @@ export default function AdminDarkStore() {
   const { client, logout, permissions, canAccessTab } = useHostelAuth();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [tab, setTab] = useState("floor");
+  const [tab, setTab] = useUrlState("tab", "floor");
+  const [selectedRack, setSelectedRack] = useUrlState("rack", "A");
   const [toast, setToast] = useState("");
   const [inspectingBag, setInspectingBag] = useState(null);
-  // Hide ancient stuck/stale orders (> 100h / > 200h / > 7d) from Priority Queue by default
-  const [maxStaleHours, setMaxStaleHours] = useState(200);
-  const [showStaleOnly, setShowStaleOnly] = useState(false);
+  // Hide ancient stuck/stale orders (> 100h / > 168h / > 200h / > 720h) from Priority Queue by default
+  const [maxStaleHours, setMaxStaleHours] = useUrlState("stale", 200);
+  const [showStaleOnly, setShowStaleOnly] = useUrlState("staleOnly", false);
   const [pqSearch, setPqSearch] = useState("");
   const [pqSortBy, setPqSortBy] = useState("score");
   const [pqSortDir, setPqSortDir] = useState("desc");
@@ -85,29 +87,43 @@ export default function AdminDarkStore() {
     if (!canViewDarkStore) return undefined;
     const unsubs = [];
 
+    const onSnapErr = (label) => (err) => {
+      console.error(`AdminDarkStore ${label} sync error:`, err);
+      showToast(`${label}: ${err?.message || "sync error"}`);
+    };
+
     unsubs.push(
-      onSnapshot(doc(db, "dark_store_config", "layout"), (snap) => {
-        if (snap.exists()) setLayout(snap.data());
-      })
+      onSnapshot(
+        doc(db, "dark_store_config", "layout"),
+        (snap) => { if (snap.exists()) setLayout(snap.data()); },
+        onSnapErr("layout")
+      )
     );
     unsubs.push(
-      onSnapshot(collection(db, "dark_store_slots"), (snap) => {
-        setSlots(snap.docs.map((d) => ({ slotId: d.id, ...d.data() })));
-      })
+      onSnapshot(
+        collection(db, "dark_store_slots"),
+        (snap) => { setSlots(snap.docs.map((d) => ({ slotId: d.id, ...d.data() }))); },
+        onSnapErr("slots")
+      )
     );
     unsubs.push(
-      onSnapshot(collection(db, "jute_bags"), (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        list.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
-        setBags(list);
-      })
+      onSnapshot(
+        collection(db, "jute_bags"),
+        (snap) => {
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          list.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
+          setBags(list);
+        },
+        onSnapErr("bags")
+      )
     );
     unsubs.push(
       onSnapshot(
         query(collection(db, "worker_shifts"), where("date", "==", todayIst())),
         (snap) => {
           setTodayShifts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        }
+        },
+        onSnapErr("shifts")
       )
     );
 
@@ -118,9 +134,11 @@ export default function AdminDarkStore() {
   useEffect(() => {
     if (!canViewDarkStore || tab !== "lanes") return undefined;
     let alive = true;
-    const unsubRules = onSnapshot(doc(db, "dark_store_config", "lane_rules"), (snap) => {
-      if (snap.exists()) setLaneRules(snap.data());
-    });
+    const unsubRules = onSnapshot(
+      doc(db, "dark_store_config", "lane_rules"),
+      (snap) => { if (snap.exists()) setLaneRules(snap.data()); },
+      (err) => showToast(err?.message || "Failed to load lane rules")
+    );
     if (prices.length === 0) {
       getDocs(collection(db, "prices")).then((snap) => {
         if (alive) setPrices(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
@@ -135,10 +153,14 @@ export default function AdminDarkStore() {
   // Subscribe to `salary_workers` & today's `worker_activity_logs` only when Workers tab is open
   useEffect(() => {
     if (!canViewDarkStore || tab !== "workers") return undefined;
-    const unsubWorkers = onSnapshot(collection(db, "salary_workers"), (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      setWorkers(mergeWithInitialWorkers(list));
-    });
+    const unsubWorkers = onSnapshot(
+      collection(db, "salary_workers"),
+      (snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setWorkers(mergeWithInitialWorkers(list));
+      },
+      (err) => showToast(err?.message || "Failed to load workers")
+    );
     const unsubLogs = onSnapshot(
       query(collection(db, "worker_activity_logs"), where("date", "==", todayIst())),
       (snap) => {
@@ -179,134 +201,146 @@ export default function AdminDarkStore() {
 
   const handleReopenWorkerShift = async (worker) => {
     if (!window.confirm(`Allow ${worker.name} to re-check in today?`)) return;
-    const actor = client?.email || "admin";
-    const sid = `${worker.id}_${todayIst()}`;
-    await setDoc(
-      doc(db, "worker_shifts", sid),
-      {
+    try {
+      const actor = client?.email || "admin";
+      const sid = `${worker.id}_${todayIst()}`;
+      await setDoc(
+        doc(db, "worker_shifts", sid),
+        {
+          workerId: worker.id,
+          workerName: worker.name,
+          storeRole: worker.store_role || worker.role || "",
+          internalEmail: worker.internal_email || "",
+          date: todayIst(),
+          check_out_at: null,
+          status: "reopened",
+          reopened_by: actor,
+          reopened_at: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await addDoc(collection(db, "worker_activity_logs"), {
         workerId: worker.id,
         workerName: worker.name,
         storeRole: worker.store_role || worker.role || "",
-        internalEmail: worker.internal_email || "",
         date: todayIst(),
-        check_out_at: null,
-        status: "reopened",
-        reopened_by: actor,
-        reopened_at: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    await addDoc(collection(db, "worker_activity_logs"), {
-      workerId: worker.id,
-      workerName: worker.name,
-      storeRole: worker.store_role || worker.role || "",
-      date: todayIst(),
-      action: "shift_reopened",
-      timestamp: serverTimestamp(),
-      timestampMs: Date.now(),
-      actor,
-      note: `Re-check-in enabled by ${actor}`,
-    });
-    showToast(`Allowed re-check-in for ${worker.name}`);
+        action: "shift_reopened",
+        timestamp: serverTimestamp(),
+        timestampMs: Date.now(),
+        actor,
+        note: `Re-check-in enabled by ${actor}`,
+      });
+      showToast(`Allowed re-check-in for ${worker.name}`);
+    } catch (err) {
+      showToast(err?.message || "Could not reopen shift");
+    }
   };
 
   const handleSaveLayout = async (nextLayout, changedRackCode, meta = {}) => {
-    await setDoc(
-      doc(db, "dark_store_config", "layout"),
-      { ...nextLayout, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
-      { merge: true }
-    );
+    try {
+      await setDoc(
+        doc(db, "dark_store_config", "layout"),
+        { ...nextLayout, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
+        { merge: true }
+      );
 
-    // Create 15 slots if a new rack was added
-    if (meta.createdRack) {
-      const r = meta.createdRack;
-      const batch = writeBatch(db);
-      for (const shelf of r.shelves || ["1", "2", "3", "4", "U"]) {
-        for (const sec of r.sections || [1, 2, 3]) {
-          const sid = `${r.code}${shelf}${sec}`;
-          batch.set(doc(db, "dark_store_slots", sid), {
-            slotId: sid,
-            rackCode: r.code,
-            shelf,
-            section: sec,
-            purpose: shelf === "U" ? r.upperPurpose || r.purpose : r.purpose,
-            label: `${r.name} · Shelf ${shelf} Sec ${sec}`,
-            areas: [],
-            capacity: r.defaultCapacity || 2,
-            usedUnits: 0,
-            bagIds: [],
-            excluded: false,
-            excludeReason: "",
+      // Create 15 slots if a new rack was added
+      if (meta.createdRack) {
+        const r = meta.createdRack;
+        const batch = writeBatch(db);
+        for (const shelf of r.shelves || ["1", "2", "3", "4", "U"]) {
+          for (const sec of r.sections || [1, 2, 3]) {
+            const sid = `${r.code}${shelf}${sec}`;
+            batch.set(doc(db, "dark_store_slots", sid), {
+              slotId: sid,
+              rackCode: r.code,
+              shelf,
+              section: sec,
+              purpose: shelf === "U" ? r.upperPurpose || r.purpose : r.purpose,
+              label: `${r.name} · Shelf ${shelf} Sec ${sec}`,
+              areas: [],
+              capacity: r.defaultCapacity || 2,
+              usedUnits: 0,
+              bagIds: [],
+              excluded: false,
+              excludeReason: "",
+              updatedAt: serverTimestamp(),
+            });
+          }
+        }
+        await batch.commit();
+      }
+
+      // Rename slots when rack code/alphabet changes and migrate jute_bags.slot_id
+      if (meta.renameTo && changedRackCode) {
+        const oldSlots = slots.filter((s) => s.rackCode === changedRackCode);
+        const batch = writeBatch(db);
+        const renamedMap = new Map();
+        for (const s of oldSlots) {
+          const newSid = `${meta.renameTo}${s.shelf}${s.section}`;
+          renamedMap.set(s.slotId, newSid);
+          batch.set(doc(db, "dark_store_slots", newSid), {
+            ...s,
+            slotId: newSid,
+            rackCode: meta.renameTo,
+            updatedAt: serverTimestamp(),
+          });
+          batch.delete(doc(db, "dark_store_slots", s.slotId));
+        }
+        for (const b of bags) {
+          if (b.slot_id && renamedMap.has(b.slot_id)) {
+            batch.set(
+              doc(db, "jute_bags", b.id),
+              { slot_id: renamedMap.get(b.slot_id), updated_at: serverTimestamp() },
+              { merge: true }
+            );
+          }
+        }
+        await batch.commit();
+      }
+
+      // Propagate default shelf purpose edits to existing non-upper slots
+      if (meta.syncShelfPurposes && changedRackCode) {
+        const targetSlots = slots.filter((s) => s.rackCode === changedRackCode && s.shelf !== "U");
+        const batch = writeBatch(db);
+        for (const s of targetSlots) {
+          batch.update(doc(db, "dark_store_slots", s.slotId), {
+            purpose: meta.purpose,
             updatedAt: serverTimestamp(),
           });
         }
+        await batch.commit();
       }
-      await batch.commit();
-    }
-
-    // Rename slots when rack code/alphabet changes and migrate jute_bags.slot_id
-    if (meta.renameTo && changedRackCode) {
-      const oldSlots = slots.filter((s) => s.rackCode === changedRackCode);
-      const batch = writeBatch(db);
-      const renamedMap = new Map();
-      for (const s of oldSlots) {
-        const newSid = `${meta.renameTo}${s.shelf}${s.section}`;
-        renamedMap.set(s.slotId, newSid);
-        batch.set(doc(db, "dark_store_slots", newSid), {
-          ...s,
-          slotId: newSid,
-          rackCode: meta.renameTo,
-          updatedAt: serverTimestamp(),
-        });
-        batch.delete(doc(db, "dark_store_slots", s.slotId));
-      }
-      for (const b of bags) {
-        if (b.slot_id && renamedMap.has(b.slot_id)) {
-          batch.set(
-            doc(db, "jute_bags", b.id),
-            { slot_id: renamedMap.get(b.slot_id), updated_at: serverTimestamp() },
-            { merge: true }
-          );
+      if (meta.syncUpperPurpose && changedRackCode) {
+        const targetSlots = slots.filter((s) => s.rackCode === changedRackCode && s.shelf === "U");
+        const batch = writeBatch(db);
+        for (const s of targetSlots) {
+          batch.update(doc(db, "dark_store_slots", s.slotId), {
+            purpose: meta.upperPurpose,
+            updatedAt: serverTimestamp(),
+          });
         }
+        await batch.commit();
       }
-      await batch.commit();
-    }
 
-    // Propagate default shelf purpose edits to existing non-upper slots
-    if (meta.syncShelfPurposes && changedRackCode) {
-      const targetSlots = slots.filter((s) => s.rackCode === changedRackCode && s.shelf !== "U");
-      const batch = writeBatch(db);
-      for (const s of targetSlots) {
-        batch.update(doc(db, "dark_store_slots", s.slotId), {
-          purpose: meta.purpose,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
+      showToast("Floor layout saved");
+    } catch (err) {
+      showToast(err?.message || "Failed to save floor layout");
     }
-    if (meta.syncUpperPurpose && changedRackCode) {
-      const targetSlots = slots.filter((s) => s.rackCode === changedRackCode && s.shelf === "U");
-      const batch = writeBatch(db);
-      for (const s of targetSlots) {
-        batch.update(doc(db, "dark_store_slots", s.slotId), {
-          purpose: meta.upperPurpose,
-          updatedAt: serverTimestamp(),
-        });
-      }
-      await batch.commit();
-    }
-
-    showToast("Floor layout saved");
   };
 
   const handleUpdateSlot = async (slotId, patch) => {
-    await setDoc(
-      doc(db, "dark_store_slots", slotId),
-      { ...patch, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
-    showToast(`Updated slot ${slotId}`);
+    try {
+      await setDoc(
+        doc(db, "dark_store_slots", slotId),
+        { ...patch, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+      showToast(`Updated slot ${slotId}`);
+    } catch (err) {
+      showToast(err?.message || `Failed to update slot ${slotId}`);
+    }
   };
 
   const handleMoveBag = async (bag, targetSlotId) => {
@@ -317,181 +351,218 @@ export default function AdminDarkStore() {
       showToast(`Slot "${cleanTarget}" not found in floor layout`);
       return;
     }
-    const oldSlotId = bag.slot_id || "";
-    const batch = writeBatch(db);
-    batch.set(
-      doc(db, "jute_bags", bag.id),
-      { slot_id: cleanTarget, updated_at: serverTimestamp() },
-      { merge: true }
-    );
-    if (oldSlotId && oldSlotId !== cleanTarget) {
-      const oldSlot = slots.find((s) => s.slotId === oldSlotId);
-      if (oldSlot) {
-        const nextIds = (oldSlot.bagIds || []).filter((x) => x !== bag.id);
-        batch.set(
-          doc(db, "dark_store_slots", oldSlotId),
-          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
+    try {
+      const oldSlotId = bag.slot_id || "";
+      const batch = writeBatch(db);
+      batch.set(
+        doc(db, "jute_bags", bag.id),
+        { slot_id: cleanTarget, updated_at: serverTimestamp() },
+        { merge: true }
+      );
+      if (oldSlotId && oldSlotId !== cleanTarget) {
+        const oldSlot = slots.find((s) => s.slotId === oldSlotId);
+        if (oldSlot) {
+          const nextIds = (oldSlot.bagIds || []).filter((x) => x !== bag.id);
+          batch.set(
+            doc(db, "dark_store_slots", oldSlotId),
+            { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
       }
+      const nextTargetIds = Array.from(new Set([...(newSlot.bagIds || []), bag.id]));
+      batch.set(
+        doc(db, "dark_store_slots", cleanTarget),
+        { bagIds: nextTargetIds, usedUnits: nextTargetIds.length, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+      await batch.commit();
+      showToast(`Moved ${bagDisplayCode(bag)} -> ${cleanTarget}`);
+    } catch (err) {
+      showToast(err?.message || "Failed to move bag");
     }
-    const nextTargetIds = Array.from(new Set([...(newSlot.bagIds || []), bag.id]));
-    batch.set(
-      doc(db, "dark_store_slots", cleanTarget),
-      { bagIds: nextTargetIds, usedUnits: nextTargetIds.length, updatedAt: serverTimestamp() },
-      { merge: true }
-    );
-    await batch.commit();
-    showToast(`Moved ${bagDisplayCode(bag)} -> ${cleanTarget}`);
   };
 
   const handleTogglePinBag = async (bag, pinned, note) => {
-    await setDoc(
-      doc(db, "jute_bags", bag.id),
-      {
-        priority_pinned: Boolean(pinned),
-        priority_pin_note: pinned ? note : "",
-        priority_pinned_at: pinned ? serverTimestamp() : null,
-        priority_pinned_by: pinned ? client?.email || "admin" : null,
-        updated_at: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    showToast(pinned ? `Pinned ${bagDisplayCode(bag)} to top of queue` : `Unpinned ${bagDisplayCode(bag)}`);
+    try {
+      await setDoc(
+        doc(db, "jute_bags", bag.id),
+        {
+          priority_pinned: Boolean(pinned),
+          priority_pin_note: pinned ? note : "",
+          priority_pinned_at: pinned ? serverTimestamp() : null,
+          priority_pinned_by: pinned ? client?.email || "admin" : null,
+          updated_at: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      showToast(pinned ? `Pinned ${bagDisplayCode(bag)} to top of queue` : `Unpinned ${bagDisplayCode(bag)}`);
+    } catch (err) {
+      showToast(err?.message || "Failed to update pin");
+    }
   };
 
   const handleGenerateShortCode = async (bag, code) => {
-    await setDoc(
-      doc(db, "jute_bags", bag.id),
-      {
-        pending_short_code: code,
-        qr_version: 2,
-        updated_at: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    showToast(`Generated 4-char QR ${code} for ${bag.id}`);
+    try {
+      await setDoc(
+        doc(db, "jute_bags", bag.id),
+        {
+          pending_short_code: code,
+          qr_version: 2,
+          updated_at: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      showToast(`Generated 4-char QR ${code} for ${bag.id}`);
+    } catch (err) {
+      showToast(err?.message || "Failed to generate QR");
+    }
   };
 
   const handleConfirmPasted = async (bag) => {
     const code = bag.pending_short_code || bag.short_code;
     if (!code) return;
     const legacyIds = Array.from(new Set([...(bag.legacy_ids || []), bag.id]));
-    await setDoc(
-      doc(db, "jute_bags", bag.id),
-      {
-        short_code: code,
-        pending_short_code: null,
-        legacy_ids: legacyIds,
-        pasted_confirmed_at: serverTimestamp(),
-        pasted_confirmed_by: client?.email || "admin",
-        qr_version: 2,
-        updated_at: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    showToast(`Activated ${code} as primary QR for ${bag.id}`);
+    try {
+      await setDoc(
+        doc(db, "jute_bags", bag.id),
+        {
+          short_code: code,
+          pending_short_code: null,
+          legacy_ids: legacyIds,
+          pasted_confirmed_at: serverTimestamp(),
+          pasted_confirmed_by: client?.email || "admin",
+          qr_version: 2,
+          updated_at: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      showToast(`Activated ${code} as primary QR for ${bag.id}`);
+    } catch (err) {
+      showToast(err?.message || "Failed to confirm QR");
+    }
   };
 
   const handleReassignShortCode = async (bag, code) => {
     const legacyIds = Array.from(new Set([...(bag.legacy_ids || []), bag.id]));
-    await setDoc(
-      doc(db, "jute_bags", bag.id),
-      {
-        pending_short_code: code,
-        legacy_ids: legacyIds,
-        pasted_confirmed_at: null,
-        qr_version: 2,
-        updated_at: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    showToast(`Reassigned QR ${code} to ${bag.id} (confirm paste when ready)`);
+    try {
+      await setDoc(
+        doc(db, "jute_bags", bag.id),
+        {
+          pending_short_code: code,
+          legacy_ids: legacyIds,
+          pasted_confirmed_at: null,
+          qr_version: 2,
+          updated_at: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      showToast(`Reassigned QR ${code} to ${bag.id} (confirm paste when ready)`);
+    } catch (err) {
+      showToast(err?.message || "Failed to reassign QR");
+    }
   };
 
   const handleCreateNewBags = async (codes) => {
-    const batch = writeBatch(db);
-    const created = [];
-    for (const code of codes) {
-      const obj = {
-        id: code,
-        bag_id: code,
-        short_code: code,
-        pending_short_code: code,
-        legacy_ids: [],
-        status: "unassigned",
-        qr_version: 2,
-        created_at: serverTimestamp(),
-        updated_at: serverTimestamp(),
-      };
-      batch.set(doc(db, "jute_bags", code), obj, { merge: true });
-      created.push(obj);
+    try {
+      const batch = writeBatch(db);
+      const created = [];
+      for (const code of codes) {
+        const obj = {
+          id: code,
+          bag_id: code,
+          short_code: code,
+          pending_short_code: code,
+          legacy_ids: [],
+          status: "unassigned",
+          qr_version: 2,
+          created_at: serverTimestamp(),
+          updated_at: serverTimestamp(),
+        };
+        batch.set(doc(db, "jute_bags", code), obj, { merge: true });
+        created.push(obj);
+      }
+      await batch.commit();
+      showToast(`Added ${codes.length} new 4-char bag${codes.length === 1 ? "" : "s"}`);
+      return created;
+    } catch (err) {
+      showToast(err?.message || "Failed to create bags");
+      return [];
     }
-    await batch.commit();
-    showToast(`Added ${codes.length} new 4-char bag${codes.length === 1 ? "" : "s"}`);
-    return created;
   };
 
   const handleUnassignBag = async (bag) => {
-    await setDoc(
-      doc(db, "jute_bags", bag.id),
-      {
-        status: "unassigned",
-        current_order_id: null,
-        current_customer_name: null,
-        current_service: null,
-        bag_stage: null,
-        slot_id: null,
-        priority_pinned: false,
-        priority_pin_note: "",
-        updated_at: serverTimestamp(),
-      },
-      { merge: true }
-    );
-    if (bag.slot_id) {
-      const sl = slots.find((s) => s.slotId === bag.slot_id);
-      if (sl) {
-        const nextIds = (sl.bagIds || []).filter((x) => x !== bag.id);
-        await setDoc(
-          doc(db, "dark_store_slots", bag.slot_id),
-          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
+    try {
+      await setDoc(
+        doc(db, "jute_bags", bag.id),
+        {
+          status: "unassigned",
+          current_order_id: null,
+          current_customer_name: null,
+          current_service: null,
+          bag_stage: null,
+          slot_id: null,
+          priority_pinned: false,
+          priority_pin_note: "",
+          updated_at: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      if (bag.slot_id) {
+        const sl = slots.find((s) => s.slotId === bag.slot_id);
+        if (sl) {
+          const nextIds = (sl.bagIds || []).filter((x) => x !== bag.id);
+          await setDoc(
+            doc(db, "dark_store_slots", bag.slot_id),
+            { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
       }
+      showToast(`Freed bag ${bagDisplayCode(bag)}`);
+    } catch (err) {
+      showToast(err?.message || "Failed to unassign bag");
     }
-    showToast(`Freed bag ${bagDisplayCode(bag)}`);
   };
 
   const handleDeleteBag = async (bag, reason) => {
-    await deleteDoc(doc(db, "jute_bags", bag.id));
-    if (bag.slot_id) {
-      const sl = slots.find((s) => s.slotId === bag.slot_id);
-      if (sl) {
-        const nextIds = (sl.bagIds || []).filter((x) => x !== bag.id);
-        await setDoc(
-          doc(db, "dark_store_slots", bag.slot_id),
-          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
+    try {
+      await deleteDoc(doc(db, "jute_bags", bag.id));
+      if (bag.slot_id) {
+        const sl = slots.find((s) => s.slotId === bag.slot_id);
+        if (sl) {
+          const nextIds = (sl.bagIds || []).filter((x) => x !== bag.id);
+          await setDoc(
+            doc(db, "dark_store_slots", bag.slot_id),
+            { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
       }
+      await recordDeletionReport({
+        category: "jute_bag_delete",
+        actionLabel: `Deleted jute bag ${bag.id}`,
+        reason,
+        records: [bag],
+        app: "b2b_portal",
+      });
+      showToast(`Deleted bag ${bag.id} (logged in Deletion Reports)`);
+    } catch (err) {
+      showToast(err?.message || "Failed to delete bag");
     }
-    await recordDeletionReport({
-      category: "jute_bag_delete",
-      actionLabel: `Deleted jute bag ${bag.id}`,
-      reason,
-      records: [bag],
-      app: "b2b_portal",
-    });
-    showToast(`Deleted bag ${bag.id} (logged in Deletion Reports)`);
   };
 
   const handleSaveLaneRules = async (nextRules) => {
-    await setDoc(
-      doc(db, "dark_store_config", "lane_rules"),
-      { ...nextRules, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
-      { merge: true }
-    );
-    showToast("5-Lane mapping rules updated");
+    try {
+      await setDoc(
+        doc(db, "dark_store_config", "lane_rules"),
+        { ...nextRules, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
+        { merge: true }
+      );
+      showToast("5-Lane mapping rules updated");
+    } catch (err) {
+      showToast(err?.message || "Failed to save lane rules");
+    }
   };
 
   const { visiblePriorityQueue, stalePriorityBags, priorityLanes } = useMemo(() => {
@@ -587,45 +658,57 @@ export default function AdminDarkStore() {
 
   const handleBulkFreeStale = async () => {
     if (!stalePriorityBags.length) return;
-    const slice = stalePriorityBags.slice(0, 200);
-    if (!window.confirm(`Release ${slice.length} stale/stuck bags (older than ${maxStaleHours}h) back to Free status? Their historical orders are NOT deleted.`)) return;
-    const batch = writeBatch(db);
-    const removedBySlot = new Map();
-    for (const b of slice) {
-      batch.set(
-        doc(db, "jute_bags", b.id),
-        {
-          status: "unassigned",
-          current_order_id: null,
-          current_customer_name: null,
-          current_service: null,
-          bag_stage: null,
-          slot_id: null,
-          priority_pinned: false,
-          priority_pin_note: "",
-          updated_at: serverTimestamp(),
-        },
-        { merge: true }
-      );
-      if (b.slot_id) {
-        if (!removedBySlot.has(b.slot_id)) removedBySlot.set(b.slot_id, new Set());
-        removedBySlot.get(b.slot_id).add(b.id);
+    if (!window.confirm(`Release all ${stalePriorityBags.length} stale/stuck bags (older than ${maxStaleHours}h) back to Free status? Their historical orders are NOT deleted.`)) return;
+    try {
+      const removedBySlot = new Map();
+      for (const b of stalePriorityBags) {
+        if (b.slot_id) {
+          if (!removedBySlot.has(b.slot_id)) removedBySlot.set(b.slot_id, new Set());
+          removedBySlot.get(b.slot_id).add(b.id);
+        }
       }
-    }
-    for (const [sid, removedIds] of removedBySlot.entries()) {
-      const sl = slots.find((s) => s.slotId === sid);
-      if (sl) {
-        const nextIds = (sl.bagIds || []).filter((x) => !removedIds.has(x));
-        batch.set(
-          doc(db, "dark_store_slots", sid),
-          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
-          { merge: true }
-        );
+      for (let i = 0; i < stalePriorityBags.length; i += 200) {
+        const batch = writeBatch(db);
+        for (const b of stalePriorityBags.slice(i, i + 200)) {
+          batch.set(
+            doc(db, "jute_bags", b.id),
+            {
+              status: "unassigned",
+              current_order_id: null,
+              current_customer_name: null,
+              current_service: null,
+              bag_stage: null,
+              slot_id: null,
+              priority_pinned: false,
+              priority_pin_note: "",
+              updated_at: serverTimestamp(),
+            },
+            { merge: true }
+          );
+        }
+        await batch.commit();
       }
+      const slotEntries = Array.from(removedBySlot.entries());
+      for (let i = 0; i < slotEntries.length; i += 200) {
+        const batch = writeBatch(db);
+        for (const [sid, removedIds] of slotEntries.slice(i, i + 200)) {
+          const sl = slots.find((s) => s.slotId === sid);
+          if (sl) {
+            const nextIds = (sl.bagIds || []).filter((x) => !removedIds.has(x));
+            batch.set(
+              doc(db, "dark_store_slots", sid),
+              { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+          }
+        }
+        await batch.commit();
+      }
+      setShowStaleOnly(false);
+      showToast(`Freed ${stalePriorityBags.length} stale bags back to Free`);
+    } catch (err) {
+      showToast(err?.message || "Failed to release stale bags");
     }
-    await batch.commit();
-    setShowStaleOnly(false);
-    showToast(`Freed ${slice.length} stale bags back to Free`);
   };
 
   if (!canViewDarkStore) {
@@ -692,7 +775,7 @@ export default function AdminDarkStore() {
             </span>
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700">
               <FiUsers size={13} className="text-emerald-700" />
-              {todayShifts.filter((s) => s.check_in_at && !s.check_out_at).length} On Floor
+              {todayShifts.filter((s) => s.check_in_at && !s.check_out_at && s.status !== "reopened").length} On Floor
             </span>
           </div>
         </div>
@@ -734,6 +817,8 @@ export default function AdminDarkStore() {
             bags={bags}
             canEditLayout={canManageDarkStore}
             canEditOrders={canEditDarkStoreOrders}
+            selectedRackCode={selectedRack}
+            onSelectRack={setSelectedRack}
             onSaveLayout={handleSaveLayout}
             onUpdateSlot={handleUpdateSlot}
             onMoveBag={handleMoveBag}
@@ -856,12 +941,12 @@ export default function AdminDarkStore() {
                   className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
                 >
                   <option value={100}>Hide stale &gt; 100 hrs</option>
+                  <option value={168}>Hide stale &gt; 7 days (168h)</option>
                   <option value={200}>Hide stale &gt; 200 hrs (Default)</option>
-                  <option value={168}>Hide stale &gt; 7 days</option>
                   <option value={720}>Hide stale &gt; 30 days</option>
                   <option value={0}>Show all ages</option>
                 </select>
-                {stalePriorityBags.length > 0 && (
+                {(stalePriorityBags.length > 0 || showStaleOnly) && (
                   <button
                     type="button"
                     onClick={() => setShowStaleOnly((v) => !v)}

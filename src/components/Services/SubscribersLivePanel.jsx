@@ -4,9 +4,12 @@ import { httpsCallable } from "firebase/functions";
 import { FiClock, FiDownload, FiRefreshCw, FiSearch, FiUsers, FiX } from "react-icons/fi";
 import { db, functions } from "../../firebase";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
+import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useUrlState } from "../../hooks/useUrlState";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
 
 const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v1";
+const SUBS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const inr = (n) => `₹${(Math.round(Number(n || 0) * 100) / 100).toLocaleString("en-IN")}`;
 const fmtDate = (ms) => (ms
@@ -18,7 +21,12 @@ function readSubsCache() {
     const raw = window.sessionStorage.getItem(SUBS_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.subscribers) ? parsed : null;
+    if (!Array.isArray(parsed?.subscribers)) return null;
+    if (parsed.savedAt && Date.now() - parsed.savedAt > SUBS_CACHE_TTL_MS) {
+      window.sessionStorage.removeItem(SUBS_CACHE_KEY);
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -45,6 +53,8 @@ function daysLeftOf(expiryMs) {
 }
 
 export default function SubscribersLivePanel() {
+  const { permissions } = useHostelAuth();
+  const canExportSubs = Boolean(permissions?.canExportData);
   const initial = useMemo(() => readSubsCache(), []);
   const [subs, setSubs] = useState(() => initial?.subscribers || null);
   const [cachedAt, setCachedAt] = useState(() => initial?.savedAt || null);
@@ -57,10 +67,10 @@ export default function SubscribersLivePanel() {
   const searchWrapRef = useRef(null);
   const { history, addHistory, removeHistory, clearHistory } = useSearchHistory("andes_b2b_subs_search_history_v1", search);
 
-  const [statusFilter, setStatusFilter] = useState("active"); // all | active | expired
-  const [planFilter, setPlanFilter] = useState("all");
-  const [profileFilter, setProfileFilter] = useState("all"); // all | no_phone_no_email | no_name | no_phone | no_email
-  const [sortBy, setSortBy] = useState("start_desc");
+  const [statusFilter, setStatusFilter] = useUrlState("subStatus", "active"); // all | active | expired
+  const [planFilter, setPlanFilter] = useUrlState("subPlan", "all");
+  const [profileFilter, setProfileFilter] = useUrlState("subProfile", "all"); // all | no_phone_no_email | no_name | no_phone | no_email
+  const [sortBy, setSortBy] = useUrlState("subSort", "start_desc");
 
   useEffect(() => {
     const onDown = (e) => {
@@ -339,22 +349,26 @@ export default function SubscribersLivePanel() {
           <option value="name_asc">Name: A → Z</option>
         </select>
 
-        <button
-          type="button"
-          onClick={() => downloadCsvFile(`andes_subscribers_${Date.now()}.csv`, exportRows())}
-          disabled={!filtered.length}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-        >
-          <FiDownload size={13} /> CSV
-        </button>
-        <button
-          type="button"
-          onClick={() => downloadExcelFile(`andes_subscribers_${Date.now()}.xlsx`, [{ name: "Subscribers", rows: exportRows() }])}
-          disabled={!filtered.length}
-          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-        >
-          <FiDownload size={13} /> Excel
-        </button>
+        {canExportSubs && (
+          <>
+            <button
+              type="button"
+              onClick={() => downloadCsvFile(`andes_subscribers_${Date.now()}.csv`, exportRows())}
+              disabled={!filtered.length}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <FiDownload size={13} /> CSV
+            </button>
+            <button
+              type="button"
+              onClick={() => downloadExcelFile(`andes_subscribers_${Date.now()}.xlsx`, [{ name: "Subscribers", rows: exportRows() }])}
+              disabled={!filtered.length}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+            >
+              <FiDownload size={13} /> Excel
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={load}

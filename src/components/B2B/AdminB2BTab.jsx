@@ -10,6 +10,8 @@ import { FaIndianRupeeSign, FaWeightHanging } from "react-icons/fa6";
 import LoadingSpinner from "../Shared/LoadingSpinner";
 import EmptyState from "../Shared/EmptyState";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useUrlState } from "../../hooks/useUrlState";
+import { recordDeletionReport } from "../../utils/deletionReports";
 import {
   ONE8_RATE_MAP,
   ZOLO_RATE_MAP,
@@ -23,17 +25,25 @@ import {
   getItemsForPartner,
 } from "../../config/orderRateCard";
 
-const getTodayStr = () => new Date().toISOString().split("T")[0];
+const getTodayStr = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
 const getDaysAgoStr = (days) => {
-  const d = new Date();
-  d.setDate(d.getDate() - days);
-  return d.toISOString().split("T")[0];
+  const today = getTodayStr();
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - days);
+  return d.toISOString().slice(0, 10);
+};
+
+const safeCsvCell = (val) => {
+  let s = String(val ?? "");
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return `"${s.replace(/"/g, '""')}"`;
 };
 
 export default function AdminB2BTab() {
-  const { permissions } = useHostelAuth();
-  const canDelete = Boolean(permissions?.canDelete);
+  const { client, isViewer, permissions } = useHostelAuth();
+  const canDelete = !isViewer && Boolean(permissions?.canDelete);
   const canExport = Boolean(permissions?.canExportData);
+  const actorEmail = client?.email || "admin";
   const [entries, setEntries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedPhoto, setSelectedPhoto] = useState(null);
@@ -43,9 +53,9 @@ export default function AdminB2BTab() {
   const [toastMessage, setToastMessage] = useState("");
 
   // Filters
-  const [datePreset, setDatePreset] = useState("month");
-  const [dateFrom, setDateFrom] = useState(() => `${getTodayStr().slice(0, 8)}01`);
-  const [dateTo, setDateTo] = useState(() => {
+  const [datePreset, setDatePreset] = useUrlState("preset", "month");
+  const [dateFrom, setDateFrom] = useUrlState("from", () => `${getTodayStr().slice(0, 8)}01`);
+  const [dateTo, setDateTo] = useUrlState("to", () => {
     const today = getTodayStr();
     const year = parseInt(today.slice(0, 4), 10);
     const month = parseInt(today.slice(5, 7), 10);
@@ -53,13 +63,13 @@ export default function AdminB2BTab() {
     return `${today.slice(0, 8)}${String(lastDay).padStart(2, "0")}`;
   });
   const [selectedClient, setSelectedClient] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [statusFilter, setStatusFilter] = useUrlState("status", "All");
   const [searchTerm, setSearchTerm] = useState("");
 
   // Live Subscription to managerB2bEntries
   useEffect(() => {
     setLoading(true);
-    const q = query(collection(db, "managerB2bEntries"), limit(2000));
+    const q = query(collection(db, "managerB2bEntries"), orderBy("date", "desc"), limit(2000));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
@@ -202,8 +212,8 @@ export default function AdminB2BTab() {
       if (e.date) h99Dates.add(e.date);
     });
 
-    const isFullMonth = dateFrom && dateTo && dateFrom.slice(8, 10) === "01" &&
-      dateTo === `${dateTo.slice(0, 8)}${new Date(parseInt(dateTo.slice(0, 4), 10), parseInt(dateTo.slice(5, 7), 10), 0).getDate()}`;
+    const isFullMonth = dateFrom && dateTo && dateFrom.slice(0, 7) === dateTo.slice(0, 7) && dateFrom.slice(8, 10) === "01" &&
+      dateTo === `${dateTo.slice(0, 8)}${String(new Date(parseInt(dateTo.slice(0, 4), 10), parseInt(dateTo.slice(5, 7), 10), 0).getDate()).padStart(2, "0")}`;
 
     const hostel99Revenue = isFullMonth
       ? HOSTEL_99_MONTHLY_REVENUE
@@ -245,28 +255,30 @@ export default function AdminB2BTab() {
     ];
 
     const rows = filteredEntries.map((e) => [
-      e.date || "",
-      `"${(e.client || "").replace(/"/g, '""')}"`,
-      e.batchNo || "1",
-      e.kg || 0,
-      e.clothes || 0,
-      e.students || 0,
-      e.calculatedRevenue || 0,
-      e.status || "pending",
-      `"${(e.items || []).map((it) => `${it.name}: ${it.qty}`).join("; ").replace(/"/g, '""')}"`,
-      `"${e.photoUrl || ""}"`,
-      `"${(e.note || "").replace(/"/g, '""')}"`,
-      e.createdBy || "",
+      safeCsvCell(e.date || ""),
+      safeCsvCell(e.client || ""),
+      safeCsvCell(e.batchNo || "1"),
+      safeCsvCell(e.kg || 0),
+      safeCsvCell(e.clothes || 0),
+      safeCsvCell(e.students || 0),
+      safeCsvCell(Math.round(Number(e.calculatedRevenue) || 0)),
+      safeCsvCell(e.status || "pending"),
+      safeCsvCell((e.items || []).map((it) => `${it.name}: ${it.qty}`).join("; ")),
+      safeCsvCell(e.photoUrl || ""),
+      safeCsvCell(e.note || ""),
+      safeCsvCell(e.createdBy || ""),
     ]);
 
-    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
-    const encodedUri = encodeURI(csvContent);
+    const csvText = "\uFEFF" + [headers.map(safeCsvCell).join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csvText], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute("download", `Andes_B2B_Orders_${dateFrom || "all"}_to_${dateTo || "today"}.csv`);
+    link.href = url;
+    link.download = `Andes_B2B_Orders_${dateFrom || "all"}_to_${dateTo || "today"}.csv`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   if (loading) return <LoadingSpinner fullscreen />;
@@ -392,19 +404,23 @@ export default function AdminB2BTab() {
             ))}
           </div>
 
-          <button
-            onClick={() => setShowProps(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white text-slate-700 text-xs font-bold rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors shadow-sm"
-          >
-            <FiMapPin size={14} /> Properties
-          </button>
+          {!isViewer && (
+            <>
+              <button
+                onClick={() => setShowProps(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white text-slate-700 text-xs font-bold rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors shadow-sm"
+              >
+                <FiMapPin size={14} /> Properties
+              </button>
 
-          <button
-            onClick={() => setShowAdd(true)}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
-          >
-            <FiPlus size={14} /> Add B2B entry
-          </button>
+              <button
+                onClick={() => setShowAdd(true)}
+                className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
+              >
+                <FiPlus size={14} /> Add B2B entry
+              </button>
+            </>
+          )}
 
           {canExport && (
             <button
@@ -669,13 +685,15 @@ export default function AdminB2BTab() {
 
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => setEditingEntry(e)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors border border-blue-200 shadow-sm"
-                        >
-                          <FiEdit2 size={12} /> Edit
-                        </button>
+                        {!isViewer && (
+                          <button
+                            type="button"
+                            onClick={() => setEditingEntry(e)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors border border-blue-200 shadow-sm"
+                          >
+                            <FiEdit2 size={12} /> Edit
+                          </button>
+                        )}
                       </td>
                     </tr>
                   );
@@ -748,6 +766,7 @@ export default function AdminB2BTab() {
         <B2BAddModal
           clients={uniqueClients}
           defaultDate={dateTo || getTodayStr()}
+          actorEmail={actorEmail}
           onClose={() => setShowAdd(false)}
           onSuccess={(msg) => {
             setToastMessage(msg);
@@ -761,6 +780,7 @@ export default function AdminB2BTab() {
         <B2BEditModal
           entry={editingEntry}
           canDelete={canDelete}
+          actorEmail={actorEmail}
           onClose={() => setEditingEntry(null)}
           onSuccess={(msg) => {
             setToastMessage(msg);
@@ -899,7 +919,7 @@ const MAX_RANGE_DAYS = 62;
  * Ids match the manager dashboard (date__client__batch), so a day that is
  * already entered is skipped, never overwritten.
  */
-function B2BAddModal({ clients, defaultDate, onClose, onSuccess }) {
+function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSuccess }) {
   const [form, setForm] = useState({
     client: "", batchNo: "1", kg: "", clothes: "", students: "", note: "", status: "pending",
     isRange: false, from: defaultDate, to: defaultDate, skipSundays: false,
@@ -949,9 +969,9 @@ function B2BAddModal({ clients, defaultDate, onClose, onSuccess }) {
           amount: revenue,
           source: "b2b",
           createdAt: serverTimestamp(),
-          createdBy: "admin",
+          createdBy: actorEmail,
           updatedAt: serverTimestamp(),
-          updatedBy: "admin",
+          updatedBy: actorEmail,
         });
         added += 1;
       }
@@ -1063,7 +1083,7 @@ function B2BAddModal({ clients, defaultDate, onClose, onSuccess }) {
   );
 }
 
-function B2BEditModal({ entry, onClose, onSuccess, canDelete = true }) {
+function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail = "admin" }) {
   const [form, setForm] = useState(() => ({
     date: entry.date || "",
     client: entry.client || "",
@@ -1087,6 +1107,12 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true }) {
     setDeleting(true);
     try {
       await deleteDoc(doc(db, "managerB2bEntries", entry.id));
+      await recordDeletionReport({
+        category: "order_delete",
+        actionLabel: `Deleted B2B batch ${form.client} #${form.batchNo}`,
+        records: [{ id: entry.id, client: form.client, date: form.date, batchNo: form.batchNo, amount: entry.calculatedRevenue ?? entry.amount ?? "", collection: "managerB2bEntries" }],
+        app: "b2b_portal",
+      }).catch(() => {});
       onSuccess?.("B2B batch deleted successfully!");
       onClose();
     } catch (err) {
@@ -1152,12 +1178,13 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true }) {
         photoUrl: form.photoUrl.trim(),
         items: cleanItems,
         updatedAt: serverTimestamp(),
-        updatedBy: "admin",
+        updatedBy: actorEmail,
       };
 
       const newRev = calculateBatchRevenue(payload, entry.h99BatchesOnDate || 1);
+      const hasManual = entry.manualAmount != null && entry.manualAmount !== "" && Number.isFinite(Number(entry.manualAmount));
       payload.calculatedRevenue = newRev;
-      payload.amount = newRev;
+      payload.amount = hasManual ? Number(entry.manualAmount) : newRev;
 
       const docRef = doc(db, "managerB2bEntries", entry.id);
       await updateDoc(docRef, payload);

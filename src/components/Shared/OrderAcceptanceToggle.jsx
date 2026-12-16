@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import {
   doc,
   onSnapshot,
@@ -10,6 +10,7 @@ import {
   Timestamp,
 } from "firebase/firestore";
 import { db } from "../../firebase";
+import { useHostelAuth } from "../../context/HostelAuthContext";
 import { FiCheck, FiAlertCircle, FiClock, FiCalendar } from "react-icons/fi";
 
 function getStartOfTodayIST() {
@@ -24,6 +25,7 @@ function getStartOfTodayIST() {
 }
 
 export default function OrderAcceptanceToggle() {
+  const { isViewer } = useHostelAuth();
   const [isAccepting, setIsAccepting] = useState(true);
   const [limitEnabled, setLimitEnabled] = useState(false);
   const [maxOrders, setMaxOrders] = useState(20);
@@ -31,6 +33,8 @@ export default function OrderAcceptanceToggle() {
   const [isSavingLimit, setIsSavingLimit] = useState(false);
   const [todayOrderCount, setTodayOrderCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const serverSyncRef = useRef({ loaded: false, isReached: null, todayCount: null, dateStr: null });
+  const inputFocusedRef = useRef(false);
 
   // ── 1. Read / Sync Config from store_settings/config ───────────────────────
   useEffect(() => {
@@ -45,8 +49,16 @@ export default function OrderAcceptanceToggle() {
           setLimitEnabled(data.daily_order_limit_enabled ?? false);
           const limit = data.max_daily_orders ?? 20;
           setMaxOrders(limit);
-          setInputLimit(String(limit));
-        } else {
+          if (!inputFocusedRef.current) {
+            setInputLimit(String(limit));
+          }
+          serverSyncRef.current = {
+            loaded: true,
+            isReached: Boolean(data.is_daily_limit_reached),
+            todayCount: typeof data.today_order_count === "number" ? data.today_order_count : null,
+            dateStr: data.daily_limit_date || null,
+          };
+        } else if (!isViewer) {
           setDoc(
             configDocRef,
             {
@@ -66,7 +78,7 @@ export default function OrderAcceptanceToggle() {
     );
 
     return () => unsubscribe();
-  }, []);
+  }, [isViewer]);
 
   // ── 2. Listen to Today's Customer App Orders (cartdetails) in Real Time ─────
   useEffect(() => {
@@ -97,25 +109,36 @@ export default function OrderAcceptanceToggle() {
     }
   }, []);
 
-  // ── 3. Keep is_daily_limit_reached synchronized in store_settings/config ───
+  // ── 3. Keep is_daily_limit_reached synchronized in store_settings/config (only on real diff & non-viewer)
   useEffect(() => {
-    if (loading) return;
-    const configDocRef = doc(db, "store_settings", "config");
+    if (loading || isViewer || !serverSyncRef.current.loaded) return;
     const isReached = limitEnabled && todayOrderCount >= maxOrders;
+    const todayIst = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+    }).format(new Date());
 
+    const srv = serverSyncRef.current;
+    if (
+      srv.isReached === isReached &&
+      srv.todayCount === todayOrderCount &&
+      srv.dateStr === todayIst
+    ) {
+      return;
+    }
+
+    const configDocRef = doc(db, "store_settings", "config");
     updateDoc(configDocRef, {
       is_daily_limit_reached: isReached,
       today_order_count: todayOrderCount,
-      daily_limit_date: new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Kolkata",
-      }).format(new Date()),
+      daily_limit_date: todayIst,
     }).catch((err) => {
       console.warn("Could not sync is_daily_limit_reached:", err);
     });
-  }, [loading, limitEnabled, todayOrderCount, maxOrders]);
+  }, [loading, isViewer, limitEnabled, todayOrderCount, maxOrders]);
 
   // ── 4. Toggle Store Status ────────────────────────────────────────────────
   const handleToggleStoreStatus = async () => {
+    if (isViewer) return;
     const configDocRef = doc(db, "store_settings", "config");
     const newState = !isAccepting;
     setIsAccepting(newState);
@@ -133,6 +156,7 @@ export default function OrderAcceptanceToggle() {
 
   // ── 5. Toggle Daily Limit Switch ──────────────────────────────────────────
   const handleToggleDailyLimit = async () => {
+    if (isViewer) return;
     const configDocRef = doc(db, "store_settings", "config");
     const newState = !limitEnabled;
     setLimitEnabled(newState);
@@ -152,6 +176,7 @@ export default function OrderAcceptanceToggle() {
   // ── 6. Save Max Orders Limit ──────────────────────────────────────────────
   const handleSaveMaxOrders = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
+    if (isViewer) return;
     const val = parseInt(inputLimit, 10);
     if (isNaN(val) || val <= 0) return;
     setIsSavingLimit(true);
@@ -221,10 +246,13 @@ export default function OrderAcceptanceToggle() {
 
         {/* Store Toggle Button */}
         <button
+          disabled={isViewer}
           onClick={handleToggleStoreStatus}
-          className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+          className={`relative inline-flex h-6 w-11 flex-shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+            isViewer ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:opacity-90"
+          } ${
             isAccepting ? "bg-emerald-500" : "bg-rose-500"
-          } hover:opacity-90`}
+          }`}
           role="switch"
           aria-checked={isAccepting}
           title={isAccepting ? "Pause Store Orders" : "Start Accepting Orders"}
@@ -265,10 +293,13 @@ export default function OrderAcceptanceToggle() {
           </div>
 
           <button
+            disabled={isViewer}
             onClick={handleToggleDailyLimit}
-            className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+            className={`relative inline-flex h-6 w-11 flex-shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+              isViewer ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:opacity-90"
+            } ${
               limitEnabled ? "bg-blue-600" : "bg-slate-300"
-            } hover:opacity-90`}
+            }`}
             role="switch"
             aria-checked={limitEnabled}
             title={limitEnabled ? "Disable Daily Limit" : "Enable Daily Limit"}
@@ -298,17 +329,21 @@ export default function OrderAcceptanceToggle() {
                 min="1"
                 step="1"
                 value={inputLimit}
-                disabled={!limitEnabled}
+                disabled={isViewer || !limitEnabled}
+                onFocus={() => { inputFocusedRef.current = true; }}
                 onChange={(e) => setInputLimit(e.target.value)}
-                onBlur={handleSaveMaxOrders}
+                onBlur={(e) => {
+                  inputFocusedRef.current = false;
+                  handleSaveMaxOrders(e);
+                }}
                 className={`w-14 rounded-lg border px-2 py-0.5 text-xs font-black text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 text-center ${
-                  limitEnabled
+                  limitEnabled && !isViewer
                     ? "border-blue-300 bg-white"
                     : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
                 }`}
                 title="Max orders accepted per day"
               />
-              {inputLimit !== String(maxOrders) && limitEnabled && (
+              {!isViewer && inputLimit !== String(maxOrders) && limitEnabled && (
                 <button
                   type="submit"
                   disabled={isSavingLimit}

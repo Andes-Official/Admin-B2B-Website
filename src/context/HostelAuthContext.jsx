@@ -1,6 +1,6 @@
 import { withoutHiddenIssues } from "../utils/hiddenIssues";
 import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from "react";
-import { signInWithEmailAndPassword, signOut as firebaseSignOut, onAuthStateChanged, setPersistence, browserSessionPersistence } from "firebase/auth";
+import { signInWithEmailAndPassword, signOut as firebaseSignOut, onAuthStateChanged, setPersistence, browserLocalPersistence } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { getDoc, doc, onSnapshot, collection, setDoc, query, where, or, limit, orderBy } from "firebase/firestore";
 import { ORDER_CATEGORIES, ORDER_TYPES, ORDER_STATUSES } from "../constants/orders";
@@ -59,17 +59,36 @@ function isVisibleMergedOrder(order) {
   return true;
 }
 
-export function HostelAuthProvider({ children }) {
-  const [client, setClient] = useState(() => {
+function readSavedClient() {
+  try {
     const saved = sessionStorage.getItem("hostelClient");
     return saved ? JSON.parse(saved) : null;
-  });
+  } catch {
+    try { sessionStorage.removeItem("hostelClient"); } catch { /* ignore */ }
+    return null;
+  }
+}
+
+function clearPortalCaches() {
+  const keys = [
+    "hostelClient",
+    "andes_unlocked",
+    "andes_b2b_wallets_cache_v2",
+    "andes_b2b_subscribers_cache_v1",
+    "andes_deletion_reports_session_v1",
+    "andes_staff_activity_cache_v1",
+  ];
+  for (const k of keys) {
+    try { sessionStorage.removeItem(k); } catch { /* ignore */ }
+  }
+}
+
+export function HostelAuthProvider({ children }) {
+  const [client, setClient] = useState(() => readSavedClient());
 
   const [isAdmin, setIsAdmin] = useState(() => {
-    const saved = sessionStorage.getItem("hostelClient");
-    if (!saved) return false;
-    const role = JSON.parse(saved).role;
-    return ADMIN_PORTAL_ROLES.has(role);
+    const saved = readSavedClient();
+    return saved ? ADMIN_PORTAL_ROLES.has(saved.role) : false;
   });
 
   const [firestoreEdits, setFirestoreEdits] = useState([]);
@@ -107,7 +126,7 @@ export function HostelAuthProvider({ children }) {
         setHostelComplaints([]);
         setManagerIssues([]);
         setManagerB2bEntries([]);
-        sessionStorage.removeItem("hostelClient");
+        clearPortalCaches();
         setProfileNeedsSetup(false);
         setIsDataLoaded(true);
         setIsIssuesLoaded(true);
@@ -128,7 +147,7 @@ export function HostelAuthProvider({ children }) {
             await firebaseSignOut(auth).catch(() => {});
             setClient(null);
             setIsAdmin(false);
-            sessionStorage.removeItem("hostelClient");
+            clearPortalCaches();
             setProfileNeedsSetup(false);
             setIsDataLoaded(true);
             setIsIssuesLoaded(true);
@@ -160,7 +179,16 @@ export function HostelAuthProvider({ children }) {
           setProfileNeedsSetup(!ADMIN_PORTAL_ROLES.has(resolvedRole) && allowed.length === 0);
         } else {
           console.warn("User profile not found in b2b_managers collection.");
-          setProfileNeedsSetup(true);
+          await firebaseSignOut(auth).catch(() => {});
+          setClient(null);
+          setIsAdmin(false);
+          clearPortalCaches();
+          setProfileNeedsSetup(false);
+          setIsDataLoaded(true);
+          setIsIssuesLoaded(true);
+          setSession(null);
+          setAuthResolved(true);
+          return;
         }
 
         if (!ADMIN_PORTAL_ROLES.has(resolvedRole)) {
@@ -705,11 +733,12 @@ export function HostelAuthProvider({ children }) {
 
   const login = useCallback(async (email, password) => {
     try {
-      await setPersistence(auth, browserSessionPersistence);
+      await setPersistence(auth, browserLocalPersistence);
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
       const userDoc = await getDoc(doc(db, "b2b_managers", userCredential.user.uid));
 
       if (!userDoc.exists()) {
+        await firebaseSignOut(auth).catch(() => {});
         throw new Error("User record not found in b2b_managers collection.");
       }
 
@@ -805,8 +834,7 @@ export function HostelAuthProvider({ children }) {
     }
     setClient(null);
     setIsAdmin(false);
-    sessionStorage.removeItem("hostelClient");
-    sessionStorage.removeItem("andes_unlocked");
+    clearPortalCaches();
     try {
       await firebaseSignOut(auth);
     } catch (_) {

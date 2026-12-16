@@ -1,6 +1,7 @@
 import { Component, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useHostelOrders } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import BusinessOverview from "../components/Overview/BusinessOverview";
@@ -17,7 +18,7 @@ import OrderAcceptanceToggle from "../components/Shared/OrderAcceptanceToggle";
 import { FiFileText } from "react-icons/fi";
 import AdminDashboardKpis from "../components/Overview/AdminDashboardKpis";
 import DashboardSkeleton from "../components/Shared/DashboardSkeleton";
-import { getAdminTabConfig } from "../config/adminTabs";
+import { ADMIN_TAB_ROUTES, getAdminTabConfig } from "../config/adminTabs";
 import { getMonthStartString, getTodayString, useAdminDashboardData } from "../hooks/useAdminDashboardData";
 
 // Keeps one broken tab from taking down the whole dashboard, and shows the error.
@@ -71,36 +72,35 @@ export default function AdminDashboard() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showAddOrder, setShowAddOrder] = useState(false);
-  const [activeTab, setActiveTab] = useState(() => {
-    const requested = location.state?.initialTab || location.state?.tab || "overview";
+  const [urlTab, setUrlTab] = useUrlState("tab", "overview");
+  const activeTab = useMemo(() => {
+    const requested = location.state?.initialTab || location.state?.tab || urlTab || "overview";
     if (canAccessTab(requested)) return requested;
     return ["overview", "issues", "kpis", "analytics"].find((t) => canAccessTab(t)) || "overview";
-  });
-  const [dateFrom, setDateFrom] = useState(() => getMonthStartString());
-  const [dateTo, setDateTo] = useState(() => getTodayString());
+  }, [location.state?.initialTab, location.state?.tab, urlTab, canAccessTab]);
+  const [dateFrom, setDateFrom] = useUrlState("from", () => getMonthStartString());
+  const [dateTo, setDateTo] = useUrlState("to", () => getTodayString());
   const [showInvoiceModal, setShowInvoiceModal] = useState(false);
   const [saveMessage, setSaveMessage] = useState(null);
-  const [overviewSubView, setOverviewSubView] = useState("acquisition");
+  const [overviewSubView, setOverviewSubView] = useUrlState("view", "acquisition");
   const kpiMonths = useKpiMonths();
 
   useEffect(() => {
     const targetTab = location.state?.initialTab || location.state?.tab;
-    if (targetTab) {
-      if (targetTab === "coupons") {
-        navigate("/admin/coupons", { replace: true });
-        return;
-      }
-      if (targetTab === "dataExport") {
-        navigate("/admin/data-export", { replace: true });
-        return;
-      }
-      if (targetTab === "wallets") {
-        navigate("/admin/wallets", { replace: true });
-        return;
-      }
-      setActiveTab(targetTab);
+    if (!targetTab || !canAccessTab(targetTab)) return;
+    if (ADMIN_TAB_ROUTES[targetTab]) {
+      navigate(ADMIN_TAB_ROUTES[targetTab], { replace: true });
+      return;
     }
-  }, [location.state?.initialTab, location.state?.tab, navigate]);
+    setUrlTab(targetTab);
+  }, [location.state?.initialTab, location.state?.tab, canAccessTab, navigate, setUrlTab]);
+
+  useEffect(() => {
+    if (urlTab && !canAccessTab(urlTab)) {
+      const fallback = ["overview", "issues", "kpis", "analytics"].find((t) => canAccessTab(t)) || "overview";
+      if (fallback !== urlTab) setUrlTab(fallback);
+    }
+  }, [urlTab, canAccessTab, setUrlTab, client]);
 
   useEffect(() => {
     const handleResize = () => {
@@ -143,70 +143,13 @@ export default function AdminDashboard() {
 
   const handleTabChange = useCallback((tab) => {
     window.scrollTo({ top: 0, behavior: "smooth" });
-    if (tab === "b2b") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/b2b-orders");
-      return;
-    }
-    if (tab === "regular") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/regular-orders");
-      return;
-    }
-    if (tab === "investors") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/investors");
-      return;
-    }
-    if (tab === "expenses") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/expenses");
-      return;
-    }
-    if (tab === "salaries") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/salaries");
-      return;
-    }
-    if (tab === "calculator") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/calculator");
-      return;
-    }
-    if (tab === "metaleads") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/meta-leads");
-      return;
-    }
-    if (tab === "dailyReport") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/daily-report");
-      return;
-    }
-    if (tab === "services") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/services");
-      return;
-    }
-    if (tab === "coupons") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/coupons");
-      return;
-    }
-    if (tab === "dataExport") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/data-export");
-      return;
-    }
-    if (tab === "wallets") {
-      setIsMobileMenuOpen(false);
-      navigate("/admin/wallets");
-      return;
-    }
-
-    setActiveTab(tab);
     setIsMobileMenuOpen(false);
-  }, [navigate]);
+    if (ADMIN_TAB_ROUTES[tab]) {
+      navigate(ADMIN_TAB_ROUTES[tab]);
+      return;
+    }
+    setUrlTab(tab);
+  }, [navigate, setUrlTab]);
 
   // From the Overview links: open a tab, optionally on one analytics report.
   const goTo = useCallback((tab, sub) => {
@@ -271,7 +214,8 @@ export default function AdminDashboard() {
     handleEditIssue,
     goTo,
     overviewSubView,
-    isViewer
+    isViewer,
+    permissions.canDelete
   ]);
 
   if (loading) return <LoadingSpinner fullscreen />;

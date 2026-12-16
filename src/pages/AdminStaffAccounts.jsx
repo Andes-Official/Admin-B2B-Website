@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useUrlState } from "../hooks/useUrlState";
 import { httpsCallable } from "firebase/functions";
 import {
   FiActivity,
@@ -132,7 +133,7 @@ export default function AdminStaffAccounts() {
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState("directory"); // directory | audit
+  const [activeTab, setActiveTab] = useUrlState("tab", "directory"); // directory | audit
 
   const [staff, setStaff] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -378,6 +379,10 @@ export default function AdminStaffAccounts() {
     e.preventDefault();
     if (!editing) return;
     setEErr("");
+    if (eRole !== "client" && (!ePortals || ePortals.length === 0)) {
+      setEErr("Select at least one portal (Admin/B2B Portal or Manager Dashboard).");
+      return;
+    }
     if (eNewPw && eNewPw.length < 6) {
       setEErr("New password must be at least 6 characters.");
       return;
@@ -506,10 +511,7 @@ export default function AdminStaffAccounts() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveTab("audit");
-                    loadAudit(true);
-                  }}
+                  onClick={() => setActiveTab("audit")}
                   className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
                     activeTab === "audit" ? "bg-[#112d25] text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
                   }`}

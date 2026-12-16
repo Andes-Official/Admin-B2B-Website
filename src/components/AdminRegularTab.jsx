@@ -14,15 +14,16 @@ import RegularOrderFormModal from "./RegularOrders/RegularOrderFormModal";
 import { useRegularAnalytics } from "../hooks/useRegularAnalytics";
 import { getTodayString, getMonthStartString } from "../utils/dateUtils";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
 
 const SUB_TABS = ["Overview", "Customers", "Analytics", "Placed Orders"];
 
 export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder, onEditOrder, onDeleteOrder }) {
   const { permissions } = useHostelAuth();
   const canExport = Boolean(permissions?.canExportData);
-  const [activeSubTab, setActiveSubTab] = useState("Overview");
-  const [localDateFrom, setLocalDateFrom] = useState(() => getMonthStartString());
-  const [localDateTo, setLocalDateTo] = useState(() => getTodayString());
+  const [activeSubTab, setActiveSubTab] = useUrlState("sub", "Overview");
+  const [localDateFrom, setLocalDateFrom] = useUrlState("from", () => getMonthStartString());
+  const [localDateTo, setLocalDateTo] = useUrlState("to", () => getTodayString());
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingOrder, setEditingOrder] = useState(null);
@@ -41,16 +42,20 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
     setIsModalOpen(true);
   };
 
-  const handleFormSubmit = (finalOrder, isEdit) => {
-    if (isEdit) {
-      onEditOrder?.(finalOrder);
-      setToast("Order updated successfully!");
-    } else {
-      onAddOrder?.(finalOrder);
-      setToast("Order added successfully!");
+  const handleFormSubmit = async (finalOrder, isEdit) => {
+    try {
+      if (isEdit) {
+        await onEditOrder?.(finalOrder);
+        setToast("Order updated successfully!");
+      } else {
+        await onAddOrder?.(finalOrder);
+        setToast("Order added successfully!");
+      }
+      setIsModalOpen(false);
+    } catch (err) {
+      setToast(`Failed to save order: ${err?.message || "Permission or network error"}`);
     }
-    setIsModalOpen(false);
-    setTimeout(() => setToast(""), 3000);
+    setTimeout(() => setToast(""), 3500);
   };
 
   return (
@@ -65,7 +70,7 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
       )}
 
       {/* Combined Nav: Section Tabs + Date Filter + Export */}
-      <div className="flex items-end justify-between border-b border-gray-200">
+      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-gray-200">
         <div className="flex items-center gap-1 overflow-x-auto">
           {SUB_TABS.map((tab) => (
             <button

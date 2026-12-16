@@ -205,6 +205,26 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  botRequests: {
+    key: "botRequests",
+    title: "Bot Requests",
+    navLabel: "Bot Requests",
+    navIcon: FiUsers,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
+  riders: {
+    key: "riders",
+    title: "Riders",
+    navLabel: "Riders",
+    navIcon: FiUsers,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
 };
 
 export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) => tab.showSidebar);
@@ -391,7 +411,7 @@ export function getFirstAllowedRouteForUser(user) {
   const allowed = getEffectiveAllowedTabs(user);
   for (const key of allowed) {
     if (ADMIN_TAB_ROUTES[key]) return { path: ADMIN_TAB_ROUTES[key], tabKey: key };
-    if (key === "overview" || key === "analytics" || key === "kpis" || key === "issues") {
+    if (key === "overview" || key === "kpis" || key === "issues") {
       return { path: "/admin", tabKey: key };
     }
   }

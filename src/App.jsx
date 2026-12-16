@@ -1,31 +1,32 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { HostelAuthProvider } from "./context/HostelAuthContext";
 import AdminRoute from "./components/Auth/AdminRoute";
 import ClientProtectedRoute from "./components/Auth/ClientProtectedRoute";
 import Login from "./pages/Login";
+import { lazyWithRetry } from "./utils/lazyWithRetry";
 
 // Code-split every admin & client page so initial load stays fast and switching tabs stays snappy.
-const AdminDashboard = lazy(() => import("./pages/AdminDashboard"));
-const AdminRegularOrders = lazy(() => import("./pages/AdminRegularOrders"));
-const AdminB2BOrders = lazy(() => import("./pages/AdminB2BOrders"));
-const InvestorDashboard = lazy(() => import("./pages/InvestorDashboard"));
-const ClientDashboard = lazy(() => import("./pages/ClientDashboard"));
-const ClientCategoryOrders = lazy(() => import("./pages/ClientCategoryOrders"));
-const ClientOrderDetail = lazy(() => import("./pages/ClientOrderDetail"));
-const AdminSalaries = lazy(() => import("./pages/AdminSalaries"));
-const AdminServices = lazy(() => import("./pages/AdminServices"));
-const AdminCouponsOffers = lazy(() => import("./pages/AdminCouponsOffers"));
-const AdminSubscriptions = lazy(() => import("./pages/AdminSubscriptions"));
-const AdminWallets = lazy(() => import("./pages/AdminWallets"));
-const AdminDeletionReports = lazy(() => import("./pages/AdminDeletionReports"));
-const AdminStaffAccounts = lazy(() => import("./pages/AdminStaffAccounts"));
-const AdminDarkStore = lazy(() => import("./pages/AdminDarkStore"));
-const AdminBotRequests = lazy(() => import("./pages/AdminBotRequests"));
-const AdminRiders = lazy(() => import("./pages/AdminRiders"));
-const AdminAnalytics = lazy(() => import("./pages/AdminAnalytics"));
-const NotFound = lazy(() => import("./pages/NotFound"));
-const HostelOrderForm = lazy(() => import("./pages/HostelOrderForm"));
+const AdminDashboard = lazyWithRetry(() => import("./pages/AdminDashboard"));
+const AdminRegularOrders = lazyWithRetry(() => import("./pages/AdminRegularOrders"));
+const AdminB2BOrders = lazyWithRetry(() => import("./pages/AdminB2BOrders"));
+const InvestorDashboard = lazyWithRetry(() => import("./pages/InvestorDashboard"));
+const ClientDashboard = lazyWithRetry(() => import("./pages/ClientDashboard"));
+const ClientCategoryOrders = lazyWithRetry(() => import("./pages/ClientCategoryOrders"));
+const ClientOrderDetail = lazyWithRetry(() => import("./pages/ClientOrderDetail"));
+const AdminSalaries = lazyWithRetry(() => import("./pages/AdminSalaries"));
+const AdminServices = lazyWithRetry(() => import("./pages/AdminServices"));
+const AdminCouponsOffers = lazyWithRetry(() => import("./pages/AdminCouponsOffers"));
+const AdminSubscriptions = lazyWithRetry(() => import("./pages/AdminSubscriptions"));
+const AdminWallets = lazyWithRetry(() => import("./pages/AdminWallets"));
+const AdminDeletionReports = lazyWithRetry(() => import("./pages/AdminDeletionReports"));
+const AdminStaffAccounts = lazyWithRetry(() => import("./pages/AdminStaffAccounts"));
+const AdminDarkStore = lazyWithRetry(() => import("./pages/AdminDarkStore"));
+const AdminBotRequests = lazyWithRetry(() => import("./pages/AdminBotRequests"));
+const AdminRiders = lazyWithRetry(() => import("./pages/AdminRiders"));
+const AdminAnalytics = lazyWithRetry(() => import("./pages/AdminAnalytics"));
+const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
+const HostelOrderForm = lazyWithRetry(() => import("./pages/HostelOrderForm"));
 
 function RouteFallback() {
   return (

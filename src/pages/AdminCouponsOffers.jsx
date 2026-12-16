@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useUrlState } from "../hooks/useUrlState";
 import {
   collection,
   doc,
@@ -76,7 +77,7 @@ export default function AdminCouponsOffers() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Sub-view tabs: 'coupons' | 'categories' | 'orders'
-  const [activeTab, setActiveTab] = useState("coupons");
+  const [activeTab, setActiveTab] = useUrlState("tab", "coupons");
 
   // Coupons State
   const [coupons, setCoupons] = useState(null);
@@ -145,18 +146,21 @@ export default function AdminCouponsOffers() {
 
   // 2. Live Firestore Sync for store_settings/config (Promotion)
   useEffect(() => {
+    let prevPromoJson = null;
     const unsub = onSnapshot(
       doc(db, "store_settings", "config"),
       (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          const promo = data.promotion || {};
-          setPromotionConfig(promo);
-          setPromoForm(promo);
-        } else {
-          setPromotionConfig({});
-          setPromoForm({});
-        }
+        const promo = docSnap.exists() ? (docSnap.data().promotion || {}) : {};
+        const nextJson = JSON.stringify(promo);
+        setPromotionConfig(promo);
+        setPromoForm((cur) => {
+          if (!cur || prevPromoJson === null || JSON.stringify(cur) === prevPromoJson) {
+            prevPromoJson = nextJson;
+            return promo;
+          }
+          prevPromoJson = nextJson;
+          return cur;
+        });
       },
       (err) => {
         console.error("Error loading promotion config:", err);
@@ -248,7 +252,7 @@ export default function AdminCouponsOffers() {
   // Copy coupon code to clipboard
   const handleCopyCode = (code, e) => {
     e.stopPropagation();
-    navigator.clipboard.writeText(code);
+    navigator.clipboard?.writeText?.(code)?.catch(() => {});
     setCopiedCode(code);
     showToast("success", `Coupon code "${code}" copied to clipboard!`);
     setTimeout(() => setCopiedCode(null), 2000);
@@ -507,7 +511,7 @@ export default function AdminCouponsOffers() {
 
           {/* Sub-View Navigation Tabs */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-3">
-            <div className="inline-flex items-center gap-1.5 bg-slate-200/70 p-1.5 rounded-2xl w-fit">
+            <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-200/70 p-1.5 rounded-2xl max-w-full overflow-x-auto">
               <button
                 type="button"
                 onClick={() => setActiveTab("coupons")}
@@ -1508,9 +1512,10 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
         docData.createdAt = Timestamp.now();
       }
 
-      await setDoc(doc(db, "available_coupons", code), docData, { merge: true });
+      const targetDocId = isNew ? code : (coupon.id || code);
+      await setDoc(doc(db, "available_coupons", targetDocId), docData, { merge: true });
 
-      onSuccess({ id: code, ...docData });
+      onSuccess({ id: targetDocId, ...docData });
     } catch (err) {
       console.error("Error saving coupon:", err);
       setError("Failed to save coupon: " + err.message);

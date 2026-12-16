@@ -85,15 +85,23 @@ function CustomerTypeIcon({ type, size = 15 }) {
   return <FiRepeat size={size} className="text-[#8B5CF6]" />;
 }
 
+const istTodayStr = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+const istMonthStartStr = (day = istTodayStr()) => `${day.slice(0, 7)}-01`;
+const istDaysAgoStr = (daysAgo = 6, day = istTodayStr()) => {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - daysAgo);
+  return d.toISOString().slice(0, 10);
+};
+
 export default function CustomerAcquisitionDashboard({ orders = [] }) {
 
-  // Date filter state: Default to month view through current date
+  // Date filter state: Default to current month-to-date in IST
   const [dateFilterPreset, setDateFilterPreset] = useState('month'); // 'today' | 'week' | 'month' | 'custom'
-  const [dateFrom, setDateFrom] = useState('2026-10-01');
-  const [dateTo, setDateTo] = useState('2026-10-21');
+  const [dateFrom, setDateFrom] = useState(() => istMonthStartStr());
+  const [dateTo, setDateTo] = useState(() => istTodayStr());
   const [showDatePickerModal, setShowDatePickerModal] = useState(false);
-  const [tempFrom, setTempFrom] = useState('2026-10-01');
-  const [tempTo, setTempTo] = useState('2026-10-21');
+  const [tempFrom, setTempFrom] = useState(() => istMonthStartStr());
+  const [tempTo, setTempTo] = useState(() => istTodayStr());
 
   // Customer acquisition source overrides from Firestore
   const [customerSourcesMap, setCustomerSourcesMap] = useState(new Map());
@@ -120,20 +128,17 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
   // Preset filter handler
   const handlePresetChange = (preset) => {
     setDateFilterPreset(preset);
-    const today = '2026-10-21'; // current benchmark date
-    const todayDate = new Date(`${today}T00:00:00`);
+    const today = istTodayStr();
 
     if (preset === 'today') {
       setDateFrom(today);
       setDateTo(today);
     } else if (preset === 'week') {
-      const d = new Date(todayDate);
-      d.setDate(d.getDate() - 6);
-      setDateFrom(d.toISOString().slice(0, 10));
+      setDateFrom(istDaysAgoStr(6, today));
       setDateTo(today);
     } else if (preset === 'month') {
-      setDateFrom('2026-10-01');
-      setDateTo('2026-10-21');
+      setDateFrom(istMonthStartStr(today));
+      setDateTo(today);
     } else if (preset === 'custom') {
       setTempFrom(dateFrom);
       setTempTo(dateTo);

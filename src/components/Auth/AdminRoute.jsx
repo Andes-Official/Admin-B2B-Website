@@ -1,4 +1,4 @@
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import { FiLock } from "react-icons/fi";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getFirstAllowedRouteForUser } from "../../config/adminTabs";
@@ -7,12 +7,13 @@ import LoadingSpinner from "../Shared/LoadingSpinner";
 export default function AdminRoute({ children, tabKey }) {
     const { client, isAdmin, authResolved, canAccessTab, logout } = useHostelAuth();
     const navigate = useNavigate();
+    const location = useLocation();
 
-    // Wait for auth to resolve before redirecting — prevents false /login
-    // redirect during initial load and Vite HMR re-mounts.
-    if (client === null && !authResolved) return <LoadingSpinner fullscreen message="Authenticating..." />;
+    // Wait for auth to resolve before deciding access — prevents stale cached
+    // sessionStorage rendering protected routes for revoked/disabled staff.
+    if (!authResolved) return <LoadingSpinner fullscreen message="Authenticating..." />;
 
-    if (!client) return <Navigate to="/login" replace />;
+    if (!client) return <Navigate to="/login" replace state={{ from: location }} />;
     if (!isAdmin) return <Navigate to="/client/dashboard" replace />;
 
     if (tabKey && !canAccessTab(tabKey)) {

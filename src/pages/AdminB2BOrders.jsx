@@ -5,11 +5,11 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminB2BTab from "../components/B2B/AdminB2BTab";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
-import { useHostelOrders } from "../context/HostelAuthContext";
+import { useHostelAuth } from "../context/HostelAuthContext";
 
 export default function AdminB2BOrders() {
   const navigate = useNavigate();
-  const { client, logout } = useHostelOrders();
+  const { client, logout } = useHostelAuth();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 

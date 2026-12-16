@@ -1,11 +1,9 @@
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { getFirstAllowedRouteForUser } from "../config/adminTabs";
 import { FiEye, FiEyeOff, FiMail, FiLock, FiLoader, FiPackage, FiBarChart2, FiUsers, FiShield } from "react-icons/fi";
 import BrandLogo from "../components/Shared/BrandLogo";
-import { signInWithEmailAndPassword } from "firebase/auth";
-import { doc, getDoc } from "firebase/firestore";
-import { auth, db } from "../firebase";
 
 export default function Login() {
     const [email, setEmail] = useState("");
@@ -13,8 +11,31 @@ export default function Login() {
     const [showPass, setShowPass] = useState(false);
     const [error, setError] = useState("");
     const [submitting, setSubmitting] = useState(false);
-    const { login, setAuthenticatedUser } = useHostelAuth();
+    const { login, client, authResolved } = useHostelAuth();
     const navigate = useNavigate();
+    const location = useLocation();
+
+    const getPostLoginTarget = (userObj, roleOverride) => {
+        const from = location.state?.from;
+        const fromPath = from?.pathname
+            ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+            : "";
+        if (fromPath && fromPath !== "/" && !fromPath.startsWith("/login")) {
+            return { path: fromPath, state: undefined };
+        }
+        const role = roleOverride || userObj?.role;
+        if (role && role !== "client") {
+            const first = getFirstAllowedRouteForUser(userObj || { role });
+            return { path: first.path || "/admin", state: first.tabKey ? { initialTab: first.tabKey } : undefined };
+        }
+        return { path: "/client/dashboard", state: undefined };
+    };
+
+    useEffect(() => {
+        if (!authResolved || !client) return;
+        const dest = getPostLoginTarget(client);
+        navigate(dest.path, { replace: true, state: dest.state });
+    }, [authResolved, client]);
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -24,11 +45,8 @@ export default function Login() {
         const result = await login(email.trim(), password);
 
         if (result.success) {
-            if (result.role && result.role !== "client") {
-                navigate("/admin");
-            } else {
-                navigate("/client/dashboard");
-            }
+            const dest = getPostLoginTarget(result.client || { role: result.role }, result.role);
+            navigate(dest.path, { replace: true, state: dest.state });
         } else {
             setError(result.error || "Invalid email or password.");
         }

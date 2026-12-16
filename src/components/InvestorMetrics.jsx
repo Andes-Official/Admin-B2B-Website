@@ -228,7 +228,8 @@ export default function InvestorMetrics() {
       .filter((point) => point && q1Months.includes(point.month))
       .reduce((sum, point) => sum + (Number(point.totalRevenue) || 0), 0);
 
-    return { q4Revenue, q1Revenue };
+    const qoqPct = q4Revenue > 0 ? Math.round(((q1Revenue - q4Revenue) / q4Revenue) * 1000) / 10 : null;
+    return { q4Revenue, q1Revenue, qoqPct };
   }, [metrics]);
 
   const bestRecentMonth = useMemo(() => {
@@ -338,7 +339,7 @@ export default function InvestorMetrics() {
           <InsightCard
             icon={FiTrendingUp}
             title="Revenue accelerated sharply in Q1 2026"
-            body={`Total revenue grew to ${formatCurrency(quarterlySummary.q1Revenue)} in Q1 2026. This representing a 80.3% quarter-on-quarter acceleration compared to Q4 2025. This growth signals rapid scale in our core B2B channels.`}
+            body={`Total revenue grew to ${formatCurrency(quarterlySummary.q1Revenue)} in Q1 2026.${quarterlySummary.qoqPct !== null ? ` That represents ${formatPercent(quarterlySummary.qoqPct)} quarter-on-quarter growth compared to Q4 2025.` : ""} This growth signals rapid scale in our core B2B channels.`}
             tone="green"
           />
           <InsightCard
@@ -592,8 +593,8 @@ export default function InvestorMetrics() {
                 </tr>
               </thead>
               <tbody>
-                {(metrics?.monthlyRevenue || []).map((row) => (
-                  <tr key={row?.month || Math.random()} className="bg-white odd:bg-white even:bg-slate-50/40">
+                {(metrics?.monthlyRevenue || []).map((row, index) => (
+                  <tr key={row?.month || `row-${index}`} className="bg-white odd:bg-white even:bg-slate-50/40">
                     <td className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-slate-900">{row?.month || "—"}</td>
                     <td className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-700">{formatCurrency(row?.b2cRevenue || 0)}</td>
                     <td className="border-b border-slate-100 px-4 py-3 text-sm font-semibold text-slate-700">{formatCurrency(row?.b2bRevenue || 0)}</td>

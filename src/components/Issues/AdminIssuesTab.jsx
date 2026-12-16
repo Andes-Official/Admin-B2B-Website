@@ -3,6 +3,14 @@ import { FiCheckCircle, FiClock, FiAlertTriangle, FiPlus, FiX, FiCheck, FiEdit2,
 import EmptyState from "../Shared/EmptyState";
 import { formatTimeSlot } from "../../utils/formatUtils";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useUrlState } from "../../hooks/useUrlState";
+
+const formatReportedBy = (val) => {
+  if (!val) return "";
+  if (typeof val === "string") return val;
+  if (typeof val === "object") return val.name || val.email || val.uid || "Manager";
+  return String(val);
+};
 
 const ISSUE_TYPES = [
   // Manager-entered types
@@ -27,14 +35,14 @@ const TYPE_COLORS = {
 
 export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDeleteIssue }) {
   const { isViewer } = useHostelAuth();
-  const [activeSection, setActiveSection] = useState("manager"); // "manager" | "customer" | "all"
+  const [activeSection, setActiveSection] = useUrlState("section", "manager"); // "manager" | "customer" | "all"
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({
     id: null, date: "", issueType: "Missing Clothes", description: "",
     linkedHostel: "", assignedTo: "", severity: "pending", resolveStatus: "Unresolved", solution: "",
     originalService: "", source: "manager_issues", scope: "b2b",
   });
-  const [statusFilter, setStatusFilter] = useState("All"); // All, Pending, Critical, Resolved
+  const [statusFilter, setStatusFilter] = useUrlState("status", "All"); // All, Pending, Critical, Resolved
   const [managerScopeFilter, setManagerScopeFilter] = useState("All"); // All, b2b, b2c
 
   const isResolved = (i) => i.resolveStatus === "Resolved" || i.status === "Resolved" || i.status === "resolved";
@@ -490,12 +498,12 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
                     <span>📅 {issue.date}</span>
                     {issue.reportedBy && (
                       <span className="text-slate-600">
-                        👤 Reported by: <strong className="text-slate-800">{issue.reportedBy}</strong>
+                        👤 Reported by: <strong className="text-slate-800">{formatReportedBy(issue.reportedBy)}</strong>
                       </span>
                     )}
-                    {issue.customerName && issue.customerName !== issue.reportedBy && (
+                    {issue.customerName && formatReportedBy(issue.customerName) !== formatReportedBy(issue.reportedBy) && (
                       <span className="text-fuchsia-600">
-                        Student: {issue.customerName}
+                        Student: {formatReportedBy(issue.customerName)}
                       </span>
                     )}
                     {issue.pickupDate && (
@@ -730,7 +738,7 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
               </button>
               <button
                 onClick={handleSubmit}
-                disabled={!form.description && !form.id}
+                disabled={!form.description.trim() && !form.id}
                 className="flex-[2] py-3 bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black text-[12px] rounded-xl transition-all shadow-md active:scale-95 uppercase tracking-wider"
               >
                 {form.id ? 'Save Changes' : 'Submit Issue'}

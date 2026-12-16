@@ -26,6 +26,8 @@ export default function FloorPlanCanvas({
   bags,
   canEditLayout,
   canEditOrders = true,
+  selectedRackCode: controlledRackCode,
+  onSelectRack,
   onSaveLayout,
   onUpdateSlot,
   onMoveBag,
@@ -36,7 +38,13 @@ export default function FloorPlanCanvas({
   const landmarks = layout?.landmarks || [];
   const deliveryAreas = layout?.deliveryAreas || [];
 
-  const [selectedRackCode, setSelectedRackCode] = useState(racks[0]?.code || "A");
+  const [localRackCode, setLocalRackCode] = useState(racks[0]?.code || "A");
+  const selectedRackCode = controlledRackCode || localRackCode;
+  const setSelectedRackCode = (val) => {
+    const next = typeof val === "function" ? val(selectedRackCode) : val;
+    setLocalRackCode(next);
+    if (onSelectRack) onSelectRack(next);
+  };
   const [selectedSlotId, setSelectedSlotId] = useState(null);
   const [editingRack, setEditingRack] = useState(false);
   const [addingRack, setAddingRack] = useState(false);
@@ -137,7 +145,12 @@ export default function FloorPlanCanvas({
   const handleToggleShelfExclude = async (rackCode, shelf) => {
     const shelfSlots = (slotsByRack.get(rackCode) || []).filter((s) => s.shelf === shelf);
     const allExcluded = shelfSlots.length > 0 && shelfSlots.every((s) => s.excluded);
-    const reason = allExcluded ? "" : window.prompt(`Temporary exclusion note for Shelf ${rackCode}${shelf} (optional):`, "In use for other storage") ?? "";
+    let reason = "";
+    if (!allExcluded) {
+      const promptRes = window.prompt(`Temporary exclusion note for Shelf ${rackCode}${shelf} (optional):`, "In use for other storage");
+      if (promptRes === null) return;
+      reason = promptRes;
+    }
     setSaving(true);
     try {
       await Promise.all(
@@ -454,9 +467,12 @@ export default function FloorPlanCanvas({
                     type="button"
                     onClick={() => {
                       const next = !activeRack.excluded;
-                      const reason = next
-                        ? window.prompt(`Temporary exclusion note for Rack ${activeRack.code}:`, "Temporarily in use for other storage") ?? ""
-                        : "";
+                      let reason = "";
+                      if (next) {
+                        const promptRes = window.prompt(`Temporary exclusion note for Rack ${activeRack.code}:`, "Temporarily in use for other storage");
+                        if (promptRes === null) return;
+                        reason = promptRes;
+                      }
                       handleRackFieldChange(activeRack.code, { excluded: next, excludeReason: reason });
                     }}
                     className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
@@ -710,9 +726,12 @@ export default function FloorPlanCanvas({
                       type="button"
                       onClick={() => {
                         const next = !selectedSlot.excluded;
-                        const reason = next
-                          ? window.prompt(`Reason to temporarily exclude slot ${selectedSlot.slotId}:`, "Temporarily used for other storage") ?? ""
-                          : "";
+                        let reason = "";
+                        if (next) {
+                          const promptRes = window.prompt(`Reason to temporarily exclude slot ${selectedSlot.slotId}:`, "Temporarily used for other storage");
+                          if (promptRes === null) return;
+                          reason = promptRes;
+                        }
                         onUpdateSlot(selectedSlot.slotId, { excluded: next, excludeReason: reason });
                       }}
                       className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold ${

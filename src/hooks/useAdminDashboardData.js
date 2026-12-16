@@ -61,7 +61,10 @@ function buildDashboardStats({ activeTab, allManagers, daysInRange, orders }) {
   daysInRange.forEach(d => trendsByDate[d] = { sparkVal: 0, issues: 0 });
 
   orders.forEach(order => {
-    if (!order || order.category === "ISSUES") {
+    if (!order) return;
+    if (order.category === "ISSUES" || order.type === "issue" || order.isIssue) {
+      const rs = String(order.resolveStatus || order.status || "").toLowerCase();
+      if (rs !== "resolved" && rs !== "closed") openIssuesCount += 1;
       return;
     }
     
@@ -365,6 +368,7 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       await setDoc(doc(db, targetCollection, id), cleanObject(updatedOrder), { merge: true });
     } catch (error) {
       console.error("Failed to edit order", error);
+      throw error;
     }
   }, []);
 
@@ -373,6 +377,7 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       await setDoc(doc(db, "b2b_admin_edits", issue.id), cleanObject(issue));
     } catch (error) {
       console.error("Failed to add issue", error);
+      throw error;
     }
   }, []);
 
@@ -417,6 +422,7 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       await batch.commit();
     } catch (error) {
       console.error("Failed to edit issue", error);
+      throw error;
     }
   }, []);
 
@@ -428,7 +434,12 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       const id = String(item.id);
       const targetCollection = getTargetCollection(item);
 
-      await deleteDoc(doc(db, targetCollection, id));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, targetCollection, id));
+      if (targetCollection !== "b2b_admin_edits") {
+        batch.delete(doc(db, "b2b_admin_edits", id));
+      }
+      await batch.commit();
 
       const isIssue = item.type === "issue" || item.isIssue || targetCollection === "complaint";
       const amt = Number(item.totalAmount ?? item.totalPrice ?? item.price ?? item.amount);

@@ -22,6 +22,7 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import LoadingSpinner from "../components/Shared/LoadingSpinner";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
 import { useSalaryData } from "../hooks/useSalaryData";
 import {
   calculateDashboardMetrics,
@@ -41,7 +42,7 @@ import WorkerDetailModal from "../components/Salaries/WorkerDetailModal";
 
 export default function AdminSalaries() {
   const navigate = useNavigate();
-  const { client, logout } = useHostelAuth();
+  const { client, logout, isViewer } = useHostelAuth();
 
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -91,14 +92,15 @@ export default function AdminSalaries() {
   } = useSalaryData();
 
   // Period / Month Selector: Defaults to current month ("YYYY-MM")
-  const [selectedMonth, setSelectedMonth] = useState(() => {
-    return getPeriodKey(new Date().toISOString().slice(0, 10));
+  const [selectedMonth, setSelectedMonth] = useUrlState("month", () => {
+    const istToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    return getPeriodKey(istToday);
   });
 
   // Ensure background sync/seed runs once without blocking the UI
   useEffect(() => {
-    seedInitialData();
-  }, [seedInitialData]);
+    if (!isViewer) seedInitialData();
+  }, [seedInitialData, isViewer]);
 
   // Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -231,22 +233,26 @@ export default function AdminSalaries() {
                   <option key={opt.val} value={opt.val}>{opt.label}</option>
                 ))}
               </select>
-              <button type="button" onClick={() => setShowAttendanceModal(true)}
-                className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
-                Attendance
-              </button>
-              <button type="button" onClick={() => handleOpenAdjustment()}
-                className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
-                Overtime
-              </button>
-              <button type="button" onClick={() => handleOpenPayment()}
-                className="rounded-lg bg-[#1e5a4c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#174a3e]">
-                Record payment
-              </button>
-              <button type="button" onClick={() => { setEditingWorker(null); setShowAddWorkerModal(true); }}
-                className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
-                Add worker
-              </button>
+              {!isViewer && (
+                <>
+                  <button type="button" onClick={() => setShowAttendanceModal(true)}
+                    className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
+                    Attendance
+                  </button>
+                  <button type="button" onClick={() => handleOpenAdjustment()}
+                    className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
+                    Overtime
+                  </button>
+                  <button type="button" onClick={() => handleOpenPayment()}
+                    className="rounded-lg bg-[#1e5a4c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#174a3e]">
+                    Record payment
+                  </button>
+                  <button type="button" onClick={() => { setEditingWorker(null); setShowAddWorkerModal(true); }}
+                    className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
+                    Add worker
+                  </button>
+                </>
+              )}
             </>
           )}
         />
@@ -458,27 +464,31 @@ export default function AdminSalaries() {
                               >
                                 <FiEye size={15} />
                               </button>
-                              <button
-                                type="button"
-                                onClick={() => handleOpenPayment(summary.workerId)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
-                                title="Record salary payment"
-                              >
-                                <FiCreditCard size={15} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (fullWorker) {
-                                    setEditingWorker(fullWorker);
-                                    setShowAddWorkerModal(true);
-                                  }
-                                }}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-                                title="Edit worker configuration"
-                              >
-                                <FiEdit2 size={15} />
-                              </button>
+                              {!isViewer && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenPayment(summary.workerId)}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
+                                    title="Record salary payment"
+                                  >
+                                    <FiCreditCard size={15} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (fullWorker) {
+                                        setEditingWorker(fullWorker);
+                                        setShowAddWorkerModal(true);
+                                      }
+                                    }}
+                                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
+                                    title="Edit worker configuration"
+                                  >
+                                    <FiEdit2 size={15} />
+                                  </button>
+                                </>
+                              )}
                             </div>
                           </td>
                         </tr>
