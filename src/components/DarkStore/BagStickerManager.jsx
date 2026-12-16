@@ -47,12 +47,8 @@ export default function BagStickerManager({
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [busyId, setBusyId] = useState("");
 
-  // Editable Sticker Studio modal
+  // 45x45mm Thermal QR Print modal
   const [stickerModalBags, setStickerModalBags] = useState(null);
-  const [stickerHeader, setStickerHeader] = useState("ANDES LAUNDRY");
-  const [stickerFooter, setStickerFooter] = useState("");
-  const [stickerCols, setStickerCols] = useState(3);
-  const [showLegacyOnSticker, setShowLegacyOnSticker] = useState(true);
   const [previewQrUrl, setPreviewQrUrl] = useState("");
 
   // Add new bag modal
@@ -146,16 +142,7 @@ export default function BagStickerManager({
       await printBagStickers(
         stickerModalBags.map((b) => ({
           code: b.pending_short_code || b.short_code || b.id,
-          legacyId: b.id,
-          headerText: stickerHeader,
-          customNote: stickerFooter,
-        })),
-        {
-          columns: stickerCols,
-          showLegacy: showLegacyOnSticker,
-          headerText: stickerHeader,
-          footerNote: stickerFooter,
-        }
+        }))
       );
     } catch (err) {
       window.alert(err?.message || "Could not open print sheet (check pop-up blocker).");
@@ -401,7 +388,7 @@ export default function BagStickerManager({
                             onClick={() => openStickerStudioFor([b])}
                             className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
                           >
-                            <FiPrinter size={11} /> Edit &amp; Print QR
+                            <FiPrinter size={11} /> Print QR
                           </button>
                         )}
 
@@ -475,85 +462,46 @@ export default function BagStickerManager({
         </div>
       </div>
 
-      {/* Editable QR Sticker Studio Modal */}
+      {/* 45x45mm Thermal QR Print Modal */}
       {stickerModalBags && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">
-                  Editable QR Sticker Studio ({stickerModalBags.length} sticker{stickerModalBags.length === 1 ? "" : "s"})
+                  45 × 45 mm Thermal QR Print ({stickerModalBags.length} label{stickerModalBags.length === 1 ? "" : "s"})
                 </h3>
-                <p className="text-xs text-slate-500">Edit text &amp; grid layout before printing. Chunky Version-1 QR scans fast on low-end phones.</p>
+                <p className="text-xs text-slate-500">
+                  Borderless 45 × 45 mm label (1 mm margin) matching the Andes Store printer, QR code and bag code only.
+                </p>
               </div>
               <button type="button" onClick={() => setStickerModalBags(null)} className="text-slate-400 hover:text-slate-700">
                 <FiX size={18} />
               </button>
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-3">
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-500">Top Label Text</label>
-                  <input
-                    value={stickerHeader}
-                    onChange={(e) => setStickerHeader(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-500">Custom Footer Note (optional)</label>
-                  <input
-                    value={stickerFooter}
-                    onChange={(e) => setStickerFooter(e.target.value)}
-                    placeholder="e.g. Pune Dark Store · B2C"
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[10px] font-bold uppercase text-slate-500">Stickers per Row (A4 Print)</label>
-                  <select
-                    value={stickerCols}
-                    onChange={(e) => setStickerCols(Number(e.target.value))}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-                  >
-                    <option value={2}>2 per row (Large)</option>
-                    <option value={3}>3 per row (Standard)</option>
-                    <option value={4}>4 per row (Compact)</option>
-                  </select>
-                </div>
-                <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
-                  <input
-                    type="checkbox"
-                    checked={showLegacyOnSticker}
-                    onChange={(e) => setShowLegacyOnSticker(e.target.checked)}
-                  />
-                  Show old bag ID underneath (helps during pasting)
-                </label>
-              </div>
-
-              {/* Live Sticker Preview */}
-              <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-slate-900 bg-white p-4 text-center">
-                {stickerHeader && (
-                  <div className="text-[10px] font-extrabold uppercase tracking-widest text-slate-500">
-                    {stickerHeader}
-                  </div>
-                )}
+            <div className="mt-4 flex flex-col items-center justify-center rounded-xl bg-slate-100 p-5">
+              {/* Live 45x45mm Borderless Label Preview */}
+              <div className="flex h-[170px] w-[170px] flex-col items-center justify-center gap-1 bg-white p-1 text-center shadow-sm">
                 {previewQrUrl ? (
-                  <img src={previewQrUrl} alt="QR preview" className="my-2 h-36 w-36 object-contain" />
+                  <img
+                    src={previewQrUrl}
+                    alt="QR preview"
+                    className="block h-[124px] w-[124px] object-contain"
+                    style={{ imageRendering: "pixelated" }}
+                  />
                 ) : (
-                  <div className="my-2 h-36 w-36 animate-pulse rounded-xl bg-slate-100" />
+                  <div className="h-[124px] w-[124px] animate-pulse bg-slate-100" />
                 )}
-                <div className="font-mono text-2xl font-black tracking-widest text-slate-900">
+                <div className="max-w-full overflow-hidden text-ellipsis whitespace-nowrap font-mono text-xl font-black uppercase leading-none tracking-[0.12em] text-black">
                   {stickerModalBags[0].pending_short_code || stickerModalBags[0].short_code || stickerModalBags[0].id}
                 </div>
-                {showLegacyOnSticker &&
-                  stickerModalBags[0].id !==
-                    (stickerModalBags[0].pending_short_code || stickerModalBags[0].short_code || stickerModalBags[0].id) && (
-                    <div className="text-[11px] font-bold text-slate-500">Old: {stickerModalBags[0].id}</div>
-                  )}
-                {stickerFooter && <div className="mt-0.5 text-[10px] text-slate-500">{stickerFooter}</div>}
               </div>
+              {stickerModalBags.length > 1 && (
+                <div className="mt-2.5 max-w-full break-words text-center text-[11px] font-medium text-slate-600">
+                  Labels: {stickerModalBags.map((b) => b.pending_short_code || b.short_code || b.id).join(", ")}
+                </div>
+              )}
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
@@ -569,7 +517,7 @@ export default function BagStickerManager({
                 onClick={handlePrintNow}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
               >
-                <FiPrinter size={14} /> Open Print Sheet
+                <FiPrinter size={14} /> Print 45×45 mm Labels
               </button>
             </div>
           </div>
