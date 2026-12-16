@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { getFirstAllowedRouteForUser } from "../config/adminTabs";
-import { FiEye, FiEyeOff, FiMail, FiLock, FiLoader, FiPackage, FiBarChart2, FiUsers, FiShield } from "react-icons/fi";
+import { FiAlertTriangle, FiEye, FiEyeOff, FiMail, FiLock, FiLoader, FiPackage, FiBarChart2, FiUsers, FiShield } from "react-icons/fi";
 import BrandLogo from "../components/Shared/BrandLogo";
 
 export default function Login() {
@@ -11,7 +11,7 @@ export default function Login() {
     const [showPass, setShowPass] = useState(false);
     const [error, setError] = useState("");
     const [submitting, setSubmitting] = useState(false);
-    const { login, client, authResolved } = useHostelAuth();
+    const { login, client, authResolved, forcedLogoutNotice, clearForcedLogoutNotice } = useHostelAuth();
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -40,6 +40,7 @@ export default function Login() {
     const handleSubmit = async (e) => {
         e.preventDefault();
         setError("");
+        clearForcedLogoutNotice?.();
         setSubmitting(true);
 
         const result = await login(email.trim(), password);
@@ -109,6 +110,16 @@ export default function Login() {
                             <h2 className="text-2xl font-bold text-gray-900">Sign In</h2>
                             <p className="text-gray-500 text-sm mt-1">Access your partner dashboard</p>
                         </div>
+
+                        {forcedLogoutNotice && (
+                            <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950">
+                                <FiAlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                                <div>
+                                    <p className="font-bold text-amber-900">Session signed out</p>
+                                    <p className="mt-0.5 leading-relaxed text-amber-800">{forcedLogoutNotice}</p>
+                                </div>
+                            </div>
+                        )}
 
                         <form onSubmit={handleSubmit} className="space-y-5">
                             {/* Email */}

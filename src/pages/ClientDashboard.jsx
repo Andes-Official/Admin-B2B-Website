@@ -5,9 +5,10 @@ import { useHostelOrders } from "../context/HostelAuthContext";
 import { CATEGORIES } from "../data/hostelOrders";
 import ExpandableOrderRow from "../components/Shared/ExpandableOrderRow";
 import {
-  FiLogOut, FiFilter, FiCalendar, FiX, FiDownload,
+  FiLogOut, FiFilter, FiCalendar, FiX, FiDownload, FiKey,
   FiPackage, FiShoppingBag, FiTruck, FiUsers, FiAlertTriangle, FiPlus, FiUser, FiCheckCircle
 } from "react-icons/fi";
+import ChangePasswordModal from "../components/Shared/ChangePasswordModal";
 import { BiRupee } from "react-icons/bi";
 import { MdScale } from "react-icons/md";
 import BrandLogo from "../components/Shared/BrandLogo";
@@ -156,6 +157,7 @@ export default function ClientDashboard() {
     : (Number.isFinite(Number(client?.monthlyBilling)) ? Number(client.monthlyBilling) : null);
 
   const [showPiecesModal, setShowPiecesModal] = useState(false);
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
 
   const getOrderItemsMap = useCallback((order) => {
     if (order?.partnerItems && typeof order.partnerItems === "object") return order.partnerItems;
@@ -361,6 +363,12 @@ export default function ClientDashboard() {
               className="inline-flex items-center gap-2 text-sm font-semibold text-brand hover:text-brand-dark border border-brand-200 bg-blue-50 px-4 py-2 rounded-xl transition-all hover:bg-blue-100"
             >
               <FiDownload size={15} /> Export CSV
+            </button>
+            <button
+              onClick={() => setShowPasswordModal(true)}
+              className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-[#16654e] transition-colors font-medium"
+            >
+              <FiKey size={15} /> Change Password
             </button>
             <button
               onClick={() => { logout(); navigate("/login"); }}
@@ -815,6 +823,7 @@ export default function ClientDashboard() {
         )}
 
       </main>
+      <ChangePasswordModal open={showPasswordModal} onClose={() => setShowPasswordModal(false)} />
     </div>
   );
 }

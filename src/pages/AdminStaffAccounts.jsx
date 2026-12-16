@@ -4,6 +4,7 @@ import { useUrlState } from "../hooks/useUrlState";
 import { httpsCallable } from "firebase/functions";
 import {
   FiActivity,
+  FiAlertTriangle,
   FiCheckCircle,
   FiClock,
   FiCode,
@@ -55,6 +56,7 @@ const ACTION_META = {
   create_staff: { label: "Created Account", group: "staff", color: "bg-blue-50 text-blue-700 border-blue-200" },
   update_staff: { label: "Updated Role / Access", group: "staff", color: "bg-violet-50 text-violet-700 border-violet-200" },
   password_reset: { label: "Password Reset", group: "staff", color: "bg-amber-50 text-amber-800 border-amber-200" },
+  password_changed_self: { label: "Changed Own Password", group: "auth", color: "bg-amber-50 text-amber-800 border-amber-200" },
   disable_staff: { label: "Disabled Account", group: "staff", color: "bg-red-50 text-red-700 border-red-200" },
   enable_staff: { label: "Re-enabled Account", group: "staff", color: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   wallet_clear: { label: "Wallet Cleared", group: "destructive", color: "bg-red-50 text-red-700 border-red-200" },
@@ -100,7 +102,10 @@ function summarizeAuditEntry(e) {
     return `Created ${e.targetName || e.targetEmail} (${e.targetEmail}) as ${e.role || "staff"}${e.adminPermissions ? " + Admin permissions" : ""}${e.portals?.length ? ` · Portals: ${e.portals.join(", ")}` : ""}`;
   }
   if (e.action === "password_reset") {
-    return `Reset password for ${e.targetName || e.targetEmail || e.targetUid}`;
+    return `Reset password & signed out all sessions for ${e.targetName || e.targetEmail || e.targetUid}`;
+  }
+  if (e.action === "password_changed_self") {
+    return `${e.targetName || e.targetEmail || e.by || e.targetUid} changed their password & signed out all sessions`;
   }
   if (e.action === "disable_staff") {
     return `Disabled login for ${e.targetName || e.targetEmail || e.targetUid}`;
@@ -187,6 +192,7 @@ export default function AdminStaffAccounts() {
   const [eNewPw, setENewPw] = useState("");
   const [eBusy, setEBusy] = useState(false);
   const [eErr, setEErr] = useState("");
+  const [confirmPwResetOpen, setConfirmPwResetOpen] = useState(false);
   const [confirmToggleStaff, setConfirmToggleStaff] = useState(null);
 
   const showToast = useCallback((type, message) => {
@@ -370,6 +376,37 @@ export default function AdminStaffAccounts() {
     });
     setENewPw("");
     setEErr("");
+    setConfirmPwResetOpen(false);
+  };
+
+  const executeUpdate = async () => {
+    if (!editing) return;
+    setEErr("");
+    setEBusy(true);
+    try {
+      await call("adminUpdateStaff", {
+        uid: editing.uid,
+        name: eName.trim(),
+        role: eRole,
+        adminPermissions: eRole === "developer" ? eAdminPerm : eRole === "admin",
+        portals: ePortals,
+        allowedTabs: eRole === "client" ? [] : eAllowedTabs,
+        permissions: ePerms,
+        ...(eNewPw ? { newPassword: eNewPw } : {}),
+      });
+      showToast(
+        "success",
+        `Updated ${eName.trim() || editing.email}${eNewPw ? " — password reset and all active sessions signed out" : ""}.`,
+      );
+      setEditing(null);
+      loadStaff();
+      if (activeTab === "audit") loadAudit(true);
+    } catch (err) {
+      setEErr(err?.message || "Could not update account.");
+      if (confirmPwResetOpen) throw err;
+    } finally {
+      setEBusy(false);
+    }
   };
 
   const handleUpdate = async (e) => {
@@ -384,26 +421,11 @@ export default function AdminStaffAccounts() {
       setEErr("New password must be at least 6 characters.");
       return;
     }
-    setEBusy(true);
-    try {
-      await call("adminUpdateStaff", {
-        uid: editing.uid,
-        name: eName.trim(),
-        role: eRole,
-        adminPermissions: eRole === "developer" ? eAdminPerm : eRole === "admin",
-        portals: ePortals,
-        allowedTabs: eRole === "client" ? [] : eAllowedTabs,
-        permissions: ePerms,
-        ...(eNewPw ? { newPassword: eNewPw } : {}),
-      });
-      showToast("success", `Updated ${eName.trim() || editing.email}${eNewPw ? " & reset password" : ""}.`);
-      setEditing(null);
-      loadStaff();
-      if (activeTab === "audit") loadAudit(true);
-    } catch (err) {
-      setEErr(err?.message || "Could not update account.");
+    if (eNewPw) {
+      setConfirmPwResetOpen(true);
+      return;
     }
-    setEBusy(false);
+    await executeUpdate();
   };
 
   const handleToggleDisable = (s) => {
@@ -1061,6 +1083,14 @@ export default function AdminStaffAccounts() {
                 </button>
               </div>
               <input className={`${field} font-mono`} value={eNewPw} onChange={(e) => setENewPw(e.target.value)} placeholder="Leave blank to keep current password" />
+              {eNewPw.length > 0 && (
+                <div className="mt-2 flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11px] font-medium text-amber-950">
+                  <FiAlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={14} />
+                  <span>
+                    Warning: resetting this password will immediately sign out all active sessions for this user across Admin Portal, Manager Dashboard, and connected devices.
+                  </span>
+                </div>
+              )}
             </div>
 
             {eErr && <p className="rounded-lg bg-red-50 p-2.5 text-xs font-semibold text-red-700">{eErr}</p>}
@@ -1095,6 +1125,24 @@ export default function AdminStaffAccounts() {
         confirmLabel={confirmToggleStaff?.disabled ? "Re-enable Login" : "Disable Account"}
         onConfirm={executeToggleDisable}
         onClose={() => setConfirmToggleStaff(null)}
+      />
+      <DestructiveConfirmModal
+        open={confirmPwResetOpen}
+        tone="warning"
+        confirmKeyword=""
+        title={editing?.uid === client?.uid ? "Reset Your Own Password?" : "Reset Password & Sign Out All Sessions?"}
+        subtitle="Security change (logged in audit trail)"
+        targetLabel={editing ? `${eName.trim() || editing.name || editing.email} (${editing.email})` : ""}
+        consequences={[
+          "Immediately updates the Firebase Authentication password for this account.",
+          "Revokes all active sessions everywhere so every open Admin Portal, Manager Dashboard, and connected app signs out immediately with a warning.",
+          ...(editing?.uid === client?.uid
+            ? ["Because this is your own account, your current browser session will also sign out immediately."]
+            : []),
+        ]}
+        confirmLabel="Reset Password & Sign Out All Sessions"
+        onConfirm={executeUpdate}
+        onClose={() => setConfirmPwResetOpen(false)}
       />
     </div>
   );

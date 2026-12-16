@@ -83,6 +83,40 @@ function clearPortalCaches() {
   }
 }
 
+const AUTH_ACK_PREFIX = "andes_b2b_auth_ack_v1_";
+const FORCED_LOGOUT_KEY = "andes_b2b_forced_logout_v1";
+
+function readForcedLogoutNotice() {
+  try { return sessionStorage.getItem(FORCED_LOGOUT_KEY) || ""; } catch { return ""; }
+}
+
+function readAuthAck(uid) {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(`${AUTH_ACK_PREFIX}${uid}`);
+    return raw === null ? null : Number(raw);
+  } catch {
+    return null;
+  }
+}
+
+function writeAuthAck(uid, revokedAt = 0) {
+  if (!uid) return;
+  try { localStorage.setItem(`${AUTH_ACK_PREFIX}${uid}`, String(Number(revokedAt || 0))); } catch { /* ignore */ }
+}
+
+function clearAuthAck(uid) {
+  if (!uid) return;
+  try { localStorage.removeItem(`${AUTH_ACK_PREFIX}${uid}`); } catch { /* ignore */ }
+}
+
+function revokeReasonMessage(reason) {
+  if (reason === "account_disabled") {
+    return "Your account has been disabled by an administrator. All active sessions were signed out.";
+  }
+  return "Your password was changed or reset. For security, all active sessions were signed out. Please sign in with your new password.";
+}
+
 export function HostelAuthProvider({ children }) {
   const [client, setClient] = useState(() => readSavedClient());
 
@@ -92,6 +126,9 @@ export function HostelAuthProvider({ children }) {
   });
 
   const [firestoreEdits, setFirestoreEdits] = useState([]);
+  const [forcedLogoutNotice, setForcedLogoutNotice] = useState(() => readForcedLogoutNotice());
+  const forcingLogoutRef = useRef(false);
+  const lastTokenCheckRef = useRef(0);
   const [b2bOrders, setB2bOrders] = useState([]);
   const [websiteOrders, setWebsiteOrders] = useState([]);
   const [cartOrders, setCartOrders] = useState([]);
@@ -111,8 +148,52 @@ export function HostelAuthProvider({ children }) {
   const [ordersRequested, setOrdersRequested] = useState(false);
   const requestOrders = useCallback(() => setOrdersRequested(true), []);
 
+  const clearAuthAckForUid = useCallback((uid) => {
+    clearAuthAck(uid);
+  }, []);
+
+  const clearForcedLogoutNotice = useCallback(() => {
+    setForcedLogoutNotice("");
+    try { sessionStorage.removeItem(FORCED_LOGOUT_KEY); } catch { /* ignore */ }
+  }, []);
+
+  const forceSignOutWithNotice = useCallback(async (message, uid = null) => {
+    if (forcingLogoutRef.current) return;
+    forcingLogoutRef.current = true;
+    const msg = String(message || revokeReasonMessage("password_changed"));
+    try {
+      if (uid) clearAuthAck(uid);
+      try { sessionStorage.setItem(FORCED_LOGOUT_KEY, msg); } catch { /* ignore */ }
+      setForcedLogoutNotice(msg);
+      setClient(null);
+      setIsAdmin(false);
+      clearPortalCaches();
+      setProfileNeedsSetup(false);
+      setIsDataLoaded(true);
+      setIsIssuesLoaded(true);
+      setSession(null);
+      setAuthResolved(true);
+      await firebaseSignOut(auth).catch(() => {});
+    } finally {
+      forcingLogoutRef.current = false;
+    }
+  }, []);
+
   useEffect(() => {
+    let unsubscribeStaffDoc = null;
+    let authGeneration = 0;
+
+    const cleanupStaffDoc = () => {
+      if (unsubscribeStaffDoc) {
+        try { unsubscribeStaffDoc(); } catch { /* ignore */ }
+        unsubscribeStaffDoc = null;
+      }
+    };
+
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      authGeneration += 1;
+      const myGen = authGeneration;
+      cleanupStaffDoc();
 
       if (!firebaseUser) {
         setClient(null);
@@ -135,48 +216,96 @@ export function HostelAuthProvider({ children }) {
         return;
       }
 
+      const currentUid = firebaseUser.uid;
       let resolvedRole = "client";
       let allowedProperties = [];
 
+      const applyUserDocData = (userData) => {
+        resolvedRole = userData.role || "client";
+        const rawPartnernames = userData.partnernames || userData.properties || [];
+        allowedProperties = rawPartnernames.map((name) => normalizePropertyName(name));
+        const clientData = {
+          email: userData.email || firebaseUser.email || "",
+          name: userData.name || (userData.email || firebaseUser.email || "Client"),
+          ...userData,
+          uid: currentUid,
+          role: resolvedRole,
+          partnernames: allowedProperties,
+          properties: allowedProperties,
+        };
+        setClient(clientData);
+        setIsAdmin(ADMIN_PORTAL_ROLES.has(resolvedRole));
+        sessionStorage.setItem("hostelClient", JSON.stringify(clientData));
+        const allowed = allowedProperties.filter(Boolean);
+        setProfileNeedsSetup(!ADMIN_PORTAL_ROLES.has(resolvedRole) && allowed.length === 0);
+      };
+
+      const checkRevocation = async (userData) => {
+        const revokedAt = Number(userData.session_revoked_at || 0);
+        const ack = readAuthAck(currentUid);
+        if (revokedAt > 0) {
+          if (ack === null) {
+            try {
+              await firebaseUser.getIdTokenResult(true);
+              writeAuthAck(currentUid, revokedAt);
+            } catch {
+              await forceSignOutWithNotice(revokeReasonMessage(userData.session_revoke_reason), currentUid);
+              return true;
+            }
+          } else if (revokedAt > ack) {
+            await forceSignOutWithNotice(revokeReasonMessage(userData.session_revoke_reason), currentUid);
+            return true;
+          }
+        } else if (ack === null) {
+          writeAuthAck(currentUid, 0);
+        }
+        return false;
+      };
+
       try {
-        const userDoc = await getDoc(doc(db, "b2b_managers", firebaseUser.uid));
+        const userDocRef = doc(db, "b2b_managers", currentUid);
+        const userDoc = await getDoc(userDocRef);
+        if (myGen !== authGeneration) return;
+
         if (userDoc.exists()) {
           const userData = userDoc.data() || {};
           const portalCheck = checkB2bPortalAllowed(userData);
           if (!portalCheck.ok) {
-            await firebaseSignOut(auth).catch(() => {});
-            setClient(null);
-            setIsAdmin(false);
-            clearPortalCaches();
-            setProfileNeedsSetup(false);
-            setIsDataLoaded(true);
-            setIsIssuesLoaded(true);
-            setSession(null);
-            setAuthResolved(true);
+            await forceSignOutWithNotice(portalCheck.reason, currentUid);
             return;
           }
+          if (await checkRevocation(userData)) return;
+          if (myGen !== authGeneration) return;
 
-          resolvedRole = userData.role || "client";
+          applyUserDocData(userData);
 
-          const rawPartnernames = userData.partnernames || userData.properties || [];
-          allowedProperties = rawPartnernames.map(name => normalizePropertyName(name));
-          
-          const clientData = {
-            email: userData.email || firebaseUser.email || "",
-            name: userData.name || (userData.email || firebaseUser.email || "Client"),
-            ...userData,
-            uid: firebaseUser.uid,
-            role: resolvedRole,
-            partnernames: allowedProperties,
-            properties: allowedProperties,
-          };
-
-          setClient(clientData);
-          setIsAdmin(ADMIN_PORTAL_ROLES.has(resolvedRole));
-          sessionStorage.setItem("hostelClient", JSON.stringify(clientData));
-
-          const allowed = allowedProperties.filter(Boolean);
-          setProfileNeedsSetup(!ADMIN_PORTAL_ROLES.has(resolvedRole) && allowed.length === 0);
+          // Real-time listener forces immediate logout across open tabs if password changes or account is disabled.
+          unsubscribeStaffDoc = onSnapshot(
+            userDocRef,
+            async (snap) => {
+              if (myGen !== authGeneration || auth.currentUser?.uid !== currentUid) return;
+              if (!snap.exists()) {
+                await forceSignOutWithNotice("Your portal access record was removed. All active sessions were signed out.", currentUid);
+                return;
+              }
+              const live = snap.data() || {};
+              const livePortal = checkB2bPortalAllowed(live);
+              if (!livePortal.ok) {
+                await forceSignOutWithNotice(livePortal.reason, currentUid);
+                return;
+              }
+              const liveRevokedAt = Number(live.session_revoked_at || 0);
+              const ackNow = Number(readAuthAck(currentUid) || 0);
+              if (liveRevokedAt > ackNow) {
+                await forceSignOutWithNotice(revokeReasonMessage(live.session_revoke_reason), currentUid);
+                return;
+              }
+              applyUserDocData(live);
+            },
+            () => {
+              // Ignore transient snapshot errors; periodic visibility token check still validates auth.
+            },
+          );
         } else {
           console.warn("User profile not found in b2b_managers collection.");
           await firebaseSignOut(auth).catch(() => {});
@@ -200,14 +329,50 @@ export function HostelAuthProvider({ children }) {
         setProfileNeedsSetup(true);
       }
 
+      if (myGen !== authGeneration) return;
       setIsDataLoaded(false);
       setIsIssuesLoaded(false);
-      setSession({ uid: firebaseUser.uid, role: resolvedRole, allowedProperties });
+      setSession({ uid: currentUid, role: resolvedRole, allowedProperties });
       setAuthResolved(true);
     });
 
-    return () => unsubscribeAuth();
-  }, []);
+    return () => {
+      authGeneration += 1;
+      cleanupStaffDoc();
+      unsubscribeAuth();
+    };
+  }, [forceSignOutWithNotice]);
+
+  useEffect(() => {
+    const onVisible = async () => {
+      if (document.visibilityState !== "visible") return;
+      const curUser = auth.currentUser;
+      if (!curUser) return;
+      const now = Date.now();
+      if (now - lastTokenCheckRef.current < 60000) return;
+      lastTokenCheckRef.current = now;
+      try {
+        await curUser.getIdToken(true);
+      } catch (err) {
+        const code = err?.code || "";
+        if (
+          code === "auth/user-token-expired"
+          || code === "auth/invalid-user-token"
+          || code === "auth/token-expired"
+          || code === "auth/user-disabled"
+        ) {
+          await forceSignOutWithNotice(
+            code === "auth/user-disabled"
+              ? revokeReasonMessage("account_disabled")
+              : revokeReasonMessage("password_changed"),
+            curUser.uid,
+          );
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [forceSignOutWithNotice]);
 
   const loadedSetsRef = useRef(new Set());
 
@@ -753,6 +918,8 @@ export function HostelAuthProvider({ children }) {
 
       const rawPartnernames = userData.partnernames || userData.properties || [];
       const partnernames = rawPartnernames.map(name => normalizePropertyName(name));
+      clearForcedLogoutNotice();
+      writeAuthAck(userCredential.user.uid, userData.session_revoked_at || 0);
       const clientData = {
         uid: userCredential.user.uid,
         ...userData,
@@ -832,6 +999,8 @@ export function HostelAuthProvider({ children }) {
         details: "Signed out of B2B Portal",
       });
     }
+    clearAuthAck(saved?.uid || curUser?.uid);
+    clearForcedLogoutNotice();
     setClient(null);
     setIsAdmin(false);
     clearPortalCaches();
@@ -877,6 +1046,10 @@ export function HostelAuthProvider({ children }) {
         authResolved,
         requestOrders,
         isViewer: client?.role === "admin_viewer",
+        forcedLogoutNotice,
+        clearForcedLogoutNotice,
+        clearAuthAckForUid,
+        forceSignOutWithNotice,
       }}
     >
       {children}
