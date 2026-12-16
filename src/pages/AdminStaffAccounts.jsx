@@ -28,7 +28,13 @@ import {
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
-import { ALL_GRANULAR_TABS, defaultPermissionsForRole, defaultTabsForRole } from "../config/adminTabs";
+import {
+  ALL_GRANULAR_TABS,
+  defaultPermissionsForRole,
+  defaultTabsForRole,
+  normalizePermissionsObject,
+  STAFF_PERMISSION_GROUPS,
+} from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { functions } from "../firebase";
 import { fetchStaffActivityLog } from "../utils/staffActivityLog";
@@ -63,6 +69,10 @@ const ACTION_META = {
   wallet_deduct: { label: "Wallet Deducted", group: "destructive", color: "bg-amber-50 text-amber-800 border-amber-200" },
   deletion_report: { label: "Record Deleted", group: "destructive", color: "bg-rose-50 text-rose-700 border-rose-200" },
   security_alert: { label: "Security Alert", group: "destructive", color: "bg-red-100 text-red-800 border-red-300" },
+  dark_store_manual_override: { label: "Dark Store Override", group: "staff", color: "bg-indigo-50 text-indigo-800 border-indigo-200" },
+  dark_store_bag_swapped: { label: "Swapped Bag", group: "staff", color: "bg-indigo-50 text-indigo-800 border-indigo-200" },
+  dark_store_bag_split_added: { label: "Added Split Bag", group: "staff", color: "bg-emerald-50 text-emerald-800 border-emerald-200" },
+  dark_store_queue_policy: { label: "Queue / Quiet Policy", group: "staff", color: "bg-amber-50 text-amber-800 border-amber-200" },
 };
 
 const btn =
@@ -165,13 +175,7 @@ export default function AdminStaffAccounts() {
   const [cAdminPerm, setCAdminPerm] = useState(false);
   const [cPortals, setCPortals] = useState(["b2b", "manager", "store_app"]);
   const [cAllowedTabs, setCAllowedTabs] = useState(() => defaultTabsForRole("developer"));
-  const [cPerms, setCPerms] = useState({
-    canDelete: false,
-    canExportData: true,
-    canEditDarkStore: true,
-    canEditDarkStoreOrders: true,
-    canManageWallets: false,
-  });
+  const [cPerms, setCPerms] = useState(() => defaultPermissionsForRole("developer"));
   const [cBusy, setCBusy] = useState(false);
   const [cErr, setCErr] = useState("");
 
@@ -182,13 +186,7 @@ export default function AdminStaffAccounts() {
   const [eAdminPerm, setEAdminPerm] = useState(false);
   const [ePortals, setEPortals] = useState(["manager"]);
   const [eAllowedTabs, setEAllowedTabs] = useState(() => defaultTabsForRole("manager"));
-  const [ePerms, setEPerms] = useState({
-    canDelete: false,
-    canExportData: true,
-    canEditDarkStore: true,
-    canEditDarkStoreOrders: true,
-    canManageWallets: false,
-  });
+  const [ePerms, setEPerms] = useState(() => defaultPermissionsForRole("manager"));
   const [eNewPw, setENewPw] = useState("");
   const [eBusy, setEBusy] = useState(false);
   const [eErr, setEErr] = useState("");
@@ -367,13 +365,7 @@ export default function AdminStaffAccounts() {
     const defaultPortals = r === "manager" ? ["manager", "store_app"] : (r === "admin" || r === "developer" || r === "ops") ? ["b2b", "manager", "store_app"] : ["b2b"];
     setEPortals(Array.isArray(s.portals) && s.portals.length ? s.portals : defaultPortals);
     setEAllowedTabs(Array.isArray(s.allowedTabs) && s.allowedTabs.length ? s.allowedTabs : defaultTabsForRole(r));
-    setEPerms({
-      canDelete: Boolean(s.permissions?.canDelete ?? (r === "admin" || r === "developer")),
-      canExportData: Boolean(s.permissions?.canExportData ?? (r !== "client" && r !== "admin_viewer" && r !== "ops")),
-      canEditDarkStore: Boolean(s.permissions?.canEditDarkStore ?? (r === "admin" || r === "developer" || r === "manager" || r === "ops")),
-      canEditDarkStoreOrders: Boolean(s.permissions?.canEditDarkStoreOrders ?? (r === "admin" || r === "developer" || r === "manager" || r === "ops")),
-      canManageWallets: Boolean(s.permissions?.canManageWallets ?? (r === "admin" || r === "developer")),
-    });
+    setEPerms(normalizePermissionsObject(r, s.permissions, Boolean(s.adminPermissions)));
     setENewPw("");
     setEErr("");
     setConfirmPwResetOpen(false);
@@ -665,6 +657,18 @@ export default function AdminStaffAccounts() {
                               {(s.portals || []).includes("manager") && <span className="rounded bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">Manager Dashboard</span>}
                               {(s.portals || []).includes("store_app") && <span className="rounded bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">Store App</span>}
                             </div>
+                            {s.role !== "client" && (() => {
+                              const np = normalizePermissionsObject(s.role, s.permissions, Boolean(s.adminPermissions));
+                              const granted = Object.values(np).filter(Boolean).length;
+                              const total = Object.keys(np).length;
+                              return (
+                                <div className="mt-1 text-[10px] font-semibold text-slate-500">
+                                  {granted}/{total} capabilities
+                                  {np.canManageQueuePolicy ? " · Queue Policy" : ""}
+                                  {np.canEditFloorLayout ? " · Floor Layout" : ""}
+                                </div>
+                              );
+                            })()}
                           </td>
                           <td className="px-4 py-3">
                             {s.disabled ? (
@@ -922,26 +926,25 @@ export default function AdminStaffAccounts() {
                     </label>
                   ))}
                 </div>
-                <div className="border-t border-slate-200 pt-2">
-                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Action Permissions</div>
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
-                    {[
-                      ["canEditDarkStore", "Edit Dark Store Racks/Lanes"],
-                      ["canEditDarkStoreOrders", "Manual Edit Dark Store Orders/Bags"],
-                      ["canManageWallets", "Manage Customer Wallets"],
-                      ["canExportData", "Export CSV / Excel / PDF"],
-                      ["canDelete", "Delete Records"],
-                    ].map(([k, lbl]) => (
-                      <label key={k} className="flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(cPerms[k])}
-                          onChange={(e) => setCPerms((p) => ({ ...p, [k]: e.target.checked }))}
-                        />
-                        <span>{lbl}</span>
-                      </label>
-                    ))}
-                  </div>
+                <div className="border-t border-slate-200 pt-2 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Uniform Granular Permissions</div>
+                  {STAFF_PERMISSION_GROUPS.map((grp) => (
+                    <div key={grp.group} className="rounded-lg border border-slate-200/80 bg-white p-2">
+                      <div className="mb-1 text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">{grp.group}</div>
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-[11px] font-semibold text-slate-700">
+                        {grp.items.map(({ key, label }) => (
+                          <label key={key} className="flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(cPerms[key])}
+                              onChange={(e) => setCPerms((p) => ({ ...p, [key]: e.target.checked }))}
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
@@ -1049,26 +1052,25 @@ export default function AdminStaffAccounts() {
                     );
                   })}
                 </div>
-                <div className="border-t border-slate-200 pt-2">
-                  <div className="mb-1 text-[10px] font-bold uppercase tracking-wider text-slate-500">Action Permissions</div>
-                  <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
-                    {[
-                      ["canEditDarkStore", "Edit Dark Store Racks/Lanes"],
-                      ["canEditDarkStoreOrders", "Manual Edit Dark Store Orders/Bags"],
-                      ["canManageWallets", "Manage Customer Wallets"],
-                      ["canExportData", "Export CSV / Excel / PDF"],
-                      ["canDelete", "Delete Records"],
-                    ].map(([k, lbl]) => (
-                      <label key={k} className="flex cursor-pointer items-center gap-1.5">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(ePerms[k])}
-                          onChange={(e) => setEPerms((p) => ({ ...p, [k]: e.target.checked }))}
-                        />
-                        <span>{lbl}</span>
-                      </label>
-                    ))}
-                  </div>
+                <div className="border-t border-slate-200 pt-2 space-y-2">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Uniform Granular Permissions</div>
+                  {STAFF_PERMISSION_GROUPS.map((grp) => (
+                    <div key={grp.group} className="rounded-lg border border-slate-200/80 bg-white p-2">
+                      <div className="mb-1 text-[9.5px] font-extrabold uppercase tracking-wider text-slate-400">{grp.group}</div>
+                      <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 text-[11px] font-semibold text-slate-700">
+                        {grp.items.map(({ key, label }) => (
+                          <label key={key} className="flex cursor-pointer items-center gap-1.5">
+                            <input
+                              type="checkbox"
+                              checked={Boolean(ePerms[key])}
+                              onChange={(e) => setEPerms((p) => ({ ...p, [key]: e.target.checked }))}
+                            />
+                            <span>{label}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
             )}

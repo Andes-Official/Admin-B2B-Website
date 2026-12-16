@@ -311,6 +311,38 @@ export const ALL_GRANULAR_TABS = ADMIN_NAV_GROUPS.flatMap((g) =>
   g.items.map(([key, label]) => ({ key, label, group: g.label }))
 );
 
+export const STAFF_PERMISSION_GROUPS = [
+  {
+    group: "Dark Store & Floor",
+    items: [
+      { key: "canEditDarkStore", label: "Edit Dark Store Settings & Lanes" },
+      { key: "canEditFloorLayout", label: "Edit Ground Floor Racks & Slots" },
+      { key: "canManageBagQrs", label: "Create, Print & Paste Bag QRs" },
+      { key: "canEditDarkStoreOrders", label: "Swap / Split / Override Bags & Orders" },
+      { key: "canManageQueuePolicy", label: "Control Worker Cutoff & Customer Quiet Mode" },
+    ],
+  },
+  {
+    group: "Workers, Riders & Staff",
+    items: [
+      { key: "canEditWorkerPolicies", label: "Edit Floor Workers, Roles & Breaks" },
+      { key: "canResetWorkerPins", label: "Reset Worker 4-Digit PINs" },
+      { key: "canManageRiders", label: "Manage Delivery Riders & Permissions" },
+      { key: "canManageStaff", label: "Manage Staff Accounts" },
+    ],
+  },
+  {
+    group: "Finance, Exports & Destructive",
+    items: [
+      { key: "canManageWallets", label: "Manage Customer Wallets" },
+      { key: "canExportData", label: "Export CSV / Excel / PDF" },
+      { key: "canDelete", label: "Delete Records (Logged)" },
+    ],
+  },
+];
+
+export const ALL_PERMISSION_KEYS = STAFF_PERMISSION_GROUPS.flatMap((g) => g.items.map((it) => it.key));
+
 export const ROLE_DEFAULT_PERMISSIONS = {
   admin: {
     canDelete: true,
@@ -318,6 +350,13 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditDarkStore: true,
     canEditDarkStoreOrders: true,
     canManageWallets: true,
+    canEditFloorLayout: true,
+    canManageBagQrs: true,
+    canEditWorkerPolicies: true,
+    canResetWorkerPins: true,
+    canManageQueuePolicy: true,
+    canManageRiders: true,
+    canManageStaff: true,
   },
   developer: {
     canDelete: true,
@@ -325,6 +364,13 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditDarkStore: true,
     canEditDarkStoreOrders: true,
     canManageWallets: true,
+    canEditFloorLayout: true,
+    canManageBagQrs: true,
+    canEditWorkerPolicies: true,
+    canResetWorkerPins: true,
+    canManageQueuePolicy: true,
+    canManageRiders: true,
+    canManageStaff: true,
   },
   manager: {
     canDelete: false,
@@ -332,6 +378,13 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditDarkStore: true,
     canEditDarkStoreOrders: true,
     canManageWallets: false,
+    canEditFloorLayout: true,
+    canManageBagQrs: true,
+    canEditWorkerPolicies: true,
+    canResetWorkerPins: true,
+    canManageQueuePolicy: false,
+    canManageRiders: true,
+    canManageStaff: false,
   },
   ops: {
     canDelete: false,
@@ -339,6 +392,13 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditDarkStore: true,
     canEditDarkStoreOrders: true,
     canManageWallets: false,
+    canEditFloorLayout: false,
+    canManageBagQrs: true,
+    canEditWorkerPolicies: false,
+    canResetWorkerPins: true,
+    canManageQueuePolicy: false,
+    canManageRiders: false,
+    canManageStaff: false,
   },
   finance: {
     canDelete: false,
@@ -346,6 +406,13 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditDarkStore: false,
     canEditDarkStoreOrders: false,
     canManageWallets: false,
+    canEditFloorLayout: false,
+    canManageBagQrs: false,
+    canEditWorkerPolicies: false,
+    canResetWorkerPins: false,
+    canManageQueuePolicy: false,
+    canManageRiders: false,
+    canManageStaff: false,
   },
   admin_viewer: {
     canDelete: false,
@@ -353,6 +420,13 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditDarkStore: false,
     canEditDarkStoreOrders: false,
     canManageWallets: false,
+    canEditFloorLayout: false,
+    canManageBagQrs: false,
+    canEditWorkerPolicies: false,
+    canResetWorkerPins: false,
+    canManageQueuePolicy: false,
+    canManageRiders: false,
+    canManageStaff: false,
   },
   client: {
     canDelete: false,
@@ -360,8 +434,34 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditDarkStore: false,
     canEditDarkStoreOrders: false,
     canManageWallets: false,
+    canEditFloorLayout: false,
+    canManageBagQrs: false,
+    canEditWorkerPolicies: false,
+    canResetWorkerPins: false,
+    canManageQueuePolicy: false,
+    canManageRiders: false,
+    canManageStaff: false,
   },
 };
+
+export function normalizePermissionsObject(role, rawPerms, adminPermissions = false) {
+  const r = String(role || "client").trim();
+  const isFull = r === "admin" || r === "developer" || adminPermissions === true;
+  const base = { ...(ROLE_DEFAULT_PERMISSIONS[isFull ? "admin" : r] || ROLE_DEFAULT_PERMISSIONS.client) };
+  const p = rawPerms && typeof rawPerms === "object" ? rawPerms : {};
+  const dsBase = typeof p.canEditDarkStore === "boolean" ? p.canEditDarkStore : base.canEditDarkStore;
+  const out = {};
+  for (const key of ALL_PERMISSION_KEYS) {
+    if (typeof p[key] === "boolean") {
+      out[key] = p[key];
+    } else if (["canEditFloorLayout", "canManageBagQrs", "canEditWorkerPolicies", "canResetWorkerPins"].includes(key) && typeof p.canEditDarkStore === "boolean") {
+      out[key] = dsBase && base[key];
+    } else {
+      out[key] = Boolean(base[key]);
+    }
+  }
+  return out;
+}
 
 export function defaultPermissionsForRole(role) {
   const r = String(role || "ops").trim();
@@ -419,20 +519,15 @@ export function getEffectivePermissions(user) {
   if (isSuperAdminEmail(user)) {
     return { ...ROLE_DEFAULT_PERMISSIONS.admin };
   }
-  const role = String(user.role || "client").trim();
-  const defaults = (isFullAccessStaff(user)
-    ? ROLE_DEFAULT_PERMISSIONS.admin
-    : defaultPermissionsForRole(role));
-  const p = user.permissions && typeof user.permissions === "object" ? user.permissions : {};
-  return {
-    canDelete: typeof p.canDelete === "boolean" ? p.canDelete : defaults.canDelete,
-    canExportData: typeof p.canExportData === "boolean" ? p.canExportData : defaults.canExportData,
-    canEditDarkStore: typeof p.canEditDarkStore === "boolean" ? p.canEditDarkStore : defaults.canEditDarkStore,
-    canEditDarkStoreOrders: typeof p.canEditDarkStoreOrders === "boolean"
-      ? p.canEditDarkStoreOrders
-      : defaults.canEditDarkStoreOrders,
-    canManageWallets: typeof p.canManageWallets === "boolean" ? p.canManageWallets : defaults.canManageWallets,
-  };
+  return normalizePermissionsObject(
+    user.role || "client",
+    user.permissions,
+    isFullAccessStaff(user)
+  );
+}
+
+export function hasPermission(user, permKey) {
+  return Boolean(getEffectivePermissions(user)?.[permKey]);
 }
 
 export function getFirstAllowedRouteForUser(user) {

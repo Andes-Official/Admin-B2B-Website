@@ -6,6 +6,7 @@ import {
   FiMapPin,
   FiMove,
   FiPlus,
+  FiRefreshCw,
   FiSlash,
   FiStar,
   FiX,
@@ -29,6 +30,7 @@ export default function FloorPlanCanvas({
   selectedRackCode: controlledRackCode,
   onSelectRack,
   onSaveLayout,
+  onApplyBlueprint,
   onUpdateSlot,
   onMoveBag,
   onTogglePinBag,
@@ -37,6 +39,7 @@ export default function FloorPlanCanvas({
   const racks = layout?.racks || [];
   const landmarks = layout?.landmarks || [];
   const deliveryAreas = layout?.deliveryAreas || [];
+  const activeSlots = useMemo(() => (slots || []).filter((s) => !s.archivedLegacy), [slots]);
 
   const orderBagCounts = useMemo(() => {
     const m = new Map();
@@ -72,12 +75,12 @@ export default function FloorPlanCanvas({
 
   const slotsByRack = useMemo(() => {
     const map = new Map();
-    for (const s of slots || []) {
+    for (const s of activeSlots) {
       if (!map.has(s.rackCode)) map.set(s.rackCode, []);
       map.get(s.rackCode).push(s);
     }
     return map;
-  }, [slots]);
+  }, [activeSlots]);
 
   const bagsBySlot = useMemo(() => {
     const map = new Map();
@@ -114,8 +117,8 @@ export default function FloorPlanCanvas({
   }, [racks, slotsByRack, bagsBySlot]);
 
   const selectedSlot = useMemo(
-    () => (slots || []).find((s) => s.slotId === selectedSlotId) || null,
-    [slots, selectedSlotId]
+    () => activeSlots.find((s) => s.slotId === selectedSlotId) || null,
+    [activeSlots, selectedSlotId]
   );
 
   const selectedSlotBags = selectedSlot ? bagsBySlot.get(selectedSlot.slotId) || [] : [];
@@ -141,7 +144,15 @@ export default function FloorPlanCanvas({
     setSaving(true);
     try {
       const updatedRacks = racks.map((r) =>
-        r.code === oldCode ? { ...r, id: nextCode, code: nextCode, name: r.name.replace(`Rack ${oldCode}`, `Rack ${nextCode}`) } : r
+        r.code === oldCode
+          ? {
+              ...r,
+              id: nextCode,
+              code: nextCode,
+              name: (r.name || r.label || `Rack ${oldCode}`).replace(`Rack ${oldCode}`, `Rack ${nextCode}`),
+              label: (r.label || r.name || `Rack ${oldCode}`).replace(`Rack ${oldCode}`, `Rack ${nextCode}`),
+            }
+          : r
       );
       await onSaveLayout({ ...layout, racks: updatedRacks }, oldCode, { renameTo: nextCode });
       setSelectedRackCode(nextCode);
@@ -245,20 +256,33 @@ export default function FloorPlanCanvas({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">
-                {layout?.floorLabel || "Ground Floor · B2C Section"}
+                {layout?.floorLabel || `Ground Floor · B2C Section (${racks.length} Racks · ${activeSlots.length} Slots)`}
               </h2>
               <p className="text-xs text-slate-500">
                 Click any rack to inspect shelves (1–4 + U) and live bags
               </p>
             </div>
             {canEditLayout && (
-              <button
-                type="button"
-                onClick={() => setAddingRack((v) => !v)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1a4337]"
-              >
-                <FiPlus size={13} /> Add Rack
-              </button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {onApplyBlueprint && (
+                  <button
+                    type="button"
+                    onClick={onApplyBlueprint}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                    title="Reset/sync 10-rack B2C blueprint (A–J, Door, no Desk)"
+                  >
+                    <FiRefreshCw size={12} /> 10-Rack A–J Blueprint
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAddingRack((v) => !v)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1a4337]"
+                >
+                  <FiPlus size={13} /> Add Rack
+                </button>
+              </div>
             )}
           </div>
 
@@ -324,6 +348,8 @@ export default function FloorPlanCanvas({
               const isEntrance = lm.kind === "entrance";
               const isMachine = lm.kind === "machine";
               const isDesk = lm.kind === "desk";
+              const isDoor = lm.kind === "door";
+              const isLShape = lm.shape === "l_top_right";
               return (
                 <div
                   key={lm.id}
@@ -332,19 +358,24 @@ export default function FloorPlanCanvas({
                     top: `${lm.y}%`,
                     width: `${lm.w}%`,
                     height: `${lm.h}%`,
+                    ...(isLShape
+                      ? { clipPath: "polygon(0 0, 100% 0, 100% 100%, 66% 100%, 66% 45%, 0 45%)" }
+                      : {}),
                   }}
-                  className={`absolute flex flex-col items-center justify-center rounded-xl border px-1.5 text-center select-none ${
+                  className={`absolute flex flex-col ${isLShape ? "items-end justify-start pt-2 pr-2" : "items-center justify-center"} rounded-xl border px-1.5 text-center select-none ${
                     isEntrance
                       ? "border-emerald-600 bg-emerald-700 text-white shadow-sm"
-                      : isMachine
-                        ? "border-sky-300 bg-sky-50/95 text-sky-900"
-                        : isDesk
-                          ? "border-slate-300 bg-slate-200/90 text-slate-800"
-                          : "border-indigo-200 bg-indigo-50/90 text-indigo-900"
+                      : isDoor
+                        ? "border-dashed border-2 border-amber-500 bg-amber-50/95 text-amber-900"
+                        : isMachine
+                          ? "border-sky-300 bg-sky-50/95 text-sky-900"
+                          : isDesk
+                            ? "border-slate-300 bg-slate-200/90 text-slate-800"
+                            : "border-indigo-200 bg-indigo-50/90 text-indigo-900"
                   }`}
                 >
                   <span className="text-[10px] font-extrabold leading-tight tracking-tight">
-                    {lm.label}
+                    {isDoor ? "🚪 " : ""}{lm.label}
                   </span>
                 </div>
               );
@@ -448,7 +479,7 @@ export default function FloorPlanCanvas({
                     {activeRack.code}
                   </span>
                   <div>
-                    <h3 className="text-base font-extrabold text-slate-900">{activeRack.name}</h3>
+                    <h3 className="text-base font-extrabold text-slate-900">{activeRack.name || activeRack.label || `Rack ${activeRack.code}`}</h3>
                     <p className="text-xs text-slate-500">
                       Main: <strong>{purposeMeta(activeRack.purpose).label}</strong> · Top (U):{" "}
                       <strong>{purposeMeta(activeRack.upperPurpose || activeRack.purpose).label}</strong>
@@ -513,12 +544,13 @@ export default function FloorPlanCanvas({
                     <label className="block text-[10px] font-bold uppercase text-slate-500">Rack Name</label>
                     <input
                       key={`name-${activeRack.code}`}
-                      defaultValue={activeRack.name}
-                      onBlur={(e) =>
-                        e.target.value.trim() && e.target.value !== activeRack.name
-                          ? handleRackFieldChange(activeRack.code, { name: e.target.value.trim() })
-                          : null
-                      }
+                      defaultValue={activeRack.name || activeRack.label || `Rack ${activeRack.code}`}
+                      onBlur={(e) => {
+                        const v = e.target.value.trim();
+                        if (v && v !== (activeRack.name || activeRack.label)) {
+                          handleRackFieldChange(activeRack.code, { name: v, label: v });
+                        }
+                      }}
                       className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
                     />
                   </div>

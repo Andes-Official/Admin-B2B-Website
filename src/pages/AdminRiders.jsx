@@ -10,6 +10,7 @@ import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModa
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
+import { DEFAULT_RIDER_PERMISSIONS } from "../utils/darkStore";
 
 // Riders: everyone with a rider login. Admin adds a rider (name, mobile, email
 // and a temporary password are required; areas and documents can come later),
@@ -155,6 +156,10 @@ function AddRiderModal({ onClose, onDone }) {
 function EditRiderModal({ rider, allRiders, onClose, onDone }) {
   const [phone, setPhone] = useState(rider.phone || "");
   const [areas, setAreas] = useState((rider.assignedAreas || []).join(", "));
+  const [riderPerms, setRiderPerms] = useState(() => ({
+    ...DEFAULT_RIDER_PERMISSIONS,
+    ...(rider.rider_permissions || {}),
+  }));
   const [files, setFiles] = useState({ aadhaar: null, license: null });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -164,11 +169,13 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
     setError(""); setSaving(true);
     try {
       const cleanPhone = phone.replace(/[\s-]/g, "").replace(/^(\+91|91)(?=\d{10}$)/, "");
+      const docPatch = { rider_permissions: riderPerms, updatedAt: serverTimestamp() };
       if (cleanPhone !== (rider.phone || "")) {
         if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone)) throw new Error("Enter a valid 10 digit mobile number.");
         if (cleanPhone && allRiders.some((r) => r.id !== rider.id && r.phone === cleanPhone)) throw new Error("Another rider already has this mobile number.");
-        await updateDoc(doc(db, "riders", rider.id), { phone: cleanPhone, updatedAt: serverTimestamp() });
+        docPatch.phone = cleanPhone;
       }
+      await updateDoc(doc(db, "riders", rider.id), docPatch);
       const next = parseAreas(areas);
       const prev = (rider.assignedAreas || []).join("|");
       if (next.join("|") !== prev) await call("setRiderRole", { riderId: rider.id, assignedAreas: next });
@@ -192,6 +199,26 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
           <label className={labelCls}>Assigned areas <span className="normal-case tracking-normal font-semibold text-slate-400">(comma separated)</span></label>
           <input className={inputCls} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder="e.g. Baner, Aundh" />
         </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+          <label className={labelCls}>Store Rack Hub &amp; Floor Permissions</label>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs font-semibold text-slate-700">
+            {[
+              ["canUseRackHub", "Use Store Rack Hub tab"],
+              ["canOverrideRackSlot", "Put in alternate slot when rack full"],
+              ["canInspectAnyBag", "Scan & inspect any jute bag"],
+              ["canForceUnassignBag", "Allow release/unassign bag on anomaly"],
+            ].map(([k, lbl]) => (
+              <label key={k} className="flex cursor-pointer items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={Boolean(riderPerms[k])}
+                  onChange={(e) => setRiderPerms((p) => ({ ...p, [k]: e.target.checked }))}
+                />
+                <span>{lbl}</span>
+              </label>
+            ))}
+          </div>
+        </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {DOC_TYPES.map((t) => (
             <DocPicker key={t.key} label={t.label} file={files[t.key]} onFile={(file) => setFiles((x) => ({ ...x, [t.key]: file }))}
@@ -208,6 +235,7 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
 
 function RidersPanel() {
   const { isViewer, permissions } = useHostelAuth();
+  const canManageRiders = !isViewer && Boolean(permissions?.canManageRiders ?? true);
   const canDeleteRiders = !isViewer && Boolean(permissions?.canDelete);
   const [riders, setRiders] = useState(null);
   const [error, setError] = useState("");
@@ -272,7 +300,7 @@ function RidersPanel() {
         <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
           <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} /> Show removed
         </label>
-        {!isViewer && (
+        {canManageRiders && (
           <button onClick={() => setAdding(true)} className="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700">+ Add rider</button>
         )}
       </div>
@@ -311,9 +339,19 @@ function RidersPanel() {
                       <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${removed ? "border-rose-200 bg-rose-50 text-rose-700" : r.onDuty ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
                         {removed ? "Removed" : r.onDuty ? "On duty" : "Off duty"}
                       </span>
+                      {!removed && (() => {
+                        const rp = { ...DEFAULT_RIDER_PERMISSIONS, ...(r.rider_permissions || {}) };
+                        return (
+                          <div className="mt-1 flex flex-wrap gap-1">
+                            {!rp.canUseRackHub && <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[9.5px] font-bold text-rose-700">Hub Locked</span>}
+                            {!rp.canOverrideRackSlot && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">Slot Override Off</span>}
+                            {rp.canForceUnassignBag && <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-700">Can Free Bag</span>}
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-3 text-right whitespace-nowrap">
-                      {!removed && !isViewer && (
+                      {!removed && canManageRiders && (
                         <>
                           <button onClick={() => setEditing(r)} className="mr-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-600 hover:bg-blue-100">Edit</button>
                           {isRider && canDeleteRiders && (

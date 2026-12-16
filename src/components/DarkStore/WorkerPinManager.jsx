@@ -18,7 +18,7 @@ import {
 } from "react-icons/fi";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "../../firebase";
-import { workerInternalEmail } from "../../utils/darkStore";
+import { DEFAULT_WORKER_PERMISSIONS, workerInternalEmail } from "../../utils/darkStore";
 import { formatBreakPolicySummary, normalizeBreakPolicyPayload } from "../../utils/orderBagDetails";
 import DestructiveConfirmModal from "../Shared/DestructiveConfirmModal";
 import WorkerBreakPolicyModal, {
@@ -93,6 +93,7 @@ export default function WorkerPinManager({
   todayShifts,
   activityLogs = [],
   canEdit = true,
+  canResetPins = true,
   canDelete = true,
   onSaveWorker,
   onDeleteWorker,
@@ -100,6 +101,7 @@ export default function WorkerPinManager({
   onDismissSignOutWarning,
   onOpenLiveBoard,
 }) {
+  const canChangePin = canEdit || canResetPins;
   const [revealedPins, setRevealedPins] = useState(() => new Set());
   const [addOpen, setAddOpen] = useState(false);
   const [form, setForm] = useState({
@@ -120,6 +122,7 @@ export default function WorkerPinManager({
     pin_code: randomPin(),
     currentMonthlySalary: 20000,
     shift_blocks: [],
+    floor_permissions: { ...DEFAULT_WORKER_PERMISSIONS },
   });
   const [editingWorker, setEditingWorker] = useState(null);
   const [breakModalWorker, setBreakModalWorker] = useState(null);
@@ -195,6 +198,7 @@ export default function WorkerPinManager({
         shift_end: form.shift_end,
         ...breakPolicy,
         shift_blocks: Array.isArray(form.shift_blocks) ? form.shift_blocks : [],
+        floor_permissions: { ...DEFAULT_WORKER_PERMISSIONS, ...(form.floor_permissions || {}) },
         status: "active",
         currentMonthlySalary: Number(form.currentMonthlySalary) || 0,
         joiningDate: new Date().toISOString().slice(0, 10),
@@ -218,6 +222,7 @@ export default function WorkerPinManager({
         pin_code: randomPin(),
         currentMonthlySalary: 20000,
         shift_blocks: [],
+        floor_permissions: { ...DEFAULT_WORKER_PERMISSIONS },
       });
     } finally {
       setBusyId("");
@@ -498,9 +503,9 @@ export default function WorkerPinManager({
                   )}
                 </div>
 
-                {canEdit && (
+                {canChangePin && (
                   <div className="flex items-center gap-1.5">
-                    {checkedOut && onReopenShift && (
+                    {canEdit && checkedOut && onReopenShift && (
                       <button
                         type="button"
                         disabled={busyId === w.id}
@@ -607,6 +612,25 @@ export default function WorkerPinManager({
                       ))}
                     </div>
                   )}
+                  {(() => {
+                    const fp = { ...DEFAULT_WORKER_PERMISSIONS, ...(w.floor_permissions || {}) };
+                    return (
+                      <div className="flex flex-wrap gap-1 pt-0.5">
+                        {!fp.canOverrideRackSlot && (
+                          <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">Slot Override Locked</span>
+                        )}
+                        {fp.canViewLegacyBacklog && (
+                          <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Legacy Queue Visible</span>
+                        )}
+                        {!fp.canEditPieceCount && (
+                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Piece Edit Locked</span>
+                        )}
+                        {!fp.canSelfCheckIn && (
+                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Self Check-In Disabled</span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -762,6 +786,35 @@ export default function WorkerPinManager({
                   value={form}
                   onChange={(next) => setForm((p) => ({ ...p, ...next }))}
                 />
+              </div>
+              <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                <div className="mb-1.5 text-[10px] font-bold uppercase text-slate-500">Floor App Permissions</div>
+                <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
+                  {[
+                    ["canOverrideRackSlot", "Override full rack slot"],
+                    ["canViewLegacyBacklog", "View legacy backlog tab"],
+                    ["canEditPieceCount", "Edit garment piece count"],
+                    ["canSelfCheckIn", "Allow self check-in / break"],
+                  ].map(([k, lbl]) => (
+                    <label key={k} className="flex cursor-pointer items-center gap-1.5">
+                      <input
+                        type="checkbox"
+                        checked={Boolean((form.floor_permissions || DEFAULT_WORKER_PERMISSIONS)[k])}
+                        onChange={(e) =>
+                          setForm((p) => ({
+                            ...p,
+                            floor_permissions: {
+                              ...DEFAULT_WORKER_PERMISSIONS,
+                              ...(p.floor_permissions || {}),
+                              [k]: e.target.checked,
+                            },
+                          }))
+                        }
+                      />
+                      <span>{lbl}</span>
+                    </label>
+                  ))}
+                </div>
               </div>
             </div>
             <div className="flex justify-end gap-2 pt-2">
@@ -999,6 +1052,10 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   const [breakPolicy, setBreakPolicy] = useState(() => extractBreakPolicyFromWorker(worker));
   const [salary, setSalary] = useState(worker.currentMonthlySalary ?? 0);
   const [status, setStatus] = useState(String(worker.status || "active").toLowerCase());
+  const [floorPermissions, setFloorPermissions] = useState(() => ({
+    ...DEFAULT_WORKER_PERMISSIONS,
+    ...(worker.floor_permissions || {}),
+  }));
   const [blocks, setBlocks] = useState(() =>
     Array.isArray(worker.shift_blocks) ? worker.shift_blocks.map((b, i) => ({
       id: b.id || `block_${i + 1}`,
@@ -1073,6 +1130,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
         currentMonthlySalary: Number(salary) || 0,
         status,
         shift_blocks: cleanBlocks,
+        floor_permissions: floorPermissions,
       };
       delete patch._isLiveCheckedIn;
       if (pinChanged || scheduleRolesChanged) {
@@ -1173,6 +1231,26 @@ function EditWorkerModal({ worker, onClose, onSave }) {
           </div>
           <div className="col-span-2">
             <BreakPolicyEditorFields value={breakPolicy} onChange={setBreakPolicy} />
+          </div>
+          <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+            <div className="mb-1.5 text-[10px] font-bold uppercase text-slate-500">Floor App Permissions</div>
+            <div className="grid grid-cols-2 gap-1.5 text-[11px] font-semibold text-slate-700">
+              {[
+                ["canOverrideRackSlot", "Override full rack slot"],
+                ["canViewLegacyBacklog", "View legacy backlog tab"],
+                ["canEditPieceCount", "Edit garment piece count"],
+                ["canSelfCheckIn", "Allow self check-in / break"],
+              ].map(([k, lbl]) => (
+                <label key={k} className="flex cursor-pointer items-center gap-1.5">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(floorPermissions[k])}
+                    onChange={(e) => setFloorPermissions((fp) => ({ ...fp, [k]: e.target.checked }))}
+                  />
+                  <span>{lbl}</span>
+                </label>
+              ))}
+            </div>
           </div>
         </div>
 

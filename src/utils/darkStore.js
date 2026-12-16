@@ -54,16 +54,114 @@ export function bagIsInCirculation(bag) {
 }
 
 export const RACK_PURPOSES = [
-  { id: "washing_intake", label: "Wash Intake (Rack A)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" },
-  { id: "dry_clean_intake", label: "Dry Clean Intake (Rack B)", color: "#d97706", bg: "#fffbeb", border: "#fde68a" },
-  { id: "folding_queue", label: "Folding Queue (Rack C)", color: "#0d9488", bg: "#f0fdfa", border: "#99f6e4" },
+  { id: "washing_intake", label: "Wash Intake (Racks A & B)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" },
+  { id: "dry_clean_intake", label: "Dry Clean Intake (Rack C)", color: "#d97706", bg: "#fffbeb", border: "#fde68a" },
   { id: "ironing_queue", label: "Ironing Queue (Rack D)", color: "#7c3aed", bg: "#f5f3ff", border: "#ddd6fe" },
-  { id: "dry_clean_finish", label: "Dry Clean Finish / Overflow (Rack E)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d" },
-  { id: "dispatch_ready", label: "Delivery Dispatch (Area-Wise · Rack F)", color: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
+  { id: "folding_queue", label: "Folding Queue (Rack E)", color: "#0d9488", bg: "#f0fdfa", border: "#99f6e4" },
+  { id: "dry_clean_finish", label: "Dry Clean Finish / Iron-Only (Rack F)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d" },
+  { id: "dispatch_ready", label: "Delivery Dispatch (Area-Wise · Racks G–J)", color: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
   { id: "shoes_intake", label: "Shoes & Bags Intake (Upper)", color: "#ea580c", bg: "#fff7ed", border: "#fed7aa" },
   { id: "shoes_ready", label: "Shoes & Bags Ready / Sun-Dry (Upper)", color: "#c2410c", bg: "#ffedd5", border: "#fdba74" },
   { id: "overflow", label: "General Overflow / Hold", color: "#475569", bg: "#f8fafc", border: "#cbd5e1" },
 ];
+
+export const DEFAULT_QUEUE_POLICY = Object.freeze({
+  workerNewOrdersOnly: true,
+  workerMaxOrderAgeHours: 72,
+  workerQueueCutoffAt: null,
+  allowWorkersToExpandLegacy: false,
+  transitionQuietMode: false,
+  suppressLegacyCustomerAlerts: true,
+  legacyAlertMaxAgeHours: 72,
+});
+
+export const DEFAULT_WORKER_PERMISSIONS = Object.freeze({
+  canOverrideRackSlot: true,
+  canViewLegacyBacklog: false,
+  canEditPieceCount: true,
+  canSelfCheckIn: true,
+});
+
+export const DEFAULT_RIDER_PERMISSIONS = Object.freeze({
+  canUseRackHub: true,
+  canOverrideRackSlot: true,
+  canInspectAnyBag: true,
+  canForceUnassignBag: false,
+});
+
+export const DEFAULT_B2C_10_RACK_LAYOUT = {
+  version: 2,
+  floorLabel: "Ground Floor · B2C Section (10 Racks A–J)",
+  deliveryAreas: [
+    "Kothrud",
+    "Karve Nagar",
+    "Warje",
+    "Burhani Colony",
+    "Nanded",
+    "Shivane",
+    "NDA Road",
+    "Deccan Gymkhana",
+    "Erandwane",
+    "Sadashiv Peth",
+    "Sinhagad Road",
+    "Shivaji Nagar",
+    "SB Road",
+  ],
+  racks: [
+    {
+      id: "A", code: "A", name: "Rack A · Wash & Fold Intake", purpose: "washing_intake", upperPurpose: "shoes_intake",
+      x: 3, y: 83, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+    },
+    {
+      id: "B", code: "B", name: "Rack B · Wash & Iron Intake", purpose: "washing_intake", upperPurpose: "shoes_intake",
+      x: 3, y: 72.5, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+    },
+    {
+      id: "C", code: "C", name: "Rack C · Dry Clean Intake", purpose: "dry_clean_intake", upperPurpose: "shoes_intake",
+      x: 3, y: 62, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+    },
+    {
+      id: "D", code: "D", name: "Rack D · Ironing Queue", purpose: "ironing_queue", upperPurpose: "overflow",
+      x: 55, y: 41.5, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+    },
+    {
+      id: "E", code: "E", name: "Rack E · Folding Queue", purpose: "folding_queue", upperPurpose: "overflow",
+      x: 78, y: 41.5, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+    },
+    {
+      id: "F", code: "F", name: "Rack F · Dry Clean Finish / Iron-Only", purpose: "dry_clean_finish", upperPurpose: "overflow",
+      x: 78, y: 30, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+    },
+    {
+      id: "G", code: "G", name: "Rack G · Delivery (Zone 1)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
+      x: 3, y: 36, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      areas: ["Kothrud", "Karve Nagar", "Warje"],
+    },
+    {
+      id: "H", code: "H", name: "Rack H · Delivery (Zone 2)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
+      x: 3, y: 25, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      areas: ["Burhani Colony", "Nanded", "Shivane", "NDA Road"],
+    },
+    {
+      id: "I", code: "I", name: "Rack I · Delivery (Zone 3)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
+      x: 3, y: 14, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      areas: ["Deccan Gymkhana", "Erandwane", "Sadashiv Peth"],
+    },
+    {
+      id: "J", code: "J", name: "Rack J · Delivery (Zone 4)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
+      x: 3, y: 3, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      areas: ["Sinhagad Road", "Shivaji Nagar", "SB Road"],
+    },
+  ],
+  landmarks: [
+    { id: "door_other_section", label: "Door to Other Section", kind: "door", x: 3, y: 49, w: 13, h: 11 },
+    { id: "iron_folding", label: "Iron & Folding Area", kind: "workstation", shape: "l_top_right", x: 55, y: 3, w: 42, h: 25 },
+    { id: "dryclean_prep", label: "Dryclean Prep Area", kind: "workstation", x: 55, y: 53.5, w: 42, h: 15 },
+    { id: "washer_1", label: "(1) Washer & Dryer", kind: "machine", x: 55, y: 70.5, w: 42, h: 10 },
+    { id: "washer_2", label: "(2) Washer & Dryer", kind: "machine", x: 55, y: 82, w: 42, h: 11 },
+    { id: "entrance", label: "Entrance", kind: "entrance", x: 27, y: 93.5, w: 26, h: 5.5 },
+  ],
+};
 
 export function purposeMeta(id) {
   return (

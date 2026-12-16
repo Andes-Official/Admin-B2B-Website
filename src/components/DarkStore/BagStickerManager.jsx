@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FiCheckCircle,
   FiEdit3,
@@ -10,6 +10,7 @@ import {
   FiSliders,
   FiTrash2,
   FiX,
+  FiZap,
 } from "react-icons/fi";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { auth } from "../../firebase";
@@ -21,7 +22,7 @@ import {
   generateShortCode,
   isShortCode,
   laneMeta,
-  normalizeQrPrintDims,
+  parseBagCode,
   printBagStickers,
   stageMeta,
 } from "../../utils/darkStore";
@@ -47,6 +48,7 @@ export default function BagStickerManager({
   bags,
   onGenerateShortCode,
   onConfirmPasted,
+  onUndoConfirmPasted,
   onReassignShortCode,
   onCreateNewBags,
   onDeleteBag,
@@ -61,8 +63,15 @@ export default function BagStickerManager({
 
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [scanAutoPaste, setScanAutoPaste] = useState(true);
+  const [scannedBagId, setScannedBagId] = useState("");
+  const [scanNotice, setScanNotice] = useState("");
+  const [undoToast, setUndoToast] = useState(null); // { bag, code, atMs }
+  const [recentBagTimes, setRecentBagTimes] = useState(() => new Map());
   const [selectedIds, setSelectedIds] = useState(() => new Set());
   const [busyId, setBusyId] = useState("");
+  const searchInputRef = useRef(null);
+  const undoTimerRef = useRef(null);
 
   // Per-profile default QR print dimensions (defaults to 60x60mm, 1mm margin)
   const [printDims, setPrintDims] = useState(() => readCachedQrPrintDims(profileUid));
@@ -125,7 +134,7 @@ export default function BagStickerManager({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return (bags || []).filter((b) => {
+    const list = (bags || []).filter((b) => {
       const inCirc = bagIsInCirculation(b);
       const hasActiveShort = isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at);
       const hasPending = Boolean(b.pending_short_code && !b.pasted_confirmed_at);
@@ -135,10 +144,60 @@ export default function BagStickerManager({
       if (filter === "pending_paste" && !hasPending) return false;
       if (filter === "migrated" && !hasActiveShort) return false;
       if (!q) return true;
-      return [b.id, b.short_code, b.pending_short_code, b.current_order_id, b.current_customer_name, b.slot_id]
+      return [b.id, b.short_code, b.pending_short_code, b.current_order_id, b.current_customer_name, b.slot_id, ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : [])]
         .some((v) => String(v || "").toLowerCase().includes(q));
     });
-  }, [bags, filter, search]);
+    const toMs = (ts) => {
+      if (!ts) return 0;
+      if (typeof ts?.toMillis === "function") return ts.toMillis();
+      if (typeof ts?.seconds === "number") return ts.seconds * 1000;
+      const p = Date.parse(ts);
+      return Number.isNaN(p) ? 0 : p;
+    };
+    return [...list].sort((a, b) => {
+      const ra = recentBagTimes.get(a.id) || toMs(a.pasted_confirmed_at) || toMs(a.created_at) || 0;
+      const rb = recentBagTimes.get(b.id) || toMs(b.pasted_confirmed_at) || toMs(b.created_at) || 0;
+      if (ra !== rb) return rb - ra;
+      return String(a.id).localeCompare(String(b.id), undefined, { numeric: true, sensitivity: "base" });
+    });
+  }, [bags, filter, search, recentBagTimes]);
+
+  const scannedBag = useMemo(
+    () => (scannedBagId ? (bags || []).find((b) => b.id === scannedBagId) || null : null),
+    [bags, scannedBagId]
+  );
+
+  const pinBagRecent = (bagId) => {
+    if (!bagId) return;
+    setRecentBagTimes((prev) => {
+      const next = new Map(prev);
+      next.set(bagId, Date.now());
+      return next;
+    });
+  };
+
+  const triggerUndoToast = (bag, code) => {
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoToast({ bag, code, atMs: Date.now() });
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoToast(null);
+    }, 3500);
+  };
+
+  const focusScannerInput = (selectText = true) => {
+    window.setTimeout(() => {
+      const el = searchInputRef.current;
+      if (!el) return;
+      el.focus();
+      if (selectText && el.value) el.select();
+    }, 25);
+  };
+
+  useEffect(() => {
+    if (!addOpen && !stickerModalBags && !confirmBagAction && !showDimSettings) {
+      focusScannerInput(false);
+    }
+  }, [addOpen, stickerModalBags, confirmBagAction, showDimSettings]);
 
   useEffect(() => {
     let alive = true;
@@ -238,8 +297,75 @@ export default function BagStickerManager({
     }
   };
 
-  const handleCreateBagsSubmit = async (e) => {
-    e.preventDefault();
+  const handleScanOrSearchSubmit = async (e) => {
+    e?.preventDefault?.();
+    const raw = search.trim();
+    if (!raw) {
+      setScannedBagId("");
+      setScanNotice("");
+      return;
+    }
+    const code = parseBagCode(raw).toUpperCase();
+    const match = (bags || []).find((b) => {
+      const ids = [b.id, b.short_code, b.pending_short_code, ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : [])]
+        .filter(Boolean)
+        .map((x) => String(x).toUpperCase());
+      return ids.includes(code);
+    }) || filtered[0];
+
+    if (!match) {
+      setScannedBagId("");
+      setScanNotice(`No bag matched "${raw}". Scanner is ready for next scan.`);
+      focusScannerInput(true);
+      return;
+    }
+
+    setScannedBagId(match.id);
+    setScanNotice("");
+    const pendingShort = !match.pasted_confirmed_at ? match.pending_short_code : null;
+    if (scanAutoPaste && canEdit && pendingShort) {
+      setBusyId(match.id);
+      try {
+        await onConfirmPasted(match, { silent: true });
+        pinBagRecent(match.id);
+        triggerUndoToast(match, pendingShort);
+        setScanNotice(`Auto-pasted ${pendingShort} on ${match.id}`);
+        setSearch("");
+      } finally {
+        setBusyId("");
+        focusScannerInput(false);
+      }
+      return;
+    }
+    focusScannerInput(true);
+  };
+
+  const handleQuickCreateAndPrintOne = async () => {
+    if (!canEdit) return;
+    setBusyId("__quick1");
+    try {
+      const code = generateShortCode(existingCodesSet);
+      const created = await onCreateNewBags([code]);
+      if (created?.length) {
+        created.forEach((c) => pinBagRecent(c.id));
+        try {
+          await printBagStickers(
+            created.map((b) => ({ code: b.pending_short_code || b.short_code || b.id })),
+            printDims
+          );
+          setScanNotice(`Created ${code} & opened ${printDims.widthMm}×${printDims.heightMm} mm print sheet`);
+        } catch {
+          setStickerModalBags(created);
+        }
+      }
+    } finally {
+      setBusyId("");
+      focusScannerInput(false);
+    }
+  };
+
+  const handleCreateBagsSubmit = async (e, printDirect = true) => {
+    e?.preventDefault?.();
     setBusyId("__create");
     try {
       const codes = [];
@@ -263,9 +389,24 @@ export default function BagStickerManager({
       setAddOpen(false);
       setCustomBagCode("");
       setNewBagCount(1);
-      if (created?.length) setStickerModalBags(created);
+      if (created?.length) {
+        created.forEach((c) => pinBagRecent(c.id));
+        if (printDirect) {
+          try {
+            await printBagStickers(
+              created.map((b) => ({ code: b.pending_short_code || b.short_code || b.id })),
+              printDims
+            );
+          } catch {
+            setStickerModalBags(created);
+          }
+        } else {
+          setStickerModalBags(created);
+        }
+      }
     } finally {
       setBusyId("");
+      focusScannerInput(false);
     }
   };
 
@@ -294,15 +435,51 @@ export default function BagStickerManager({
 
       {/* Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-        <div className="relative min-w-[240px] flex-1">
-          <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search bag ID, 4-char QR, order #, customer, or slot..."
-            className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
-          />
-        </div>
+        <form onSubmit={handleScanOrSearchSubmit} className="flex min-w-[260px] flex-1 items-center gap-2">
+          <div className="relative flex-1">
+            <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-emerald-700" size={14} />
+            <input
+              ref={searchInputRef}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setSearch("");
+                  setScannedBagId("");
+                  setScanNotice("");
+                }
+              }}
+              placeholder="Scanner Ready — scan QR or type Bag ID, order #, customer, slot & press Enter..."
+              className="w-full rounded-xl border-2 border-emerald-200 bg-slate-50 py-2 pl-9 pr-16 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setScannedBagId("");
+                  focusScannerInput(false);
+                }}
+                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-300"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {canEdit && (
+            <label className="hidden sm:inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[11px] font-bold text-emerald-900">
+              <input
+                type="checkbox"
+                checked={scanAutoPaste}
+                onChange={(e) => {
+                  setScanAutoPaste(e.target.checked);
+                  focusScannerInput(false);
+                }}
+              />
+              Scan = Auto-Paste
+            </label>
+          )}
+        </form>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -312,13 +489,13 @@ export default function BagStickerManager({
               setDimsErr("");
               setShowDimSettings((v) => !v);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
               showDimSettings
                 ? "border-[#112d25] bg-[#112d25] text-white"
                 : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
             }`}
           >
-            <FiSliders size={13} /> Print Size: {printDims.widthMm}×{printDims.heightMm} mm
+            <FiSliders size={13} /> {printDims.widthMm}×{printDims.heightMm} mm
           </button>
           {selectedIds.size > 0 && (
             <button
@@ -330,16 +507,102 @@ export default function BagStickerManager({
             </button>
           )}
           {canEdit && (
-            <button
-              type="button"
-              onClick={() => setAddOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
-            >
-              <FiPlus size={14} /> Add New Bag(s)
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={busyId === "__quick1"}
+                onClick={handleQuickCreateAndPrintOne}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                title="1-click create one new 4-char bag and open print sheet immediately"
+              >
+                <FiZap size={13} /> {busyId === "__quick1" ? "Printing..." : "+ Create & Print 1 QR"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+              >
+                <FiPlus size={14} /> Batch Bags
+              </button>
+            </>
           )}
         </div>
       </div>
+
+      {scanNotice && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900">
+          <span>{scanNotice}</span>
+          <button type="button" onClick={() => setScanNotice("")} className="text-emerald-700 hover:text-emerald-950">
+            <FiX size={14} />
+          </button>
+        </div>
+      )}
+
+      {/* Scanned Bag Quick Action Strip */}
+      {scannedBag && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#112d25] bg-slate-900 px-4 py-3 text-white shadow-md">
+          <div className="flex flex-wrap items-center gap-2.5 text-xs">
+            <span className="rounded-lg bg-[#bceb90] px-2.5 py-1 font-mono text-sm font-black text-[#112d25]">
+              {scannedBag.short_code || scannedBag.pending_short_code || scannedBag.id}
+            </span>
+            <div>
+              <div className="font-extrabold">
+                {bagIsInCirculation(scannedBag)
+                  ? `${scannedBag.current_customer_name || "Customer"} · Order #${scannedBag.current_order_id}`
+                  : "Free / Unassigned Bag"}
+              </div>
+              <div className="text-[11px] text-slate-300">
+                {scannedBag.slot_id ? `Slot ${scannedBag.slot_id}` : "No slot"} ·{" "}
+                {scannedBag.pasted_confirmed_at ? "Pasted & Active" : scannedBag.pending_short_code ? `Pending Paste (${scannedBag.pending_short_code})` : "Legacy QR"}
+                {scannedBag.bag_stage ? ` · ${stageMeta(scannedBag.bag_stage).label}` : ""}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {onInspectBag && (
+              <button
+                type="button"
+                onClick={() => onInspectBag(scannedBag)}
+                className="inline-flex items-center gap-1 rounded-lg bg-[#bceb90] px-3 py-1.5 text-xs font-black text-[#112d25]"
+              >
+                <FiEdit3 size={12} /> Edit / Swap / Split
+              </button>
+            )}
+            {(scannedBag.pending_short_code || scannedBag.short_code || isShortCode(scannedBag.id)) && (
+              <button
+                type="button"
+                onClick={() => openStickerStudioFor([scannedBag])}
+                className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/25"
+              >
+                <FiPrinter size={12} /> Print QR
+              </button>
+            )}
+            {canEdit && scannedBag.pasted_confirmed_at && onUndoConfirmPasted && (
+              <button
+                type="button"
+                onClick={async () => {
+                  await onUndoConfirmPasted(scannedBag);
+                  focusScannerInput(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/30"
+              >
+                <FiRotateCcw size={12} /> Undo Paste
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setScannedBagId("");
+                setSearch("");
+                focusScannerInput(false);
+              }}
+              className="rounded-lg p-1 text-slate-400 hover:text-white"
+            >
+              <FiX size={15} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Inline Default Print Dimensions Card (per-profile) */}
       {showDimSettings && (
@@ -620,10 +883,40 @@ export default function BagStickerManager({
                           <button
                             type="button"
                             disabled={busy}
-                            onClick={() => setConfirmBagAction({ kind: "paste", bag: b, pendingShort })}
+                            onClick={async () => {
+                              setBusyId(b.id);
+                              try {
+                                await onConfirmPasted(b, { silent: true });
+                                pinBagRecent(b.id);
+                                triggerUndoToast(b, pendingShort);
+                              } finally {
+                                setBusyId("");
+                                focusScannerInput(false);
+                              }
+                            }}
                             className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
                           >
-                            <FiCheckCircle size={11} /> Pasted? Activate
+                            <FiCheckCircle size={11} /> Mark Pasted
+                          </button>
+                        )}
+
+                        {canEdit && !pendingShort && b.pasted_confirmed_at && onUndoConfirmPasted && (recentBagTimes.has(b.id) || undoToast?.bag?.id === b.id) && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusyId(b.id);
+                              try {
+                                await onUndoConfirmPasted(b);
+                              } finally {
+                                setBusyId("");
+                                focusScannerInput(false);
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                            title="Undo pasted status back to Pending Paste"
+                          >
+                            <FiRotateCcw size={11} /> Undo Paste
                           </button>
                         )}
 
@@ -805,18 +1098,50 @@ export default function BagStickerManager({
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setAddOpen(false)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
+              <button type="button" onClick={() => setAddOpen(false)} className="rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600">
                 Cancel
+              </button>
+              <button
+                type="button"
+                disabled={busyId === "__create"}
+                onClick={(e) => handleCreateBagsSubmit(e, false)}
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+              >
+                Preview First
               </button>
               <button
                 type="submit"
                 disabled={busyId === "__create"}
-                className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
               >
-                {busyId === "__create" ? "Creating..." : "Create & Open Sticker Print"}
+                <FiPrinter size={13} /> {busyId === "__create" ? "Creating..." : "Create & Print Now"}
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* 3.5-Second Scan-to-Paste Undo Toast */}
+      {undoToast && (
+        <div className="fixed bottom-16 right-5 z-50 flex items-center gap-3 rounded-2xl border border-emerald-400 bg-[#112d25] px-4 py-3 text-xs font-bold text-white shadow-2xl">
+          <FiCheckCircle size={16} className="text-[#bceb90]" />
+          <span>
+            Pasted <span className="font-mono text-[#bceb90]">{undoToast.code}</span> (top of list)
+          </span>
+          {onUndoConfirmPasted && (
+            <button
+              type="button"
+              onClick={async () => {
+                const target = undoToast.bag;
+                setUndoToast(null);
+                await onUndoConfirmPasted(target);
+                focusScannerInput(false);
+              }}
+              className="rounded-lg bg-amber-400 px-2.5 py-1 text-[11px] font-black text-slate-950 hover:bg-amber-300"
+            >
+              Undo
+            </button>
+          )}
         </div>
       )}
 

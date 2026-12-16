@@ -13,6 +13,7 @@ import {
   canAccessTab as checkCanAccessTab,
   getEffectiveAllowedTabs,
   getEffectivePermissions,
+  hasPermission as checkHasPermission,
   isFullAccessStaff,
 } from "../config/adminTabs";
 
@@ -1021,6 +1022,7 @@ export function HostelAuthProvider({ children }) {
   const permissions = useMemo(() => getEffectivePermissions(client), [client]);
   const allowedTabs = useMemo(() => getEffectiveAllowedTabs(client), [client]);
   const canAccessTab = useCallback((tabKey) => checkCanAccessTab(client, tabKey), [client]);
+  const hasPermission = useCallback((permKey) => checkHasPermission(client, permKey), [client]);
 
   return (
     <HostelAuthContext.Provider
@@ -1034,6 +1036,7 @@ export function HostelAuthProvider({ children }) {
         permissions,
         allowedTabs,
         canAccessTab,
+        hasPermission,
         profileNeedsSetup,
         login,
         logout,
@@ -1086,6 +1089,7 @@ export function useHostelAuth() {
       permissions: getEffectivePermissions(null),
       allowedTabs: [],
       canAccessTab: () => false,
+      hasPermission: () => false,
       profileNeedsSetup: false,
       isDataLoaded: false,
       isIssuesLoaded: false,

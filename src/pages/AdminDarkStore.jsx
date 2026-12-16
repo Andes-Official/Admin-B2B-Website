@@ -42,7 +42,15 @@ import { db } from "../firebase";
 import { INITIAL_WORKERS, mergeWithInitialWorkers } from "../hooks/useSalaryData";
 import { useUrlState } from "../hooks/useUrlState";
 import { recordDeletionReport } from "../utils/deletionReports";
-import { bagDisplayCode, bagIsInCirculation, laneMeta, stageMeta } from "../utils/darkStore";
+import {
+  bagDisplayCode,
+  bagIsInCirculation,
+  DEFAULT_B2C_10_RACK_LAYOUT,
+  DEFAULT_QUEUE_POLICY,
+  laneMeta,
+  stageMeta,
+} from "../utils/darkStore";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
 const SUB_TABS = [
   { id: "floor", label: "Floor Map & Racks", icon: FiGrid },
@@ -85,10 +93,17 @@ export default function AdminDarkStore() {
 
   const canViewDarkStore = canAccessTab("darkStore");
   const canManageDarkStore = Boolean(permissions?.canEditDarkStore);
+  const canEditFloorLayout = Boolean(permissions?.canEditFloorLayout ?? permissions?.canEditDarkStore);
+  const canManageBagQrs = Boolean(permissions?.canManageBagQrs ?? permissions?.canEditDarkStore);
+  const canEditWorkerPolicies = Boolean(permissions?.canEditWorkerPolicies ?? permissions?.canEditDarkStore);
+  const canResetWorkerPins = Boolean(permissions?.canResetWorkerPins ?? permissions?.canEditDarkStore);
+  const canManageQueuePolicy = Boolean(permissions?.canManageQueuePolicy);
   const canEditDarkStoreOrders = Boolean(permissions?.canEditDarkStoreOrders);
   const canDeleteRecords = Boolean(permissions?.canDelete);
 
   const [layout, setLayout] = useState(null);
+  const [queuePolicy, setQueuePolicy] = useState(DEFAULT_QUEUE_POLICY);
+  const [savingQueuePolicy, setSavingQueuePolicy] = useState(false);
   const [laneRules, setLaneRules] = useState(null);
   const [slots, setSlots] = useState([]);
   const [bags, setBags] = useState([]);
@@ -124,6 +139,15 @@ export default function AdminDarkStore() {
         doc(db, "dark_store_config", "layout"),
         (snap) => { if (snap.exists()) setLayout(snap.data()); },
         onSnapErr("layout")
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        doc(db, "dark_store_config", "queue_policy"),
+        (snap) => {
+          if (snap.exists()) setQueuePolicy({ ...DEFAULT_QUEUE_POLICY, ...snap.data() });
+        },
+        () => {}
       )
     );
     unsubs.push(
@@ -469,6 +493,90 @@ export default function AdminDarkStore() {
     }
   };
 
+  const handleApplyBlueprint = async () => {
+    if (!canEditFloorLayout) return;
+    if (!window.confirm("Apply redesigned 10-rack B2C Blueprint (Racks A–J, Doorway, no Desk)? Existing bag occupancies on slots will be preserved.")) return;
+    try {
+      const nextLayout = {
+        ...DEFAULT_B2C_10_RACK_LAYOUT,
+        deliveryAreas: Array.isArray(layout?.deliveryAreas) && layout.deliveryAreas.length > 0
+          ? layout.deliveryAreas
+          : DEFAULT_B2C_10_RACK_LAYOUT.deliveryAreas,
+      };
+      await setDoc(
+        doc(db, "dark_store_config", "layout"),
+        { ...nextLayout, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
+        { merge: true }
+      );
+      const slotMap = new Map(slots.map((s) => [s.slotId, s]));
+      const batch = writeBatch(db);
+      for (const r of nextLayout.racks) {
+        const rAreas = Array.isArray(r.areas) ? r.areas : [];
+        for (const shelf of r.shelves) {
+          for (const sec of r.sections) {
+            const sid = `${r.code}${shelf}${sec}`;
+            const prev = slotMap.get(sid);
+            batch.set(
+              doc(db, "dark_store_slots", sid),
+              {
+                slotId: sid,
+                rackCode: r.code,
+                shelf,
+                section: sec,
+                purpose: shelf === "U" ? r.upperPurpose || r.purpose : r.purpose,
+                areas: r.purpose === "dispatch_ready" && shelf !== "U" ? (prev?.areas?.length ? prev.areas : rAreas) : [],
+                capacity: prev?.capacity ?? 2,
+                usedUnits: prev?.usedUnits ?? (prev?.bagIds?.length || 0),
+                bagIds: Array.isArray(prev?.bagIds) ? prev.bagIds : [],
+                excluded: false,
+                archivedLegacy: false,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            );
+          }
+        }
+      }
+      for (const s of slots) {
+        if (String(s.slotId || "").startsWith("AB") && !s.archivedLegacy) {
+          batch.set(doc(db, "dark_store_slots", s.slotId), { excluded: true, archivedLegacy: true, updatedAt: serverTimestamp() }, { merge: true });
+        }
+      }
+      await batch.commit();
+      showToast("Applied 10-rack B2C blueprint (A–J · 150 slots)");
+    } catch (err) {
+      showToast(err?.message || "Failed to apply 10-rack blueprint");
+    }
+  };
+
+  const handleSaveQueuePolicy = async (patch, logLabel = "") => {
+    if (!canManageQueuePolicy) return;
+    setSavingQueuePolicy(true);
+    try {
+      const next = { ...queuePolicy, ...patch };
+      await setDoc(
+        doc(db, "dark_store_config", "queue_policy"),
+        { ...next, updatedAt: serverTimestamp(), updatedBy: client?.email || "admin" },
+        { merge: true }
+      );
+      setQueuePolicy(next);
+      logStaffActivity({
+        action: "dark_store_queue_policy",
+        portal: "b2b",
+        role: client?.role || "",
+        emailOverride: client?.email || "",
+        nameOverride: client?.name || "",
+        uidOverride: client?.uid || "",
+        details: logLabel || `Updated Dark Store queue policy: workerNewOrdersOnly=${next.workerNewOrdersOnly}, maxAge=${next.workerMaxOrderAgeHours}h, quietMode=${next.transitionQuietMode}, suppressLegacyAlerts=${next.suppressLegacyCustomerAlerts}`,
+      });
+      showToast(logLabel || "Queue & transition policy saved");
+    } catch (err) {
+      showToast(err?.message || "Failed to update queue policy");
+    } finally {
+      setSavingQueuePolicy(false);
+    }
+  };
+
   const handleUpdateSlot = async (slotId, patch) => {
     try {
       await setDoc(
@@ -558,7 +666,7 @@ export default function AdminDarkStore() {
     }
   };
 
-  const handleConfirmPasted = async (bag) => {
+  const handleConfirmPasted = async (bag, opts = {}) => {
     const code = bag.pending_short_code || bag.short_code;
     if (!code) return;
     const legacyIds = Array.from(new Set([...(bag.legacy_ids || []), bag.id]));
@@ -576,9 +684,45 @@ export default function AdminDarkStore() {
         },
         { merge: true }
       );
-      showToast(`Activated ${code} as primary QR for ${bag.id}`);
+      await addDoc(collection(db, "bag_assignment_history"), {
+        event: "qr_pasted",
+        bag_id: bag.id,
+        bag_code: code,
+        order_id: bag.current_order_id || "",
+        actor_id: client?.email || "admin",
+        actor_app: "b2b_portal",
+        timestamp: serverTimestamp(),
+      }).catch(() => {});
+      if (!opts?.silent) showToast(`Activated ${code} as primary QR for ${bag.id}`);
     } catch (err) {
       showToast(err?.message || "Failed to confirm QR");
+    }
+  };
+
+  const handleUndoConfirmPasted = async (bag) => {
+    const code = bag.short_code || bag.pending_short_code || bag.id;
+    try {
+      await setDoc(
+        doc(db, "jute_bags", bag.id),
+        {
+          pending_short_code: code,
+          pasted_confirmed_at: null,
+          pasted_confirmed_by: null,
+          updated_at: serverTimestamp(),
+        },
+        { merge: true }
+      );
+      await addDoc(collection(db, "bag_assignment_history"), {
+        event: "qr_paste_undone",
+        bag_id: bag.id,
+        bag_code: code,
+        actor_id: client?.email || "admin",
+        actor_app: "b2b_portal",
+        timestamp: serverTimestamp(),
+      }).catch(() => {});
+      showToast(`Undid paste confirmation for ${code}`);
+    } catch (err) {
+      showToast(err?.message || "Could not undo paste");
     }
   };
 
@@ -893,16 +1037,21 @@ export default function AdminDarkStore() {
               <FiMenu size={18} />
             </button>
             <div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
                   Dark Store Operations Control
                 </h1>
                 <span className="rounded-full bg-[#bceb90] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#112d25]">
                   B2C Live
                 </span>
+                {queuePolicy?.transitionQuietMode && (
+                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-900">
+                    Quiet Mode ON (Customer Alerts Paused)
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500">
-                Ground Floor Racks (A–F · 90 slots), 5-Lane Service Routing, Jute Bag QR Studio &amp; Worker 4-Digit PINs
+                Ground Floor Racks (A–J · 150 slots), 5-Lane Service Routing, Jute Bag QR Studio &amp; Worker 4-Digit PINs
               </p>
             </div>
           </div>
@@ -954,11 +1103,12 @@ export default function AdminDarkStore() {
             layout={layout}
             slots={slots}
             bags={bags}
-            canEditLayout={canManageDarkStore}
+            canEditLayout={canEditFloorLayout}
             canEditOrders={canEditDarkStoreOrders}
             selectedRackCode={selectedRack}
             onSelectRack={setSelectedRack}
             onSaveLayout={handleSaveLayout}
+            onApplyBlueprint={handleApplyBlueprint}
             onUpdateSlot={handleUpdateSlot}
             onMoveBag={handleMoveBag}
             onTogglePinBag={handleTogglePinBag}
@@ -971,12 +1121,13 @@ export default function AdminDarkStore() {
             bags={bags}
             onGenerateShortCode={handleGenerateShortCode}
             onConfirmPasted={handleConfirmPasted}
+            onUndoConfirmPasted={handleUndoConfirmPasted}
             onReassignShortCode={handleReassignShortCode}
             onCreateNewBags={handleCreateNewBags}
             onDeleteBag={handleDeleteBag}
             onUnassignBag={handleUnassignBag}
             onInspectBag={(b) => setInspectingBag(b)}
-            canEdit={canManageDarkStore}
+            canEdit={canManageBagQrs}
             canEditOrders={canEditDarkStoreOrders}
             canDelete={canDeleteRecords}
           />
@@ -996,7 +1147,8 @@ export default function AdminDarkStore() {
             workers={workers}
             todayShifts={todayShifts}
             activityLogs={workerActivityLogs}
-            canEdit={canManageDarkStore}
+            canEdit={canEditWorkerPolicies}
+            canResetPins={canResetWorkerPins}
             canDelete={canDeleteRecords}
             onSaveWorker={handleSaveWorker}
             onDeleteWorker={handleDeleteWorker}
@@ -1028,6 +1180,129 @@ export default function AdminDarkStore() {
         )}
 
         {tab === "priority" && (
+          <div className="space-y-4">
+            {/* Admin Floor Queue Cutoff & Customer Quiet Mode Controls */}
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">
+                    Floor Worker Queue Cutoff &amp; Customer Transition Quiet Mode
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Keep floor workers focused on current orders first and suppress WhatsApp / ready pushes while re-tagging older backlog bags.
+                  </p>
+                </div>
+                {!canManageQueuePolicy && (
+                  <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-500">
+                    View Only (Admin / canManageQueuePolicy)
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-slate-900">Worker Floor Queue Filtering</span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-slate-800">
+                      <input
+                        type="checkbox"
+                        disabled={!canManageQueuePolicy || savingQueuePolicy}
+                        checked={Boolean(queuePolicy.workerNewOrdersOnly)}
+                        onChange={(e) => handleSaveQueuePolicy({ workerNewOrdersOnly: e.target.checked })}
+                      />
+                      New Orders First
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-slate-600">Hide backlog older than:</span>
+                    <select
+                      disabled={!canManageQueuePolicy || savingQueuePolicy || !queuePolicy.workerNewOrdersOnly}
+                      value={Number(queuePolicy.workerMaxOrderAgeHours ?? 72)}
+                      onChange={(e) => handleSaveQueuePolicy({ workerMaxOrderAgeHours: Number(e.target.value) })}
+                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                    >
+                      <option value={24}>24 hours</option>
+                      <option value={48}>48 hours</option>
+                      <option value={72}>72 hours (3 days)</option>
+                      <option value={168}>7 days</option>
+                      <option value={0}>No age limit (cutoff only)</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!canManageQueuePolicy || savingQueuePolicy}
+                      onClick={() => handleSaveQueuePolicy({ workerQueueCutoffAt: new Date().toISOString() }, "Set floor worker cutoff to right now")}
+                      className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-40"
+                    >
+                      Set Cutoff = Now
+                    </button>
+                    {queuePolicy.workerQueueCutoffAt && (
+                      <button
+                        type="button"
+                        disabled={!canManageQueuePolicy || savingQueuePolicy}
+                        onClick={() => handleSaveQueuePolicy({ workerQueueCutoffAt: null }, "Cleared timestamp cutoff")}
+                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                      >
+                        Clear Cutoff ({String(queuePolicy.workerQueueCutoffAt).slice(0, 10)})
+                      </button>
+                    )}
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      disabled={!canManageQueuePolicy || savingQueuePolicy}
+                      checked={Boolean(queuePolicy.allowWorkersToExpandLegacy)}
+                      onChange={(e) => handleSaveQueuePolicy({ allowWorkersToExpandLegacy: e.target.checked })}
+                    />
+                    Allow floor workers to manually expand &ldquo;Legacy Backlog&rdquo; section on Store App
+                  </label>
+                </div>
+
+                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-amber-950">Customer Notification Safeguards</span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-rose-900">
+                      <input
+                        type="checkbox"
+                        disabled={!canManageQueuePolicy || savingQueuePolicy}
+                        checked={Boolean(queuePolicy.transitionQuietMode)}
+                        onChange={(e) => handleSaveQueuePolicy({ transitionQuietMode: e.target.checked }, e.target.checked ? "Enabled Global Transition Quiet Mode" : "Turned off Global Transition Quiet Mode")}
+                      />
+                      Global Quiet Mode
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-800">
+                      <input
+                        type="checkbox"
+                        disabled={!canManageQueuePolicy || savingQueuePolicy}
+                        checked={Boolean(queuePolicy.suppressLegacyCustomerAlerts)}
+                        onChange={(e) => handleSaveQueuePolicy({ suppressLegacyCustomerAlerts: e.target.checked })}
+                      />
+                      Suppress customer pushes &amp; invoices for orders older than:
+                    </label>
+                    <select
+                      disabled={!canManageQueuePolicy || savingQueuePolicy || !queuePolicy.suppressLegacyCustomerAlerts}
+                      value={Number(queuePolicy.legacyAlertMaxAgeHours ?? 72)}
+                      onChange={(e) => handleSaveQueuePolicy({ legacyAlertMaxAgeHours: Number(e.target.value) })}
+                      className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                    >
+                      <option value={24}>24h</option>
+                      <option value={48}>48h</option>
+                      <option value={72}>72h</option>
+                      <option value={168}>7 days</option>
+                    </select>
+                  </div>
+                  <p className="text-[11px] text-amber-900">
+                    {queuePolicy.transitionQuietMode
+                      ? "ACTIVE: ALL customer ready/count/invoice alerts are paused globally during QR transition."
+                      : queuePolicy.suppressLegacyCustomerAlerts
+                        ? `Orders older than ${queuePolicy.legacyAlertMaxAgeHours ?? 72}h stay silent when re-tagged or marked ready; new orders still notify normally.`
+                        : "Customer alerts active for all orders."}
+                  </p>
+                </div>
+              </div>
+            </div>
+
           <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1233,6 +1508,7 @@ export default function AdminDarkStore() {
                 })}
               </div>
             )}
+          </div>
           </div>
         )}
       </main>

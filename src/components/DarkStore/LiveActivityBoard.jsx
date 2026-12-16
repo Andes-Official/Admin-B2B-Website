@@ -94,6 +94,13 @@ const LOG_LABELS = {
   block_check_out: "Finished Shift Block",
   shift_reopened: "Re-Check-In Allowed",
   signed_out_while_checked_in: "Signed Out While Checked In",
+  slot_override_rack_full: "Rack Full · Moved Slot",
+  slot_override_undone: "Undid Slot Move",
+  bag_swapped: "Swapped Bag",
+  bag_added_split: "Added Split Bag",
+  bag_moved_order: "Moved Bag to Order",
+  qr_pasted: "Pasted New QR",
+  qr_paste_undone: "Undid QR Paste",
 };
 
 const WORKER_COLUMNS = [
@@ -217,6 +224,21 @@ export default function LiveActivityBoard({
     [bags]
   );
 
+  const slotAuditEvents = useMemo(() => {
+    const auditTypes = new Set([
+      "slot_override_rack_full",
+      "slot_override_undone",
+      "bag_swapped",
+      "bag_added_split",
+      "bag_moved_order",
+      "qr_pasted",
+      "qr_paste_undone",
+    ]);
+    return (bagHistory || [])
+      .filter((ev) => auditTypes.has(ev.event || ev.action))
+      .sort((a, b) => Number(tsToDate(b.timestamp || b.at)?.getTime() || 0) - Number(tsToDate(a.timestamp || a.at)?.getTime() || 0));
+  }, [bagHistory]);
+
   // Build worker Trello cards with done vs pending intelligence
   const workerCards = useMemo(() => {
     const curIstMins = istNowMins();
@@ -338,8 +360,14 @@ export default function LiveActivityBoard({
           id: `bag_${ev.id}`,
           kind: "bag",
           time: ev.timestamp || ev.at,
-          title: `${stageMeta(ev.event).label || ev.event || "Bag Action"} · ${ev.bag_id || ev.bag_code || ""}`,
-          detail: [ev.order_id ? `Order #${ev.order_id}` : "", ev.slot_id ? `Slot ${ev.slot_id}` : "", ev.cloth_count ? `${ev.cloth_count} pcs` : ""].filter(Boolean).join(" · "),
+            title: `${LOG_LABELS[ev.event || ev.action] || stageMeta(ev.event).label || ev.event || "Bag Action"} · ${ev.bag_code || ev.bag_id || ""}`,
+            detail: [
+              ev.order_id ? `Order #${ev.order_id}` : "",
+              ev.previous_slot_id && ev.slot_id ? `${ev.previous_slot_id} → ${ev.slot_id}` : ev.slot_id ? `Slot ${ev.slot_id}` : "",
+              Array.isArray(ev.slot_occupancy_before) && ev.slot_occupancy_before.length ? `Had ${ev.slot_occupancy_before.join(", ")}` : "",
+              ev.cloth_count ? `${ev.cloth_count} pcs` : "",
+              ev.reason ? `${ev.reason}` : "",
+            ].filter(Boolean).join(" · "),
           location: null,
         })),
       ].sort((a, b) => Number(tsToDate(b.time)?.getTime() || 0) - Number(tsToDate(a.time)?.getTime() || 0));
@@ -998,6 +1026,99 @@ export default function LiveActivityBoard({
           </div>
         </div>
       )}
+
+      {/* Rack Full Overrides, Bag Swaps & QR Audit Feed */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
+              Rack Full Overrides, Bag Swaps &amp; QR Audit Log ({slotAuditEvents.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Tracks alternate rack placements when a shelf was full, undo actions, bag swaps/splits, and QR confirmations on {selectedDate}.
+            </p>
+          </div>
+        </div>
+        {slotAuditEvents.length === 0 ? (
+          <p className="py-3 text-center text-xs text-slate-400">
+            No rack overrides, bag swaps, or QR paste events logged on {selectedDate}.
+          </p>
+        ) : (
+          <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+            {slotAuditEvents.slice(0, 60).map((ev) => {
+              const evKey = ev.event || ev.action || "event";
+              const badgeLabel = LOG_LABELS[evKey] || evKey;
+              const isUndo = evKey === "slot_override_undone" || evKey === "qr_paste_undone";
+              const isRackFull = evKey === "slot_override_rack_full";
+              const matchedBag = (bags || []).find((b) => b.id === ev.bag_id);
+              const occ = Array.isArray(ev.slot_occupancy_before) ? ev.slot_occupancy_before : [];
+              return (
+                <div
+                  key={ev.id}
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
+                    isUndo
+                      ? "border-amber-200 bg-amber-50/70"
+                      : isRackFull
+                        ? "border-indigo-200 bg-indigo-50/50"
+                        : "border-slate-200 bg-slate-50"
+                  }`}
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
+                          isUndo
+                            ? "bg-amber-600 text-white"
+                            : isRackFull
+                              ? "bg-indigo-700 text-white"
+                              : "bg-slate-800 text-white"
+                        }`}
+                      >
+                        {badgeLabel}
+                      </span>
+                      <span className="font-mono font-black text-slate-900">
+                        {ev.bag_code || (matchedBag ? bagDisplayCode(matchedBag) : ev.bag_id)}
+                      </span>
+                      {(ev.previous_slot_id || ev.slot_id) && (
+                        <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#bceb90]">
+                          {ev.previous_slot_id && ev.slot_id
+                            ? `${ev.previous_slot_id} -> ${ev.slot_id}`
+                            : ev.slot_id || ev.previous_slot_id}
+                        </span>
+                      )}
+                      {occ.length > 0 && (
+                        <span className="text-[10.5px] font-semibold text-amber-800">
+                          (Target had: {occ.join(", ")})
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 text-[11px] text-slate-600">
+                      By <strong>{ev.worker_name || ev.actor_id || ev.by || "Staff"}</strong>
+                      {ev.actor_app ? ` (${ev.actor_app})` : ""}
+                      {ev.order_id ? ` · Order #${ev.order_id}` : ""}
+                      {ev.reason ? ` · ${ev.reason}` : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-mono text-[10.5px] font-bold text-slate-500">
+                      {fmtTime(ev.timestamp || ev.at)}
+                    </span>
+                    {onInspectBag && (matchedBag || ev.bag_id) && (
+                      <button
+                        type="button"
+                        onClick={() => onInspectBag(matchedBag || { id: ev.bag_id, current_order_id: ev.order_id || "" })}
+                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-100"
+                      >
+                        Inspect
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
 
       {/* Detail Drawer / Modal when clicking any Worker or Rider card */}
       {activeEntity && (
