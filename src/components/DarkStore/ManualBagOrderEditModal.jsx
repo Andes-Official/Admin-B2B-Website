@@ -30,6 +30,8 @@ import { db, storage } from "../../firebase";
 import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildBagSyncFieldsFromOrder,
+  buildOrderLookupFormPatch,
+  deriveBagStageAndStatusFromOrder,
   parseOrderContents,
   resolveOrderLinkedBags,
   SERVICE_BUCKETS,
@@ -148,6 +150,9 @@ export default function ManualBagOrderEditModal({
 
   const [form, setForm] = useState(() => buildFormFromBag(activeBag));
   const formDirtyRef = useRef(false);
+  const laneTouchedRef = useRef(false);
+  const stageTouchedRef = useRef(false);
+  const latestPhotoOrderIdRef = useRef("");
   const startedOnBackdropRef = useRef(false);
   const targetBagInputRef = useRef(null);
   const [bagNotes, setBagNotes] = useState(() => (Array.isArray(activeBag?.bag_notes) ? activeBag.bag_notes : []));
@@ -181,11 +186,14 @@ export default function ManualBagOrderEditModal({
   const [linkedOrderLookup, setLinkedOrderLookup] = useState(null);
   const [linkedLookupBusy, setLinkedLookupBusy] = useState(false);
 
-  const resolvedOrderId = String(activeBag?.current_order_id || "").trim();
+  const savedOrderId = String(activeBag?.current_order_id || "").trim();
+  const displayOrderId = String(orderDoc?.id || savedOrderId || "").trim();
 
   useEffect(() => {
     if (!activeBag) return;
     formDirtyRef.current = false;
+    laneTouchedRef.current = false;
+    stageTouchedRef.current = false;
     setForm(buildFormFromBag(activeBag));
     setBagNotes(Array.isArray(activeBag.bag_notes) ? activeBag.bag_notes : []);
     setNoteInput("");
@@ -253,10 +261,38 @@ export default function ManualBagOrderEditModal({
     return () => window.clearTimeout(t);
   }, [bagOpMode]);
 
+  const loadExtraStoragePhotos = async (oid, data, isCancelled = () => false) => {
+    const cleanOid = String(oid || "").trim();
+    latestPhotoOrderIdRef.current = cleanOid;
+    setExtraStoragePhotos([]);
+    if (!cleanOid || !data) return;
+    const hasDocPhotos =
+      (Array.isArray(data.photoUrls) && data.photoUrls.length > 0) ||
+      (Array.isArray(data.rewashPhotoUrls) && data.rewashPhotoUrls.length > 0) ||
+      (Array.isArray(data.imageUrls) && data.imageUrls.length > 0);
+    if (hasDocPhotos) return;
+    const rawName = String(data.userName || data.customerName || "").trim();
+    const safeFolder = rawName.toLowerCase().replace(/[^a-z0-9]/g, "_") || "unknown_user";
+    const candidates = [`order_photos/${cleanOid}`, `order_photos/${safeFolder}/${cleanOid}`];
+    for (const p of candidates) {
+      try {
+        const listed = await listAll(ref(storage, p));
+        if (listed.items.length > 0) {
+          const urls = await Promise.all(listed.items.slice(0, 12).map((item) => getDownloadURL(item)));
+          if (!isCancelled() && latestPhotoOrderIdRef.current === cleanOid) {
+            setExtraStoragePhotos(urls.filter(Boolean));
+          }
+          break;
+        }
+      } catch { /* ignore storage fallback error */ }
+    }
+  };
+
   useEffect(() => {
     let live = true;
+    latestPhotoOrderIdRef.current = savedOrderId;
     setExtraStoragePhotos([]);
-    if (!resolvedOrderId) {
+    if (!savedOrderId) {
       setOrderDoc(null);
       setVerDoc(null);
       setOrderLoading(false);
@@ -270,14 +306,14 @@ export default function ManualBagOrderEditModal({
       try {
         let foundSnap = null;
         let foundCol = "cartdetails";
-        const verPromise = getDocFromServer(doc(db, "managerVerifications", resolvedOrderId))
-          .catch(() => getDoc(doc(db, "managerVerifications", resolvedOrderId)).catch(() => null));
+        const verPromise = getDocFromServer(doc(db, "managerVerifications", savedOrderId))
+          .catch(() => getDoc(doc(db, "managerVerifications", savedOrderId)).catch(() => null));
         for (const colName of cols) {
           let snap = null;
           try {
-            snap = await getDocFromServer(doc(db, colName, resolvedOrderId));
+            snap = await getDocFromServer(doc(db, colName, savedOrderId));
           } catch {
-            snap = await getDoc(doc(db, colName, resolvedOrderId)).catch(() => null);
+            snap = await getDoc(doc(db, colName, savedOrderId)).catch(() => null);
           }
           if (snap?.exists()) {
             foundSnap = snap;
@@ -298,25 +334,7 @@ export default function ManualBagOrderEditModal({
             orderZoneStatus: data.zoneStatus || "",
             orderNote: data.dark_store_note || "",
           }));
-          const hasDocPhotos =
-            (Array.isArray(data.photoUrls) && data.photoUrls.length > 0) ||
-            (Array.isArray(data.rewashPhotoUrls) && data.rewashPhotoUrls.length > 0) ||
-            (Array.isArray(data.imageUrls) && data.imageUrls.length > 0);
-          if (!hasDocPhotos) {
-            const rawName = String(data.userName || data.customerName || "").trim();
-            const safeFolder = rawName.toLowerCase().replace(/[^a-z0-9]/g, "_") || "unknown_user";
-            const candidates = [`order_photos/${resolvedOrderId}`, `order_photos/${safeFolder}/${resolvedOrderId}`];
-            for (const p of candidates) {
-              try {
-                const listed = await listAll(ref(storage, p));
-                if (listed.items.length > 0) {
-                  const urls = await Promise.all(listed.items.slice(0, 12).map((item) => getDownloadURL(item)));
-                  if (live) setExtraStoragePhotos(urls.filter(Boolean));
-                  break;
-                }
-              } catch { /* ignore storage fallback error */ }
-            }
-          }
+          loadExtraStoragePhotos(savedOrderId, data, () => !live);
         } else {
           setOrderDoc(null);
         }
@@ -329,12 +347,12 @@ export default function ManualBagOrderEditModal({
     return () => {
       live = false;
     };
-  }, [resolvedOrderId, activeBag?.current_collection]);
+  }, [savedOrderId, activeBag?.current_collection]);
 
   const parsedContents = useMemo(() => parseOrderContents(orderDoc, verDoc), [orderDoc, verDoc]);
   const linkedBags = useMemo(
-    () => resolveOrderLinkedBags(resolvedOrderId, orderDoc, bags),
-    [resolvedOrderId, orderDoc, bags]
+    () => resolveOrderLinkedBags(displayOrderId, orderDoc, bags),
+    [displayOrderId, orderDoc, bags]
   );
 
   const orderPhotos = useMemo(() => {
@@ -361,10 +379,23 @@ export default function ManualBagOrderEditModal({
     [slots]
   );
 
+  const previewBagForPlacement = useMemo(() => {
+    if (!activeBag) return null;
+    const targetOrderId = displayOrderId || form.current_order_id.trim();
+    const derivedArea = orderDoc
+      ? parsedContents.areaText || parsedContents.addressText || activeBag.area_zone || ""
+      : activeBag.area_zone || "";
+    return {
+      ...activeBag,
+      current_order_id: targetOrderId,
+      area_zone: derivedArea,
+    };
+  }, [activeBag, displayOrderId, form.current_order_id, orderDoc, parsedContents.areaText, parsedContents.addressText]);
+
   const placementRec = useMemo(
     () =>
       recommendBagPlacement({
-        bag: activeBag,
+        bag: previewBagForPlacement,
         order: orderDoc,
         slots: sortedSlots,
         racks,
@@ -372,7 +403,7 @@ export default function ManualBagOrderEditModal({
         laneOverride: form.service_lane,
         statusOverride: form.status,
       }),
-    [activeBag, orderDoc, sortedSlots, racks, form.bag_stage, form.service_lane, form.status]
+    [previewBagForPlacement, orderDoc, sortedSlots, racks, form.bag_stage, form.service_lane, form.status]
   );
 
   const { onFloorWorkers, offShiftWorkers } = useMemo(() => {
@@ -401,8 +432,18 @@ export default function ManualBagOrderEditModal({
   const statusChoices = useMemo(() => {
     const setVals = new Set(ORDER_STATUSES);
     if (orderDoc?.status) setVals.add(orderDoc.status);
+    if (form.orderStatus) setVals.add(form.orderStatus);
     return Array.from(setVals);
-  }, [orderDoc]);
+  }, [orderDoc, form.orderStatus]);
+
+  const zoneStatusChoices = useMemo(() => {
+    const list = [...ZONE_STATUSES];
+    const raw = String(orderDoc?.zoneStatus || form.orderZoneStatus || "").trim();
+    if (raw && !list.some((z) => z.id === raw)) {
+      list.push({ id: raw, label: raw });
+    }
+    return list;
+  }, [orderDoc?.zoneStatus, form.orderZoneStatus]);
 
   const allFreeBags = useMemo(() => {
     const list = (bags || []).filter(
@@ -501,18 +542,22 @@ export default function ManualBagOrderEditModal({
         return { col: colName, data: { id: snap.id, _collection: colName, ...snap.data() }, verDoc: vd };
       }
     }
-    if (/^\d+$/.test(clean)) {
-      const num = Number(clean);
+    const numMatch = clean.match(/^(?:(?:andes|ord)[\s_-]*)?(\d+)$/i);
+    if (numMatch) {
+      const digits = numMatch[1];
+      const num = Number(digits);
       for (const colName of cols) {
-        try {
-          const qSnap = await getDocs(query(collection(db, colName), where("globalOrderNumber", "==", num), limit(1)));
-          if (!qSnap.empty) {
-            const d = qSnap.docs[0];
-            const vd = await loadVer(d.id);
-            return { col: colName, data: { id: d.id, _collection: colName, ...d.data() }, verDoc: vd };
+        for (const val of [num, digits]) {
+          try {
+            const qSnap = await getDocs(query(collection(db, colName), where("globalOrderNumber", "==", val), limit(1)));
+            if (!qSnap.empty) {
+              const d = qSnap.docs[0];
+              const vd = await loadVer(d.id);
+              return { col: colName, data: { id: d.id, _collection: colName, ...d.data() }, verDoc: vd };
+            }
+          } catch {
+            // ignore query mismatch across collections
           }
-        } catch {
-          // ignore query mismatch across collections
         }
       }
     }
@@ -532,13 +577,21 @@ export default function ManualBagOrderEditModal({
         return;
       }
       const d = loaded.data;
+      const vd = loaded.verDoc || null;
+      setOrderCollection(loaded.col);
+      setOrderDoc(d);
+      setVerDoc(vd);
+      setOrderDetailsOpen(true);
       setLinkedOrderLookup(d);
-      set({
-        current_order_id: d.id,
-        current_customer_name: d.userName || d.customerName || form.current_customer_name,
-        status: form.status === "unassigned" ? "at_store" : form.status,
-        bag_stage: form.bag_stage || "at_store_intake",
+      loadExtraStoragePhotos(d.id, d);
+      const { formPatch } = buildOrderLookupFormPatch(d, vd, {
+        activeBag,
+        collectionName: loaded.col,
+        currentSlotId: form.slot_id,
       });
+      laneTouchedRef.current = false;
+      stageTouchedRef.current = false;
+      set(formPatch);
     } catch (e) {
       setError(e?.message || "Order lookup failed.");
     } finally {
@@ -631,7 +684,7 @@ export default function ManualBagOrderEditModal({
   };
 
   const handleExecuteSwapBag = async () => {
-    if (!canEdit || !resolvedOrderId) return;
+    if (!canEdit || !savedOrderId) return;
     const newBag = resolveFreeBagObject();
     if (!newBag) {
       setError(conflictingBagMatch
@@ -642,7 +695,7 @@ export default function ManualBagOrderEditModal({
     setSaving(true);
     setError("");
     try {
-      const freshLoaded = await fetchFreshOrderDoc(resolvedOrderId, activeBag.current_collection);
+      const freshLoaded = await fetchFreshOrderDoc(savedOrderId, activeBag.current_collection);
       const freshOrder = freshLoaded?.data || orderDoc;
       const freshVer = freshLoaded?.verDoc || verDoc;
       const targetCol = freshLoaded?.col || orderCollection || activeBag.current_collection || "cartdetails";
@@ -670,7 +723,7 @@ export default function ManualBagOrderEditModal({
         assigned_worker_name: activeBag.assigned_worker_name || null,
         assigned_worker_at: activeBag.assigned_worker_at || null,
         assigned_worker_by: activeBag.assigned_worker_by || null,
-        current_order_id: freshOrder?.id || resolvedOrderId,
+        current_order_id: freshOrder?.id || savedOrderId,
         current_collection: targetCol,
         current_customer_name: activeBag.current_customer_name || syncedOrderFields.current_customer_name || freshOrder?.userName || freshOrder?.customerName || "",
         current_service: form.current_service || activeBag.current_service || syncedOrderFields.current_service || "Wash & Fold",
@@ -795,7 +848,7 @@ export default function ManualBagOrderEditModal({
         bag_id: newBag.id,
         replaced_bag_id: activeBag.id,
         bag_code: newCode,
-        order_id: freshOrder?.id || resolvedOrderId,
+        order_id: freshOrder?.id || savedOrderId,
         slot_id: curSlot || null,
         by: user?.email || "admin",
         actor_id: user?.email || "admin",
@@ -810,10 +863,10 @@ export default function ManualBagOrderEditModal({
         emailOverride: user?.email || "",
         nameOverride: user?.name || "",
         uidOverride: user?.uid || "",
-        details: `Swapped bag ${oldCode} -> ${newCode} on Order #${freshOrder?.globalOrderNumber || resolvedOrderId}`,
+        details: `Swapped bag ${oldCode} -> ${newCode} on Order #${freshOrder?.globalOrderNumber || savedOrderId}`,
       });
 
-      onSaved?.(`Swapped ${oldCode} -> ${newCode} on order #${freshOrder?.globalOrderNumber || resolvedOrderId}`);
+      onSaved?.(`Swapped ${oldCode} -> ${newCode} on order #${freshOrder?.globalOrderNumber || savedOrderId}`);
       onSelectBag?.({ ...newBag, ...clientNewPatch });
       setBagOpMode("");
     } catch (e) {
@@ -824,7 +877,7 @@ export default function ManualBagOrderEditModal({
   };
 
   const handleExecuteAddSplitBag = async () => {
-    if (!canEdit || !resolvedOrderId) return;
+    if (!canEdit || !savedOrderId) return;
     const newBag = resolveFreeBagObject();
     if (!newBag) {
       setError(conflictingBagMatch
@@ -836,7 +889,7 @@ export default function ManualBagOrderEditModal({
     setError("");
     setScanOpFeedback(null);
     try {
-      const freshLoaded = await fetchFreshOrderDoc(resolvedOrderId, activeBag.current_collection);
+      const freshLoaded = await fetchFreshOrderDoc(savedOrderId, activeBag.current_collection);
       const freshOrder = freshLoaded?.data || orderDoc;
       const freshVer = freshLoaded?.verDoc || verDoc;
       const targetCol = freshLoaded?.col || orderCollection || activeBag.current_collection || "cartdetails";
@@ -863,7 +916,7 @@ export default function ManualBagOrderEditModal({
         bag_stage: "at_store_intake",
         service_lane: chosenLane,
         slot_id: cleanSlot || null,
-        current_order_id: freshOrder?.id || resolvedOrderId,
+        current_order_id: freshOrder?.id || savedOrderId,
         current_collection: targetCol,
         current_customer_name: syncedSplit.current_customer_name || activeBag.current_customer_name || freshOrder?.userName || freshOrder?.customerName || "",
         current_service: splitService.trim() || syncedSplit.current_service || "Wash & Fold",
@@ -937,7 +990,7 @@ export default function ManualBagOrderEditModal({
         bag_id: newBag.id,
         sibling_bag_id: activeBag.id,
         bag_code: newCode,
-        order_id: freshOrder?.id || resolvedOrderId,
+        order_id: freshOrder?.id || savedOrderId,
         service: newBagPayload.current_service,
         slot_id: cleanSlot || null,
         by: user?.email || "admin",
@@ -953,10 +1006,10 @@ export default function ManualBagOrderEditModal({
         emailOverride: user?.email || "",
         nameOverride: user?.name || "",
         uidOverride: user?.uid || "",
-        details: `Added bag ${newCode} (${newBagPayload.current_service}) to Order #${freshOrder?.globalOrderNumber || resolvedOrderId}`,
+        details: `Added bag ${newCode} (${newBagPayload.current_service}) to Order #${freshOrder?.globalOrderNumber || savedOrderId}`,
       });
 
-      const orderLabel = `#${freshOrder?.globalOrderNumber || resolvedOrderId}`;
+      const orderLabel = `#${freshOrder?.globalOrderNumber || savedOrderId}`;
       onSaved?.(`Attached bag ${newCode} to Order ${orderLabel}`);
       setSplitSuccessInfo({ id: newBag.id, code: newCode, bagObj: patchedBagObj, orderLabel });
       setSelectedFreeBagId("");
@@ -975,7 +1028,7 @@ export default function ManualBagOrderEditModal({
 
   const handleExecuteMoveToOrder = async () => {
     if (!canEdit || !foundTargetOrder) return;
-    if (foundTargetOrder.id === resolvedOrderId) {
+    if (foundTargetOrder.id === savedOrderId) {
       setError("Bag is already on this order.");
       return;
     }
@@ -984,7 +1037,7 @@ export default function ManualBagOrderEditModal({
     try {
       const batch = writeBatch(db);
       const targetCol = foundTargetOrder._collection || "cartdetails";
-      const prevLoaded = resolvedOrderId ? await fetchFreshOrderDoc(resolvedOrderId, activeBag.current_collection) : null;
+      const prevLoaded = savedOrderId ? await fetchFreshOrderDoc(savedOrderId, activeBag.current_collection) : null;
       const targetLoaded = await fetchFreshOrderDoc(foundTargetOrder.id, targetCol);
       const freshPrev = prevLoaded?.data || orderDoc;
       const freshPrevCol = prevLoaded?.col || orderCollection || "cartdetails";
@@ -1066,7 +1119,7 @@ export default function ManualBagOrderEditModal({
         action: "bag_moved_order",
         bag_id: activeBag.id,
         bag_code: bagDisplayCode(activeBag),
-        previous_order_id: resolvedOrderId || null,
+        previous_order_id: savedOrderId || null,
         order_id: freshTarget.id,
         by: user?.email || "admin",
         actor_id: user?.email || "admin",
@@ -1129,6 +1182,14 @@ export default function ManualBagOrderEditModal({
 
   const handleQuickFreeBag = () => {
     if (!canEdit) return;
+    laneTouchedRef.current = false;
+    stageTouchedRef.current = false;
+    setLinkedOrderLookup(null);
+    if (!savedOrderId) {
+      setOrderDoc(null);
+      setVerDoc(null);
+      setExtraStoragePhotos([]);
+    }
     set({
       status: "unassigned",
       bag_stage: "",
@@ -1157,20 +1218,28 @@ export default function ManualBagOrderEditModal({
       const rawOrderInput = form.current_order_id.trim();
 
       // Prevent silent wipe when an Order ID was entered while Bag Status stayed "unassigned"
-      const effectiveStatus = rawOrderInput && form.status === "unassigned" ? "at_store" : (form.status || "unassigned");
-      const effectiveStage =
-        effectiveStatus === "unassigned"
+      const effectiveStatusInput = rawOrderInput && form.status === "unassigned" ? "at_store" : (form.status || "unassigned");
+      const effectiveStageInput =
+        effectiveStatusInput === "unassigned"
           ? null
           : form.bag_stage || (rawOrderInput && form.status === "unassigned" ? "at_store_intake" : null);
 
       const targetOrderLoaded =
-        effectiveStatus !== "unassigned" && rawOrderInput
+        effectiveStatusInput !== "unassigned" && rawOrderInput
           ? await fetchFreshOrderDoc(rawOrderInput, activeBag.current_collection)
           : null;
       const nextOrderId =
-        effectiveStatus === "unassigned"
+        effectiveStatusInput === "unassigned"
           ? ""
           : targetOrderLoaded?.data?.id || rawOrderInput.replace(/^#/, "");
+
+      const isSwitchingOrder = Boolean(nextOrderId && nextOrderId !== prevOrderId);
+      const derivedOnSave =
+        effectiveStatusInput !== "unassigned" && targetOrderLoaded?.data && isSwitchingOrder && !stageTouchedRef.current
+          ? deriveBagStageAndStatusFromOrder(targetOrderLoaded.data)
+          : null;
+      const effectiveStatus = derivedOnSave ? derivedOnSave.bagStatus : effectiveStatusInput;
+      const effectiveStage = derivedOnSave ? derivedOnSave.bagStage : effectiveStageInput;
 
       const prevOrderLoaded =
         prevOrderId && (prevOrderId !== nextOrderId || effectiveStatus === "unassigned")
@@ -1189,14 +1258,22 @@ export default function ManualBagOrderEditModal({
 
       const syncedOrderFields =
         effectiveStatus !== "unassigned" && targetOrderLoaded?.data?.id
-          ? buildBagSyncFieldsFromOrder(targetOrderLoaded.data, targetOrderLoaded.verDoc || verDoc, {
-              bag: activeBag,
-              bagId: activeBag.id,
-              collectionName: targetOrderLoaded.col,
-              preferredService: form.current_service.trim() || (nextOrderId !== prevOrderId ? "" : activeBag.current_service || ""),
-              preferredLane: form.service_lane || "",
-              explicitClothCount: parsedCnt,
-            })
+          ? buildBagSyncFieldsFromOrder(
+              targetOrderLoaded.data,
+              targetOrderLoaded.verDoc || (targetOrderLoaded.data.id === orderDoc?.id ? verDoc : null),
+              {
+                bag: isSwitchingOrder ? null : activeBag,
+                bagId: activeBag.id,
+                collectionName: targetOrderLoaded.col,
+                preferredService: laneTouchedRef.current
+                  ? canonicalServiceDisplay(form.service_lane)
+                  : isSwitchingOrder
+                    ? form.current_service.trim() || ""
+                    : form.current_service.trim() || activeBag.current_service || "",
+                preferredLane: laneTouchedRef.current || !isSwitchingOrder ? form.service_lane || "" : "",
+                explicitClothCount: parsedCnt,
+              }
+            )
           : {};
 
       const resolvedCustomerName = nextOrderId
@@ -1208,14 +1285,21 @@ export default function ManualBagOrderEditModal({
         : null;
 
       const isCrateSlot = nextSlotId === "CR1" || nextSlotId === "CR2";
-      const laneExplicitlyChanged = Boolean(form.service_lane && form.service_lane !== (activeBag.service_lane || ""));
+      const resolvedServiceLane =
+        effectiveStatus === "unassigned"
+          ? null
+          : isSwitchingOrder && !laneTouchedRef.current
+            ? syncedOrderFields.service_lane || form.service_lane || null
+            : form.service_lane || syncedOrderFields.service_lane || null;
+      const laneExplicitlyChanged =
+        laneTouchedRef.current &&
+        Boolean(resolvedServiceLane && resolvedServiceLane !== (activeBag.service_lane || ""));
       const currentServiceTrimmed = form.current_service.trim();
-      const serviceUnchangedFromBag = currentServiceTrimmed === String(activeBag.current_service || "").trim();
       const bagBase = {
         ...(effectiveStatus === "unassigned" ? {} : syncedOrderFields),
         status: effectiveStatus,
         bag_stage: effectiveStage,
-        service_lane: form.service_lane || syncedOrderFields.service_lane || null,
+        service_lane: resolvedServiceLane,
         slot_id: effectiveStatus === "unassigned" ? (isCrateSlot ? nextSlotId : null) : (nextSlotId || null),
         assigned_worker_id: cleanWorkerId || null,
         assigned_worker_name: cleanWorkerId ? cleanWorkerName : null,
@@ -1252,9 +1336,11 @@ export default function ManualBagOrderEditModal({
         current_collection: targetOrderLoaded?.col || (nextOrderId ? activeBag.current_collection || "cartdetails" : null),
         current_customer_name: resolvedCustomerName,
         current_service: nextOrderId
-          ? (laneExplicitlyChanged && serviceUnchangedFromBag
-              ? canonicalServiceDisplay(form.service_lane)
-              : (currentServiceTrimmed || syncedOrderFields.current_service || null))
+          ? (laneExplicitlyChanged
+              ? canonicalServiceDisplay(resolvedServiceLane)
+              : isSwitchingOrder && !laneTouchedRef.current
+                ? syncedOrderFields.current_service || currentServiceTrimmed || canonicalServiceDisplay(resolvedServiceLane) || null
+                : currentServiceTrimmed || syncedOrderFields.current_service || null)
           : null,
         priority_pinned: effectiveStatus === "unassigned" ? false : Boolean(form.priority_pinned),
         priority_pin_note: effectiveStatus === "unassigned" ? "" : (form.priority_pinned ? form.priority_pin_note.trim() : ""),
@@ -1326,13 +1412,15 @@ export default function ManualBagOrderEditModal({
         if (bagStageChanged && bagPatch.bag_stage !== "out_for_delivery") {
           const prevReady = Array.isArray(orderDoc.readyBagIds) ? orderDoc.readyBagIds : [];
           const prevDel = Array.isArray(orderDoc.deliveryJuteBagIds) ? orderDoc.deliveryJuteBagIds : [];
-          if (nextBagIsReady) {
-            orderChanges.readyBagIds = Array.from(new Set([...prevReady, activeBag.id]));
-            orderChanges.deliveryJuteBagIds = Array.from(new Set([...prevDel, activeBag.id]));
-          } else {
-            orderChanges.readyBagIds = prevReady.filter((x) => x !== activeBag.id);
-            orderChanges.deliveryJuteBagIds = prevDel.filter((x) => x !== activeBag.id);
-          }
+          const nextReady = nextBagIsReady
+            ? Array.from(new Set([...prevReady, activeBag.id]))
+            : prevReady.filter((x) => x !== activeBag.id);
+          const nextDel = nextBagIsReady
+            ? Array.from(new Set([...prevDel, activeBag.id]))
+            : prevDel.filter((x) => x !== activeBag.id);
+          const sameArray = (a, b) => a.length === b.length && a.every((v, idx) => v === b[idx]);
+          if (!sameArray(prevReady, nextReady)) orderChanges.readyBagIds = nextReady;
+          if (!sameArray(prevDel, nextDel)) orderChanges.deliveryJuteBagIds = nextDel;
         }
       }
 
@@ -1405,7 +1493,7 @@ export default function ManualBagOrderEditModal({
         action: "manual_override",
         bag_id: activeBag.id,
         bag_code: bagDisplayCode(activeBag),
-        order_id: nextOrderId || resolvedOrderId || null,
+        order_id: nextOrderId || displayOrderId || null,
         before: {
           status: activeBag.status || null,
           bag_stage: activeBag.bag_stage || null,
@@ -1488,8 +1576,11 @@ export default function ManualBagOrderEditModal({
               </h2>
               <p className="text-xs text-slate-500">
                 Bag ID: <span className="font-mono">{activeBag.id}</span>
-                {resolvedOrderId ? (
-                  <> · Linked Order: <span className="font-mono font-bold text-slate-700">{resolvedOrderId}</span></>
+                {displayOrderId ? (
+                  <>
+                    {" "}· Linked Order: <span className="font-mono font-bold text-slate-700">{displayOrderId}</span>
+                    {!savedOrderId ? <span className="ml-1 text-emerald-700 font-semibold">(Save below to link)</span> : null}
+                  </>
                 ) : " · No order linked"}
               </p>
             </div>
@@ -1514,7 +1605,7 @@ export default function ManualBagOrderEditModal({
             </h3>
             {canEdit && (
               <div className="flex flex-wrap items-center gap-1.5">
-                {!resolvedOrderId && onCreateOrderForBag && (
+                {!savedOrderId && onCreateOrderForBag && (
                   <button
                     type="button"
                     onClick={() => onCreateOrderForBag(activeBag)}
@@ -1523,7 +1614,7 @@ export default function ManualBagOrderEditModal({
                     <FiPlus size={11} /> Create &amp; Link Order
                   </button>
                 )}
-                {resolvedOrderId && (
+                {savedOrderId && (
                   <>
                     <button
                       type="button"
@@ -1580,7 +1671,7 @@ export default function ManualBagOrderEditModal({
                     {bagOpMode === "swap"
                       ? `Swap ${bagDisplayCode(activeBag)} With a Free Bag`
                       : bagOpMode === "split"
-                        ? `Add Extra Bag to Order #${orderDoc?.globalOrderNumber || resolvedOrderId}`
+                        ? `Add Extra Bag to Order #${orderDoc?.globalOrderNumber || savedOrderId}`
                         : `Move Bag ${bagDisplayCode(activeBag)} to Another Order`}
                   </span>
                   {(bagOpMode === "swap" || bagOpMode === "split") && (
@@ -1611,7 +1702,7 @@ export default function ManualBagOrderEditModal({
                           key={lb.id}
                           type="button"
                           disabled={lb.id === activeBag.id}
-                          onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: resolvedOrderId })}
+                          onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: savedOrderId })}
                           className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10.5px] font-bold ${
                             lb.id === activeBag.id
                               ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
@@ -2095,13 +2186,14 @@ export default function ManualBagOrderEditModal({
                 <button
                   key={stId}
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    stageTouchedRef.current = true;
                     set({
                       bag_stage: stId,
                       status: bagSt,
                       ...(stId === "sun_drying" ? { slot_id: "" } : {}),
-                    })
-                  }
+                    });
+                  }}
                   className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
                     form.bag_stage === stId
                       ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
@@ -2120,7 +2212,10 @@ export default function ManualBagOrderEditModal({
               <select
                 disabled={!canEdit || saving}
                 value={form.bag_stage}
-                onChange={(e) => set({ bag_stage: e.target.value })}
+                onChange={(e) => {
+                  stageTouchedRef.current = true;
+                  set({ bag_stage: e.target.value });
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
               >
                 <option value="">None / Cleared</option>
@@ -2138,6 +2233,8 @@ export default function ManualBagOrderEditModal({
                 onChange={(e) => {
                   const nextSt = e.target.value;
                   if (nextSt === "unassigned") {
+                    laneTouchedRef.current = false;
+                    stageTouchedRef.current = false;
                     set({
                       status: "unassigned",
                       bag_stage: "",
@@ -2151,7 +2248,13 @@ export default function ManualBagOrderEditModal({
                       priority_pin_note: "",
                     });
                     setLinkedOrderLookup(null);
+                    if (!savedOrderId) {
+                      setOrderDoc(null);
+                      setVerDoc(null);
+                      setExtraStoragePhotos([]);
+                    }
                   } else {
+                    stageTouchedRef.current = true;
                     set({
                       status: nextSt,
                       bag_stage: form.bag_stage || "at_store_intake",
@@ -2171,7 +2274,13 @@ export default function ManualBagOrderEditModal({
               <select
                 disabled={!canEdit || saving}
                 value={form.service_lane}
-                onChange={(e) => set({ service_lane: e.target.value })}
+                onChange={(e) => {
+                  laneTouchedRef.current = true;
+                  set({
+                    service_lane: e.target.value,
+                    current_service: canonicalServiceDisplay(e.target.value),
+                  });
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
               >
                 {WORKFLOW_LANES.map((l) => (
@@ -2228,6 +2337,11 @@ export default function ManualBagOrderEditModal({
                   onChange={(e) => {
                     const nextVal = e.target.value;
                     setLinkedOrderLookup(null);
+                    if (!nextVal.trim() && !savedOrderId) {
+                      setOrderDoc(null);
+                      setVerDoc(null);
+                      setExtraStoragePhotos([]);
+                    }
                     if (nextVal.trim() && form.status === "unassigned") {
                       set({
                         current_order_id: nextVal,
@@ -2264,6 +2378,9 @@ export default function ManualBagOrderEditModal({
                 <p className="mt-1 text-[10.5px] font-bold text-emerald-700">
                   Matched #{linkedOrderLookup.globalOrderNumber || linkedOrderLookup.id} ·{" "}
                   {linkedOrderLookup.userName || linkedOrderLookup.customerName || "Customer"}
+                  {form.current_service ? ` · ${form.current_service}` : ""}
+                  {linkedOrderLookup.status ? ` · ${linkedOrderLookup.status}` : ""}
+                  {!savedOrderId ? " · Save below to link" : ""}
                 </p>
               )}
             </div>
@@ -2436,7 +2553,7 @@ export default function ManualBagOrderEditModal({
         </div>
 
         {/* Linked Order Details, Contents & All Linked Bags */}
-        {resolvedOrderId && (
+        {displayOrderId && (
           <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-3">
             <button
               type="button"
@@ -2446,7 +2563,7 @@ export default function ManualBagOrderEditModal({
             >
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                  Order <span className="font-mono text-emerald-800">#{orderDoc?.globalOrderNumber || resolvedOrderId}</span>
+                  Order <span className="font-mono text-emerald-800">#{orderDoc?.globalOrderNumber || displayOrderId}</span>
                 </h3>
                 {linkedBags.length > 0 && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800 border border-indigo-200">
@@ -2480,7 +2597,7 @@ export default function ManualBagOrderEditModal({
                 {linkedBags.length > 0 && (
                   <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-2.5">
                     <div className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-indigo-900">
-                      Other Bags Sharing Order {resolvedOrderId} ({linkedBags.length})
+                      Other Bags Sharing Order {displayOrderId} ({linkedBags.length})
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {linkedBags.map((lb) => {
@@ -2490,7 +2607,7 @@ export default function ManualBagOrderEditModal({
                             key={lb.id}
                             type="button"
                             disabled={isCur}
-                            onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: resolvedOrderId })}
+                            onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: displayOrderId })}
                             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
                               isCur
                                 ? "border-[#112d25] bg-[#112d25] text-white"
@@ -2650,7 +2767,7 @@ export default function ManualBagOrderEditModal({
                                 key={lb.id}
                                 type="button"
                                 disabled={isCur}
-                                onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: resolvedOrderId })}
+                                onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: displayOrderId })}
                                 className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
                                   isCur
                                     ? "border-[#112d25] bg-[#112d25] text-white"
@@ -2705,6 +2822,7 @@ export default function ManualBagOrderEditModal({
                       onChange={(e) => set({ orderStatus: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
                     >
+                      {!form.orderStatus && <option value="">Unset / Keep Current</option>}
                       {statusChoices.map((st) => (
                         <option key={st} value={st}>{st}</option>
                       ))}
@@ -2719,7 +2837,7 @@ export default function ManualBagOrderEditModal({
                       onChange={(e) => set({ orderZoneStatus: e.target.value })}
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
                     >
-                      {ZONE_STATUSES.map((z) => (
+                      {zoneStatusChoices.map((z) => (
                         <option key={z.id} value={z.id}>{z.label}</option>
                       ))}
                     </select>
