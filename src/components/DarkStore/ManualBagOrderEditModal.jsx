@@ -1,9 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { addDoc, arrayUnion, collection, doc, getDoc, getDocFromServer, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
-import { getDownloadURL, listAll, ref } from "firebase/storage";
 import {
   FiAlertTriangle,
-  FiCamera,
   FiCheckCircle,
   FiChevronDown,
   FiChevronUp,
@@ -26,7 +24,7 @@ import {
   FiUser,
   FiX,
 } from "react-icons/fi";
-import { db, storage } from "../../firebase";
+import { db } from "../../firebase";
 import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildBagSyncFieldsFromOrder,
@@ -152,7 +150,6 @@ export default function ManualBagOrderEditModal({
   const formDirtyRef = useRef(false);
   const laneTouchedRef = useRef(false);
   const stageTouchedRef = useRef(false);
-  const latestPhotoOrderIdRef = useRef("");
   const startedOnBackdropRef = useRef(false);
   const targetBagInputRef = useRef(null);
   const [bagNotes, setBagNotes] = useState(() => (Array.isArray(activeBag?.bag_notes) ? activeBag.bag_notes : []));
@@ -163,8 +160,6 @@ export default function ManualBagOrderEditModal({
   const [orderCollection, setOrderCollection] = useState("cartdetails");
   const [orderDetailsOpen, setOrderDetailsOpen] = useState(true);
   const [orderLoading, setOrderLoading] = useState(Boolean(activeBag?.current_order_id));
-  const [extraStoragePhotos, setExtraStoragePhotos] = useState([]);
-  const [lightboxUrl, setLightboxUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
@@ -261,37 +256,8 @@ export default function ManualBagOrderEditModal({
     return () => window.clearTimeout(t);
   }, [bagOpMode]);
 
-  const loadExtraStoragePhotos = async (oid, data, isCancelled = () => false) => {
-    const cleanOid = String(oid || "").trim();
-    latestPhotoOrderIdRef.current = cleanOid;
-    setExtraStoragePhotos([]);
-    if (!cleanOid || !data) return;
-    const hasDocPhotos =
-      (Array.isArray(data.photoUrls) && data.photoUrls.length > 0) ||
-      (Array.isArray(data.rewashPhotoUrls) && data.rewashPhotoUrls.length > 0) ||
-      (Array.isArray(data.imageUrls) && data.imageUrls.length > 0);
-    if (hasDocPhotos) return;
-    const rawName = String(data.userName || data.customerName || "").trim();
-    const safeFolder = rawName.toLowerCase().replace(/[^a-z0-9]/g, "_") || "unknown_user";
-    const candidates = [`order_photos/${cleanOid}`, `order_photos/${safeFolder}/${cleanOid}`];
-    for (const p of candidates) {
-      try {
-        const listed = await listAll(ref(storage, p));
-        if (listed.items.length > 0) {
-          const urls = await Promise.all(listed.items.slice(0, 12).map((item) => getDownloadURL(item)));
-          if (!isCancelled() && latestPhotoOrderIdRef.current === cleanOid) {
-            setExtraStoragePhotos(urls.filter(Boolean));
-          }
-          break;
-        }
-      } catch { /* ignore storage fallback error */ }
-    }
-  };
-
   useEffect(() => {
     let live = true;
-    latestPhotoOrderIdRef.current = savedOrderId;
-    setExtraStoragePhotos([]);
     if (!savedOrderId) {
       setOrderDoc(null);
       setVerDoc(null);
@@ -334,7 +300,6 @@ export default function ManualBagOrderEditModal({
             orderZoneStatus: data.zoneStatus || "",
             orderNote: data.dark_store_note || "",
           }));
-          loadExtraStoragePhotos(savedOrderId, data, () => !live);
         } else {
           setOrderDoc(null);
         }
@@ -354,22 +319,6 @@ export default function ManualBagOrderEditModal({
     () => resolveOrderLinkedBags(displayOrderId, orderDoc, bags),
     [displayOrderId, orderDoc, bags]
   );
-
-  const orderPhotos = useMemo(() => {
-    const items = [];
-    const seen = new Set();
-    const pushUrl = (url, tag) => {
-      const s = String(url || "").trim();
-      if (!s || seen.has(s)) return;
-      seen.add(s);
-      items.push({ url: s, tag });
-    };
-    (Array.isArray(orderDoc?.photoUrls) ? orderDoc.photoUrls : []).forEach((u) => pushUrl(u, "Rider / Order"));
-    (Array.isArray(orderDoc?.rewashPhotoUrls) ? orderDoc.rewashPhotoUrls : []).forEach((u) => pushUrl(u, "Rewash"));
-    (Array.isArray(orderDoc?.imageUrls) ? orderDoc.imageUrls : []).forEach((u) => pushUrl(u, "Pickup Photo"));
-    extraStoragePhotos.forEach((u) => pushUrl(u, "Storage Photo"));
-    return items;
-  }, [orderDoc, extraStoragePhotos]);
 
   const sortedSlots = useMemo(
     () =>
@@ -583,7 +532,6 @@ export default function ManualBagOrderEditModal({
       setVerDoc(vd);
       setOrderDetailsOpen(true);
       setLinkedOrderLookup(d);
-      loadExtraStoragePhotos(d.id, d);
       const { formPatch } = buildOrderLookupFormPatch(d, vd, {
         activeBag,
         collectionName: loaded.col,
@@ -1188,7 +1136,6 @@ export default function ManualBagOrderEditModal({
     if (!savedOrderId) {
       setOrderDoc(null);
       setVerDoc(null);
-      setExtraStoragePhotos([]);
     }
     set({
       status: "unassigned",
@@ -2251,7 +2198,6 @@ export default function ManualBagOrderEditModal({
                     if (!savedOrderId) {
                       setOrderDoc(null);
                       setVerDoc(null);
-                      setExtraStoragePhotos([]);
                     }
                   } else {
                     stageTouchedRef.current = true;
@@ -2340,7 +2286,6 @@ export default function ManualBagOrderEditModal({
                     if (!nextVal.trim() && !savedOrderId) {
                       setOrderDoc(null);
                       setVerDoc(null);
-                      setExtraStoragePhotos([]);
                     }
                     if (nextVal.trim() && form.status === "unassigned") {
                       set({
@@ -2878,29 +2823,6 @@ export default function ManualBagOrderEditModal({
                       className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
                     />
                   </div>
-                  {orderPhotos.length > 0 && (
-                    <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <div className="mb-2 flex items-center gap-1.5 text-[11px] font-bold uppercase text-slate-600">
-                        <FiCamera size={12} /> Order &amp; Rider Photos ({orderPhotos.length})
-                      </div>
-                      <div className="flex flex-wrap gap-2">
-                        {orderPhotos.map((p) => (
-                          <button
-                            key={p.url}
-                            type="button"
-                            onClick={() => setLightboxUrl(p.url)}
-                            className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm hover:ring-2 hover:ring-emerald-600"
-                            title="Click to enlarge photo"
-                          >
-                            <img src={p.url} alt={p.tag} className="h-full w-full object-cover" loading="lazy" />
-                            <span className="absolute inset-x-0 bottom-0 bg-slate-900/70 px-1 py-0.5 text-[9px] font-bold text-white truncate">
-                              {p.tag}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
                 </div>
               </div>
             )}
@@ -2942,26 +2864,6 @@ export default function ManualBagOrderEditModal({
           )}
         </div>
       </form>
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/85 p-4"
-          onClick={() => setLightboxUrl("")}
-        >
-          <button
-            type="button"
-            onClick={() => setLightboxUrl("")}
-            className="absolute right-4 top-4 rounded-full bg-white/15 p-2 text-white hover:bg-white/25"
-          >
-            <FiX size={20} />
-          </button>
-          <img
-            src={lightboxUrl}
-            alt="Order enlargement"
-            className="max-h-[88vh] max-w-[92vw] rounded-2xl object-contain shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-        </div>
-      )}
     </div>
   );
 }
