@@ -1,6 +1,6 @@
 import { collection, doc, getDoc, getDocs, onSnapshot, setDoc, deleteDoc, deleteField, serverTimestamp } from 'firebase/firestore';
 import { db } from '../firebase';
-import { normalizePhone } from '../utils/phoneUtils';
+import { isPlaceholderPhone, normalizePhone } from '../utils/phoneUtils';
 
 /**
  * Standardized 10 Customer Acquisition Sources as defined in requirements:
@@ -81,9 +81,12 @@ export function getCustomerKey(orderOrCustomer) {
     orderOrCustomer.phoneNumber ||
     ''
   );
-  if (phone && phone !== 'no contact') return phone;
+  if (phone && phone !== 'no contact' && !isPlaceholderPhone(phone)) return phone;
   const name = String(orderOrCustomer.customerName || orderOrCustomer.name || orderOrCustomer.userName || '').trim().toLowerCase();
-  if (name && name !== 'unknown' && name !== 'customer' && name !== 'regular customer') return name;
+  const addr = String(orderOrCustomer.address || '').trim().toLowerCase();
+  if (name && name !== 'unknown' && name !== 'customer' && name !== 'regular customer') {
+    return addr ? `${name}_${addr}` : name;
+  }
   return String(orderOrCustomer.id || orderOrCustomer.userId || 'unknown');
 }
 

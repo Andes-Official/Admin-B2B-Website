@@ -30,6 +30,7 @@ import {
 import { db, functions } from "../../firebase";
 import { bagDisplayCode, bagIsInCirculation, parseBagCode, WORKFLOW_LANES } from "../../utils/darkStore";
 import { buildCompactServiceBreakdown, buildOrderServiceBreakdownFromLines } from "../../utils/orderBagDetails";
+import { isPlaceholderPhone } from "../../utils/phoneUtils";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
 const DRAFT_KEY = "andes_admin_create_order_draft_v1";
@@ -264,7 +265,8 @@ async function loadCustomerSearchPool() {
           const phone = String(o.userMobile || o.customerNumber || o.phoneNumber || "").trim();
           const addr = String(o.location?.address || o.location?.userEnteredAddress || o.address || "").trim();
           if (!name && !phone) return;
-          const key = uid || `ord_${phone || name.toLowerCase()}`;
+          const validPhone = phone && !isPlaceholderPhone(phone) ? phone : "";
+          const key = uid || (validPhone ? `ord_${validPhone}` : `ord_${d.id}`);
           upsert(key, {
             uid: uid || key,
             isRealUid: Boolean(uid),

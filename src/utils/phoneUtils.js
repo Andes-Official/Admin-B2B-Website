@@ -48,3 +48,11 @@ export function normalizePhone(raw) {
   // This handles edge cases like "no contact" or partial entries
   return str;
 }
+
+export function isPlaceholderPhone(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits || digits.length < 7) return true;
+  if (/^(\d)\1+$/.test(digits)) return true;
+  if (/^0{5,}/.test(digits)) return true;
+  return false;
+}

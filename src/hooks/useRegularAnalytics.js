@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { detectAcquisitionSource } from '../api/customerAcquisitionApi';
+import { isPlaceholderPhone } from '../utils/phoneUtils';
 
 // Module-level constant — avoids array recreation inside every useMemo invocation
 const ANALYTICS_CHANNELS = ["App", "Auto", "Website", "WhatsApp", "Outlet", "Call", "Student", "Referral"];
@@ -124,9 +125,19 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     });
 
 
-    // Unique customer: phone first, then app user id, then name — so one person
-    // with two app accounts but the same phone counts once.
-    const getUserId = (order) => order.customerNumber || order.userId || order.customerName || 'unknown';
+    // Unique customer: valid phone first, then app user id, then name+address / order id — so
+    // placeholder numbers like 0000000000 never lump distinct customers together.
+    const getUserId = (order) => {
+      const rawPhone = order.customerNumber || '';
+      if (rawPhone && !isPlaceholderPhone(rawPhone)) return rawPhone;
+      if (order.userId) return order.userId;
+      const nm = String(order.customerName || '').trim().toLowerCase();
+      const addr = String(order.address || '').trim().toLowerCase();
+      if (nm && nm !== 'customer' && nm !== 'unknown' && nm !== 'regular customer') {
+        return addr ? `name_${nm}_${addr}` : `name_${nm}`;
+      }
+      return `order_${order.id || addr || 'unknown'}`;
+    };
 
     // 4. Calculate User Metrics
     const allTimeUserMap = new Map();
