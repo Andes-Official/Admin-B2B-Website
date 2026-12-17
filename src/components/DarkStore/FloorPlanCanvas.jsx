@@ -23,6 +23,42 @@ import { normalizeAreaKey } from "../../utils/puneAreas";
 import AreaPickerPopover from "./AreaPickerPopover";
 
 const SHELF_ORDER = ["U", "1", "2", "3", "4"];
+const isCrateRack = (r) =>
+  Boolean(r && (r.kind === "crate" || r.purpose === "unassigned_crate" || r.code === "CR1" || r.code === "CR2"));
+const DEFAULT_CRATES = [
+  {
+    id: "CR1",
+    code: "CR1",
+    name: "Crate 1 · Unassigned Bags",
+    kind: "crate",
+    purpose: "unassigned_crate",
+    upperPurpose: "unassigned_crate",
+    x: 27,
+    y: 81.5,
+    w: 12.5,
+    h: 10,
+    shelves: ["1"],
+    sections: [1],
+    defaultCapacity: 25,
+    excluded: false,
+  },
+  {
+    id: "CR2",
+    code: "CR2",
+    name: "Crate 2 · Unassigned Bags",
+    kind: "crate",
+    purpose: "unassigned_crate",
+    upperPurpose: "unassigned_crate",
+    x: 40.5,
+    y: 81.5,
+    w: 12.5,
+    h: 10,
+    shelves: ["1"],
+    sections: [1],
+    defaultCapacity: 25,
+    excluded: false,
+  },
+];
 
 export default function FloorPlanCanvas({
   layout,
@@ -39,7 +75,12 @@ export default function FloorPlanCanvas({
   onTogglePinBag,
   onInspectBag,
 }) {
-  const racks = layout?.racks || [];
+  const racks = useMemo(() => {
+    const base = layout?.racks || [];
+    const codes = new Set(base.map((r) => r.code));
+    const missingCrates = DEFAULT_CRATES.filter((c) => !codes.has(c.code));
+    return [...base, ...missingCrates];
+  }, [layout?.racks]);
   const landmarks = layout?.landmarks || [];
   const deliveryAreas = layout?.deliveryAreas || [];
   const activeSlots = useMemo(() => (slots || []).filter((s) => !s.archivedLegacy), [slots]);
@@ -145,6 +186,14 @@ export default function FloorPlanCanvas({
   const rackStats = useMemo(() => {
     const out = {};
     for (const r of racks) {
+      if (isCrateRack(r)) {
+        const cs = activeSlots.find((s) => s.slotId === r.code);
+        const liveCount = (bagsBySlot.get(r.code) || []).length;
+        const used = Math.max(liveCount, Number(cs?.usedUnits || 0));
+        const cap = cs?.excluded ? 0 : Number(cs?.capacity ?? r.defaultCapacity ?? 25);
+        out[r.code] = { used, cap, slotCount: 1, blockedSlots: cs?.excluded ? 1 : 0 };
+        continue;
+      }
       const rSlots = slotsByRack.get(r.code) || [];
       let used = 0;
       let cap = 0;
@@ -158,7 +207,7 @@ export default function FloorPlanCanvas({
       out[r.code] = { used, cap, slotCount: rSlots.length, blockedSlots };
     }
     return out;
-  }, [racks, slotsByRack, bagsBySlot]);
+  }, [racks, activeSlots, slotsByRack, bagsBySlot]);
 
   const selectedSlot = useMemo(
     () => activeSlots.find((s) => s.slotId === selectedSlotId) || null,
@@ -487,11 +536,12 @@ export default function FloorPlanCanvas({
               );
             })}
 
-            {/* Clickable Racks */}
+            {/* Clickable Racks & Crates */}
             {racks.map((r) => {
               const st = rackStats[r.code] || { used: 0, cap: 30, blockedSlots: 0 };
               const pm = purposeMeta(r.purpose);
               const isSelected = activeRack?.code === r.code;
+              const isCrate = isCrateRack(r);
               const pct = st.cap > 0 ? Math.min(100, Math.round((st.used / st.cap) * 100)) : 0;
               return (
                 <button
@@ -499,7 +549,7 @@ export default function FloorPlanCanvas({
                   type="button"
                   onClick={() => {
                     setSelectedRackCode(r.code);
-                    setSelectedSlotId(null);
+                    setSelectedSlotId(isCrate ? r.code : null);
                     setEditingRack(false);
                   }}
                   style={{
@@ -510,16 +560,16 @@ export default function FloorPlanCanvas({
                     backgroundColor: r.excluded ? "#fef2f2" : pm.bg,
                     borderColor: isSelected ? "#112d25" : r.excluded ? "#ef4444" : pm.border,
                   }}
-                  className={`absolute flex flex-col items-center justify-center rounded-xl border-2 px-1 transition-all ${
+                  className={`absolute flex flex-col items-center justify-center rounded-xl border-2 ${isCrate ? "border-dashed" : ""} px-1 transition-all ${
                     isSelected ? "z-20 ring-4 ring-[#bceb90] shadow-lg scale-[1.03]" : "z-10 hover:shadow-md"
                   }`}
                 >
                   <div className="flex items-center gap-1">
                     <span
-                      className="text-sm font-black leading-none"
+                      className={`${isCrate ? "text-[11px]" : "text-sm"} font-black leading-none`}
                       style={{ color: r.excluded ? "#b91c1c" : pm.color }}
                     >
-                      {r.code}
+                      {isCrate ? (r.code === "CR2" ? "Crate 2" : r.code === "CR1" ? "Crate 1" : r.name) : r.code}
                     </span>
                     {r.excluded && (
                       <span className="rounded bg-red-600 px-1 py-0.5 text-[8px] font-black uppercase text-white">
@@ -528,7 +578,7 @@ export default function FloorPlanCanvas({
                     )}
                   </div>
                   <span className="mt-0.5 text-[9px] font-bold text-slate-700 leading-none">
-                    {st.used}/{st.cap} bags
+                    {isCrate ? `${r.code} · ${st.used}/${st.cap}` : `${st.used}/${st.cap} bags`}
                   </span>
                   <div className="mt-1 h-1 w-4/5 overflow-hidden rounded-full bg-white/80">
                     <div
@@ -715,9 +765,57 @@ export default function FloorPlanCanvas({
               </div>
             )}
 
-            {/* 5 Shelves (U, 4, 3, 2, 1) x 3 Sections (1 Left, 2 Middle, 3 Right) */}
-            <div className="mt-4 space-y-2">
-              {SHELF_ORDER.map((shelf) => {
+            {/* 5 Shelves (U, 4, 3, 2, 1) x 3 Sections (or Single Crate Bin View) */}
+            {isCrateRack(activeRack) ? (
+              (() => {
+                const crateSlot = activeSlots.find((s) => s.slotId === activeRack.code) || {
+                  slotId: activeRack.code,
+                  rackCode: activeRack.code,
+                  kind: "crate",
+                  purpose: "unassigned_crate",
+                  capacity: activeRack.defaultCapacity || 25,
+                };
+                const crateBags = bagsBySlot.get(activeRack.code) || [];
+                return (
+                  <div className="mt-4 space-y-3">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-700">
+                      Free / Unassigned bags go in <span className="font-mono text-slate-900">Crate 1 (CR1)</span> or{" "}
+                      <span className="font-mono text-slate-900">Crate 2 (CR2)</span> — not Racks A–J.
+                    </div>
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-3">
+                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                        <span className="font-mono text-xs font-black text-slate-900">
+                          {activeRack.name || `Crate (${activeRack.code})`}
+                        </span>
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                          {crateBags.length}/{crateSlot.capacity ?? 25} empty bags
+                        </span>
+                      </div>
+                      {crateBags.length === 0 ? (
+                        <p className="py-4 text-center text-xs text-slate-400">
+                          No unassigned bags placed in {activeRack.code} yet.
+                        </p>
+                      ) : (
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {crateBags.map((b) => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => onInspectBag && onInspectBag(b)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-black text-slate-800 hover:border-slate-400"
+                            >
+                              {bagDisplayCode(b)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()
+            ) : (
+              <div className="mt-4 space-y-2">
+                {SHELF_ORDER.map((shelf) => {
                 const rowSlots = [1, 2, 3].map((sec) => {
                   const sid = `${activeRack.code}${shelf}${sec}`;
                   return (
@@ -874,7 +972,8 @@ export default function FloorPlanCanvas({
                   </div>
                 );
               })}
-            </div>
+              </div>
+            )}
           </div>
         )}
 

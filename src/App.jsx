@@ -27,6 +27,7 @@ const AdminRiders = lazyWithRetry(() => import("./pages/AdminRiders"));
 const AdminAnalytics = lazyWithRetry(() => import("./pages/AdminAnalytics"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const HostelOrderForm = lazyWithRetry(() => import("./pages/HostelOrderForm"));
+const CodePrintPage = lazyWithRetry(() => import("./pages/CodePrintPage"));
 
 function RouteFallback() {
   return (
@@ -49,6 +50,7 @@ export default function App() {
             <Route path="/" element={<Navigate to="/login" replace />} />
             <Route path="/login" element={<Login />} />
             <Route path="/hostel-order" element={<HostelOrderForm />} />
+            <Route path="/code" element={<CodePrintPage />} />
 
             {/* Admin */}
             <Route path="/admin" element={<AdminRoute tabKey="overview"><AdminDashboard /></AdminRoute>} />

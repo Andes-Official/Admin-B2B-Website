@@ -586,10 +586,15 @@ export default function BagStickerManager({
               <div className="font-extrabold">
                 {bagIsInCirculation(scannedBag)
                   ? `${scannedBag.current_customer_name || "Customer"} · Order #${scannedBag.current_order_id}`
-                  : "Free / Unassigned Bag"}
+                  : "Free / Unassigned Bag — Keep in Crate 1 (CR1) or Crate 2 (CR2)"}
               </div>
               <div className="text-[11px] text-slate-300">
-                {scannedBag.slot_id ? `Slot ${scannedBag.slot_id}` : "No slot"} ·{" "}
+                {scannedBag.slot_id
+                  ? `Slot ${scannedBag.slot_id}`
+                  : bagIsInCirculation(scannedBag)
+                    ? "No slot"
+                    : "Crate 1 (CR1) / Crate 2 (CR2)"}{" "}
+                ·{" "}
                 {scannedBag.pasted_confirmed_at ? "Pasted & Active" : scannedBag.pending_short_code ? `Pending Paste (${scannedBag.pending_short_code})` : "Legacy QR"}
                 {scannedBag.bag_stage ? ` · ${stageMeta(scannedBag.bag_stage).label}` : ""}
               </div>

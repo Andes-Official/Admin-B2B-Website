@@ -80,6 +80,7 @@ export const RACK_PURPOSES = [
   { id: "dispatch_ready", label: "Delivery Dispatch (Area-Wise · Racks G–J)", color: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
   { id: "shoes_intake", label: "Shoes & Bags Intake (Upper)", color: "#ea580c", bg: "#fff7ed", border: "#fed7aa" },
   { id: "shoes_ready", label: "Shoes & Bags Ready / Sun-Dry (Upper)", color: "#c2410c", bg: "#ffedd5", border: "#fdba74" },
+  { id: "unassigned_crate", label: "Unassigned Bags Crate (Crate 1 / Crate 2)", color: "#475569", bg: "#f1f5f9", border: "#94a3b8" },
   { id: "overflow", label: "General Overflow / Hold", color: "#475569", bg: "#f8fafc", border: "#cbd5e1" },
 ];
 
@@ -155,6 +156,14 @@ export const DEFAULT_B2C_10_RACK_LAYOUT = {
       id: "J", code: "J", name: "Rack J · Delivery (Zone 4)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
       x: 3, y: 3, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
       areas: ["Sinhagad Road", "Shivaji Nagar", "SB Road"],
+    },
+    {
+      id: "CR1", code: "CR1", name: "Crate 1 · Unassigned Bags", kind: "crate", purpose: "unassigned_crate", upperPurpose: "unassigned_crate",
+      x: 27, y: 81.5, w: 12.5, h: 10, shelves: ["1"], sections: [1], defaultCapacity: 25, excluded: false,
+    },
+    {
+      id: "CR2", code: "CR2", name: "Crate 2 · Unassigned Bags", kind: "crate", purpose: "unassigned_crate", upperPurpose: "unassigned_crate",
+      x: 40.5, y: 81.5, w: 12.5, h: 10, shelves: ["1"], sections: [1], defaultCapacity: 25, excluded: false,
     },
   ],
   landmarks: [
@@ -258,6 +267,7 @@ export function pickBestSlot({ slots, racks, purpose, area = "", sizeUnits = 1, 
   const findForPurpose = (targetPurpose) =>
     (slots || []).filter((s) => {
       if (s.archivedLegacy) return false;
+      if (targetPurpose !== "unassigned_crate" && (s.purpose === "unassigned_crate" || s.kind === "crate")) return false;
       const rack = rackMap.get(s.rackCode);
       if (rack?.excluded || s.excluded) return false;
       if (s.purpose !== targetPurpose) return false;

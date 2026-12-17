@@ -591,6 +591,30 @@ export default function AdminDarkStore() {
       const slotMap = new Map(slots.map((s) => [s.slotId, s]));
       const batch = writeBatch(db);
       for (const r of nextLayout.racks) {
+        if (r.kind === "crate" || r.purpose === "unassigned_crate") {
+          const sid = r.code;
+          const prev = slotMap.get(sid);
+          batch.set(
+            doc(db, "dark_store_slots", sid),
+            {
+              slotId: sid,
+              rackCode: r.code,
+              shelf: "1",
+              section: 1,
+              kind: "crate",
+              purpose: "unassigned_crate",
+              areas: [],
+              capacity: prev?.capacity ?? r.defaultCapacity ?? 25,
+              usedUnits: prev?.usedUnits ?? (prev?.bagIds?.length || 0),
+              bagIds: Array.isArray(prev?.bagIds) ? prev.bagIds : [],
+              excluded: false,
+              archivedLegacy: false,
+              updatedAt: serverTimestamp(),
+            },
+            { merge: true }
+          );
+          continue;
+        }
         const rAreas = Array.isArray(r.areas) ? r.areas : [];
         for (const shelf of r.shelves) {
           for (const sec of r.sections) {
@@ -1130,7 +1154,7 @@ export default function AdminDarkStore() {
         uidOverride: client?.uid || "",
         details: `Manually unassigned & freed bag ${bagDisplayCode(bag)}${bag.current_order_id ? ` (was Order ${bag.current_order_id})` : ""}`,
       });
-      showToast(`Freed bag ${bagDisplayCode(bag)}`);
+      showToast(`Freed bag ${bagDisplayCode(bag)} — place in Crate 1 (CR1) or Crate 2 (CR2)`);
     } catch (err) {
       showToast(err?.message || "Failed to unassign bag");
     }

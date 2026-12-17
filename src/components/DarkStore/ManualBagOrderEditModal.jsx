@@ -1192,12 +1192,13 @@ export default function ManualBagOrderEditModal({
             null)
         : null;
 
+      const isCrateSlot = nextSlotId === "CR1" || nextSlotId === "CR2";
       const bagBase = {
         ...(effectiveStatus === "unassigned" ? {} : syncedOrderFields),
         status: effectiveStatus,
         bag_stage: effectiveStage,
         service_lane: form.service_lane || syncedOrderFields.service_lane || null,
-        slot_id: effectiveStatus === "unassigned" ? null : (nextSlotId || null),
+        slot_id: effectiveStatus === "unassigned" ? (isCrateSlot ? nextSlotId : null) : (nextSlotId || null),
         assigned_worker_id: cleanWorkerId || null,
         assigned_worker_name: cleanWorkerId ? cleanWorkerName : null,
         ...(cleanWorkerId
@@ -1994,7 +1995,7 @@ export default function ManualBagOrderEditModal({
                     set({
                       status: "unassigned",
                       bag_stage: "",
-                      slot_id: "",
+                      slot_id: form.slot_id === "CR1" || form.slot_id === "CR2" ? form.slot_id : "",
                       assigned_worker_id: "",
                       assigned_worker_name: "",
                       current_order_id: "",
@@ -2034,20 +2035,42 @@ export default function ManualBagOrderEditModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Rack Slot</label>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Rack / Crate Slot</label>
               <select
                 disabled={!canEdit || saving}
                 value={form.slot_id}
                 onChange={(e) => set({ slot_id: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 disabled:bg-slate-100"
               >
-                <option value="">Unassigned / Floor</option>
+                <option value="">Not in slot (Keep in Crate 1 / Crate 2 if free)</option>
                 {sortedSlots.map((sl) => (
                   <option key={sl.slotId} value={sl.slotId}>
                     {sl.slotId} ({(sl.bagIds || []).length}/{sl.capacity ?? 2}{sl.excluded ? " · OFF" : ""})
                   </option>
                 ))}
               </select>
+              {form.status === "unassigned" && (
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[10.5px] font-bold text-slate-700">
+                  <span>Unassigned Bag: Put in Crate 1 (CR1) or Crate 2 (CR2)</span>
+                  <span className="flex gap-1">
+                    {["CR1", "CR2"].map((cid) => (
+                      <button
+                        key={cid}
+                        type="button"
+                        disabled={!canEdit || saving}
+                        onClick={() => set({ slot_id: cid })}
+                        className={`rounded px-2 py-0.5 font-mono text-[10px] font-black border ${
+                          form.slot_id === cid
+                            ? "border-[#112d25] bg-[#112d25] text-white"
+                            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        {cid === "CR1" ? "Crate 1" : "Crate 2"}
+                      </button>
+                    ))}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div>
