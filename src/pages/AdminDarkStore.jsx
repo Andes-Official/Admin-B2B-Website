@@ -1891,6 +1891,7 @@ export default function AdminDarkStore() {
           bag={liveInspectingBag}
           bags={bags}
           slots={slots}
+          racks={layout?.racks || []}
           workers={workers}
           todayShifts={todayShifts}
           user={client}

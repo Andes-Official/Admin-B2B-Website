@@ -27,7 +27,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { db, storage } from "../../firebase";
-import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, isShortCode, parseBagCode, WORKFLOW_LANES } from "../../utils/darkStore";
+import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildBagSyncFieldsFromOrder,
   parseOrderContents,
@@ -108,6 +108,7 @@ export default function ManualBagOrderEditModal({
   bag,
   bags = [],
   slots = [],
+  racks = [],
   workers = [],
   todayShifts = [],
   user,
@@ -358,6 +359,20 @@ export default function ManualBagOrderEditModal({
         .filter((s) => !s?.archivedLegacy)
         .sort((a, b) => String(a.slotId || "").localeCompare(String(b.slotId || ""), undefined, { numeric: true })),
     [slots]
+  );
+
+  const placementRec = useMemo(
+    () =>
+      recommendBagPlacement({
+        bag: activeBag,
+        order: orderDoc,
+        slots: sortedSlots,
+        racks,
+        stageOverride: form.bag_stage,
+        laneOverride: form.service_lane,
+        statusOverride: form.status,
+      }),
+    [activeBag, orderDoc, sortedSlots, racks, form.bag_stage, form.service_lane, form.status]
   );
 
   const { onFloorWorkers, offShiftWorkers } = useMemo(() => {
@@ -1270,15 +1285,41 @@ export default function ManualBagOrderEditModal({
       );
 
       const orderChanges = {};
+      const bagStageChanged = bagPatch.bag_stage !== (activeBag.bag_stage || null);
+      const nextBagIsReady = bagPatch.bag_stage === "ready_for_dispatch" || bagPatch.bag_stage === "rescheduled_return";
       if (orderDoc && orderDoc.id) {
         if (form.orderStatus && form.orderStatus !== orderDoc.status) {
           orderChanges.status = form.orderStatus;
+        } else if (bagStageChanged && nextOrderId === orderDoc.id) {
+          const curOrderSt = String(orderDoc.zoneStatus || orderDoc.status || "").toLowerCase().trim();
+          const isTerminal = ["cancelled", "canceled", "delivered", "delivered_at_next_door", "completed"].includes(curOrderSt);
+          if (!isTerminal) {
+            if (nextBagIsReady && curOrderSt !== "ready for delivery") {
+              orderChanges.status = "ready for delivery";
+              orderChanges.zoneStatus = "ready for delivery";
+              orderChanges.readyForDeliveryAt = serverTimestamp();
+            } else if (!nextBagIsReady && bagPatch.bag_stage && bagPatch.bag_stage !== "out_for_delivery" && curOrderSt === "ready for delivery") {
+              orderChanges.status = "reached laundry facility";
+              orderChanges.zoneStatus = "reached laundry facility";
+            }
+          }
         }
-        if ((form.orderZoneStatus || "") !== (orderDoc.zoneStatus || "")) {
+        if ((form.orderZoneStatus || "") !== (orderDoc.zoneStatus || "") && !orderChanges.zoneStatus) {
           orderChanges.zoneStatus = form.orderZoneStatus || null;
         }
         if (form.orderNote.trim() !== String(orderDoc.dark_store_note || "").trim()) {
           orderChanges.dark_store_note = form.orderNote.trim();
+        }
+        if (bagStageChanged && bagPatch.bag_stage !== "out_for_delivery") {
+          const prevReady = Array.isArray(orderDoc.readyBagIds) ? orderDoc.readyBagIds : [];
+          const prevDel = Array.isArray(orderDoc.deliveryJuteBagIds) ? orderDoc.deliveryJuteBagIds : [];
+          if (nextBagIsReady) {
+            orderChanges.readyBagIds = Array.from(new Set([...prevReady, activeBag.id]));
+            orderChanges.deliveryJuteBagIds = Array.from(new Set([...prevDel, activeBag.id]));
+          } else {
+            orderChanges.readyBagIds = prevReady.filter((x) => x !== activeBag.id);
+            orderChanges.deliveryJuteBagIds = prevDel.filter((x) => x !== activeBag.id);
+          }
         }
       }
 
@@ -1932,6 +1973,98 @@ export default function ManualBagOrderEditModal({
               )}
             </div>
           )}
+
+          {/* Unified Process & Delivery Rack Overview */}
+          {(() => {
+            const stageOrder = {
+              at_store_intake: 0,
+              picked_up: 0,
+              pre_treating: 1,
+              in_wash_dry: 1,
+              ready_for_finishing: 2,
+              in_finishing: 2,
+              sun_drying: 2,
+              ready_for_dispatch: 3,
+              rescheduled_return: 3,
+              out_for_delivery: 4,
+            };
+            const activeStep = stageOrder[form.bag_stage || "at_store_intake"] ?? 0;
+            const curSlotClean = String(form.slot_id || "").trim().toUpperCase();
+            const sugSlotClean = String(placementRec?.slotId || "").trim().toUpperCase();
+            const targetRackPrefix = String(placementRec?.matchedRack || "").trim().toUpperCase();
+            const slotMismatch = !placementRec?.noRackNeeded && curSlotClean && targetRackPrefix && !curSlotClean.startsWith(targetRackPrefix);
+            return (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-black uppercase tracking-wider text-slate-700">
+                    Process &amp; Rack Placement
+                  </span>
+                  {placementRec?.deliveryRack && (
+                    <span className="rounded-full bg-[#112d25] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#bceb90]">
+                      {placementRec.deliveryAreaMatched || "Delivery Area"} &rarr; Rack {placementRec.deliveryRack}
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-5 gap-1">
+                  {["Intake", "Wash/Prep", "Finish", "Ready Rack", "Delivery"].map((lbl, idx) => (
+                    <div
+                      key={lbl}
+                      className={`rounded-lg border py-1 text-center text-[10px] font-extrabold ${
+                        idx === activeStep
+                          ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
+                          : idx < activeStep
+                            ? "border-slate-300 bg-slate-200 text-slate-800"
+                            : "border-slate-200 bg-white text-slate-400"
+                      }`}
+                    >
+                      {idx + 1}. {lbl}
+                    </div>
+                  ))}
+                </div>
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-white px-2.5 py-2 ${
+                    slotMismatch ? "border-amber-400" : "border-slate-200"
+                  }`}
+                >
+                  <div className="text-xs text-slate-800">
+                    <div className="font-extrabold">
+                      {placementRec?.displayTarget || "Pick a Slot"}
+                      {curSlotClean ? ` · Current Slot: ${curSlotClean}` : " · Not on rack yet"}
+                    </div>
+                    <div className={`text-[10.5px] font-semibold ${slotMismatch ? "text-amber-700" : "text-slate-500"}`}>
+                      {slotMismatch
+                        ? `Current slot ${curSlotClean} does not match ${placementRec?.reason}`
+                        : placementRec?.reason}
+                    </div>
+                  </div>
+                  {canEdit && (
+                    <div className="flex gap-1.5">
+                      {sugSlotClean && curSlotClean !== sugSlotClean && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => set({ slot_id: sugSlotClean })}
+                          className="rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-[#bceb90] hover:opacity-90"
+                        >
+                          Use {sugSlotClean}
+                        </button>
+                      )}
+                      {placementRec?.noRackNeeded && curSlotClean && (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => set({ slot_id: "" })}
+                          className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800"
+                        >
+                          Clear Slot ({curSlotClean})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* 1-Click Quick Stage Pills */}
           {canEdit && (
