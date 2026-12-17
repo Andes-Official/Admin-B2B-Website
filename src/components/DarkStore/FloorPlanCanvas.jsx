@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   FiAlertTriangle,
   FiCheck,
@@ -104,6 +104,18 @@ export default function FloorPlanCanvas({
   const [pinNoteModal, setPinNoteModal] = useState(null);
   const [pinNoteText, setPinNoteText] = useState("");
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!moveBagModal && !pinNoteModal) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !saving) {
+        setMoveBagModal(null);
+        setPinNoteModal(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [moveBagModal, pinNoteModal, saving]);
 
   const slotsByRack = useMemo(() => {
     const map = new Map();
@@ -303,7 +315,7 @@ export default function FloorPlanCanvas({
   return (
     <div className="space-y-4">
       {archivedBagsToRelocate.length > 0 ? (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 shadow-xs">
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs font-extrabold text-amber-950">
               <FiAlertTriangle size={15} className="text-amber-700" />
@@ -972,6 +984,11 @@ export default function FloorPlanCanvas({
                               PINNED {b.priority_pin_note ? `· ${b.priority_pin_note}` : ""}
                             </span>
                           )}
+                          {b.assigned_worker_name && (
+                            <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                              {b.assigned_worker_name}
+                            </span>
+                          )}
                         </div>
                         <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
                           <strong>{b.current_customer_name || "Customer"}</strong>
@@ -1053,37 +1070,51 @@ export default function FloorPlanCanvas({
 
       {/* Move Bag Modal */}
       {moveBagModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          onClick={() => !saving && setMoveBagModal(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-sm font-extrabold text-slate-900">
               Move Bag <span className="font-mono">{bagDisplayCode(moveBagModal)}</span>
             </h3>
             <p className="mt-1 text-xs text-slate-500">Enter or choose destination slot (e.g. A12, D23, F11)</p>
             <input
+              disabled={saving}
               value={moveTargetSlot}
               onChange={(e) => setMoveTargetSlot(e.target.value.toUpperCase())}
               placeholder="e.g. A12"
-              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm font-black uppercase"
+              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm font-black uppercase disabled:bg-slate-100"
               autoFocus
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setMoveBagModal(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600"
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={saving || !moveTargetSlot.trim()}
                 onClick={async () => {
-                  if (!moveTargetSlot.trim()) return;
-                  await onMoveBag(moveBagModal, moveTargetSlot.trim());
-                  setMoveBagModal(null);
+                  if (!moveTargetSlot.trim() || saving) return;
+                  setSaving(true);
+                  try {
+                    await onMoveBag(moveBagModal, moveTargetSlot.trim());
+                    setMoveBagModal(null);
+                  } finally {
+                    setSaving(false);
+                  }
                 }}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
               >
-                <FiCheck size={13} /> Move Bag
+                <FiCheck size={13} /> {saving ? "Moving..." : "Move Bag"}
               </button>
             </div>
           </div>
@@ -1092,8 +1123,14 @@ export default function FloorPlanCanvas({
 
       {/* Pin Priority Modal */}
       {pinNoteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          onClick={() => !saving && setPinNoteModal(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 className="text-sm font-extrabold text-slate-900">
               Pin Priority · <span className="font-mono">{bagDisplayCode(pinNoteModal)}</span>
             </h3>
@@ -1101,29 +1138,38 @@ export default function FloorPlanCanvas({
               Jumps straight to the top of the worker&apos;s Android queue.
             </p>
             <input
+              disabled={saving}
               value={pinNoteText}
               onChange={(e) => setPinNoteText(e.target.value)}
               placeholder="e.g. 8 sarees — iron first"
-              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold"
+              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold disabled:bg-slate-100"
               autoFocus
             />
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setPinNoteModal(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600"
+                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 disabled:opacity-50"
               >
                 Cancel
               </button>
               <button
                 type="button"
+                disabled={saving}
                 onClick={async () => {
-                  await onTogglePinBag(pinNoteModal, true, pinNoteText.trim());
-                  setPinNoteModal(null);
+                  if (saving) return;
+                  setSaving(true);
+                  try {
+                    await onTogglePinBag(pinNoteModal, true, pinNoteText.trim());
+                    setPinNoteModal(null);
+                  } finally {
+                    setSaving(false);
+                  }
                 }}
-                className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white"
+                className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
               >
-                <FiStar size={13} /> Pin to Top
+                <FiStar size={13} /> {saving ? "Pinning..." : "Pin to Top"}
               </button>
             </div>
           </div>

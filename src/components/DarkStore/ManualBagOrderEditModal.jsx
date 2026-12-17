@@ -63,6 +63,8 @@ export default function ManualBagOrderEditModal({
   bag,
   bags = [],
   slots = [],
+  workers = [],
+  todayShifts = [],
   user,
   canEdit = false,
   onSelectBag,
@@ -76,6 +78,8 @@ export default function ManualBagOrderEditModal({
       bag_stage: b?.bag_stage || "",
       service_lane: b?.service_lane || WORKFLOW_LANES[0].id,
       slot_id: b?.slot_id || "",
+      assigned_worker_id: b?.assigned_worker_id || "",
+      assigned_worker_name: b?.assigned_worker_name || "",
       cloth_count: rawCount !== undefined && rawCount !== null && rawCount !== "" ? String(rawCount) : "",
       current_order_id: b?.current_order_id || "",
       current_customer_name: b?.current_customer_name || "",
@@ -234,6 +238,29 @@ export default function ManualBagOrderEditModal({
     [slots]
   );
 
+  const { onFloorWorkers, offShiftWorkers } = useMemo(() => {
+    const workingIds = new Set(
+      (todayShifts || [])
+        .filter((s) => String(s?.status || "").trim() === "working")
+        .map((s) => String(s?.workerId || s?.id || "").trim())
+        .filter(Boolean)
+    );
+    const eligible = (workers || []).filter((w) => {
+      if (!w || String(w.status || "active").toLowerCase() === "inactive") return false;
+      const role = String(w.store_role || w.role || "").toLowerCase();
+      return role !== "manager";
+    });
+    const onFloor = [];
+    const offShift = [];
+    for (const w of eligible) {
+      if (workingIds.has(w.id)) onFloor.push(w);
+      else offShift.push(w);
+    }
+    onFloor.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+    offShift.sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")));
+    return { onFloorWorkers: onFloor, offShiftWorkers: offShift };
+  }, [workers, todayShifts]);
+
   const statusChoices = useMemo(() => {
     const setVals = new Set(ORDER_STATUSES);
     if (orderDoc?.status) setVals.add(orderDoc.status);
@@ -348,6 +375,10 @@ export default function ManualBagOrderEditModal({
         bag_stage: bag.bag_stage || "at_store_intake",
         service_lane: bag.service_lane || form.service_lane || "wash_fold",
         slot_id: curSlot || null,
+        assigned_worker_id: bag.assigned_worker_id || null,
+        assigned_worker_name: bag.assigned_worker_name || null,
+        assigned_worker_at: bag.assigned_worker_at || null,
+        assigned_worker_by: bag.assigned_worker_by || null,
         current_order_id: resolvedOrderId,
         current_collection: orderCollection || bag.current_collection || "cartdetails",
         current_customer_name: bag.current_customer_name || orderDoc?.userName || orderDoc?.customerName || "",
@@ -365,6 +396,10 @@ export default function ManualBagOrderEditModal({
           status: "unassigned",
           bag_stage: null,
           slot_id: null,
+          assigned_worker_id: null,
+          assigned_worker_name: null,
+          assigned_worker_at: null,
+          assigned_worker_by: null,
           current_order_id: null,
           current_collection: null,
           current_customer_name: null,
@@ -657,6 +692,8 @@ export default function ManualBagOrderEditModal({
       status: "unassigned",
       bag_stage: "",
       slot_id: "",
+      assigned_worker_id: "",
+      assigned_worker_name: "",
       current_order_id: "",
       current_customer_name: "",
       current_service: "",
@@ -699,11 +736,25 @@ export default function ManualBagOrderEditModal({
       const rawCnt = String(form.cloth_count ?? "").trim();
       const parsedCnt = rawCnt !== "" && Number.isFinite(Number(rawCnt)) && Number(rawCnt) >= 0 ? Math.round(Number(rawCnt)) : null;
 
+      const cleanWorkerId = form.status === "unassigned" ? "" : String(form.assigned_worker_id || "").trim();
+      const resolvedWorkerObj = cleanWorkerId ? (workers || []).find((w) => w.id === cleanWorkerId) : null;
+      const cleanWorkerName = cleanWorkerId
+        ? String(resolvedWorkerObj?.name || form.assigned_worker_name || cleanWorkerId).trim()
+        : "";
+      const workerChanged = cleanWorkerId !== String(bag.assigned_worker_id || "").trim();
+
       const bagPatch = {
         status: form.status || "unassigned",
         bag_stage: form.status === "unassigned" ? null : (form.bag_stage || null),
         service_lane: form.service_lane || null,
         slot_id: form.status === "unassigned" ? null : (nextSlotId || null),
+        assigned_worker_id: cleanWorkerId || null,
+        assigned_worker_name: cleanWorkerId ? cleanWorkerName : null,
+        ...(cleanWorkerId
+          ? (workerChanged || !bag.assigned_worker_at
+              ? { assigned_worker_at: serverTimestamp(), assigned_worker_by: user?.email || "admin" }
+              : {})
+          : { assigned_worker_at: null, assigned_worker_by: null }),
         ...(form.status === "unassigned"
           ? { cloth_count: null, cloth_count_verified: null, verified_cloth_count: null }
           : parsedCnt !== null
@@ -749,6 +800,19 @@ export default function ManualBagOrderEditModal({
           .map((x) => String(x).trim().toUpperCase())
       );
 
+      const orderChanges = {};
+      if (orderDoc && orderDoc.id) {
+        if (form.orderStatus && form.orderStatus !== orderDoc.status) {
+          orderChanges.status = form.orderStatus;
+        }
+        if ((form.orderZoneStatus || "") !== (orderDoc.zoneStatus || "")) {
+          orderChanges.zoneStatus = form.orderZoneStatus || null;
+        }
+        if (form.orderNote.trim() !== String(orderDoc.dark_store_note || "").trim()) {
+          orderChanges.dark_store_note = form.orderNote.trim();
+        }
+      }
+
       // Remove from previous order if detached or moved
       if (prevOrderLoaded?.data?.id) {
         const pd = prevOrderLoaded.data;
@@ -761,23 +825,11 @@ export default function ManualBagOrderEditModal({
           bags: prevBags,
           juteBagIds: cleanArr(pd.juteBagIds) || [],
           updatedAt: serverTimestamp(),
+          ...(pd.id === orderDoc?.id ? orderChanges : {}),
         };
         if (Array.isArray(pd.deliveryJuteBagIds)) prevPatch.deliveryJuteBagIds = cleanArr(pd.deliveryJuteBagIds);
         if (Array.isArray(pd.readyBagIds)) prevPatch.readyBagIds = cleanArr(pd.readyBagIds);
         batch.set(doc(db, prevOrderLoaded.col, pd.id), prevPatch, { merge: true });
-      }
-
-      const orderChanges = {};
-      if (orderDoc && orderDoc.id) {
-        if (form.orderStatus && form.orderStatus !== orderDoc.status) {
-          orderChanges.status = form.orderStatus;
-        }
-        if ((form.orderZoneStatus || "") !== (orderDoc.zoneStatus || "")) {
-          orderChanges.zoneStatus = form.orderZoneStatus || null;
-        }
-        if (form.orderNote.trim() !== String(orderDoc.dark_store_note || "").trim()) {
-          orderChanges.dark_store_note = form.orderNote.trim();
-        }
       }
 
       // Ensure linked order contains bag.id on juteBagIds & bags[]
@@ -801,7 +853,12 @@ export default function ManualBagOrderEditModal({
           ...(td.id === orderDoc?.id ? orderChanges : {}),
         };
         batch.set(doc(db, targetOrderLoaded.col, td.id), targetPatch, { merge: true });
-      } else if (orderDoc && orderDoc.id && Object.keys(orderChanges).length > 0 && !prevOrderLoaded) {
+      } else if (
+        orderDoc &&
+        orderDoc.id &&
+        Object.keys(orderChanges).length > 0 &&
+        prevOrderLoaded?.data?.id !== orderDoc.id
+      ) {
         orderChanges.updatedAt = serverTimestamp();
         batch.set(doc(db, orderCollection || "cartdetails", orderDoc.id), orderChanges, { merge: true });
       }
@@ -818,6 +875,8 @@ export default function ManualBagOrderEditModal({
           bag_stage: bag.bag_stage || null,
           service_lane: bag.service_lane || null,
           slot_id: bag.slot_id || null,
+          assigned_worker_id: bag.assigned_worker_id || null,
+          assigned_worker_name: bag.assigned_worker_name || null,
           current_order_id: bag.current_order_id || null,
           order_status: orderDoc?.status || null,
           zone_status: orderDoc?.zoneStatus || null,
@@ -827,6 +886,8 @@ export default function ManualBagOrderEditModal({
           bag_stage: bagPatch.bag_stage,
           service_lane: bagPatch.service_lane,
           slot_id: bagPatch.slot_id,
+          assigned_worker_id: bagPatch.assigned_worker_id,
+          assigned_worker_name: bagPatch.assigned_worker_name,
           current_order_id: bagPatch.current_order_id,
           order_status: orderChanges.status ?? orderDoc?.status ?? null,
           zone_status: orderChanges.zoneStatus ?? orderDoc?.zoneStatus ?? null,
@@ -845,7 +906,7 @@ export default function ManualBagOrderEditModal({
         emailOverride: user?.email || "",
         nameOverride: user?.name || "",
         uidOverride: user?.uid || "",
-        details: `Manual override on bag ${bagDisplayCode(bag)}${nextOrderId ? ` (Order ${nextOrderId})` : ""}: stage=${bagPatch.bag_stage || "none"}, slot=${bagPatch.slot_id || "none"}${orderChanges.status ? `, orderStatus=${orderChanges.status}` : ""} · Reason: ${reason}`,
+        details: `Manual override on bag ${bagDisplayCode(bag)}${nextOrderId ? ` (Order ${nextOrderId})` : ""}: stage=${bagPatch.bag_stage || "none"}, slot=${bagPatch.slot_id || "none"}${bagPatch.assigned_worker_name ? `, worker=${bagPatch.assigned_worker_name}` : ""}${orderChanges.status ? `, orderStatus=${orderChanges.status}` : ""} · Reason: ${reason}`,
       });
 
       onSaved?.(`Saved manual override for bag ${bagDisplayCode(bag)}`);
@@ -945,7 +1006,7 @@ export default function ManualBagOrderEditModal({
 
           {/* Swap / Split / Move Order Action Panel */}
           {canEdit && bagOpMode && (
-            <div className="rounded-xl border border-indigo-200 bg-white p-3 space-y-2.5 shadow-xs">
+            <div className="rounded-xl border border-indigo-200 bg-white p-3 space-y-2.5 shadow-sm">
               <div className="flex items-center justify-between">
                 <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
                   {bagOpMode === "swap"
@@ -1212,6 +1273,55 @@ export default function ManualBagOrderEditModal({
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 disabled:bg-slate-100"
               />
             </div>
+
+            <div className="sm:col-span-2">
+              <div className="mb-1 flex items-center justify-between">
+                <label className="block text-[11px] font-bold uppercase text-slate-500">Assigned Floor Worker</label>
+                {canEdit && form.assigned_worker_id && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => set({ assigned_worker_id: "", assigned_worker_name: "" })}
+                    className="text-[11px] font-bold text-amber-700 hover:underline"
+                  >
+                    Clear Assignment
+                  </button>
+                )}
+              </div>
+              <select
+                disabled={!canEdit || saving}
+                value={form.assigned_worker_id}
+                onChange={(e) => {
+                  const wid = e.target.value;
+                  const found = (workers || []).find((w) => w.id === wid);
+                  set({
+                    assigned_worker_id: wid,
+                    assigned_worker_name: found?.name || "",
+                  });
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
+              >
+                <option value="">Unassigned (Auto-Split Queue)</option>
+                {onFloorWorkers.length > 0 && (
+                  <optgroup label="On Floor (Active Shift)">
+                    {onFloorWorkers.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({w.store_role || w.role || "floor"})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+                {offShiftWorkers.length > 0 && (
+                  <optgroup label="Off Shift / Other Workers">
+                    {offShiftWorkers.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name} ({w.store_role || w.role || "floor"})
+                      </option>
+                    ))}
+                  </optgroup>
+                )}
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-center pt-1">
@@ -1266,7 +1376,7 @@ export default function ManualBagOrderEditModal({
                       <div key={n?.id || idx} className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
                           <div className="flex items-center gap-1.5">
-                            <span className={`rounded border px-1.5 py-0.2 text-[9.5px] font-extrabold uppercase ${roleBadge}`}>
+                            <span className={`rounded border px-1.5 py-0.5 text-[9.5px] font-extrabold uppercase ${roleBadge}`}>
                               {role}
                             </span>
                             <span className="font-bold text-slate-800">{n?.authorName || "Staff"}</span>
@@ -1370,7 +1480,7 @@ export default function ManualBagOrderEditModal({
                           >
                             <span className="font-mono font-black">{lb.displayCode}</span>
                             {lb.clothCount != null && (
-                              <span className={`rounded px-1 py-0.2 text-[9.5px] font-bold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
+                              <span className={`rounded px-1 py-0.5 text-[9.5px] font-bold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
                                 {lb.clothCount} pcs
                               </span>
                             )}
@@ -1504,7 +1614,7 @@ export default function ManualBagOrderEditModal({
                                   </span>
                                 )}
                                 {lb.clothCount != null && (
-                                  <span className={`rounded px-1 py-0.2 text-[9.5px] font-extrabold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
+                                  <span className={`rounded px-1 py-0.5 text-[9.5px] font-extrabold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
                                     {lb.clothCount} pcs
                                   </span>
                                 )}
@@ -1512,7 +1622,7 @@ export default function ManualBagOrderEditModal({
                                   <FiMessageSquare size={10} className={isCur ? "text-[#bceb90]" : "text-amber-600"} title={lb.latestBagNote} />
                                 )}
                                 {lb.slot_id && (
-                                  <span className={`rounded px-1 py-0.2 font-mono text-[9.5px] font-bold ${isCur ? "bg-white/15 text-[#bceb90]" : "bg-slate-900 text-[#bceb90]"}`}>
+                                  <span className={`rounded px-1 py-0.5 font-mono text-[9.5px] font-bold ${isCur ? "bg-white/15 text-[#bceb90]" : "bg-slate-900 text-[#bceb90]"}`}>
                                     {lb.slot_id}
                                   </span>
                                 )}
@@ -1522,10 +1632,10 @@ export default function ManualBagOrderEditModal({
                                   </span>
                                 )}
                                 {lb.isReady && (
-                                  <span className="rounded bg-emerald-600 px-1 py-0.2 text-[9px] font-black text-white">READY</span>
+                                  <span className="rounded bg-emerald-600 px-1 py-0.5 text-[9px] font-black text-white">READY</span>
                                 )}
                                 {isCur && (
-                                  <span className="rounded bg-[#bceb90] px-1 py-0.2 text-[9px] font-black text-[#112d25]">THIS</span>
+                                  <span className="rounded bg-[#bceb90] px-1 py-0.5 text-[9px] font-black text-[#112d25]">THIS</span>
                                 )}
                               </button>
                             );
@@ -1611,7 +1721,7 @@ export default function ManualBagOrderEditModal({
                             key={p.url}
                             type="button"
                             onClick={() => setLightboxUrl(p.url)}
-                            className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs hover:ring-2 hover:ring-emerald-600"
+                            className="group relative h-20 w-20 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm hover:ring-2 hover:ring-emerald-600"
                             title="Click to enlarge photo"
                           >
                             <img src={p.url} alt={p.tag} className="h-full w-full object-cover" loading="lazy" />

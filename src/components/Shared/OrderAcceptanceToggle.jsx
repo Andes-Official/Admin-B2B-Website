@@ -371,7 +371,7 @@ export default function OrderAcceptanceToggle() {
 
               {limitEnabled && (
                 <span
-                  className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
                     isLimitReached
                       ? "bg-rose-100 text-rose-800 border border-rose-300 animate-pulse"
                       : capacityPercent >= 80

@@ -254,7 +254,7 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
 
       {/* ── Informational Header for Manager Section ── */}
       {activeSection === "manager" && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-indigo-50/90 via-blue-50/50 to-white border border-indigo-100 rounded-2xl shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-gradient-to-r from-indigo-50/90 via-blue-50/50 to-white border border-indigo-100 rounded-2xl shadow-sm">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-sm shrink-0">
               ⚡
@@ -411,12 +411,12 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
                   </span>
 
                   {issue.severity === "critical" && (
-                    <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-red-600 text-white uppercase tracking-widest text-center shadow-xs">
+                    <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-red-600 text-white uppercase tracking-widest text-center shadow-sm">
                       Critical
                     </span>
                   )}
                   {issue.severity === "high" && (
-                    <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white uppercase tracking-widest text-center shadow-xs">
+                    <span className="text-[9px] font-black px-2 py-0.5 rounded-full bg-amber-500 text-white uppercase tracking-widest text-center shadow-sm">
                       High Priority
                     </span>
                   )}
@@ -469,7 +469,7 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
                           href={url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="group/img relative inline-block overflow-hidden rounded-lg border border-slate-200 hover:border-indigo-500 transition-all shadow-xs"
+                          className="group/img relative inline-block overflow-hidden rounded-lg border border-slate-200 hover:border-indigo-500 transition-all shadow-sm"
                           title="Click to view full photo in new tab"
                         >
                           <img
@@ -537,7 +537,7 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleQuickToggleResolve(issue)}
-                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all shadow-xs ${
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-black uppercase tracking-wider transition-all shadow-sm ${
                           resolved
                             ? "bg-slate-100 text-slate-700 hover:bg-slate-200"
                             : "bg-emerald-600 text-white hover:bg-emerald-700"

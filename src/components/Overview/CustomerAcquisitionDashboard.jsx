@@ -256,7 +256,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
               setTempTo(dateTo);
               setShowDatePickerModal(true);
             }}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-[12.5px] font-bold text-slate-700 bg-white border border-slate-200/90 rounded-xl shadow-xs hover:bg-slate-50 transition-all cursor-pointer"
+            className="inline-flex items-center gap-2 px-3.5 py-2 text-[12.5px] font-bold text-slate-700 bg-white border border-slate-200/90 rounded-xl shadow-sm hover:bg-slate-50 transition-all cursor-pointer"
           >
             <FiCalendar size={14} className="text-slate-400" />
             <span>{formattedRangeLabel}</span>
@@ -270,7 +270,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
               onClick={() => handlePresetChange('today')}
               className={`px-3 py-1.5 text-[12px] font-bold rounded-lg transition-all cursor-pointer ${
                 dateFilterPreset === 'today'
-                  ? 'bg-white text-blue-600 shadow-xs'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -281,7 +281,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
               onClick={() => handlePresetChange('week')}
               className={`px-3 py-1.5 text-[12px] font-bold rounded-lg transition-all cursor-pointer ${
                 dateFilterPreset === 'week'
-                  ? 'bg-white text-blue-600 shadow-xs'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -292,7 +292,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
               onClick={() => handlePresetChange('month')}
               className={`px-3 py-1.5 text-[12px] font-bold rounded-lg transition-all cursor-pointer ${
                 dateFilterPreset === 'month'
-                  ? 'bg-[#16654e] text-white shadow-xs'
+                  ? 'bg-[#16654e] text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -303,7 +303,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
               onClick={() => handlePresetChange('custom')}
               className={`px-3 py-1.5 text-[12px] font-bold rounded-lg transition-all cursor-pointer ${
                 dateFilterPreset === 'custom'
-                  ? 'bg-white text-blue-600 shadow-xs'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -324,7 +324,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-3.5">
           
           {/* Card 1: Total Orders */}
-          <div className="bg-[#EFF6FF] border border-blue-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-xs transition-all">
+          <div className="bg-[#EFF6FF] border border-blue-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-sm transition-all">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#d9f1e3] text-[#16654e] flex items-center justify-center shrink-0">
               <FiShoppingCart size={18} />
             </div>
@@ -343,7 +343,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           </div>
 
           {/* Card 2: Total Customers */}
-          <div className="bg-[#F5F3FF] border border-purple-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-xs transition-all">
+          <div className="bg-[#F5F3FF] border border-purple-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-sm transition-all">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#EDE9FE] text-[#7C3AED] flex items-center justify-center shrink-0">
               <FiUsers size={18} />
             </div>
@@ -362,7 +362,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           </div>
 
           {/* Card 3: New Customers */}
-          <div className="bg-[#F0FDF4] border border-emerald-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-xs transition-all">
+          <div className="bg-[#F0FDF4] border border-emerald-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-sm transition-all">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#DCFCE7] text-[#16A34A] flex items-center justify-center shrink-0">
               <FiUserPlus size={18} />
             </div>
@@ -381,7 +381,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           </div>
 
           {/* Card 4: Existing Customers */}
-          <div className="bg-[#FEFCE8] border border-amber-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-xs transition-all">
+          <div className="bg-[#FEFCE8] border border-amber-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-sm transition-all">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#FEF9C3] text-[#CA8A04] flex items-center justify-center shrink-0">
               <FiUsers size={18} />
             </div>
@@ -400,7 +400,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           </div>
 
           {/* Card 5: Repeat Orders */}
-          <div className="bg-[#FFF1F2] border border-rose-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-xs transition-all">
+          <div className="bg-[#FFF1F2] border border-rose-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-sm transition-all">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#FFE4E6] text-[#E11D48] flex items-center justify-center shrink-0">
               <FiRepeat size={18} />
             </div>
@@ -419,7 +419,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           </div>
 
           {/* Card 6: Total Revenue */}
-          <div className="bg-[#ECFEFF] border border-cyan-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-xs transition-all">
+          <div className="bg-[#ECFEFF] border border-cyan-100/70 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3 shadow-2xs hover:shadow-sm transition-all">
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#CFFAFE] text-[#0891B2] flex items-center justify-center shrink-0">
               <BiRupee size={20} />
             </div>
@@ -446,7 +446,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         
         {/* ─── LEFT: Table 1 (New Customers by Source) ─── */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col justify-between">
           <div>
             <div className="px-5 py-3.5 border-b border-slate-100">
               <h3 className="text-[15px] font-black text-[#172c28] tracking-tight">
@@ -514,7 +514,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
         <div className="lg:col-span-5 flex flex-col justify-between gap-5">
           
           {/* Donut Chart 1: New Customers Source Distribution */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex-1 flex flex-col justify-between">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex-1 flex flex-col justify-between">
             <h3 className="text-[14px] font-black text-[#172c28] tracking-tight mb-2">
               New Customers Source Distribution
             </h3>
@@ -569,7 +569,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           </div>
 
           {/* Donut Chart 2: Orders by Source (New Customers) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex-1 flex flex-col justify-between">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex-1 flex flex-col justify-between">
             <h3 className="text-[14px] font-black text-[#172c28] tracking-tight mb-2">
               Orders by Source (New Customers)
             </h3>
@@ -633,7 +633,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         
         {/* ─── LEFT: Table 2 (All Customers by Type) ─── */}
-        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden flex flex-col justify-between">
+        <div className="lg:col-span-7 bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden flex flex-col justify-between">
           <div>
             <div className="px-5 py-3.5 border-b border-slate-100">
               <h3 className="text-[15px] font-black text-[#172c28] tracking-tight">
@@ -701,7 +701,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
         </div>
 
         {/* ─── RIGHT: Chart 3 (Orders Trend Area Chart) ─── */}
-        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-xs flex flex-col justify-between">
+        <div className="lg:col-span-5 bg-white rounded-2xl border border-slate-200/80 p-5 shadow-sm flex flex-col justify-between">
           <div className="flex items-center justify-between gap-3 mb-2">
             <h3 className="text-[14px] font-black text-[#172c28] tracking-tight">
               Orders Trend
@@ -785,7 +785,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           4. CUSTOM DATE PICKER MODAL
       ────────────────────────────────────────────────────────────── */}
       {showDatePickerModal && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-sm w-full p-5 shadow-2xl border border-slate-100 animate-scale-up">
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <h3 className="font-black text-slate-900 text-base">Select Custom Date Range</h3>
@@ -832,7 +832,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
               <button
                 type="button"
                 onClick={handleApplyCustomDates}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs"
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-sm"
               >
                 Apply Range
               </button>
@@ -845,7 +845,7 @@ export default function CustomerAcquisitionDashboard({ orders = [] }) {
           5. CUSTOMER DRILLDOWN MODAL
       ────────────────────────────────────────────────────────────── */}
       {drilldownModal && (
-        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-xs">
+        <div className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-sm">
           <div className="bg-white rounded-2xl max-w-2xl w-full max-h-[85vh] flex flex-col shadow-2xl border border-slate-100 animate-scale-up">
             <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
               <div>

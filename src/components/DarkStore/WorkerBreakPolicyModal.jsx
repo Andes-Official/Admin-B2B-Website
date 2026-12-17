@@ -281,10 +281,11 @@ export default function WorkerBreakPolicyModal({ worker, onClose, onSave }) {
     try {
       const normalized = normalizeBreakPolicyPayload(policy);
       const patch = {
-        ...worker,
+        id: worker.id,
+        name: worker.name,
         ...normalized,
+        _policyOnly: true,
       };
-      delete patch._isLiveCheckedIn;
       await onSave(patch);
       onClose?.();
     } catch (e2) {
@@ -294,7 +295,7 @@ export default function WorkerBreakPolicyModal({ worker, onClose, onSave }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs" onClick={() => !saving && onClose?.()}>
+    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={() => !saving && onClose?.()}>
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}

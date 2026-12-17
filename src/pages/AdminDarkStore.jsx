@@ -14,6 +14,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
 } from "firebase/firestore";
@@ -179,6 +180,16 @@ export default function AdminDarkStore() {
         onSnapErr("shifts")
       )
     );
+    unsubs.push(
+      onSnapshot(
+        collection(db, "salary_workers"),
+        (snap) => {
+          const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setWorkers(mergeWithInitialWorkers(list));
+        },
+        onSnapErr("workers")
+      )
+    );
 
     return () => unsubs.forEach((u) => u());
   }, [canViewDarkStore]);
@@ -203,17 +214,9 @@ export default function AdminDarkStore() {
     };
   }, [canViewDarkStore, tab, prices.length]);
 
-  // Subscribe to `salary_workers` & today's `worker_activity_logs` when Workers or Live Board tab is open
+  // Subscribe to today's `worker_activity_logs` when Workers or Live Board tab is open
   useEffect(() => {
     if (!canViewDarkStore || (tab !== "workers" && tab !== "live_board")) return undefined;
-    const unsubWorkers = onSnapshot(
-      collection(db, "salary_workers"),
-      (snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setWorkers(mergeWithInitialWorkers(list));
-      },
-      (err) => showToast(err?.message || "Failed to load workers")
-    );
     const unsubLogs = onSnapshot(
       query(collection(db, "worker_activity_logs"), where("date", "==", todayIst())),
       (snap) => {
@@ -224,7 +227,6 @@ export default function AdminDarkStore() {
       () => {}
     );
     return () => {
-      unsubWorkers();
       unsubLogs();
     };
   }, [canViewDarkStore, tab]);
@@ -323,6 +325,15 @@ export default function AdminDarkStore() {
 
   // Seed default workers into Firestore once if collection only came from fallback
   const handleSaveWorker = async (workerObj) => {
+    if (workerObj?._policyOnly && workerObj.id) {
+      const { id, _policyOnly, name, ...policyFields } = workerObj;
+      await updateDoc(doc(db, "salary_workers", id), {
+        ...policyFields,
+        updatedAt: serverTimestamp(),
+      });
+      showToast(`Updated break policy for ${name || id}`);
+      return;
+    }
     const clean = {
       ...workerObj,
       updatedAt: serverTimestamp(),
@@ -979,6 +990,53 @@ export default function AdminDarkStore() {
     }
   };
 
+  const detachBagsFromLinkedOrders = async (freedBags) => {
+    const aliasSetsByOrder = new Map();
+    for (const b of freedBags || []) {
+      const oid = String(b?.current_order_id || "").trim();
+      if (!oid) continue;
+      const hintCol = String(b?.current_collection || "cartdetails").trim() || "cartdetails";
+      const key = `${hintCol}::${oid}`;
+      if (!aliasSetsByOrder.has(key)) {
+        aliasSetsByOrder.set(key, { oid, hintCol, aliases: new Set() });
+      }
+      const bucket = aliasSetsByOrder.get(key);
+      for (const cand of [b.id, b.short_code, b.pending_short_code]) {
+        const norm = String(cand || "").trim().toUpperCase();
+        if (norm) bucket.aliases.add(norm);
+      }
+    }
+    if (aliasSetsByOrder.size === 0) return;
+
+    const batch = writeBatch(db);
+    let ops = 0;
+    for (const { oid, hintCol, aliases } of aliasSetsByOrder.values()) {
+      const cols = Array.from(new Set([hintCol, "cartdetails", "hostels_orders"]));
+      for (const colName of cols) {
+        const oSnap = await getDoc(doc(db, colName, oid)).catch(() => null);
+        if (oSnap && oSnap.exists()) {
+          const od = oSnap.data() || {};
+          const cleanArr = (arr) =>
+            Array.isArray(arr) ? arr.filter((x) => !aliases.has(String(x || "").trim().toUpperCase())) : undefined;
+          const prevBags = Array.isArray(od.bags)
+            ? od.bags.filter((entry) => !aliases.has(String(entry?.bagId || entry?.bag_id || "").trim().toUpperCase()))
+            : [];
+          const patch = {
+            bags: prevBags,
+            juteBagIds: cleanArr(od.juteBagIds) || [],
+            updatedAt: serverTimestamp(),
+          };
+          if (Array.isArray(od.readyBagIds)) patch.readyBagIds = cleanArr(od.readyBagIds);
+          if (Array.isArray(od.deliveryJuteBagIds)) patch.deliveryJuteBagIds = cleanArr(od.deliveryJuteBagIds);
+          batch.set(doc(db, colName, oid), patch, { merge: true });
+          ops += 1;
+          break;
+        }
+      }
+    }
+    if (ops > 0) await batch.commit();
+  };
+
   const handleUnassignBag = async (bag) => {
     try {
       await setDoc(
@@ -986,10 +1044,15 @@ export default function AdminDarkStore() {
         {
           status: "unassigned",
           current_order_id: null,
+          current_collection: null,
           current_customer_name: null,
           current_service: null,
           bag_stage: null,
           slot_id: null,
+          assigned_worker_id: null,
+          assigned_worker_name: null,
+          assigned_worker_at: null,
+          assigned_worker_by: null,
           priority_pinned: false,
           priority_pin_note: "",
           updated_at: serverTimestamp(),
@@ -1007,6 +1070,7 @@ export default function AdminDarkStore() {
           );
         }
       }
+      await detachBagsFromLinkedOrders([bag]);
       showToast(`Freed bag ${bagDisplayCode(bag)}`);
     } catch (err) {
       showToast(err?.message || "Failed to unassign bag");
@@ -1166,10 +1230,15 @@ export default function AdminDarkStore() {
           {
             status: "unassigned",
             current_order_id: null,
+            current_collection: null,
             current_customer_name: null,
             current_service: null,
             bag_stage: null,
             slot_id: null,
+            assigned_worker_id: null,
+            assigned_worker_name: null,
+            assigned_worker_at: null,
+            assigned_worker_by: null,
             priority_pinned: false,
             priority_pin_note: "",
             updated_at: serverTimestamp(),
@@ -1195,6 +1264,7 @@ export default function AdminDarkStore() {
       }
       await batch.commit();
     }
+    await detachBagsFromLinkedOrders(stalePriorityBags);
     setShowStaleOnly(false);
     showToast(`Freed ${stalePriorityBags.length} stale bags back to Free`);
   };
@@ -1285,7 +1355,7 @@ export default function AdminDarkStore() {
                 onClick={() => setTab(t.id)}
                 className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
                   active
-                    ? "bg-[#112d25] text-white shadow-xs"
+                    ? "bg-[#112d25] text-white shadow-sm"
                     : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
                 }`}
               >
@@ -1658,6 +1728,11 @@ export default function AdminDarkStore() {
                             <span className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
                               {sm.label}
                             </span>
+                            {b.assigned_worker_name && (
+                              <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                                {b.assigned_worker_name}
+                              </span>
+                            )}
                             {b.isDelayed && (
                               <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">
                                 DELAYED ({Math.round(b.ageHours)}h)
@@ -1724,6 +1799,8 @@ export default function AdminDarkStore() {
           bag={inspectingBag}
           bags={bags}
           slots={slots}
+          workers={workers}
+          todayShifts={todayShifts}
           user={client}
           canEdit={canEditDarkStoreOrders}
           onSelectBag={(nextBag) => setInspectingBag(nextBag)}

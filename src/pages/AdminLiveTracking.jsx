@@ -343,7 +343,7 @@ export default function AdminLiveTracking({ embedded = false }) {
       )}
 
       {embedded ? (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-2.5">
             <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
               <FiNavigation size={16} />
@@ -372,7 +372,7 @@ export default function AdminLiveTracking({ embedded = false }) {
             <button
               type="button"
               onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
                 flagConfig.enabled
                   ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
                   : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
@@ -421,7 +421,7 @@ export default function AdminLiveTracking({ embedded = false }) {
                     nextEnabled: !flagConfig.enabled,
                   })
                 }
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs transition ${
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
                   flagConfig.enabled
                     ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
                     : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
@@ -437,7 +437,7 @@ export default function AdminLiveTracking({ embedded = false }) {
 
       <div className={embedded ? "w-full space-y-4" : "mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6"}>
         {!flagConfig.enabled && !embedded && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
             <div>
               <div className="text-sm font-extrabold text-slate-900">Live Tracking is on Standby (OFF by default)</div>
               <p className="mt-0.5 text-xs text-slate-500">
@@ -500,7 +500,7 @@ export default function AdminLiveTracking({ embedded = false }) {
                     return (
                       <div
                         key={r.id}
-                        className={`rounded-2xl border bg-white p-4 shadow-xs transition ${
+                        className={`rounded-2xl border bg-white p-4 shadow-sm transition ${
                           isFocused ? "border-emerald-500 ring-2 ring-emerald-500/15" : "border-slate-200"
                         }`}
                       >

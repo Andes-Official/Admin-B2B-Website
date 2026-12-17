@@ -666,7 +666,7 @@ export default function WorkerPinManager({
 
       {/* Add Worker Modal */}
       {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
           <form onSubmit={handleAdd} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-slate-900">Add Store Floor Worker</h3>
@@ -900,7 +900,7 @@ export default function WorkerPinManager({
       />
 
       {pinResetTarget && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs" onClick={() => busyId !== pinResetTarget.worker.id && setPinResetTarget(null)}>
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" onClick={() => busyId !== pinResetTarget.worker.id && setPinResetTarget(null)}>
           <form
             onSubmit={async (e) => {
               e.preventDefault();
@@ -984,7 +984,7 @@ export default function WorkerPinManager({
       )}
 
       {roleChangeConfirm && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs" onClick={() => busyId !== roleChangeConfirm.worker.id && setRoleChangeConfirm(null)}>
+        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" onClick={() => busyId !== roleChangeConfirm.worker.id && setRoleChangeConfirm(null)}>
           <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-3.5">
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -1145,7 +1145,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs" onClick={() => !saving && onClose()}>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={() => !saving && onClose()}>
       <form onSubmit={handleSubmit} className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
@@ -1391,7 +1391,7 @@ function WorkerHistoryModal({ worker, onClose }) {
   }, [shifts]);
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs" onClick={onClose}>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={onClose}>
       <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>

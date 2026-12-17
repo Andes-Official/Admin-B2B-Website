@@ -923,6 +923,11 @@ export default function BagStickerManager({
                             {stageMeta(b.bag_stage).label}
                           </span>
                         )}
+                        {b.assigned_worker_name && (
+                          <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-800">
+                            {b.assigned_worker_name}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-2.5">
@@ -1141,7 +1146,7 @@ export default function BagStickerManager({
         const qrPx = Math.max(24, Math.round(metrics.qrMm * scale));
         const codePx = Math.max(10, Math.round(metrics.fontPt * 0.3528 * scale));
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
             <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
               <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
                 <div>
@@ -1221,7 +1226,7 @@ export default function BagStickerManager({
 
       {/* Add New Bag(s) Modal */}
       {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
           <form onSubmit={handleCreateBagsSubmit} className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-3">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-slate-900">Add New Jute Bag(s)</h3>

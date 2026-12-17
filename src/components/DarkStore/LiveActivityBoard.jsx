@@ -772,7 +772,7 @@ export default function LiveActivityBoard({
                 type="button"
                 onClick={() => setBoardType(opt.id)}
                 className={`rounded-lg px-3 py-1.5 transition ${
-                  boardType === opt.id ? "bg-[#112d25] text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+                  boardType === opt.id ? "bg-[#112d25] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
                 }`}
               >
                 {opt.label}
@@ -863,7 +863,7 @@ export default function LiveActivityBoard({
                             key={c.id}
                             type="button"
                             onClick={() => setSelectedEntity({ type: "worker", id: c.id })}
-                            className="group relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
+                            className="group relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
                           >
                             <div className={`absolute inset-x-0 top-0 h-1 ${col.barClass}`} />
                             <div className="flex items-start justify-between gap-2 pt-0.5">
@@ -984,7 +984,7 @@ export default function LiveActivityBoard({
                           key={r.id}
                           type="button"
                           onClick={() => setSelectedEntity({ type: "rider", id: r.id })}
-                          className="group relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-xs transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
+                          className="group relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
                         >
                           <div className={`absolute inset-x-0 top-0 h-1 ${col.barClass}`} />
                           <div className="flex items-start justify-between gap-2 pt-0.5">
@@ -1125,7 +1125,7 @@ export default function LiveActivityBoard({
       {/* Detail Drawer / Modal when clicking any Worker or Rider card */}
       {activeEntity && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-end bg-slate-900/55 backdrop-blur-xs"
+          className="fixed inset-0 z-[80] flex items-center justify-end bg-slate-900/55 backdrop-blur-sm"
           onClick={() => setSelectedEntity(null)}
         >
           <div

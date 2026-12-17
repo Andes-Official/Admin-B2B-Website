@@ -129,6 +129,7 @@ export function HostelAuthProvider({ children }) {
   const [firestoreEdits, setFirestoreEdits] = useState([]);
   const [forcedLogoutNotice, setForcedLogoutNotice] = useState(() => readForcedLogoutNotice());
   const forcingLogoutRef = useRef(false);
+  const signingInRef = useRef(false);
   const lastTokenCheckRef = useRef(0);
   const [b2bOrders, setB2bOrders] = useState([]);
   const [websiteOrders, setWebsiteOrders] = useState([]);
@@ -243,6 +244,10 @@ export function HostelAuthProvider({ children }) {
 
       const checkRevocation = async (userData) => {
         const revokedAt = Number(userData.session_revoked_at || 0);
+        if (signingInRef.current) {
+          writeAuthAck(currentUid, revokedAt);
+          return false;
+        }
         const ack = readAuthAck(currentUid);
         if (revokedAt > 0) {
           if (ack === null) {
@@ -285,6 +290,7 @@ export function HostelAuthProvider({ children }) {
             userDocRef,
             async (snap) => {
               if (myGen !== authGeneration || auth.currentUser?.uid !== currentUid) return;
+              if (signingInRef.current) return;
               if (!snap.exists()) {
                 await forceSignOutWithNotice("Your portal access record was removed. All active sessions were signed out.", currentUid);
                 return;
@@ -345,12 +351,12 @@ export function HostelAuthProvider({ children }) {
   }, [forceSignOutWithNotice]);
 
   useEffect(() => {
-    const onVisible = async () => {
+    const checkTokenFresh = async (minIntervalMs) => {
       if (document.visibilityState !== "visible") return;
       const curUser = auth.currentUser;
       if (!curUser) return;
       const now = Date.now();
-      if (now - lastTokenCheckRef.current < 60000) return;
+      if (now - lastTokenCheckRef.current < minIntervalMs) return;
       lastTokenCheckRef.current = now;
       try {
         await curUser.getIdToken(true);
@@ -371,8 +377,15 @@ export function HostelAuthProvider({ children }) {
         }
       }
     };
+    const onVisible = () => checkTokenFresh(60000);
+    const intervalId = window.setInterval(() => {
+      checkTokenFresh(5 * 60 * 1000);
+    }, 5 * 60 * 1000);
     document.addEventListener("visibilitychange", onVisible);
-    return () => document.removeEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [forceSignOutWithNotice]);
 
   const loadedSetsRef = useRef(new Set());
@@ -535,7 +548,12 @@ export function HostelAuthProvider({ children }) {
       setupCollectionListener("b2b_admin_edits", "admin", setFirestoreEdits);
       setupCollectionListener("hostels_orders", "hostels", setHostelsOrders);
       setupCollectionListener("b2b_orders", "b2b", setB2bOrders);
-      setupCollectionListener("managerB2bEntries", "manager_b2b", setManagerB2bEntries);
+      if (ADMIN_PORTAL_ROLES.has(resolvedRole)) {
+        setupCollectionListener("managerB2bEntries", "manager_b2b", setManagerB2bEntries);
+      } else {
+        setManagerB2bEntries([]);
+        markCollectionLoaded("managerB2bEntries");
+      }
       setupCollectionListener("normal_complaint", "complaint", setAppComplaints);
       setupCollectionListener("complaint", "complaint", setHostelComplaints);
       setupCollectionListener("manager_issues", "manager_issues", setManagerIssues);
@@ -898,6 +916,7 @@ export function HostelAuthProvider({ children }) {
   }, []);
 
   const login = useCallback(async (email, password) => {
+    signingInRef.current = true;
     try {
       await setPersistence(auth, browserLocalPersistence);
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
@@ -962,6 +981,8 @@ export function HostelAuthProvider({ children }) {
         message = "Your account is not authorized for portal access. Please contact administrator.";
       }
       return { success: false, error: message };
+    } finally {
+      signingInRef.current = false;
     }
   }, []);
 

@@ -809,7 +809,7 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shadow-xs">
+            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shadow-sm">
               <FiFileText size={22} />
             </div>
             <div>
@@ -949,7 +949,7 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
                 <button
                   type="button"
                   onClick={fetchItemsFromOrders}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-xs transition-all cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg shadow-sm transition-all cursor-pointer"
                 >
                   <FiRefreshCw size={13} /> Fetch from Orders
                 </button>

@@ -802,7 +802,7 @@ export default function ExpandedOverviewLayout({ orders = [] }) {
           {/* Zone Details Grid */}
           <div className="grid grid-cols-2 md:grid-cols-6 gap-3">
             {d.phase2.zones.map((z, i) => (
-              <div key={i} className={`${z.lightColor} border border-slate-100/80 border-t-4 border-t-${z.color.replace('bg-', '')} rounded-xl p-3 shadow-xs transition-all hover:-translate-y-0.5`}>
+              <div key={i} className={`${z.lightColor} border border-slate-100/80 border-t-4 border-t-${z.color.replace('bg-', '')} rounded-xl p-3 shadow-sm transition-all hover:-translate-y-0.5`}>
                 <div className={`w-3 h-3 rounded-full ${z.color} mb-2 shadow-sm`} />
                 <p className={`text-[10px] font-black uppercase tracking-wider mb-0.5 ${z.textCol}`}>{z.name}</p>
                 <p className="text-[9px] font-bold text-slate-500 mb-2 truncate">{z.subtitle}</p>

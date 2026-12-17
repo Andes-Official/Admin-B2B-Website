@@ -69,7 +69,8 @@ const MONTH_NAME = (d) => d.toLocaleDateString("en-IN", { month: "long", year: "
 export default function AdminDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { client, orders: baseOrders, logout, isDataLoaded, isIssuesLoaded, isViewer, canAccessTab, permissions } = useHostelOrders();
+  const { client, orders: baseOrders, logout, isDataLoaded, isIssuesLoaded, isViewer, canAccessTab, permissions, hasAdminPermissions } = useHostelOrders();
+  const isAndesAdmin = Boolean(hasAdminPermissions || client?.role === "admin");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [showAddOrder, setShowAddOrder] = useState(false);
@@ -247,7 +248,7 @@ export default function AdminDashboard() {
           onMenuClick={() => setIsMobileMenuOpen(true)}
           actions={activeTab === "overview" && !isViewer ? (
             <>
-              <OrderAcceptanceToggle />
+              {isAndesAdmin && <OrderAcceptanceToggle />}
               <button
                 type="button"
                 onClick={() => setShowInvoiceModal(true)}

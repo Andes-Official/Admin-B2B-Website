@@ -580,7 +580,7 @@ export default function AdminAnalyticsTab({
     <div className="space-y-6 max-w-7xl mx-auto pb-12" style={{ fontFamily: 'DM Sans, sans-serif' }}>
       
       {/* ── TOP BAR: Title, Live Status, Date Filter Presets & Export ───────── */}
-      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+      <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200/80 shadow-sm">
         <div>
           <div className="flex items-center gap-2.5">
             <h2 className="text-xl sm:text-2xl font-black text-[#172c28] tracking-tight">Business Analytics & KPIs</h2>
@@ -610,7 +610,7 @@ export default function AdminAnalyticsTab({
                 onClick={() => handlePresetSelect(p.id)}
                 className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all ${
                   datePreset === p.id
-                    ? 'bg-white text-blue-600 shadow-xs'
+                    ? 'bg-white text-blue-600 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -622,7 +622,7 @@ export default function AdminAnalyticsTab({
               onClick={() => setShowCustomModal(true)}
               className={`px-3 py-1.5 text-xs font-bold rounded-lg transition-all flex items-center gap-1 ${
                 datePreset === 'custom'
-                  ? 'bg-white text-blue-600 shadow-xs'
+                  ? 'bg-white text-blue-600 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
@@ -634,7 +634,7 @@ export default function AdminAnalyticsTab({
           <button
             type="button"
             onClick={handleExportCSV}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-xs transition-colors"
+            className="flex items-center gap-1.5 px-3.5 py-2 text-xs font-bold text-slate-700 bg-white hover:bg-slate-50 border border-slate-200 rounded-xl shadow-sm transition-colors"
           >
             <FiDownload size={14} className="text-slate-500" />
             Export CSV
@@ -655,7 +655,7 @@ export default function AdminAnalyticsTab({
       {/* ── 5 EXECUTIVE KPI CARDS ────────────────────────────────────────────── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
         {/* Total Gross Revenue */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Gross Revenue</span>
             <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
@@ -679,7 +679,7 @@ export default function AdminAnalyticsTab({
         </div>
 
         {/* Net Orders */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Total Orders</span>
             <div className="p-2 rounded-xl bg-blue-50 text-blue-600">
@@ -698,7 +698,7 @@ export default function AdminAnalyticsTab({
         </div>
 
         {/* Unique Customers */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Active Customers</span>
             <div className="p-2 rounded-xl bg-purple-50 text-purple-600">
@@ -717,7 +717,7 @@ export default function AdminAnalyticsTab({
         </div>
 
         {/* Average Order Value (AOV) */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Avg Order Value</span>
             <div className="p-2 rounded-xl bg-amber-50 text-amber-600">
@@ -734,7 +734,7 @@ export default function AdminAnalyticsTab({
         </div>
 
         {/* Total Weight Processed */}
-        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+        <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
           <div className="flex items-center justify-between mb-2">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">Processed Volume</span>
             <div className="p-2 rounded-xl bg-sky-50 text-sky-600">
@@ -784,7 +784,7 @@ export default function AdminAnalyticsTab({
         <div className="space-y-6 animate-fade-in">
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             {/* Daily Revenue & Volume Area Chart */}
-            <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="lg:col-span-2 bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
               <div className="flex items-center justify-between mb-4">
                 <div>
                   <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Revenue Trend</h3>
@@ -822,7 +822,7 @@ export default function AdminAnalyticsTab({
             </div>
 
             {/* Segment Breakdown Donut */}
-            <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs flex flex-col justify-between">
+            <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm flex flex-col justify-between">
               <div>
                 <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider mb-1">Revenue by Segment</h3>
                 <p className="text-xs text-slate-400 mb-4">Retail vs Hostels vs Linen vs Hotels</p>
@@ -872,7 +872,7 @@ export default function AdminAnalyticsTab({
           </div>
 
           {/* Unit Economics Highlights */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
             <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider mb-4">Unit Economics & Efficiency</h3>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-100">
@@ -902,7 +902,7 @@ export default function AdminAnalyticsTab({
 
       {/* ── TAB 2: CHANNEL PERFORMANCE ─────────────────────────────────────── */}
       {activeTab === 'channels' && (
-        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden animate-fade-in">
+        <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden animate-fade-in">
           <div className="p-6 border-b border-slate-100 flex items-center justify-between">
             <div>
               <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Channel & Acquisition Performance</h3>
@@ -967,7 +967,7 @@ export default function AdminAnalyticsTab({
         <div className="space-y-6 animate-fade-in">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {serviceBreakdown.map((s) => (
-              <div key={s.name} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow">
+              <div key={s.name} className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm hover:shadow-md transition-shadow">
                 <span className="text-xs font-black text-slate-900 block mb-1">{s.name}</span>
                 <div className="text-xl font-black text-blue-600 mb-2">₹{s.revenue.toLocaleString('en-IN')}</div>
                 <div className="flex items-center justify-between text-xs text-slate-500 pt-2 border-t border-slate-100 font-medium">
@@ -978,7 +978,7 @@ export default function AdminAnalyticsTab({
             ))}
           </div>
 
-          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm overflow-hidden">
             <div className="p-6 border-b border-slate-100">
               <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Service Category Breakdown</h3>
               <p className="text-xs text-slate-400 mt-0.5">Comprehensive sales and item share per laundry service offering</p>
@@ -1025,29 +1025,29 @@ export default function AdminAnalyticsTab({
       {activeTab === 'retention' && (
         <div className="space-y-6 animate-fade-in">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">Repeat Customer Rate</span>
               <div className="text-2xl font-black text-purple-600">{retentionMetrics.overallRepeatRate}%</div>
               <p className="text-[11px] text-slate-400 mt-1 font-medium">Customers placing &gt; 1 order</p>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">Customer LTV (CLV)</span>
               <div className="text-2xl font-black text-blue-600">₹{retentionMetrics.averageLtv}</div>
               <p className="text-[11px] text-slate-400 mt-1 font-medium">Average lifetime customer spend</p>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">Total Customer Base</span>
               <div className="text-2xl font-black text-slate-900">{retentionMetrics.totalCustomers}</div>
               <p className="text-[11px] text-slate-400 mt-1 font-medium">Distinct verified buyers in records</p>
             </div>
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/80 shadow-sm">
               <span className="text-xs font-bold text-slate-500 uppercase tracking-wider block mb-1">Registered App Users</span>
               <div className="text-2xl font-black text-slate-900">{totalUsers}</div>
               <p className="text-[11px] text-slate-400 mt-1 font-medium">Firebase authenticated accounts</p>
             </div>
           </div>
 
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
             <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider mb-2">Order Frequency Cohorts</h3>
             <p className="text-xs text-slate-400 mb-6">Distribution of customers by purchase frequency</p>
 
@@ -1087,7 +1087,7 @@ export default function AdminAnalyticsTab({
       {activeTab === 'app' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 animate-fade-in">
           {/* Top Screens */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Most Visited App Screens</h3>
@@ -1116,7 +1116,7 @@ export default function AdminAnalyticsTab({
           </div>
 
           {/* Popular Searches */}
-          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-xs">
+          <div className="bg-white p-6 rounded-2xl border border-slate-200/80 shadow-sm">
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h3 className="text-sm font-black text-slate-900 uppercase tracking-wider">Top Customer Searches</h3>
@@ -1150,7 +1150,7 @@ export default function AdminAnalyticsTab({
 
       {/* ── CUSTOM DATE RANGE MODAL ────────────────────────────────────────── */}
       {showCustomModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
+        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-slate-200">
             <h3 className="text-base font-black text-slate-900 mb-1">Select Custom Date Range</h3>
             <p className="text-xs text-slate-500 mb-4">Filter analytics data within specific start and end dates.</p>
@@ -1190,7 +1190,7 @@ export default function AdminAnalyticsTab({
                 <button
                   type="button"
                   onClick={handleCustomApply}
-                  className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-xs transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition-colors cursor-pointer"
                 >
                   Apply Filter
                 </button>

@@ -456,7 +456,7 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
 export default function AdminRiders() {
   const navigate = useNavigate();
   const { client, logout, isViewer, permissions } = useHostelAuth();
-  const canManageRiders = !isViewer && Boolean(permissions?.canManageRiders ?? true);
+  const canManageRiders = !isViewer && Boolean(permissions?.canManageRiders ?? false);
   const canDeleteRiders = !isViewer && Boolean(permissions?.canDelete);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);

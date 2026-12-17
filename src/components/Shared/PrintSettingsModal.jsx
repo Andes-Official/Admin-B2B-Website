@@ -86,7 +86,7 @@ export default function PrintSettingsModal({ open, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
       onClick={() => !busy && onClose?.()}
     >
       <div

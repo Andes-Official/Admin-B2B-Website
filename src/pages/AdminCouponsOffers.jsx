@@ -422,7 +422,7 @@ export default function AdminCouponsOffers() {
         }`}
       >
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-6 py-4 flex items-center justify-between shadow-xs">
+        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-6 py-4 flex items-center justify-between shadow-sm">
           <div className="flex items-center gap-3">
             <button
               onClick={() => setIsMobileMenuOpen(true)}
@@ -461,7 +461,7 @@ export default function AdminCouponsOffers() {
         <div className="p-6 max-w-7xl w-full mx-auto space-y-6">
           {/* Key KPI Cards */}
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
               <div className="flex items-center justify-between text-slate-500 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider">Total Coupons</span>
                 <span className="p-2 rounded-xl bg-blue-50 text-blue-600">
@@ -472,7 +472,7 @@ export default function AdminCouponsOffers() {
               <div className="text-[11px] text-slate-400 mt-1">Codes created in Firestore</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
               <div className="flex items-center justify-between text-emerald-600 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Coupons</span>
                 <span className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
@@ -483,7 +483,7 @@ export default function AdminCouponsOffers() {
               <div className="text-[11px] text-emerald-600/80 mt-1">Live & usable in customer app</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
               <div className="flex items-center justify-between text-slate-500 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider">Inactive / Paused</span>
                 <span className="p-2 rounded-xl bg-amber-50 text-amber-600">
@@ -494,7 +494,7 @@ export default function AdminCouponsOffers() {
               <div className="text-[11px] text-slate-400 mt-1">Disabled from public checkout</div>
             </div>
 
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-xs">
+            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
               <div className="flex items-center justify-between text-slate-500 mb-2">
                 <span className="text-xs font-bold uppercase tracking-wider">Featured on Home</span>
                 <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
@@ -514,7 +514,7 @@ export default function AdminCouponsOffers() {
                 onClick={() => setActiveTab("coupons")}
                 className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                   activeTab === "coupons"
-                    ? "bg-white text-blue-600 shadow-xs"
+                    ? "bg-white text-blue-600 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -527,7 +527,7 @@ export default function AdminCouponsOffers() {
                 onClick={() => setActiveTab("categories")}
                 className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                   activeTab === "categories"
-                    ? "bg-white text-blue-600 shadow-xs"
+                    ? "bg-white text-blue-600 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -540,7 +540,7 @@ export default function AdminCouponsOffers() {
                 onClick={() => setActiveTab("home")}
                 className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                   activeTab === "home"
-                    ? "bg-white text-blue-600 shadow-xs"
+                    ? "bg-white text-blue-600 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -553,7 +553,7 @@ export default function AdminCouponsOffers() {
                 onClick={() => setActiveTab("orders")}
                 className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
                   activeTab === "orders"
-                    ? "bg-white text-blue-600 shadow-xs"
+                    ? "bg-white text-blue-600 shadow-sm"
                     : "text-slate-600 hover:text-slate-900"
                 }`}
               >
@@ -567,13 +567,13 @@ export default function AdminCouponsOffers() {
           {activeTab === "coupons" && (
             <div className="space-y-4">
               {/* Search & Filter Bar */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/70 shadow-xs">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/70 shadow-sm">
                 {/* Status Filter Pills */}
                 <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
                   <button
                     onClick={() => setStatusFilter("all")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "all" ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"
+                      statusFilter === "all" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
                     All ({stats.total})
@@ -581,7 +581,7 @@ export default function AdminCouponsOffers() {
                   <button
                     onClick={() => setStatusFilter("active")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "active" ? "bg-emerald-600 text-white shadow-xs" : "text-slate-500 hover:text-slate-800"
+                      statusFilter === "active" ? "bg-emerald-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
                     Active ({stats.active})
@@ -589,7 +589,7 @@ export default function AdminCouponsOffers() {
                   <button
                     onClick={() => setStatusFilter("inactive")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "inactive" ? "bg-amber-600 text-white shadow-xs" : "text-slate-500 hover:text-slate-800"
+                      statusFilter === "inactive" ? "bg-amber-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
                     Inactive ({stats.inactive})
@@ -653,7 +653,7 @@ export default function AdminCouponsOffers() {
                     return (
                       <div
                         key={coupon.id}
-                        className={`bg-white rounded-2xl border transition-all duration-200 flex flex-col justify-between overflow-hidden shadow-xs hover:shadow-md ${
+                        className={`bg-white rounded-2xl border transition-all duration-200 flex flex-col justify-between overflow-hidden shadow-sm hover:shadow-md ${
                           coupon.isActive ? "border-slate-200/80 hover:border-blue-300" : "border-slate-200/60 opacity-80 bg-slate-50/50"
                         }`}
                       >
@@ -801,7 +801,7 @@ export default function AdminCouponsOffers() {
 
           {/* TAB 2: CATEGORY PROMOTIONS */}
           {activeTab === "categories" && (
-            <div className="bg-white rounded-2xl border border-slate-200/70 p-6 shadow-xs space-y-6">
+            <div className="bg-white rounded-2xl border border-slate-200/70 p-6 shadow-sm space-y-6">
               <div>
                 <h3 className="text-base font-bold text-slate-900">Automatic Category Promotions</h3>
                 <p className="text-xs text-slate-500 mt-0.5">
@@ -1240,7 +1240,7 @@ export default function AdminCouponsOffers() {
 
           {/* TAB 3: COUPON ORDERS LOG */}
           {activeTab === "orders" && (
-            <div className="bg-white rounded-2xl border border-slate-200/70 p-6 shadow-xs space-y-4">
+            <div className="bg-white rounded-2xl border border-slate-200/70 p-6 shadow-sm space-y-4">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                 <div>
                   <h3 className="text-base font-bold text-slate-900">Orders with Coupons & Promotional Offers</h3>
@@ -1508,7 +1508,7 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-fade-in overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
       <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 my-8 space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">

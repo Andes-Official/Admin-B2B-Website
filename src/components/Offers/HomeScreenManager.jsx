@@ -416,7 +416,7 @@ export default function HomeScreenManager({ isViewer, showToast }) {
       <div className="inline-flex gap-1.5 rounded-2xl bg-slate-200/70 p-1.5">
         {[["carousel", "Top banners"], ["items", "Offer cards"]].map(([id, text]) => (
           <button key={id} type="button" onClick={() => setSub(id)}
-            className={`rounded-xl px-4 py-2 text-xs font-bold ${sub === id ? "bg-white text-blue-600 shadow-xs" : "text-slate-600 hover:text-slate-900"}`}>{text}</button>
+            className={`rounded-xl px-4 py-2 text-xs font-bold ${sub === id ? "bg-white text-blue-600 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>{text}</button>
         ))}
       </div>
       {sub === "carousel" ? <CarouselPanel readOnly={isViewer} toast={showToast} /> : <ItemsPanel readOnly={isViewer} toast={showToast} />}

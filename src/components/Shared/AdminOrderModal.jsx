@@ -495,7 +495,7 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
             )}
           </div>
           <div className="grid grid-cols-2 gap-3 text-[13px]">
-            <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-xs">
+            <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-0.5">Payment Mode</span>
               <span className="font-black text-slate-800 flex items-center gap-1.5 flex-wrap">
                 {order.isCashPayment ? "💵 Cash" : order.isOnlinePayment ? `💳 ${order.paymentGateway || "Online"}` : "—"}
@@ -506,14 +506,14 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
                 )}
               </span>
             </div>
-            <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-xs">
+            <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
               <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-0.5">Method / Recorded</span>
               <span className="font-bold text-slate-800 text-[12px] truncate block" title={order.paymentMethodLabel || order.paymentMethodOnDelivery || order.paymentMethod}>
                 {order.paymentMethodLabel || order.paymentMethodOnDelivery || order.paymentMethod || "Not specified"}
               </span>
             </div>
             {order.paymentId && (
-              <div className="col-span-2 bg-white p-3 rounded-xl border border-slate-100 shadow-xs flex items-center justify-between gap-2">
+              <div className="col-span-2 bg-white p-3 rounded-xl border border-slate-100 shadow-sm flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block mb-0.5">
                     {order.paymentGateway ? `${order.paymentGateway} Payment ID` : "Online Payment / Transaction ID"}

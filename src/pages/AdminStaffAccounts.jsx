@@ -139,9 +139,11 @@ export default function AdminStaffAccounts() {
   const { client, logout, isDeveloper, hasAdminPermissions, permissions } = useHostelAuth();
   const navigate = useNavigate();
 
+  const canManageStaff = Boolean(permissions?.canManageStaff || hasAdminPermissions);
   const canExportAudit = Boolean(permissions?.canExportData);
 
-  const canViewAuditTab = client?.role === "admin" || client?.role === "developer";
+  const canViewAuditTab =
+    canManageStaff && (client?.role === "admin" || client?.role === "developer");
   const assignableRoles = useMemo(
     () => (hasAdminPermissions ? ROLES : ROLES.filter((r) => DEV_ALLOWED_ROLES.has(r.value))),
     [hasAdminPermissions],
@@ -386,6 +388,12 @@ export default function AdminStaffAccounts() {
         permissions: ePerms,
         ...(eNewPw ? { newPassword: eNewPw } : {}),
       });
+      if (eNewPw && editing.uid === client?.uid) {
+        setEditing(null);
+        setConfirmPwResetOpen(false);
+        await logout();
+        return;
+      }
       showToast(
         "success",
         `Updated ${eName.trim() || editing.email}${eNewPw ? " — password reset and all active sessions signed out" : ""}.`,
@@ -533,23 +541,25 @@ export default function AdminStaffAccounts() {
               </div>
             )}
 
-            <button
-              type="button"
-              onClick={() => {
-                setCPassword(genStrongPassword());
-                const initRole = hasAdminPermissions ? "developer" : "manager";
-                setCRole(initRole);
-                setCPortals(hasAdminPermissions ? ["b2b", "manager", "store_app"] : ["manager", "store_app"]);
-                setCAllowedTabs(defaultTabsForRole(initRole));
-                setCPerms(defaultPermissionsForRole(initRole));
-                setCAdminPerm(false);
-                setCErr("");
-                setCreateOpen(true);
-              }}
-              className={`${btn} bg-emerald-700 text-white hover:bg-emerald-800`}
-            >
-              <FiPlus size={14} /> Add Staff Account
-            </button>
+            {canManageStaff && (
+              <button
+                type="button"
+                onClick={() => {
+                  setCPassword(genStrongPassword());
+                  const initRole = hasAdminPermissions ? "developer" : "manager";
+                  setCRole(initRole);
+                  setCPortals(hasAdminPermissions ? ["b2b", "manager", "store_app"] : ["manager", "store_app"]);
+                  setCAllowedTabs(defaultTabsForRole(initRole));
+                  setCPerms(defaultPermissionsForRole(initRole));
+                  setCAdminPerm(false);
+                  setCErr("");
+                  setCreateOpen(true);
+                }}
+                className={`${btn} bg-emerald-700 text-white hover:bg-emerald-800`}
+              >
+                <FiPlus size={14} /> Add Staff Account
+              </button>
+            )}
           </div>
         </header>
 
@@ -632,7 +642,10 @@ export default function AdminStaffAccounts() {
                       <tr><td colSpan={6} className="px-4 py-10 text-center text-slate-500">No matching staff accounts.</td></tr>
                     ) : filteredStaff.map((s) => {
                       const rm = roleMeta(s.role);
-                      const lockedForMe = !hasAdminPermissions && s.role === "admin";
+                      const lockedForMe =
+                        !canManageStaff ||
+                        (!hasAdminPermissions &&
+                          (s.role === "admin" || (s.role === "developer" && Boolean(s.adminPermissions))));
                       return (
                         <tr key={s.uid} className={`hover:bg-slate-50/70 ${s.disabled ? "opacity-55" : ""}`}>
                           <td className="px-4 py-3">
