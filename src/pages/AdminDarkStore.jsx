@@ -488,6 +488,38 @@ export default function AdminDarkStore() {
         }
         await batch.commit();
       }
+      if (meta.syncRackAreas && changedRackCode) {
+        const rackObj = (nextLayout.racks || []).find((r) => r.code === changedRackCode);
+        const nextAreas = Array.isArray(meta.areas) ? meta.areas : [];
+        const shelfOv = rackObj?.shelfOverrides || {};
+        const targetSlots = slots.filter((s) => !s.archivedLegacy && s.rackCode === changedRackCode && s.shelf !== "U");
+        const batch = writeBatch(db);
+        for (const s of targetSlots) {
+          const hasShelfCustom = Array.isArray(shelfOv?.[s.shelf]?.areas) && shelfOv[s.shelf].areas.length > 0;
+          if (meta.forceOverrideAllShelves || !hasShelfCustom) {
+            batch.set(
+              doc(db, "dark_store_slots", s.slotId),
+              { areas: nextAreas, updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+          }
+        }
+        if (meta.forceOverrideAllShelves && Object.keys(shelfOv).length > 0) {
+          const cleanedOv = { ...shelfOv };
+          for (const sh of Object.keys(cleanedOv)) {
+            if (cleanedOv[sh]?.areas) cleanedOv[sh] = { ...cleanedOv[sh], areas: [] };
+          }
+          const cleanedRacks = (nextLayout.racks || []).map((r) =>
+            r.code === changedRackCode ? { ...r, shelfOverrides: cleanedOv } : r
+          );
+          batch.set(
+            doc(db, "dark_store_config", "layout"),
+            { racks: cleanedRacks, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
+        await batch.commit();
+      }
 
       showToast("Floor layout saved");
     } catch (err) {

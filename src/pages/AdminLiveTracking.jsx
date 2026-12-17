@@ -40,7 +40,7 @@ function fmtRelative(ms, nowMs) {
   return `${hrs}h ago`;
 }
 
-export default function AdminLiveTracking() {
+export default function AdminLiveTracking({ embedded = false }) {
   const { client, logout, isViewer, hasAdminPermissions } = useHostelAuth();
   const navigate = useNavigate();
 
@@ -210,29 +210,56 @@ export default function AdminLiveTracking() {
     showToastMsg(nextEnabled ? "Live rider GPS tracking enabled." : "Live rider tracking turned OFF (standby).");
   };
 
-  return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
-      <AdminSidebar
-        activeTab="liveTracking"
-        setActiveTab={(key) => {
-          if (key === "liveTracking") return;
-          navigate("/admin", { state: { initialTab: key } });
-        }}
-        user={client}
-        onLogout={logout}
-        isCollapsed={collapsed}
-        setIsCollapsed={setCollapsed}
-        isMobileOpen={mobileOpen}
-        setIsMobileOpen={setMobileOpen}
-      />
-
+  const bodyContent = (
+    <>
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#112d25] px-4 py-2.5 text-xs font-bold text-white shadow-xl">
           {toast}
         </div>
       )}
 
-      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"}`}>
+      {embedded ? (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
+              <FiNavigation size={16} />
+            </span>
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-sm font-extrabold text-slate-900">Rider Live Tracking</h2>
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
+                    flagConfig.enabled
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-slate-100 text-slate-600"
+                  }`}
+                >
+                  <FiRadio size={11} className={flagConfig.enabled ? "animate-pulse" : ""} />
+                  {flagLoaded ? (flagConfig.enabled ? "LIVE · Active" : "OFF · Standby") : "Checking..."}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500">
+                Real-time rider GPS during active pickup and delivery runs. Dormant with zero Firestore overhead while OFF.
+              </p>
+            </div>
+          </div>
+
+          {canToggleFlag && (
+            <button
+              type="button"
+              onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-xs transition ${
+                flagConfig.enabled
+                  ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                  : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
+              }`}
+            >
+              <FiPower size={14} />
+              {flagConfig.enabled ? "Turn Off Live Tracking" : "Enable Live Tracking"}
+            </button>
+          )}
+        </div>
+      ) : (
         <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white/95 px-6 py-4 backdrop-blur-md">
           <div className="flex items-center gap-3">
             <button type="button" onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden">
@@ -282,29 +309,30 @@ export default function AdminLiveTracking() {
             )}
           </div>
         </header>
+      )}
 
-        <div className="mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6">
-          {!flagConfig.enabled && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <div>
-                <div className="text-sm font-extrabold text-slate-900">Live Tracking is on Standby (OFF by default)</div>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  Rider apps are NOT streaming live coordinates yet so extra Firestore writes and battery use stay at 0. Turn it on when dispatchers need live map visibility.
-                </p>
-              </div>
-              {canToggleFlag && (
-                <button
-                  type="button"
-                  onClick={() => setConfirmToggleModal({ nextEnabled: true })}
-                  className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
-                >
-                  Enable Now
-                </button>
-              )}
+      <div className={embedded ? "w-full space-y-4" : "mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6"}>
+        {!flagConfig.enabled && !embedded && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div>
+              <div className="text-sm font-extrabold text-slate-900">Live Tracking is on Standby (OFF by default)</div>
+              <p className="mt-0.5 text-xs text-slate-500">
+                Rider apps are NOT streaming live coordinates yet so extra Firestore writes and battery use stay at 0. Turn it on when dispatchers need live map visibility.
+              </p>
             </div>
-          )}
+            {canToggleFlag && (
+              <button
+                type="button"
+                onClick={() => setConfirmToggleModal({ nextEnabled: true })}
+                className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+              >
+                Enable Now
+              </button>
+            )}
+          </div>
+        )}
 
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             {/* Left column: Active / Standby Riders */}
             <div className="space-y-3 lg:col-span-5">
               <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
@@ -464,8 +492,6 @@ export default function AdminLiveTracking() {
             </div>
           </div>
         </div>
-      </main>
-
       <DestructiveConfirmModal
         open={Boolean(confirmToggleModal)}
         tone="warning"
@@ -489,6 +515,26 @@ export default function AdminLiveTracking() {
         onConfirm={handleConfirmToggle}
         onClose={() => setConfirmToggleModal(null)}
       />
+    </>
+  );
+
+  if (embedded) return bodyContent;
+
+  return (
+    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+      <AdminSidebar
+        activeTab="riders"
+        setActiveTab={(key) => navigate("/admin", { state: { initialTab: key } })}
+        user={client}
+        onLogout={logout}
+        isCollapsed={collapsed}
+        setIsCollapsed={setCollapsed}
+        isMobileOpen={mobileOpen}
+        setIsMobileOpen={setMobileOpen}
+      />
+      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} p-6`}>
+        {bodyContent}
+      </main>
     </div>
   );
 }

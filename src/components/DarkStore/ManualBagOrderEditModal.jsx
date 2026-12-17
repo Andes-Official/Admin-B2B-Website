@@ -210,7 +210,10 @@ export default function ManualBagOrderEditModal({
   }, [orderDoc, extraStoragePhotos]);
 
   const sortedSlots = useMemo(
-    () => [...slots].sort((a, b) => String(a.slotId || "").localeCompare(String(b.slotId || ""), undefined, { numeric: true })),
+    () =>
+      [...slots]
+        .filter((s) => !s?.archivedLegacy)
+        .sort((a, b) => String(a.slotId || "").localeCompare(String(b.slotId || ""), undefined, { numeric: true })),
     [slots]
   );
 

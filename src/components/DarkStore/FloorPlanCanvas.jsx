@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import {
+  FiAlertTriangle,
   FiCheck,
   FiEdit2,
   FiLayers,
@@ -18,6 +19,8 @@ import {
   RACK_PURPOSES,
   stageMeta,
 } from "../../utils/darkStore";
+import { normalizeAreaKey } from "../../utils/puneAreas";
+import AreaPickerPopover from "./AreaPickerPopover";
 
 const SHELF_ORDER = ["U", "1", "2", "3", "4"];
 
@@ -40,6 +43,35 @@ export default function FloorPlanCanvas({
   const landmarks = layout?.landmarks || [];
   const deliveryAreas = layout?.deliveryAreas || [];
   const activeSlots = useMemo(() => (slots || []).filter((s) => !s.archivedLegacy), [slots]);
+  const archivedSlotSet = useMemo(
+    () => new Set((slots || []).filter((s) => s.archivedLegacy).map((s) => s.slotId)),
+    [slots]
+  );
+  const archivedCount = archivedSlotSet.size;
+  const archivedBagsToRelocate = useMemo(() => {
+    const out = [];
+    const seen = new Set();
+    for (const s of slots || []) {
+      if (!s.archivedLegacy) continue;
+      for (const bid of s.bagIds || []) {
+        const b = (bags || []).find((x) => x.id === bid);
+        seen.add(bid);
+        out.push({
+          bagId: bid,
+          slotId: s.slotId,
+          bag: b || { id: bid, slot_id: s.slotId },
+        });
+      }
+    }
+    for (const b of bags || []) {
+      const sid = b.slot_id || b.slotId;
+      if (sid && archivedSlotSet.has(sid) && !seen.has(b.id)) {
+        out.push({ bagId: b.id, slotId: sid, bag: b });
+      }
+    }
+    return out;
+  }, [slots, bags, archivedSlotSet]);
+  const [areaPickerState, setAreaPickerState] = useState(null);
 
   const orderBagCounts = useMemo(() => {
     const m = new Map();
@@ -248,8 +280,70 @@ export default function FloorPlanCanvas({
     }
   };
 
+  const areaClaimMap = useMemo(() => {
+    const map = new Map();
+    if (!areaPickerState) return map;
+    for (const r of racks) {
+      if (areaPickerState.mode === "rack" && r.code === areaPickerState.rackCode) continue;
+      for (const a of r.areas || []) {
+        const k = normalizeAreaKey(a);
+        if (k && !map.has(k)) map.set(k, `Rack ${r.code}`);
+      }
+      for (const [sh, ov] of Object.entries(r.shelfOverrides || {})) {
+        if (areaPickerState.mode === "shelf" && r.code === areaPickerState.rackCode && sh === areaPickerState.shelf) continue;
+        for (const a of ov?.areas || []) {
+          const k = normalizeAreaKey(a);
+          if (k && !map.has(k)) map.set(k, `Rack ${r.code} Shelf ${sh}`);
+        }
+      }
+    }
+    return map;
+  }, [racks, areaPickerState]);
+
   return (
-    <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+    <div className="space-y-4">
+      {archivedBagsToRelocate.length > 0 ? (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-950">
+              <FiAlertTriangle size={15} className="text-amber-700" />
+              {archivedBagsToRelocate.length} bag{archivedBagsToRelocate.length === 1 ? "" : "s"} still linked to archived old racks
+            </div>
+            <span className="text-[11px] font-semibold text-amber-800">
+              Move them onto active Racks A–J so floor workers and riders can scan them cleanly.
+            </span>
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {archivedBagsToRelocate.map((item) => (
+              <div
+                key={`${item.slotId}-${item.bagId}`}
+                className="flex items-center gap-2 rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
+              >
+                <span className="font-mono font-black text-slate-900">{bagDisplayCode(item.bag)}</span>
+                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                  Old Slot {item.slotId}
+                </span>
+                {onInspectBag && (
+                  <button
+                    type="button"
+                    onClick={() => onInspectBag(item.bag)}
+                    className="rounded-lg bg-[#112d25] px-2.5 py-1 text-[10px] font-bold text-[#bceb90] hover:bg-[#1a4337]"
+                  >
+                    Move to New Rack
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : archivedCount > 0 ? (
+        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-[11px] font-semibold text-slate-500">
+          <span>{archivedCount} legacy AB slots archived · empty (0 active orders)</span>
+          <span className="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-600">Archive intact</span>
+        </div>
+      ) : null}
+
+      <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
       {/* LEFT: Visual Ground Floor B2C Map matching physical diagram */}
       <div className="xl:col-span-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -484,6 +578,16 @@ export default function FloorPlanCanvas({
                       Main: <strong>{purposeMeta(activeRack.purpose).label}</strong> · Top (U):{" "}
                       <strong>{purposeMeta(activeRack.upperPurpose || activeRack.purpose).label}</strong>
                     </p>
+                    {Array.isArray(activeRack.areas) && activeRack.areas.length > 0 && (
+                      <div className="mt-1 flex flex-wrap items-center gap-1">
+                        <span className="text-[10px] font-bold uppercase text-emerald-800">Rack Areas:</span>
+                        {activeRack.areas.map((a) => (
+                          <span key={a} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                            {a}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
                 {activeRack.excluded && (
@@ -496,6 +600,21 @@ export default function FloorPlanCanvas({
 
               {canEditLayout && (
                 <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setAreaPickerState({
+                        mode: "rack",
+                        rackCode: activeRack.code,
+                        title: `Assign Areas · Rack ${activeRack.code}`,
+                        subtitle: "Applies to shelves 1–4 of this rack (unless a shelf has its own override).",
+                        initialAreas: Array.isArray(activeRack.areas) ? activeRack.areas : [],
+                      })
+                    }
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    <FiMapPin size={13} /> Rack Areas ({Array.isArray(activeRack.areas) ? activeRack.areas.length : 0})
+                  </button>
                   <button
                     type="button"
                     onClick={() => setEditingRack((v) => !v)}
@@ -647,24 +766,28 @@ export default function FloorPlanCanvas({
                               <option key={p.id} value={p.id}>{p.label.split(" (")[0]}</option>
                             ))}
                           </select>
-                          {shelfPurpose === "dispatch_ready" && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const cur = shelfAreas.join(", ");
-                                const next = window.prompt(
-                                  `Delivery areas for Shelf ${activeRack.code}${shelf} (comma-separated).\nKnown areas: ${deliveryAreas.join(", ")}`,
-                                  cur
-                                );
-                                if (next === null) return;
-                                const parsed = next.split(",").map((x) => x.trim()).filter(Boolean);
-                                handleUpdateShelfOverride(activeRack.code, shelf, { areas: parsed });
-                              }}
-                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
-                            >
-                              Areas ({shelfAreas.length})
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const effectiveShelfAreas =
+                                shelfAreas.length > 0
+                                  ? shelfAreas
+                                  : Array.isArray(activeRack.areas)
+                                    ? activeRack.areas
+                                    : [];
+                              setAreaPickerState({
+                                mode: "shelf",
+                                rackCode: activeRack.code,
+                                shelf,
+                                title: `Assign Areas · Rack ${activeRack.code} ${shelf === "U" ? "Top (U)" : `Shelf ${shelf}`}`,
+                                subtitle: `Overrides inherited rack areas for slots ${activeRack.code}${shelf}1–${activeRack.code}${shelf}3.`,
+                                initialAreas: effectiveShelfAreas,
+                              });
+                            }}
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                          >
+                            Shelf Areas ({shelfAreas.length > 0 ? shelfAreas.length : (activeRack.areas?.length || 0)})
+                          </button>
                           <button
                             type="button"
                             onClick={() => handleToggleShelfExclude(activeRack.code, shelf)}
@@ -792,6 +915,23 @@ export default function FloorPlanCanvas({
                         <option key={p.id} value={p.id}>{p.label.split(" (")[0]}</option>
                       ))}
                     </select>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setAreaPickerState({
+                          mode: "slot",
+                          rackCode: selectedSlot.rackCode,
+                          shelf: selectedSlot.shelf,
+                          slotId: selectedSlot.slotId,
+                          title: `Assign Areas · Slot ${selectedSlot.slotId}`,
+                          subtitle: "Pins specific delivery/intake areas to this exact slot section.",
+                          initialAreas: Array.isArray(selectedSlot.areas) ? selectedSlot.areas : [],
+                        })
+                      }
+                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      <FiMapPin size={12} /> Slot Areas ({selectedSlot.areas?.length || 0})
+                    </button>
                   </>
                 )}
               </div>
@@ -989,6 +1129,33 @@ export default function FloorPlanCanvas({
           </div>
         </div>
       )}
+
+      <AreaPickerPopover
+        open={Boolean(areaPickerState)}
+        title={areaPickerState?.title || "Assign Areas"}
+        subtitle={areaPickerState?.subtitle}
+        initialAreas={areaPickerState?.initialAreas || []}
+        claimedByOther={areaClaimMap}
+        showApplyAllShelvesOption={areaPickerState?.mode === "rack"}
+        onSave={async (nextAreas, { applyAllShelves }) => {
+          if (!areaPickerState) return;
+          if (areaPickerState.mode === "rack") {
+            await handleRackFieldChange(areaPickerState.rackCode, {
+              areas: nextAreas,
+              syncRackAreas: true,
+              forceOverrideAllShelves: applyAllShelves,
+            });
+          } else if (areaPickerState.mode === "shelf") {
+            await handleUpdateShelfOverride(areaPickerState.rackCode, areaPickerState.shelf, {
+              areas: nextAreas,
+            });
+          } else if (areaPickerState.mode === "slot" && areaPickerState.slotId) {
+            await onUpdateSlot(areaPickerState.slotId, { areas: nextAreas });
+          }
+        }}
+        onClose={() => setAreaPickerState(null)}
+      />
+    </div>
     </div>
   );
 }

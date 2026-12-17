@@ -22,7 +22,6 @@ const AdminWallets = lazyWithRetry(() => import("./pages/AdminWallets"));
 const AdminDeletionReports = lazyWithRetry(() => import("./pages/AdminDeletionReports"));
 const AdminStaffAccounts = lazyWithRetry(() => import("./pages/AdminStaffAccounts"));
 const AdminDarkStore = lazyWithRetry(() => import("./pages/AdminDarkStore"));
-const AdminLiveTracking = lazyWithRetry(() => import("./pages/AdminLiveTracking"));
 const AdminBotRequests = lazyWithRetry(() => import("./pages/AdminBotRequests"));
 const AdminRiders = lazyWithRetry(() => import("./pages/AdminRiders"));
 const AdminAnalytics = lazyWithRetry(() => import("./pages/AdminAnalytics"));
@@ -68,7 +67,7 @@ export default function App() {
             <Route path="/admin/deletion-reports" element={<AdminRoute tabKey="deletionReports"><AdminDeletionReports /></AdminRoute>} />
             <Route path="/admin/staff" element={<AdminRoute tabKey="staff"><AdminStaffAccounts /></AdminRoute>} />
             <Route path="/admin/dark-store" element={<AdminRoute tabKey="darkStore"><AdminDarkStore /></AdminRoute>} />
-            <Route path="/admin/live-tracking" element={<AdminRoute tabKey="liveTracking"><AdminLiveTracking /></AdminRoute>} />
+            <Route path="/admin/live-tracking" element={<Navigate to="/admin/riders?tab=live-tracking" replace />} />
             <Route path="/admin/bot-requests" element={<AdminRoute tabKey="botRequests"><AdminBotRequests /></AdminRoute>} />
             <Route path="/admin/riders" element={<AdminRoute tabKey="riders"><AdminRiders /></AdminRoute>} />
             <Route path="/admin/analytics" element={<AdminRoute tabKey="analytics"><AdminAnalytics /></AdminRoute>} />

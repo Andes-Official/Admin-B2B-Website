@@ -1,4 +1,5 @@
 import QRCode from "qrcode";
+import { ALL_AREA_NAMES, areaMatches } from "./puneAreas";
 
 // 31-char unambiguous alphabet (no 0/O/1/I/L) -> 923,521 unique 4-char IDs.
 export const SHORT_CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
@@ -54,8 +55,9 @@ export function bagIsInCirculation(bag) {
 }
 
 export const RACK_PURPOSES = [
-  { id: "washing_intake", label: "Wash Intake (Racks A & B)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" },
-  { id: "dry_clean_intake", label: "Dry Clean Intake (Rack C)", color: "#d97706", bg: "#fffbeb", border: "#fde68a" },
+  { id: "washing_intake", label: "Wash Intake (Rack A)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" },
+  { id: "dry_clean_intake", label: "Dry Clean Intake (Rack B)", color: "#d97706", bg: "#fffbeb", border: "#fde68a" },
+  { id: "intake_overflow", label: "Unprocessed / Intake Overflow (Rack C)", color: "#475569", bg: "#f1f5f9", border: "#cbd5e1" },
   { id: "ironing_queue", label: "Ironing Queue (Rack D)", color: "#7c3aed", bg: "#f5f3ff", border: "#ddd6fe" },
   { id: "folding_queue", label: "Folding Queue (Rack E)", color: "#0d9488", bg: "#f0fdfa", border: "#99f6e4" },
   { id: "dry_clean_finish", label: "Dry Clean Finish / Iron-Only (Rack F)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d" },
@@ -92,32 +94,18 @@ export const DEFAULT_RIDER_PERMISSIONS = Object.freeze({
 export const DEFAULT_B2C_10_RACK_LAYOUT = {
   version: 2,
   floorLabel: "Ground Floor · B2C Section (10 Racks A–J)",
-  deliveryAreas: [
-    "Kothrud",
-    "Karve Nagar",
-    "Warje",
-    "Burhani Colony",
-    "Nanded",
-    "Shivane",
-    "NDA Road",
-    "Deccan Gymkhana",
-    "Erandwane",
-    "Sadashiv Peth",
-    "Sinhagad Road",
-    "Shivaji Nagar",
-    "SB Road",
-  ],
+  deliveryAreas: [...ALL_AREA_NAMES],
   racks: [
     {
-      id: "A", code: "A", name: "Rack A · Wash & Fold Intake", purpose: "washing_intake", upperPurpose: "shoes_intake",
+      id: "A", code: "A", name: "Rack A · Wash Intake", purpose: "washing_intake", upperPurpose: "shoes_intake",
       x: 3, y: 83, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
     },
     {
-      id: "B", code: "B", name: "Rack B · Wash & Iron Intake", purpose: "washing_intake", upperPurpose: "shoes_intake",
+      id: "B", code: "B", name: "Rack B · Dry Clean Intake", purpose: "dry_clean_intake", upperPurpose: "shoes_intake",
       x: 3, y: 72.5, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
     },
     {
-      id: "C", code: "C", name: "Rack C · Dry Clean Intake", purpose: "dry_clean_intake", upperPurpose: "shoes_intake",
+      id: "C", code: "C", name: "Rack C · Unprocessed & Intake Overflow", purpose: "intake_overflow", overflowFor: ["washing_intake", "dry_clean_intake"], upperPurpose: "shoes_intake",
       x: 3, y: 62, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
     },
     {
@@ -249,23 +237,38 @@ export async function generateQrDataUrl(text, size = 360) {
 
 export function pickBestSlot({ slots, racks, purpose, area = "", sizeUnits = 1, preferBottom = false }) {
   const rackMap = new Map((racks || []).map((r) => [r.code, r]));
-  const areaNorm = String(area || "").trim().toLowerCase();
+  const areaClean = String(area || "").trim();
 
-  const eligible = (slots || []).filter((s) => {
-    const rack = rackMap.get(s.rackCode);
-    if (rack?.excluded || s.excluded) return false;
-    if (s.purpose !== purpose) return false;
-    const cap = Number(s.capacity ?? 2);
-    const used = Number(s.usedUnits ?? (Array.isArray(s.bagIds) ? s.bagIds.length : 0));
-    return used + sizeUnits <= cap;
-  });
+  const findForPurpose = (targetPurpose) =>
+    (slots || []).filter((s) => {
+      if (s.archivedLegacy) return false;
+      const rack = rackMap.get(s.rackCode);
+      if (rack?.excluded || s.excluded) return false;
+      if (s.purpose !== targetPurpose) return false;
+      const cap = Number(s.capacity ?? 2);
+      const used = Number(s.usedUnits ?? (Array.isArray(s.bagIds) ? s.bagIds.length : 0));
+      return used + sizeUnits <= cap;
+    });
+
+  let eligible = findForPurpose(purpose);
+  if (!eligible.length && (purpose === "washing_intake" || purpose === "dry_clean_intake")) {
+    eligible = findForPurpose("intake_overflow");
+  }
 
   if (!eligible.length) return null;
 
+  const slotEffectiveAreas = (s) => {
+    if (Array.isArray(s.areas) && s.areas.length > 0) return s.areas;
+    const rack = rackMap.get(s.rackCode);
+    const shelfOvAreas = rack?.shelfOverrides?.[s.shelf]?.areas;
+    if (Array.isArray(shelfOvAreas) && shelfOvAreas.length > 0) return shelfOvAreas;
+    return Array.isArray(rack?.areas) ? rack.areas : [];
+  };
+
   eligible.sort((a, b) => {
-    if (areaNorm) {
-      const aMatch = (a.areas || []).some((x) => x.toLowerCase().includes(areaNorm)) ? 0 : 1;
-      const bMatch = (b.areas || []).some((x) => x.toLowerCase().includes(areaNorm)) ? 0 : 1;
+    if (areaClean) {
+      const aMatch = slotEffectiveAreas(a).some((x) => areaMatches(x, areaClean)) ? 0 : 1;
+      const bMatch = slotEffectiveAreas(b).some((x) => areaMatches(x, areaClean)) ? 0 : 1;
       if (aMatch !== bMatch) return aMatch - bMatch;
     }
     if (preferBottom) {

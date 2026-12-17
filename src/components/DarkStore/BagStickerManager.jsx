@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FiCheckCircle,
   FiEdit3,
+  FiMoreVertical,
   FiPlus,
   FiPrinter,
   FiRefreshCw,
@@ -95,6 +96,21 @@ export default function BagStickerManager({
   const [confirmBagAction, setConfirmBagAction] = useState(null); // { kind: "delete" | "free" | "paste", bag, pendingShort }
   const [replacingOldBag, setReplacingOldBag] = useState(null);
   const [replaceNewCode, setReplaceNewCode] = useState("");
+  const [openRowMenuId, setOpenRowMenuId] = useState("");
+
+  useEffect(() => {
+    if (!openRowMenuId) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpenRowMenuId("");
+    };
+    const onClick = () => setOpenRowMenuId("");
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("click", onClick);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("click", onClick);
+    };
+  }, [openRowMenuId]);
 
   const existingCodesSet = useMemo(() => {
     const s = new Set();
@@ -581,7 +597,7 @@ export default function BagStickerManager({
                 onClick={() => onInspectBag(scannedBag)}
                 className="inline-flex items-center gap-1 rounded-lg bg-[#bceb90] px-3 py-1.5 text-xs font-black text-[#112d25]"
               >
-                <FiEdit3 size={12} /> Edit / Swap / Split
+                <FiEdit3 size={12} /> Inspect / Edit
               </button>
             )}
             {(scannedBag.pending_short_code || scannedBag.short_code || isShortCode(scannedBag.id)) && (
@@ -593,29 +609,48 @@ export default function BagStickerManager({
                 <FiPrinter size={12} /> Print QR
               </button>
             )}
-            {canEdit && !scannedBag.retired_legacy_bag && onReplaceOldWithNew && (
-              <button
-                type="button"
-                onClick={() => {
-                  setReplacingOldBag(scannedBag);
-                  setReplaceNewCode("");
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-400"
-              >
-                <FiRefreshCw size={12} /> Link New QR Code
-              </button>
-            )}
-            {canEdit && scannedBag.pasted_confirmed_at && onUndoConfirmPasted && (
-              <button
-                type="button"
-                onClick={async () => {
-                  await onUndoConfirmPasted(scannedBag);
-                  focusScannerInput(false);
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-amber-400/60 bg-amber-500/20 px-2.5 py-1.5 text-xs font-bold text-amber-200 hover:bg-amber-500/30"
-              >
-                <FiRotateCcw size={12} /> Undo Paste
-              </button>
+            {canEdit && (( !scannedBag.retired_legacy_bag && onReplaceOldWithNew ) || (scannedBag.pasted_confirmed_at && onUndoConfirmPasted)) && (
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenRowMenuId((cur) => (cur === "__strip" ? "" : "__strip"));
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-white/20"
+                >
+                  <FiMoreVertical size={13} /> More
+                </button>
+                {openRowMenuId === "__strip" && (
+                  <div className="absolute right-0 top-full z-50 mt-1.5 w-48 rounded-xl border border-slate-200 bg-white p-1.5 text-slate-800 shadow-xl">
+                    {!scannedBag.retired_legacy_bag && onReplaceOldWithNew && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenRowMenuId("");
+                          setReplacingOldBag(scannedBag);
+                          setReplaceNewCode("");
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-900 hover:bg-amber-50"
+                      >
+                        <FiRefreshCw size={12} /> Link New QR Code
+                      </button>
+                    )}
+                    {scannedBag.pasted_confirmed_at && onUndoConfirmPasted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenRowMenuId("");
+                          setConfirmBagAction({ kind: "undo_paste", bag: scannedBag });
+                        }}
+                        className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-bold text-amber-800 hover:bg-amber-50"
+                      >
+                        <FiRotateCcw size={12} /> Undo Paste
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             <button
               type="button"
@@ -787,8 +822,8 @@ export default function BagStickerManager({
       )}
 
       {/* Bag Table */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto">
+      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div className="overflow-x-auto pb-16">
           <table className="w-full text-left text-xs">
             <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
               <tr>
@@ -928,15 +963,15 @@ export default function BagStickerManager({
                       )}
                     </td>
                     <td className="px-3 py-2.5" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex flex-wrap items-center justify-end gap-1.5">
+                      <div className="relative flex items-center justify-end gap-1.5">
                         {onInspectBag && (
                           <button
                             type="button"
                             onClick={() => onInspectBag(b)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
                             title="Inspect or override bag & linked order"
                           >
-                            <FiEdit3 size={11} /> {canEditOrders ? "Edit" : "Inspect"}
+                            <FiEdit3 size={11} /> {canEditOrders ? "Inspect" : "View"}
                           </button>
                         )}
                         {canEdit && !activeShort && !pendingShort && (
@@ -952,9 +987,9 @@ export default function BagStickerManager({
                                 setBusyId("");
                               }
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1a4337] disabled:opacity-40"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2 py-1 text-[11px] font-bold text-white hover:bg-[#1a4337] disabled:opacity-40"
                           >
-                            <FiRefreshCw size={11} /> Generate 4-Char QR
+                            <FiRefreshCw size={11} /> 4-Char QR
                           </button>
                         )}
 
@@ -962,9 +997,9 @@ export default function BagStickerManager({
                           <button
                             type="button"
                             onClick={() => openStickerStudioFor([b])}
-                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
                           >
-                            <FiPrinter size={11} /> Print QR
+                            <FiPrinter size={11} /> Print
                           </button>
                         )}
 
@@ -983,95 +1018,107 @@ export default function BagStickerManager({
                                 focusScannerInput(false);
                               }
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700"
                           >
                             <FiCheckCircle size={11} /> Mark Pasted
                           </button>
                         )}
 
-                        {canEdit && !pendingShort && b.pasted_confirmed_at && onUndoConfirmPasted && (recentBagTimes.has(b.id) || undoToast?.bag?.id === b.id) && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              setBusyId(b.id);
-                              try {
-                                await onUndoConfirmPasted(b);
-                              } finally {
-                                setBusyId("");
-                                focusScannerInput(false);
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
-                            title="Undo pasted status back to Pending Paste"
-                          >
-                            <FiRotateCcw size={11} /> Undo Paste
-                          </button>
-                        )}
+                        {(canEdit || canEditOrders || canDelete) && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setOpenRowMenuId((cur) => (cur === b.id ? "" : b.id));
+                              }}
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                              title="More bag actions"
+                            >
+                              <FiMoreVertical size={13} />
+                            </button>
 
-                        {canEdit && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              const suggested = generateShortCode(existingCodesSet);
-                              const custom = window.prompt(`Reassign 4-char ID for bag "${b.id}":`, pendingShort || activeShort || suggested);
-                              if (!custom) return;
-                              const clean = custom.trim().toUpperCase();
-                              if (!isShortCode(clean)) {
-                                window.alert("Use 4 characters from 2-9 and A-Z (excluding 0, O, 1, I, L).");
-                                return;
-                              }
-                              setBusyId(b.id);
-                              try {
-                                await onReassignShortCode(b, clean);
-                              } finally {
-                                setBusyId("");
-                              }
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-                            title="Reassign 4-char ID"
-                          >
-                            <FiEdit3 size={11} /> ID
-                          </button>
-                        )}
-
-                        {canEdit && !b.retired_legacy_bag && onReplaceOldWithNew && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => {
-                              setReplacingOldBag(b);
-                              setReplaceNewCode("");
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
-                            title="Link this old bag to a new 4-char QR bag/code"
-                          >
-                            <FiRefreshCw size={11} /> Replace Old
-                          </button>
-                        )}
-
-                        {canEditOrders && inCirc && (
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={() => setConfirmBagAction({ kind: "free", bag: b })}
-                            className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"
-                          >
-                            Free
-                          </button>
-                        )}
-
-                        {canDelete && (
-                          <button
-                            type="button"
-                            disabled={busy || inCirc}
-                            title={inCirc ? "Free bag before deleting" : "Delete bag (logged in Deletion Reports)"}
-                            onClick={() => setConfirmBagAction({ kind: "delete", bag: b })}
-                            className="inline-flex items-center rounded-lg border border-red-200 bg-red-50 px-2 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-100 disabled:opacity-35"
-                          >
-                            <FiTrash2 size={11} />
-                          </button>
+                            {openRowMenuId === b.id && (
+                              <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+                                {canEdit && b.pasted_confirmed_at && onUndoConfirmPasted && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenRowMenuId("");
+                                      setConfirmBagAction({ kind: "undo_paste", bag: b });
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold text-amber-800 hover:bg-amber-50"
+                                  >
+                                    <FiRotateCcw size={12} /> Undo Paste
+                                  </button>
+                                )}
+                                {canEdit && !b.retired_legacy_bag && onReplaceOldWithNew && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenRowMenuId("");
+                                      setReplacingOldBag(b);
+                                      setReplaceNewCode("");
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold text-amber-900 hover:bg-amber-50"
+                                  >
+                                    <FiRefreshCw size={12} /> Replace Old Bag
+                                  </button>
+                                )}
+                                {canEdit && (
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      setOpenRowMenuId("");
+                                      const suggested = generateShortCode(existingCodesSet);
+                                      const custom = window.prompt(`Reassign 4-char ID for bag "${b.id}":`, pendingShort || activeShort || suggested);
+                                      if (!custom) return;
+                                      const clean = custom.trim().toUpperCase();
+                                      if (!isShortCode(clean)) {
+                                        window.alert("Use 4 characters from 2-9 and A-Z (excluding 0, O, 1, I, L).");
+                                        return;
+                                      }
+                                      setBusyId(b.id);
+                                      try {
+                                        await onReassignShortCode(b, clean);
+                                      } finally {
+                                        setBusyId("");
+                                      }
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                                  >
+                                    <FiEdit3 size={12} /> Reassign 4-Char ID
+                                  </button>
+                                )}
+                                {canEditOrders && inCirc && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setOpenRowMenuId("");
+                                      setConfirmBagAction({ kind: "free", bag: b });
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold text-amber-800 hover:bg-amber-50"
+                                  >
+                                    <FiX size={12} /> Force Free Bag
+                                  </button>
+                                )}
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    disabled={inCirc}
+                                    onClick={() => {
+                                      setOpenRowMenuId("");
+                                      setConfirmBagAction({ kind: "delete", bag: b });
+                                    }}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-40"
+                                  >
+                                    <FiTrash2 size={12} /> Delete Bag
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          </>
                         )}
                       </div>
                     </td>
@@ -1260,7 +1307,9 @@ export default function BagStickerManager({
             ? "Delete Jute Bag?"
             : confirmBagAction?.kind === "free"
               ? "Force-Release Active Bag?"
-              : "Activate Pasted 4-Char QR?"
+              : confirmBagAction?.kind === "undo_paste"
+                ? "Undo Pasted 4-Char QR?"
+                : "Activate Pasted 4-Char QR?"
         }
         targetLabel={confirmBagAction?.bag ? `${confirmBagAction.bag.id}${confirmBagAction.pendingShort ? ` -> ${confirmBagAction.pendingShort}` : ""}` : ""}
         consequences={
@@ -1274,17 +1323,24 @@ export default function BagStickerManager({
                   `Detaches bag ${confirmBagAction?.bag?.id} from order #${confirmBagAction?.bag?.current_order_id || ""}.`,
                   "Frees any occupied dark store slot and resets the bag to Unassigned.",
                 ]
-              : [
-                  `Activates ${confirmBagAction?.pendingShort} as the primary QR code on bag ${confirmBagAction?.bag?.id}.`,
-                  "Old bag ID remains readable in legacy_ids.",
-                ]
+              : confirmBagAction?.kind === "undo_paste"
+                ? [
+                    `Reverts bag ${confirmBagAction?.bag?.id} back to Pending Paste (${confirmBagAction?.bag?.short_code || ""}).`,
+                    "Only undo if the new QR sticker was NOT actually pasted onto this bag.",
+                  ]
+                : [
+                    `Activates ${confirmBagAction?.pendingShort} as the primary QR code on bag ${confirmBagAction?.bag?.id}.`,
+                    "Old bag ID remains readable in legacy_ids.",
+                  ]
         }
         confirmLabel={
           confirmBagAction?.kind === "delete"
             ? "Delete Bag"
             : confirmBagAction?.kind === "free"
               ? "Force-Free Bag"
-              : "Activate QR"
+              : confirmBagAction?.kind === "undo_paste"
+                ? "Confirm Undo Paste"
+                : "Activate QR"
         }
         onConfirm={async (reason) => {
           const act = confirmBagAction;
@@ -1293,6 +1349,7 @@ export default function BagStickerManager({
           try {
             if (act.kind === "delete") await onDeleteBag(act.bag, reason);
             else if (act.kind === "free") await onUnassignBag(act.bag);
+            else if (act.kind === "undo_paste") await onUndoConfirmPasted(act.bag);
             else if (act.kind === "paste") await onConfirmPasted(act.bag);
           } finally {
             setBusyId("");

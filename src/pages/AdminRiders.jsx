@@ -7,10 +7,13 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import RiderAreaMap from "../components/Riders/RiderAreaMap";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
 import { DEFAULT_RIDER_PERMISSIONS } from "../utils/darkStore";
+import { WEBSITE_AREA_NAMES, normalizeAreaKey } from "../utils/puneAreas";
+import AdminLiveTracking from "./AdminLiveTracking";
 
 // Riders: everyone with a rider login. Admin adds a rider (name, mobile, email
 // and a temporary password are required; areas and documents can come later),
@@ -137,8 +140,31 @@ function AddRiderModal({ onClose, onDone }) {
         </div>
         <div>
           <label className={labelCls}>Assigned areas <span className="normal-case tracking-normal font-semibold text-slate-400">(optional, comma separated)</span></label>
-          <input className={inputCls} value={f.areas} onChange={(e) => set("areas", e.target.value)} placeholder="e.g. Baner, Aundh" />
-          <p className="mt-1 text-[11px] font-semibold text-slate-400">Use the same area names as orders. An area can belong to one active rider.</p>
+          <input className={inputCls} value={f.areas} onChange={(e) => set("areas", e.target.value)} placeholder="e.g. Kothrud, Karve Nagar" />
+          <div className="mt-2 flex flex-wrap gap-1">
+            {WEBSITE_AREA_NAMES.map((areaName) => {
+              const cur = parseAreas(f.areas);
+              const active = cur.some((a) => normalizeAreaKey(a) === normalizeAreaKey(areaName));
+              return (
+                <button
+                  key={areaName}
+                  type="button"
+                  onClick={() => {
+                    const next = active
+                      ? cur.filter((a) => normalizeAreaKey(a) !== normalizeAreaKey(areaName))
+                      : [...cur, areaName];
+                    set("areas", next.join(", "));
+                  }}
+                  className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold transition ${
+                    active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {active ? "✓ " : "+ "}{areaName}
+                </button>
+              );
+            })}
+          </div>
+          <p className="mt-1 text-[11px] font-semibold text-slate-400">Use website area names. An area can belong to one active rider.</p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {DOC_TYPES.map((t) => (
@@ -197,7 +223,30 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
         </div>
         <div>
           <label className={labelCls}>Assigned areas <span className="normal-case tracking-normal font-semibold text-slate-400">(comma separated)</span></label>
-          <input className={inputCls} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder="e.g. Baner, Aundh" />
+          <input className={inputCls} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder="e.g. Kothrud, Karve Nagar" />
+          <div className="mt-2 flex flex-wrap gap-1">
+            {WEBSITE_AREA_NAMES.map((areaName) => {
+              const cur = parseAreas(areas);
+              const active = cur.some((a) => normalizeAreaKey(a) === normalizeAreaKey(areaName));
+              return (
+                <button
+                  key={areaName}
+                  type="button"
+                  onClick={() => {
+                    const next = active
+                      ? cur.filter((a) => normalizeAreaKey(a) !== normalizeAreaKey(areaName))
+                      : [...cur, areaName];
+                    setAreas(next.join(", "));
+                  }}
+                  className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold transition ${
+                    active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                  }`}
+                >
+                  {active ? "✓ " : "+ "}{areaName}
+                </button>
+              );
+            })}
+          </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
           <label className={labelCls}>Store Rack Hub &amp; Floor Permissions</label>
@@ -233,24 +282,12 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
   );
 }
 
-function RidersPanel() {
-  const { isViewer, permissions } = useHostelAuth();
-  const canManageRiders = !isViewer && Boolean(permissions?.canManageRiders ?? true);
-  const canDeleteRiders = !isViewer && Boolean(permissions?.canDelete);
-  const [riders, setRiders] = useState(null);
-  const [error, setError] = useState("");
-  const [toast, setToast] = useState("");
+function RidersPanel({ riders, error, setError, toast, say, canManageRiders, canDeleteRiders }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [showRemoved, setShowRemoved] = useUrlState("removed", false);
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState("");
-
-  useEffect(() => onSnapshot(query(collection(db, "riders"), limit(300)), (snap) => {
-    setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-  }, (err) => setError(err.message)), []);
-
-  const say = (m) => { setToast(m); setTimeout(() => setToast(""), 7000); };
 
   const list = useMemo(() => (riders || [])
     .filter((r) => showRemoved ? !!r.removedAt : !r.removedAt)
@@ -418,9 +455,30 @@ function RidersPanel() {
 
 export default function AdminRiders() {
   const navigate = useNavigate();
-  const { client, logout } = useHostelAuth();
+  const { client, logout, isViewer, permissions } = useHostelAuth();
+  const canManageRiders = !isViewer && Boolean(permissions?.canManageRiders ?? true);
+  const canDeleteRiders = !isViewer && Boolean(permissions?.canDelete);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [tab, setTab] = useUrlState("tab", "directory");
+  const [riders, setRiders] = useState(null);
+  const [error, setError] = useState("");
+  const [toast, setToast] = useState("");
+
+  const say = useCallback((m) => {
+    setToast(m);
+    window.setTimeout(() => setToast(""), 7000);
+  }, []);
+
+  useEffect(
+    () =>
+      onSnapshot(
+        query(collection(db, "riders"), limit(300)),
+        (snap) => setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+        (err) => setError(err.message)
+      ),
+    []
+  );
 
   useEffect(() => {
     const onResize = () => {
@@ -433,18 +491,67 @@ export default function AdminRiders() {
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const onSidebar = useCallback((tab) => navigate("/admin", { state: { initialTab: tab } }), [navigate]);
+  const onSidebar = useCallback((next) => navigate("/admin", { state: { initialTab: next } }), [navigate]);
 
   return (
     <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
       <AdminSidebar activeTab="riders" setActiveTab={onSidebar} user={client} onLogout={logout}
         isCollapsed={collapsed} setIsCollapsed={setCollapsed} isMobileOpen={mobileOpen} setIsMobileOpen={setMobileOpen} />
-      <main className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
-        <AdminPageHeader title="Riders" subtitle="Add, edit and remove riders, their areas and documents." onMenuClick={() => setMobileOpen(true)} />
-        <div className="px-4 pb-10 pt-6 lg:px-10">
-          <SectionErrorBoundary section="riders" title="Riders could not be displayed">
-            <RidersPanel />
-          </SectionErrorBoundary>
+      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
+        <AdminPageHeader title="Riders" subtitle="Manage delivery riders, service area coverage map, and live transit tracking." onMenuClick={() => setMobileOpen(true)} />
+        <div className="px-4 pb-10 pt-5 lg:px-10 space-y-4">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
+            {[
+              { id: "directory", label: "Riders Directory" },
+              { id: "areas", label: "Area Assignment Map" },
+              { id: "live-tracking", label: "Live Tracking" },
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
+                  tab === item.id
+                    ? "bg-[#112d25] text-[#bceb90] shadow-sm"
+                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          {tab !== "directory" && error && (
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
+              <span>{error}</span>
+              <button type="button" onClick={() => setError("")}>✕</button>
+            </div>
+          )}
+          {tab !== "directory" && toast && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-800">{toast}</div>
+          )}
+
+          {tab === "areas" ? (
+            <SectionErrorBoundary section="rider-areas" title="Area map could not be displayed">
+              <RiderAreaMap riders={riders} canManageRiders={canManageRiders} onToast={say} onError={setError} />
+            </SectionErrorBoundary>
+          ) : tab === "live-tracking" ? (
+            <SectionErrorBoundary section="rider-live-tracking" title="Live tracking could not be displayed">
+              <AdminLiveTracking embedded />
+            </SectionErrorBoundary>
+          ) : (
+            <SectionErrorBoundary section="riders" title="Riders could not be displayed">
+              <RidersPanel
+                riders={riders}
+                error={error}
+                setError={setError}
+                toast={toast}
+                say={say}
+                canManageRiders={canManageRiders}
+                canDeleteRiders={canDeleteRiders}
+              />
+            </SectionErrorBoundary>
+          )}
         </div>
       </main>
     </div>
