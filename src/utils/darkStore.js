@@ -80,9 +80,9 @@ export const RACK_PURPOSES = [
   { id: "washing_intake", label: "Wash Intake (Rack A)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" },
   { id: "dry_clean_intake", label: "Dry Clean Intake (Rack B)", color: "#d97706", bg: "#fffbeb", border: "#fde68a" },
   { id: "intake_overflow", label: "Unprocessed / Intake Overflow (Rack C)", color: "#475569", bg: "#f1f5f9", border: "#cbd5e1" },
-  { id: "ironing_queue", label: "Ironing Queue (Rack D)", color: "#7c3aed", bg: "#f5f3ff", border: "#ddd6fe" },
+  { id: "ironing_queue", label: "Iron Finishing (Rack D)", color: "#7c3aed", bg: "#f5f3ff", border: "#ddd6fe" },
   { id: "folding_queue", label: "Folding Queue (Rack E)", color: "#0d9488", bg: "#f0fdfa", border: "#99f6e4" },
-  { id: "dry_clean_finish", label: "Dry Clean Finish / Iron-Only (Rack F)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d" },
+  { id: "dry_clean_finish", label: "Dry Clean Finish (Rack F)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d" },
   { id: "dispatch_ready", label: "Delivery Dispatch (Area-Wise · Racks G–J)", color: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
   { id: "shoes_intake", label: "Shoes & Bags Intake (Upper)", color: "#ea580c", bg: "#fff7ed", border: "#fed7aa" },
   { id: "shoes_ready", label: "Shoes & Bags Ready / Sun-Dry (Upper)", color: "#c2410c", bg: "#ffedd5", border: "#fdba74" },
@@ -132,7 +132,7 @@ export const DEFAULT_B2C_10_RACK_LAYOUT = {
       x: 3, y: 62, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
     },
     {
-      id: "D", code: "D", name: "Rack D · Ironing Queue", purpose: "ironing_queue", upperPurpose: "overflow",
+      id: "D", code: "D", name: "Rack D · Iron Finishing", purpose: "ironing_queue", upperPurpose: "overflow",
       x: 55, y: 41.5, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
     },
     {
@@ -140,7 +140,7 @@ export const DEFAULT_B2C_10_RACK_LAYOUT = {
       x: 78, y: 41.5, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
     },
     {
-      id: "F", code: "F", name: "Rack F · Dry Clean Finish / Iron-Only", purpose: "dry_clean_finish", upperPurpose: "overflow",
+      id: "F", code: "F", name: "Rack F · Dry Clean Finish", purpose: "dry_clean_finish", upperPurpose: "overflow",
       x: 78, y: 30, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
     },
     {
@@ -666,13 +666,13 @@ export function recommendBagPlacement({
           : "Ready for Delivery · Racks G–J");
   } else if (stage === "ready_for_finishing" || stage === "in_finishing") {
     purpose = lane === "wash_fold" ? "folding_queue" : lane === "dry_clean" ? "dry_clean_finish" : "ironing_queue";
-    reason = lane === "wash_fold" ? "Rack E · Folding Queue" : lane === "dry_clean" ? "Rack F · Dry Clean Finish" : "Rack D · Ironing Queue";
+    reason = lane === "wash_fold" ? "Rack E · Folding Queue" : lane === "dry_clean" ? "Rack F · Dry Clean Finish (Special bag)" : "Rack D · Iron Finishing";
   } else if (stage === "pre_treating") {
     purpose = "dry_clean_intake";
     reason = "Rack B · Dry Clean Pre-Treatment";
   } else if (stage === "in_wash_dry") {
-    purpose = lane === "dry_clean" ? "dry_clean_intake" : lane === "shoes" ? "shoes_intake" : "washing_intake";
-    reason = lane === "dry_clean" ? "Rack B · Dry Clean / Wash" : lane === "shoes" ? "Shoes Intake Shelf" : "Rack A · Washing & Drying";
+    purpose = lane === "dry_clean" ? "dry_clean_intake" : lane === "shoes" ? "shoes_intake" : lane === "iron_only" ? "ironing_queue" : "washing_intake";
+    reason = lane === "dry_clean" ? "Rack B · Dry Clean / Wash" : lane === "shoes" ? "Shoes Intake Shelf" : lane === "iron_only" ? "Rack D · Iron Finishing" : "Rack A · Washing & Drying";
   } else if (lane === "shoes") {
     purpose = "shoes_intake";
     reason = "Shoes & Bags Intake (Upper Shelf)";
@@ -681,7 +681,7 @@ export function recommendBagPlacement({
     reason = "Rack B · Dry Clean Intake";
   } else if (lane === "iron_only") {
     purpose = "ironing_queue";
-    reason = "Rack D · Iron Only Intake";
+    reason = "Rack D · Iron Finishing";
   }
 
   let best = pickBestSlot({ slots, racks, purpose, area: deliveryArea, strictAreaRack, order, bag });

@@ -547,6 +547,7 @@ export default function FloorPlanCanvas({
                 <button
                   key={r.code}
                   type="button"
+                  title={`${r.name || r.label || `Rack ${r.code}`} · ${pm.label}`}
                   onClick={() => {
                     setSelectedRackCode(r.code);
                     setSelectedSlotId(isCrate ? r.code : null);
@@ -602,6 +603,7 @@ export default function FloorPlanCanvas({
                 <button
                   key={r.code}
                   type="button"
+                  title={`${r.name || r.label || `Rack ${r.code}`} · ${pm.label}`}
                   onClick={() => {
                     setSelectedRackCode(r.code);
                     setSelectedSlotId(null);
