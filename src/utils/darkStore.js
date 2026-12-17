@@ -79,7 +79,7 @@ export function bagIsInCirculation(bag) {
 export const RACK_PURPOSES = [
   { id: "washing_intake", label: "Wash Intake (Rack A)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" },
   { id: "dry_clean_intake", label: "Dry Clean Intake (Rack B)", color: "#d97706", bg: "#fffbeb", border: "#fde68a" },
-  { id: "intake_overflow", label: "Unprocessed / Intake Overflow (Rack C)", color: "#475569", bg: "#f1f5f9", border: "#cbd5e1" },
+  { id: "intake_overflow", label: "Wash & Dry Clean Overflow (Rack C)", color: "#475569", bg: "#f1f5f9", border: "#cbd5e1" },
   { id: "ironing_queue", label: "Iron Finishing (Rack D)", color: "#7c3aed", bg: "#f5f3ff", border: "#ddd6fe" },
   { id: "folding_queue", label: "Folding Queue (Rack E)", color: "#0d9488", bg: "#f0fdfa", border: "#99f6e4" },
   { id: "dry_clean_finish", label: "Dry Clean Finish (Rack F)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d" },
@@ -121,46 +121,46 @@ export const DEFAULT_B2C_10_RACK_LAYOUT = {
   racks: [
     {
       id: "A", code: "A", name: "Rack A · Wash Intake", purpose: "washing_intake", upperPurpose: "shoes_intake",
-      x: 3, y: 83, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 3, y: 83, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
     },
     {
       id: "B", code: "B", name: "Rack B · Dry Clean Intake", purpose: "dry_clean_intake", upperPurpose: "shoes_intake",
-      x: 3, y: 72.5, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 3, y: 72.5, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
     },
     {
-      id: "C", code: "C", name: "Rack C · Unprocessed & Intake Overflow", purpose: "intake_overflow", overflowFor: ["washing_intake", "dry_clean_intake"], upperPurpose: "shoes_intake",
-      x: 3, y: 62, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      id: "C", code: "C", name: "Rack C · Wash & Dry Clean Overflow", purpose: "intake_overflow", overflowFor: ["washing_intake", "dry_clean_intake"], upperPurpose: "shoes_intake",
+      x: 3, y: 62, w: 20, h: 9.5, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
     },
     {
       id: "D", code: "D", name: "Rack D · Iron Finishing", purpose: "ironing_queue", upperPurpose: "overflow",
-      x: 55, y: 41.5, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 55, y: 41.5, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
     },
     {
       id: "E", code: "E", name: "Rack E · Folding Queue", purpose: "folding_queue", upperPurpose: "overflow",
-      x: 78, y: 41.5, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 78, y: 41.5, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
     },
     {
       id: "F", code: "F", name: "Rack F · Dry Clean Finish", purpose: "dry_clean_finish", upperPurpose: "overflow",
-      x: 78, y: 30, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 78, y: 30, w: 19, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
     },
     {
       id: "G", code: "G", name: "Rack G · Delivery (Zone 1)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
-      x: 3, y: 36, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 3, y: 36, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
       areas: ["Kothrud", "Karve Nagar", "Warje", "Burhani Colony", "Sinhagad Road"],
     },
     {
       id: "H", code: "H", name: "Rack H · Delivery (Zone 2)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
-      x: 3, y: 25, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 3, y: 25, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
       areas: ["Bavdhan", "Chandani Chowk"],
     },
     {
       id: "I", code: "I", name: "Rack I · Delivery (Zone 3)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
-      x: 3, y: 14, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 3, y: 14, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
       areas: ["NDA Road", "Shivane", "Nanded"],
     },
     {
       id: "J", code: "J", name: "Rack J · Delivery (Zone 4)", purpose: "dispatch_ready", upperPurpose: "shoes_ready",
-      x: 3, y: 3, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 2, excluded: false,
+      x: 3, y: 3, w: 21, h: 10, shelves: ["1", "2", "3", "4", "U"], sections: [1, 2, 3], defaultCapacity: 1, excluded: false,
       areas: ["SB Road", "Erandwane", "Deccan", "Sadashiv Peth", "FC Road", "JM Road", "Shivajinagar", "Model Colony", "Gokhale Nagar"],
     },
     {
@@ -524,7 +524,7 @@ export function pickBestSlot({ slots, racks, purpose, area = "", sizeUnits = 1, 
           )
         : false;
       if (matchedArea) anyConfiguredAreaMatch = true;
-      const cap = Number(s.capacity ?? (targetPurpose === "unassigned_crate" ? 25 : 2));
+      const cap = Number(s.capacity ?? (targetPurpose === "unassigned_crate" ? 25 : 1));
       const used = Number(s.usedUnits ?? (Array.isArray(s.bagIds) ? s.bagIds.length : 0));
       if (used + sizeUnits <= cap) {
         out.push({ ...s, _matchedArea: matchedArea });

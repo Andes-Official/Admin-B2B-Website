@@ -471,7 +471,7 @@ export default function AdminDarkStore() {
               purpose: shelf === "U" ? r.upperPurpose || r.purpose : r.purpose,
               label: `${r.name} · Shelf ${shelf} Sec ${sec}`,
               areas: [],
-              capacity: r.defaultCapacity || 2,
+              capacity: r.defaultCapacity || 1,
               usedUnits: 0,
               bagIds: [],
               excluded: false,
@@ -629,7 +629,7 @@ export default function AdminDarkStore() {
                 section: sec,
                 purpose: shelf === "U" ? r.upperPurpose || r.purpose : r.purpose,
                 areas: r.purpose === "dispatch_ready" && shelf !== "U" ? (prev?.areas?.length ? prev.areas : rAreas) : [],
-                capacity: prev?.capacity ?? 2,
+                capacity: prev?.capacity ?? 1,
                 usedUnits: prev?.usedUnits ?? (prev?.bagIds?.length || 0),
                 bagIds: Array.isArray(prev?.bagIds) ? prev.bagIds : [],
                 excluded: false,
@@ -647,7 +647,7 @@ export default function AdminDarkStore() {
         }
       }
       await batch.commit();
-      showToast("Applied 10-rack B2C blueprint (A–J · 150 slots)");
+      showToast("Applied 10-rack B2C blueprint (A–J · 150 racks)");
     } catch (err) {
       showToast(err?.message || "Failed to apply 10-rack blueprint");
     }
@@ -688,9 +688,9 @@ export default function AdminDarkStore() {
         { ...patch, updatedAt: serverTimestamp() },
         { merge: true }
       );
-      showToast(`Updated slot ${slotId}`);
+      showToast(`Updated rack ${slotId}`);
     } catch (err) {
-      showToast(err?.message || `Failed to update slot ${slotId}`);
+      showToast(err?.message || `Failed to update rack ${slotId}`);
     }
   };
 
@@ -699,8 +699,18 @@ export default function AdminDarkStore() {
     if (!cleanTarget) return;
     const newSlot = slots.find((s) => s.slotId === cleanTarget);
     if (!newSlot) {
-      showToast(`Slot "${cleanTarget}" not found in floor layout`);
+      showToast(`Rack "${cleanTarget}" not found in floor layout`);
       return;
+    }
+    const isCrate = cleanTarget === "CR1" || cleanTarget === "CR2";
+    const occCount = bags.filter((x) => x.id !== bag.id && (x.slot_id || x.slotId) === cleanTarget).length;
+    if (!isCrate && occCount >= 3) {
+      showToast(`Rack ${cleanTarget} already holds ${occCount} bags (max 3 allowed even for extreme cases)`);
+      return;
+    }
+    if (!isCrate && occCount >= 1) {
+      const ok = window.confirm(`Rack ${cleanTarget} already holds ${occCount} bag(s) (standard is 1 per rack). Place anyway for extreme case?`);
+      if (!ok) return;
     }
     try {
       const oldSlotId = bag.slot_id || "";
@@ -1409,7 +1419,7 @@ export default function AdminDarkStore() {
                 )}
               </div>
               <p className="text-xs text-slate-500">
-                Ground Floor Racks (A–J · 150 slots), 5-Lane Service Routing, Jute Bag QR Studio &amp; Worker 4-Digit PINs
+                Ground Floor Racks (A–J · 150 racks), 5-Lane Service Routing, Jute Bag QR Studio &amp; Worker 4-Digit PINs
               </p>
             </div>
           </div>
@@ -1680,7 +1690,7 @@ export default function AdminDarkStore() {
                     : `Live Priority Queue (${visiblePriorityQueue.length} Active Bags)`}
                 </h2>
                 <p className="text-xs text-slate-500">
-                  Sort ascending or descending by Priority Score, Age, Rack Slot, Bag ID, or Stage, and filter by lane or flag.
+                  Sort ascending or descending by Priority Score, Age, Rack, Bag ID, or Stage, and filter by lane or flag.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -1688,7 +1698,7 @@ export default function AdminDarkStore() {
                   type="text"
                   value={pqSearch}
                   onChange={(e) => setPqSearch(e.target.value)}
-                  placeholder="Search bag, order, customer, slot..."
+                  placeholder="Search bag, order, customer, rack..."
                   className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 placeholder:text-slate-400"
                 />
                 <select
@@ -1725,7 +1735,7 @@ export default function AdminDarkStore() {
                 >
                   <option value="score">Sort: Priority Score</option>
                   <option value="age">Sort: Age / Wait Time</option>
-                  <option value="slot">Sort: Rack / Slot</option>
+                  <option value="slot">Sort: Rack</option>
                   <option value="bagId">Sort: Bag Code</option>
                   <option value="status">Sort: Stage / Status</option>
                 </select>
@@ -1837,8 +1847,9 @@ export default function AdminDarkStore() {
                             )}
                           </div>
                           <p className="mt-0.5 text-xs text-slate-600">
-                            <strong>{b.current_customer_name || "Customer"}</strong> · Order{" "}
-                            <span className="font-mono">{b.current_order_id}</span> · Age {Math.round(b.ageHours)}h
+                            <strong>{b.current_customer_name || "Customer"}</strong>
+                            {b.order_number ? <> · Order <span className="font-mono">#{b.order_number}</span></> : null}{" "}
+                            · Age {Math.round(b.ageHours)}h
                           </p>
                         </div>
                       </div>
@@ -1949,7 +1960,7 @@ export default function AdminDarkStore() {
         title="Release All Stale Bags?"
         targetLabel={`${stalePriorityBags.length} stale bags (>${maxStaleHours}h old)`}
         consequences={[
-          `Resets all ${stalePriorityBags.length} listed bags to Free / Unassigned and clears their rack slot occupation.`,
+          `Resets all ${stalePriorityBags.length} listed bags to Free / Unassigned and clears their rack occupation.`,
           "Any bag physically still in a rack will lose its bag-to-order link on the floor queue.",
           "Historical orders in cartdetails / hostels_orders are NOT deleted.",
         ]}

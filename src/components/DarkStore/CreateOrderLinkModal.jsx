@@ -111,12 +111,7 @@ const PAYMENT_METHODS = [
   { id: "wallet", label: "Store Credit / Subscription Pass" },
 ];
 
-const DELIVERY_SLOTS = [
-  "Morning (9:00 AM - 1:00 PM)",
-  "Afternoon (1:00 PM - 5:00 PM)",
-  "Evening (5:00 PM - 9:00 PM)",
-  "Standard Delivery",
-];
+const DELIVERY_SLOTS = ["6:00 PM - 10:00 PM"];
 
 const DEFAULT_LINES = [{ name: "Wash & Fold", group: "wash_fold", kg: "", qty: 10, rate: 79 }];
 
@@ -330,9 +325,11 @@ export default function CreateOrderLinkModal({
   );
   const [customTotal, setCustomTotal] = useState(() => draft?.customTotal ?? "");
 
-  const [deliverySelected, setDeliverySelected] = useState(() => Boolean(draft?.deliverySelected));
+  const [deliverySelected, setDeliverySelected] = useState(true);
   const [dropDate, setDropDate] = useState(() => draft?.dropDate || tomorrowStr());
-  const [dropSlot, setDropSlot] = useState(() => draft?.dropSlot || DELIVERY_SLOTS[0]);
+  const [dropSlot, setDropSlot] = useState(() =>
+    DELIVERY_SLOTS.includes(draft?.dropSlot) ? draft.dropSlot : DELIVERY_SLOTS[0]
+  );
   const [assignedRiderId, setAssignedRiderId] = useState(() => draft?.assignedRiderId || "");
   const [riders, setRiders] = useState([]);
 
@@ -545,7 +542,7 @@ export default function CreateOrderLinkModal({
     setPassCovered(false);
     setLines(DEFAULT_LINES);
     setCustomTotal("");
-    setDeliverySelected(false);
+    setDeliverySelected(true);
     setDropDate(tomorrowStr());
     setDropSlot(DELIVERY_SLOTS[0]);
     setAssignedRiderId("");
@@ -674,8 +671,8 @@ export default function CreateOrderLinkModal({
       return;
     }
 
-    if (deliverySelected && !address.trim()) {
-      setError("Address is required when Home Delivery is selected.");
+    if (assignedRiderId && !address.trim()) {
+      setError("Address is required when assigning a Delivery Rider.");
       return;
     }
 
@@ -1391,7 +1388,7 @@ export default function CreateOrderLinkModal({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Rack Slot (Optional)</label>
+                  <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Rack (Optional)</label>
                   <select
                     value={sb.slotId}
                     onChange={(e) =>
@@ -1404,7 +1401,7 @@ export default function CreateOrderLinkModal({
                       const used = Array.isArray(sl.bagIds) ? sl.bagIds.length : Number(sl.usedUnits || 0);
                       return (
                         <option key={sl.slotId} value={sl.slotId}>
-                          {sl.slotId} ({used}/{sl.capacity ?? 2} used)
+                          {sl.slotId} ({used}/{sl.capacity ?? 1} used)
                         </option>
                       );
                     })}
@@ -1511,63 +1508,41 @@ export default function CreateOrderLinkModal({
           </div>
         </div>
 
-        {/* Fulfillment & Payment */}
+        {/* Delivery & Payment */}
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">
             <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
-              <FiTruck size={13} /> Fulfillment
+              <FiTruck size={13} /> Delivery &amp; Rider
             </h3>
-            <div className="grid grid-cols-2 gap-1.5">
-              <button
-                type="button"
-                onClick={() => setDeliverySelected(false)}
-                className={`rounded-lg border px-2 py-1.5 text-xs font-bold ${
-                  !deliverySelected ? "border-[#112d25] bg-[#112d25] text-white" : "border-slate-200 text-slate-700"
-                }`}
-              >
-                Counter Pickup
-              </button>
-              <button
-                type="button"
-                onClick={() => setDeliverySelected(true)}
-                className={`rounded-lg border px-2 py-1.5 text-xs font-bold ${
-                  deliverySelected ? "border-[#112d25] bg-[#112d25] text-white" : "border-slate-200 text-slate-700"
-                }`}
-              >
-                Home Delivery
-              </button>
-            </div>
-            {deliverySelected && (
-              <div className="space-y-2 pt-1">
-                <div className="grid grid-cols-2 gap-2">
-                  <input
-                    type="date"
-                    value={dropDate}
-                    onChange={(e) => setDropDate(e.target.value)}
-                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold"
-                  />
-                  <select
-                    value={dropSlot}
-                    onChange={(e) => setDropSlot(e.target.value)}
-                    className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold"
-                  >
-                    {DELIVERY_SLOTS.map((s) => <option key={s} value={s}>{s}</option>)}
-                  </select>
-                </div>
+            <div className="space-y-2 pt-1">
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  value={dropDate}
+                  onChange={(e) => setDropDate(e.target.value)}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold"
+                />
                 <select
-                  value={assignedRiderId}
-                  onChange={(e) => setAssignedRiderId(e.target.value)}
-                  className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold"
+                  value={dropSlot}
+                  onChange={(e) => setDropSlot(e.target.value)}
+                  className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold"
                 >
-                  <option value="">Assign delivery rider later</option>
-                  {riders.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.name} {r.onDuty ? "(On Duty)" : "(Off Duty)"}
-                    </option>
-                  ))}
+                  {DELIVERY_SLOTS.map((s) => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
-            )}
+              <select
+                value={assignedRiderId}
+                onChange={(e) => setAssignedRiderId(e.target.value)}
+                className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold"
+              >
+                <option value="">Assign delivery rider later</option>
+                {riders.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} {r.onDuty ? "(On Duty)" : "(Off Duty)"}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-3.5">

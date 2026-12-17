@@ -138,7 +138,7 @@ export default function FloorPlanCanvas({
     name: "Rack G · Overflow",
     purpose: "overflow",
     upperPurpose: "overflow",
-    defaultCapacity: 2,
+    defaultCapacity: 1,
   });
   const [moveBagModal, setMoveBagModal] = useState(null);
   const [moveTargetSlot, setMoveTargetSlot] = useState("");
@@ -202,7 +202,7 @@ export default function FloorPlanCanvas({
         const liveCount = (bagsBySlot.get(s.slotId) || []).length;
         used += Math.max(liveCount, Number(s.usedUnits || 0));
         if (s.excluded) blockedSlots += 1;
-        else cap += Number(s.capacity ?? r.defaultCapacity ?? 2);
+        else cap += Number(s.capacity ?? r.defaultCapacity ?? 1);
       }
       out[r.code] = { used, cap, slotCount: rSlots.length, blockedSlots };
     }
@@ -318,7 +318,7 @@ export default function FloorPlanCanvas({
       upperPurpose: newRackForm.upperPurpose || newRackForm.purpose,
       shelves: ["1", "2", "3", "4", "U"],
       sections: [1, 2, 3],
-      defaultCapacity: Number(newRackForm.defaultCapacity) || 2,
+      defaultCapacity: Number(newRackForm.defaultCapacity) || 1,
       excluded: false,
       excludeReason: "",
       x: 28,
@@ -335,7 +335,7 @@ export default function FloorPlanCanvas({
       await onSaveLayout({ ...layout, racks: [...racks, newRack] }, code, { createdRack: newRack });
       setSelectedRackCode(code);
       setAddingRack(false);
-      setNewRackForm({ code: String.fromCharCode(code.charCodeAt(0) + 1), name: "", purpose: "overflow", upperPurpose: "overflow", defaultCapacity: 2 });
+      setNewRackForm({ code: String.fromCharCode(code.charCodeAt(0) + 1), name: "", purpose: "overflow", upperPurpose: "overflow", defaultCapacity: 1 });
     } finally {
       setSaving(false);
     }
@@ -382,7 +382,7 @@ export default function FloorPlanCanvas({
               >
                 <span className="font-mono font-black text-slate-900">{bagDisplayCode(item.bag)}</span>
                 <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
-                  Old Slot {item.slotId}
+                  Old Rack {item.slotId}
                 </span>
                 {onInspectBag && (
                   <button
@@ -399,7 +399,7 @@ export default function FloorPlanCanvas({
         </div>
       ) : archivedCount > 0 ? (
         <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-[11px] font-semibold text-slate-500">
-          <span>{archivedCount} legacy AB slots archived · empty (0 active orders)</span>
+          <span>{archivedCount} legacy AB racks archived · empty (0 active orders)</span>
           <span className="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-600">Archive intact</span>
         </div>
       ) : null}
@@ -411,7 +411,7 @@ export default function FloorPlanCanvas({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-extrabold text-slate-900">
-                {layout?.floorLabel || `Ground Floor · B2C Section (${racks.length} Racks · ${activeSlots.length} Slots)`}
+                {layout?.floorLabel || `Ground Floor · B2C Section (${racks.length} Rack Units · ${activeSlots.length} Racks)`}
               </h2>
               <p className="text-xs text-slate-500">
                 Click any rack to inspect shelves (1–4 + U) and live bags
@@ -444,7 +444,7 @@ export default function FloorPlanCanvas({
           {addingRack && canEditLayout && (
             <form onSubmit={handleAddRack} className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-900">New Rack (15 slots: 1–4 + U, sections 1–3)</span>
+                <span className="text-xs font-bold text-emerald-900">New Rack (15 sections: 1–4 + U, columns 1–3)</span>
                 <button type="button" onClick={() => setAddingRack(false)} className="text-slate-400 hover:text-slate-700"><FiX size={14} /></button>
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -477,7 +477,7 @@ export default function FloorPlanCanvas({
                   disabled={saving}
                   className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
                 >
-                  {saving ? "Creating..." : "Create Rack & 15 Slots"}
+                  {saving ? "Creating..." : "Create Rack (15 sections)"}
                 </button>
               </div>
             </form>
@@ -827,7 +827,7 @@ export default function FloorPlanCanvas({
                       shelf,
                       section: sec,
                       purpose: shelf === "U" ? activeRack.upperPurpose || activeRack.purpose : activeRack.purpose,
-                      capacity: activeRack.defaultCapacity || 2,
+                      capacity: activeRack.defaultCapacity || 1,
                       usedUnits: 0,
                       bagIds: [],
                       areas: [],
@@ -892,7 +892,7 @@ export default function FloorPlanCanvas({
                                 rackCode: activeRack.code,
                                 shelf,
                                 title: `Assign Areas · Rack ${activeRack.code} ${shelf === "U" ? "Top (U)" : `Shelf ${shelf}`}`,
-                                subtitle: `Overrides inherited rack areas for slots ${activeRack.code}${shelf}1–${activeRack.code}${shelf}3.`,
+                                subtitle: `Overrides inherited rack areas for racks ${activeRack.code}${shelf}1–${activeRack.code}${shelf}3.`,
                                 initialAreas: effectiveShelfAreas,
                               });
                             }}
@@ -914,7 +914,7 @@ export default function FloorPlanCanvas({
                     <div className="grid grid-cols-3 gap-2">
                       {rowSlots.map((slot) => {
                         const slotBags = bagsBySlot.get(slot.slotId) || [];
-                        const cap = Number(slot.capacity ?? 2);
+                        const cap = Number(slot.capacity ?? 1);
                         const isBlocked = activeRack.excluded || slot.excluded;
                         const isSelected = selectedSlotId === slot.slotId;
                         return (
@@ -986,9 +986,9 @@ export default function FloorPlanCanvas({
               <div>
                 <h4 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
                   <FiLayers size={15} className="text-emerald-700" />
-                  Slot <span className="font-mono">{selectedSlot.slotId}</span>
+                  Rack <span className="font-mono">{selectedSlot.slotId}</span>
                   <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
-                    {selectedSlotBags.length}/{selectedSlot.capacity ?? 2} bags
+                    {selectedSlotBags.length}/{selectedSlot.capacity ?? 1} bags
                   </span>
                 </h4>
                 <p className="text-xs text-slate-500">
@@ -1005,7 +1005,7 @@ export default function FloorPlanCanvas({
                         const next = !selectedSlot.excluded;
                         let reason = "";
                         if (next) {
-                          const promptRes = window.prompt(`Reason to temporarily exclude slot ${selectedSlot.slotId}:`, "Temporarily used for other storage");
+                          const promptRes = window.prompt(`Reason to temporarily exclude rack ${selectedSlot.slotId}:`, "Temporarily used for other storage");
                           if (promptRes === null) return;
                           reason = promptRes;
                         }
@@ -1017,7 +1017,7 @@ export default function FloorPlanCanvas({
                           : "border border-red-200 bg-red-50 text-red-700"
                       }`}
                     >
-                      <FiSlash size={12} /> {selectedSlot.excluded ? "Re-enable Slot" : "Exclude Slot"}
+                      <FiSlash size={12} /> {selectedSlot.excluded ? "Re-enable Rack" : "Exclude Rack"}
                     </button>
                     <select
                       value={selectedSlot.purpose}
@@ -1036,14 +1036,14 @@ export default function FloorPlanCanvas({
                           rackCode: selectedSlot.rackCode,
                           shelf: selectedSlot.shelf,
                           slotId: selectedSlot.slotId,
-                          title: `Assign Areas · Slot ${selectedSlot.slotId}`,
-                          subtitle: "Pins specific delivery/intake areas to this exact slot section.",
+                          title: `Assign Areas · Rack ${selectedSlot.slotId}`,
+                          subtitle: "Pins specific delivery/intake areas to this exact rack section.",
                           initialAreas: Array.isArray(selectedSlot.areas) ? selectedSlot.areas : [],
                         })
                       }
                       className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
                     >
-                      <FiMapPin size={12} /> Slot Areas ({selectedSlot.areas?.length || 0})
+                      <FiMapPin size={12} /> Rack Areas ({selectedSlot.areas?.length || 0})
                     </button>
                   </>
                 )}
@@ -1052,7 +1052,7 @@ export default function FloorPlanCanvas({
 
             {selectedSlotBags.length === 0 ? (
               <p className="py-5 text-center text-xs font-medium text-slate-400">
-                No bags currently in slot {selectedSlot.slotId}.
+                No bags currently in rack {selectedSlot.slotId}.
               </p>
             ) : (
               <div className="mt-3 space-y-2">
@@ -1103,7 +1103,7 @@ export default function FloorPlanCanvas({
                               className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-emerald-800 hover:bg-emerald-100"
                               title="Click for order contents & linked bags"
                             >
-                              Order #{b.current_order_id}
+                              {b.order_number ? `Order #${b.order_number}` : "Order"}
                               {(orderBagCounts.get(String(b.current_order_id).trim()) || 0) > 1 && (
                                 <span className="rounded bg-indigo-600 px-1 text-[9px] font-black text-white">
                                   {orderBagCounts.get(String(b.current_order_id).trim())} bags
@@ -1182,7 +1182,7 @@ export default function FloorPlanCanvas({
             <h3 className="text-sm font-extrabold text-slate-900">
               Move Bag <span className="font-mono">{bagDisplayCode(moveBagModal)}</span>
             </h3>
-            <p className="mt-1 text-xs text-slate-500">Enter or choose destination slot (e.g. A12, D23, F11)</p>
+            <p className="mt-1 text-xs text-slate-500">Enter or choose destination rack (e.g. A12, D23, F11)</p>
             <input
               disabled={saving}
               value={moveTargetSlot}

@@ -31,7 +31,7 @@ function buildSlotsFromLayout(layout = DEFAULT_B2C_10_RACK_LAYOUT) {
           shelf,
           section: sec,
           purpose: shelf === "U" ? r.upperPurpose || r.purpose : r.purpose,
-          capacity: r.defaultCapacity || 2,
+          capacity: r.defaultCapacity || 1,
           usedUnits: 0,
           bagIds: [],
           areas: r.areas || [],
@@ -50,15 +50,19 @@ describe("darkStore rack purpose separation and placement", () => {
     expect(byId.dry_clean_finish?.label).toBe("Dry Clean Finish (Rack F)");
     expect(byId.dry_clean_finish?.label).not.toMatch(/iron/i);
     expect(byId.ironing_queue?.label).toBe("Iron Finishing (Rack D)");
+    expect(byId.intake_overflow?.label).toBe("Wash & Dry Clean Overflow (Rack C)");
     expect(byId.iron_only).toBeUndefined();
 
     const rackByCode = Object.fromEntries(DEFAULT_B2C_10_RACK_LAYOUT.racks.map((r) => [r.code, r]));
     expect(rackByCode.B.purpose).toBe("dry_clean_intake");
     expect(rackByCode.B.name).toBe("Rack B · Dry Clean Intake");
+    expect(rackByCode.C.name).toBe("Rack C · Wash & Dry Clean Overflow");
+    expect(rackByCode.C.defaultCapacity).toBe(1);
     expect(rackByCode.D.purpose).toBe("ironing_queue");
     expect(rackByCode.D.name).toBe("Rack D · Iron Finishing");
     expect(rackByCode.F.purpose).toBe("dry_clean_finish");
     expect(rackByCode.F.name).toBe("Rack F · Dry Clean Finish");
+    expect(rackByCode.CR1.defaultCapacity).toBe(25);
   });
 
   it("routes Dry Clean, Iron Only, Wash & Iron, and Wash & Fold bags to B, D, E, and F properly", () => {

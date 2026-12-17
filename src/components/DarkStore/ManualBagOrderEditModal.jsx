@@ -1961,15 +1961,15 @@ export default function ManualBagOrderEditModal({
                           </select>
                         </div>
                         <div>
-                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Rack Slot (optional)</label>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Rack (optional)</label>
                           <select
                             value={splitSlotId}
                             onChange={(e) => setSplitSlotId(e.target.value)}
                             className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold"
                           >
-                            <option value="">Floor / Unslotted</option>
+                            <option value="">Floor / Unracked</option>
                             {sortedSlots.filter((s) => !s.archivedLegacy && !s.excluded).map((s) => (
-                              <option key={s.slotId} value={s.slotId}>{s.slotId} ({(s.bagIds || []).length}/{s.capacity ?? 2})</option>
+                              <option key={s.slotId} value={s.slotId}>{s.slotId} ({(s.bagIds || []).length}/{s.capacity ?? 1})</option>
                             ))}
                           </select>
                         </div>
@@ -2132,12 +2132,12 @@ export default function ManualBagOrderEditModal({
                 >
                   <div className="text-xs text-slate-800">
                     <div className="font-extrabold">
-                      {placementRec?.displayTarget || "Pick a Slot"}
-                      {curSlotClean ? ` · Current Slot: ${curSlotClean}` : " · Not on rack yet"}
+                      {placementRec?.displayTarget || "Pick a Rack"}
+                      {curSlotClean ? ` · Current Rack: ${curSlotClean}` : " · Not on rack yet"}
                     </div>
                     <div className={`text-[10.5px] font-semibold ${slotMismatch ? "text-amber-700" : "text-slate-500"}`}>
                       {slotMismatch
-                        ? `Current slot ${curSlotClean} does not match ${placementRec?.reason}`
+                        ? `Current rack ${curSlotClean} does not match ${placementRec?.reason}`
                         : placementRec?.reason}
                     </div>
                   </div>
@@ -2160,7 +2160,7 @@ export default function ManualBagOrderEditModal({
                           onClick={() => set({ slot_id: "" })}
                           className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800"
                         >
-                          Clear Slot ({curSlotClean})
+                          Clear Rack ({curSlotClean})
                         </button>
                       )}
                     </div>
@@ -2290,17 +2290,17 @@ export default function ManualBagOrderEditModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Rack / Crate Slot</label>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Rack / Crate</label>
               <select
                 disabled={!canEdit || saving}
                 value={form.slot_id}
                 onChange={(e) => set({ slot_id: e.target.value })}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 disabled:bg-slate-100"
               >
-                <option value="">Not in slot (Keep in Crate 1 / Crate 2 if free)</option>
+                <option value="">Not on rack (Keep in Crate 1 / Crate 2 if free)</option>
                 {sortedSlots.map((sl) => (
                   <option key={sl.slotId} value={sl.slotId}>
-                    {sl.slotId} ({(sl.bagIds || []).length}/{sl.capacity ?? 2}{sl.excluded ? " · OFF" : ""})
+                    {sl.slotId} ({(sl.bagIds || []).length}/{sl.capacity ?? 1}{sl.excluded ? " · OFF" : ""})
                   </option>
                 ))}
               </select>
