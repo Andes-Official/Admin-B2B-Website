@@ -43,7 +43,6 @@ import CreateOrderLinkModal from "../components/DarkStore/CreateOrderLinkModal";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
-import { INITIAL_WORKERS, mergeWithInitialWorkers } from "../hooks/useSalaryData";
 import { useUrlState } from "../hooks/useUrlState";
 import { recordDeletionReport } from "../utils/deletionReports";
 import {
@@ -114,7 +113,7 @@ export default function AdminDarkStore() {
   const [slots, setSlots] = useState([]);
   const [bags, setBags] = useState([]);
   const [prices, setPrices] = useState([]);
-  const [workers, setWorkers] = useState(() => mergeWithInitialWorkers([]));
+  const [workers, setWorkers] = useState([]);
   const [todayShifts, setTodayShifts] = useState([]);
   const [workerActivityLogs, setWorkerActivityLogs] = useState([]);
   const [boardDate, setBoardDate] = useState(() => todayIst());
@@ -220,7 +219,7 @@ export default function AdminDarkStore() {
         collection(db, "salary_workers"),
         (snap) => {
           const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          setWorkers(mergeWithInitialWorkers(list));
+          setWorkers(list);
         },
         onSnapErr("workers")
       )
@@ -378,7 +377,21 @@ export default function AdminDarkStore() {
   };
 
   const handleDeleteWorker = async (worker, reason) => {
-    await deleteDoc(doc(db, "salary_workers", worker.id));
+    try {
+      await deleteDoc(doc(db, "salary_workers", worker.id));
+    } catch (err) {
+      showToast(err?.message || `Failed to delete worker ${worker.name}`);
+      throw err;
+    }
+    try {
+      const cached = JSON.parse(localStorage.getItem("andes_salary_workers") || "[]");
+      if (Array.isArray(cached)) {
+        localStorage.setItem(
+          "andes_salary_workers",
+          JSON.stringify(cached.filter((w) => w?.id !== worker.id))
+        );
+      }
+    } catch (_) {}
     await recordDeletionReport({
       category: "manager_delete",
       actionLabel: `Deleted store worker ${worker.name}`,

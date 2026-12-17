@@ -127,11 +127,10 @@ export const INITIAL_THURSDAY_WORKED = [
 
 export function mergeWithInitialWorkers(incomingList) {
   const map = new Map();
-  INITIAL_WORKERS.forEach((w) => map.set(w.id, { ...w }));
   if (Array.isArray(incomingList)) {
     incomingList.forEach((w) => {
       if (w && w.id) {
-        map.set(w.id, { ...(map.get(w.id) || {}), ...w });
+        map.set(w.id, { ...w });
       }
     });
   }
@@ -165,7 +164,6 @@ function getStoredJSON(key, fallback) {
 }
 
 export function useSalaryData() {
-  // Always merge with INITIAL_WORKERS so all 8 workers are guaranteed to be present
   const [workers, setWorkers] = useState(() => {
     const stored = getStoredJSON("andes_salary_workers", []);
     return mergeWithInitialWorkers(stored);
@@ -213,14 +211,12 @@ export function useSalaryData() {
     let unsubs = [];
 
     try {
-      // 1. Workers
+      // 1. Workers (reflect live Firestore deletions without resurrecting removed rows)
       const unsubWorkers = onSnapshot(
         query(collection(db, "salary_workers")),
         (snapshot) => {
-          if (!snapshot.empty) {
-            const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-            setWorkers(mergeWithInitialWorkers(list));
-          }
+          const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
+          setWorkers(mergeWithInitialWorkers(list));
         },
         (err) => {
           console.warn("salary_workers Firestore listener error (using local storage fallback):", err.message);
@@ -292,45 +288,10 @@ export function useSalaryData() {
     return map;
   }, [attendance]);
 
-  // Seed Initial Workers (non-blocking, runs in background without setting global loading)
+  // Legacy seed disabled for salary_workers so deleted workers never resurrect.
   const seedInitialData = useCallback(async () => {
     if (hasSeededRef.current) return;
     hasSeededRef.current = true;
-
-    try {
-      // 1. Ensure local state has all 8 workers
-      setWorkers((prev) => mergeWithInitialWorkers(prev));
-      setAttendance((prev) => mergeWithInitialAttendance(prev));
-
-      // 2. Attempt Firestore background sync
-      for (const w of INITIAL_WORKERS) {
-        await setDoc(
-          doc(db, "salary_workers", w.id),
-          {
-            ...w,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          },
-          { merge: true }
-        ).catch((e) => console.warn(`Could not sync worker ${w.id} to Firestore:`, e.message));
-      }
-
-      for (const att of INITIAL_THURSDAY_WORKED) {
-        const docId = `${att.workerId}_${att.date}`;
-        await setDoc(
-          doc(db, "salary_attendance", docId),
-          {
-            ...att,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-            updatedBy: "Admin",
-          },
-          { merge: true }
-        ).catch((e) => console.warn(`Could not sync attendance to Firestore:`, e.message));
-      }
-    } catch (err) {
-      console.warn("Background seed notice:", err.message);
-    }
   }, []);
 
   // Add / Edit Worker
