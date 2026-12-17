@@ -27,7 +27,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { db, storage } from "../../firebase";
-import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
+import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildBagSyncFieldsFromOrder,
   parseOrderContents,
@@ -1208,6 +1208,9 @@ export default function ManualBagOrderEditModal({
         : null;
 
       const isCrateSlot = nextSlotId === "CR1" || nextSlotId === "CR2";
+      const laneExplicitlyChanged = Boolean(form.service_lane && form.service_lane !== (activeBag.service_lane || ""));
+      const currentServiceTrimmed = form.current_service.trim();
+      const serviceUnchangedFromBag = currentServiceTrimmed === String(activeBag.current_service || "").trim();
       const bagBase = {
         ...(effectiveStatus === "unassigned" ? {} : syncedOrderFields),
         status: effectiveStatus,
@@ -1233,16 +1236,26 @@ export default function ManualBagOrderEditModal({
               service_breakdown: null,
               order_items_summary: "",
               current_customer_phone: null,
+              area_lat: null,
+              area_lng: null,
+              lane_overridden_by_manager: false,
               order_source: null,
               subscription_order: false,
             }
-          : parsedCnt !== null
-            ? { cloth_count: parsedCnt, cloth_count_verified: parsedCnt, verified_cloth_count: parsedCnt }
-            : {}),
+          : {
+              ...(parsedCnt !== null
+                ? { cloth_count: parsedCnt, cloth_count_verified: parsedCnt, verified_cloth_count: parsedCnt }
+                : {}),
+              ...(laneExplicitlyChanged ? { lane_overridden_by_manager: true } : {}),
+            }),
         current_order_id: nextOrderId || null,
         current_collection: targetOrderLoaded?.col || (nextOrderId ? activeBag.current_collection || "cartdetails" : null),
         current_customer_name: resolvedCustomerName,
-        current_service: nextOrderId ? (form.current_service.trim() || syncedOrderFields.current_service || null) : null,
+        current_service: nextOrderId
+          ? (laneExplicitlyChanged && serviceUnchangedFromBag
+              ? canonicalServiceDisplay(form.service_lane)
+              : (currentServiceTrimmed || syncedOrderFields.current_service || null))
+          : null,
         priority_pinned: effectiveStatus === "unassigned" ? false : Boolean(form.priority_pinned),
         priority_pin_note: effectiveStatus === "unassigned" ? "" : (form.priority_pinned ? form.priority_pin_note.trim() : ""),
       };

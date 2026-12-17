@@ -11,7 +11,24 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5074,
     lng: 73.8077,
     pincode: "411038",
-    aliases: ["kothrud", "dahanukar", "mayur colony", "paud road", "vanaz", "karve road", "mit college", "bhusari", "hingne"],
+    aliases: [
+      "kothrud",
+      "dahanukar",
+      "mayur colony",
+      "paud road",
+      "vanaz",
+      "vanaj",
+      "karve road",
+      "karve statue",
+      "mit college",
+      "bhusari",
+      "bhusari colony",
+      "ideal colony",
+      "rambaug colony",
+      "gujarat colony",
+      "kothrud depot",
+      "patwardhan baug",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -19,7 +36,16 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.4896,
     lng: 73.8165,
     pincode: "411052",
-    aliases: ["karve nagar", "karvenagar", "cummins college"],
+    aliases: [
+      "karve nagar",
+      "karvenagar",
+      "cummins college",
+      "hingne budruk",
+      "sahu colony",
+      "dudhane nagar",
+      "kakade city",
+      "hingne",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -27,7 +53,16 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.4865,
     lng: 73.7968,
     pincode: "411058",
-    aliases: ["warje", "warje malwadi"],
+    aliases: [
+      "warje",
+      "warje malwadi",
+      "atul nagar",
+      "popular nagar",
+      "tapodham",
+      "giridhar nagar",
+      "mai mangeshkar",
+      "runwal",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -35,7 +70,14 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5082,
     lng: 73.7798,
     pincode: "411021",
-    aliases: ["chandani chowk", "chandni chowk"],
+    aliases: [
+      "chandani chowk",
+      "chandni chowk",
+      "ved vihar",
+      "bhugaon",
+      "bhukum",
+      "mulshi road",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -43,7 +85,16 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5089,
     lng: 73.8313,
     pincode: "411004",
-    aliases: ["erandwane", "erandwana", "law college", "nal stop", "prabhat road"],
+    aliases: [
+      "erandwane",
+      "erandwana",
+      "law college",
+      "nal stop",
+      "prabhat road",
+      "bhandarkar road",
+      "kamala nehru",
+      "mhatre bridge",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -51,7 +102,14 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5158,
     lng: 73.8414,
     pincode: "411004",
-    aliases: ["deccan", "deccan gymkhana", "garware", "goodluck"],
+    aliases: [
+      "deccan",
+      "deccan gymkhana",
+      "garware",
+      "goodluck",
+      "apte road",
+      "ghole road",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -59,7 +117,15 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5308,
     lng: 73.8475,
     pincode: "411005",
-    aliases: ["shivajinagar", "shivaji nagar", "bmcc"],
+    aliases: [
+      "shivajinagar",
+      "shivaji nagar",
+      "bmcc",
+      "wakdewadi",
+      "narveer tanaji",
+      "shimla office",
+      "modern college",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -67,7 +133,7 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5293,
     lng: 73.8364,
     pincode: "411016",
-    aliases: ["model colony"],
+    aliases: ["model colony", "lakaki", "deep bungalow", "deep bunglow"],
     isWebsiteArea: true,
   },
   {
@@ -75,7 +141,13 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5284,
     lng: 73.8295,
     pincode: "411016",
-    aliases: ["gokhale nagar", "gokhalenagar"],
+    aliases: [
+      "gokhale nagar",
+      "gokhalenagar",
+      "janwadi",
+      "chatuhshrungi",
+      "chatushrungi",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -83,7 +155,15 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5314,
     lng: 73.8286,
     pincode: "411016",
-    aliases: ["sb road", "senapati bapat", "jw marriott", "pavillion"],
+    aliases: [
+      "sb road",
+      "senapati bapat",
+      "jw marriott",
+      "pavillion",
+      "icc trade tower",
+      "bahiratwadi",
+      "patrakar nagar",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -91,7 +171,13 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5229,
     lng: 73.8412,
     pincode: "411004",
-    aliases: ["fc road", "fergusson college", "fergusson"],
+    aliases: [
+      "fc road",
+      "fergusson college",
+      "fergusson",
+      "tukaram paduka",
+      "vaishali",
+    ],
     isWebsiteArea: true,
   },
   {
@@ -99,7 +185,7 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5214,
     lng: 73.8458,
     pincode: "411004",
-    aliases: ["jm road", "jangli maharaj"],
+    aliases: ["jm road", "jangli maharaj", "balgandharva", "sambhaji park"],
     isWebsiteArea: true,
   },
   {
@@ -107,7 +193,20 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     lat: 18.5135,
     lng: 73.7795,
     pincode: "411021",
-    aliases: ["bavdhan"],
+    aliases: [
+      "bavdhan",
+      "bavdhan khurd",
+      "bavdhan budruk",
+      "ram nagar",
+      "ramnagar",
+      "ganga legend",
+      "pebbles",
+      "suryadatta",
+      "dsk ranwara",
+      "ranwara",
+      "lmd chowk",
+      "patil nagar",
+    ],
     isWebsiteArea: true,
   },
 ]);
@@ -126,7 +225,7 @@ export const EXTRA_OPERATIONAL_AREAS = Object.freeze([
     lat: 18.4582,
     lng: 73.7885,
     pincode: "411041",
-    aliases: ["nanded", "nanded city"],
+    aliases: ["nanded", "nanded city", "nanded phata", "kirkatwadi"],
     isWebsiteArea: false,
   },
   {
@@ -134,7 +233,7 @@ export const EXTRA_OPERATIONAL_AREAS = Object.freeze([
     lat: 18.4682,
     lng: 73.7825,
     pincode: "411023",
-    aliases: ["shivane"],
+    aliases: ["shivane", "kopre", "ahire", "dangat patil nagar"],
     isWebsiteArea: false,
   },
   {
@@ -142,7 +241,15 @@ export const EXTRA_OPERATIONAL_AREAS = Object.freeze([
     lat: 18.4775,
     lng: 73.7760,
     pincode: "411023",
-    aliases: ["nda road", "nda"],
+    aliases: [
+      "nda road",
+      "nda gate",
+      "nda",
+      "uttam nagar",
+      "uttamnagar",
+      "deshmukh nagar",
+      "khadakwasla",
+    ],
     isWebsiteArea: false,
   },
   {
@@ -150,7 +257,20 @@ export const EXTRA_OPERATIONAL_AREAS = Object.freeze([
     lat: 18.5078,
     lng: 73.8468,
     pincode: "411030",
-    aliases: ["sadashiv peth"],
+    aliases: [
+      "sadashiv peth",
+      "narayan peth",
+      "shaniwar peth",
+      "navi peth",
+      "dattawadi",
+      "tilak road",
+      "kumthekar road",
+      "laxmi road",
+      "swargate",
+      "parvati",
+      "budhwar peth",
+      "kasba peth",
+    ],
     isWebsiteArea: false,
   },
   {
@@ -158,7 +278,19 @@ export const EXTRA_OPERATIONAL_AREAS = Object.freeze([
     lat: 18.4748,
     lng: 73.8224,
     pincode: "411041",
-    aliases: ["sinhagad road", "sinhgad road"],
+    aliases: [
+      "sinhagad road",
+      "sinhgad road",
+      "manik baug",
+      "manikbaug",
+      "hingne khurd",
+      "wadgaon budruk",
+      "vadgaon budruk",
+      "dhayari",
+      "sun city",
+      "suncity",
+      "vitthalwadi",
+    ],
     isWebsiteArea: false,
   },
 ]);
@@ -172,30 +304,347 @@ export const ALL_AREA_NAMES = Object.freeze(ALL_PUNE_AREAS.map((a) => a.name));
 
 export const WEBSITE_AREA_NAMES = Object.freeze(WEBSITE_PUNE_AREAS.map((a) => a.name));
 
-const PINCODE_FALLBACK_AREAS = Object.freeze({
-  "411038": "kothrud",
-  "411052": "karve nagar",
-  "411058": "warje",
-  "411021": "bavdhan",
-  "411004": "deccan",
-  "411005": "shivajinagar",
-  "411016": "sb road",
-  "411041": "nanded",
-  "411023": "shivane",
-  "411030": "sadashiv peth",
+export const NEARBY_LOCALITY_TO_ACTIVATED = Object.freeze({
+  baner: "Bavdhan",
+  balewadi: "Bavdhan",
+  pashan: "Bavdhan",
+  sus: "Bavdhan",
+  "sus road": "Bavdhan",
+  wakad: "Bavdhan",
+  hinjewadi: "Bavdhan",
+  hinjawadi: "Bavdhan",
+  tathawade: "Bavdhan",
+  punawale: "Bavdhan",
+  mahalunge: "Bavdhan",
+  lavale: "Bavdhan",
+  aundh: "Gokhale Nagar",
+  "pune university": "Gokhale Nagar",
+  sppu: "Gokhale Nagar",
+  "university road": "Gokhale Nagar",
+  bopodi: "Gokhale Nagar",
+  "range hills": "Gokhale Nagar",
+  "pimple saudagar": "Gokhale Nagar",
+  "pimple nilakh": "Gokhale Nagar",
+  rahatani: "Gokhale Nagar",
+  "baner road": "Gokhale Nagar",
+  khadki: "Gokhale Nagar",
+  dapodi: "Gokhale Nagar",
+  narhe: "Sinhagad Road",
+  ambegaon: "Sinhagad Road",
+  katraj: "Sinhagad Road",
+  bibwewadi: "Sinhagad Road",
+  dhankawadi: "Sinhagad Road",
+  "sahakar nagar": "Sinhagad Road",
+  "balaji nagar": "Sinhagad Road",
+  camp: "Sadashiv Peth",
+  "mg road": "Sadashiv Peth",
+  "koregaon park": "Sadashiv Peth",
+  kp: "Sadashiv Peth",
+  "kalyani nagar": "Sadashiv Peth",
+  kalyaninagar: "Sadashiv Peth",
+  "viman nagar": "Sadashiv Peth",
+  vimannagar: "Sadashiv Peth",
+  lohegaon: "Sadashiv Peth",
+  dhanori: "Sadashiv Peth",
+  kharadi: "Sadashiv Peth",
+  "wadgaon sheri": "Sadashiv Peth",
+  yerwada: "Sadashiv Peth",
+  ghorpadi: "Sadashiv Peth",
+  hadapsar: "Sadashiv Peth",
+  magarpatta: "Sadashiv Peth",
+  kondhwa: "Sadashiv Peth",
+  wanowrie: "Sadashiv Peth",
+  nibm: "Sadashiv Peth",
+  undri: "Sadashiv Peth",
+  "fatima nagar": "Sadashiv Peth",
+  mundhwa: "Sadashiv Peth",
+  "shukrawar peth": "Sadashiv Peth",
+  "guruwar peth": "Sadashiv Peth",
+  "rasta peth": "Sadashiv Peth",
+  "nana peth": "Sadashiv Peth",
+  "somwar peth": "Sadashiv Peth",
+  "mangalwar peth": "Sadashiv Peth",
 });
 
-export function normalizeAreaKey(raw) {
-  const clean = String(raw || "").trim().toLowerCase().replace(/\s+/g, " ");
-  if (!clean) return "";
+const EXTENDED_PINCODE_TO_ACTIVATED = Object.freeze({
+  "411038": "Kothrud",
+  "411052": "Karve Nagar",
+  "411058": "Warje",
+  "411021": "Bavdhan",
+  "411004": "Deccan",
+  "411005": "Shivajinagar",
+  "411016": "SB Road",
+  "411041": "Nanded",
+  "411023": "Shivane",
+  "411030": "Sadashiv Peth",
+  "411045": "Bavdhan",
+  "411008": "Bavdhan",
+  "411057": "Bavdhan",
+  "411007": "Gokhale Nagar",
+  "411027": "Gokhale Nagar",
+  "411046": "Sinhagad Road",
+  "411043": "Sinhagad Road",
+  "411037": "Sadashiv Peth",
+  "411009": "Sadashiv Peth",
+  "411002": "Sadashiv Peth",
+  "411011": "Sadashiv Peth",
+  "411001": "Sadashiv Peth",
+  "411006": "Shivajinagar",
+  "411014": "Shivajinagar",
+  "411028": "Sadashiv Peth",
+  "411048": "Sadashiv Peth",
+});
+
+function normWords(raw) {
+  return String(raw || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function escapeRx(s) {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasWordAlias(normText, alias) {
+  const a = normWords(alias);
+  if (!a || !normText) return false;
+  return new RegExp(`(?:^|\\s)${escapeRx(a)}(?:\\s|$)`).test(normText);
+}
+
+const SORTED_ALIAS_ENTRIES = (() => {
+  const list = [];
   for (const area of ALL_PUNE_AREAS) {
-    if (area.name.toLowerCase() === clean) return area.name.toLowerCase();
-    if ((area.aliases || []).some((al) => clean === al || clean.includes(al))) {
-      return area.name.toLowerCase();
+    const terms = new Set([area.name, ...(area.aliases || [])]);
+    for (const term of terms) {
+      const norm = normWords(term);
+      if (!norm) continue;
+      list.push({ name: area.name, norm, len: norm.length });
     }
   }
-  for (const [pin, canon] of Object.entries(PINCODE_FALLBACK_AREAS)) {
-    if (clean.includes(pin)) return canon;
+  list.sort((a, b) => b.len - a.len);
+  return list;
+})();
+
+const SORTED_NEARBY_ENTRIES = Object.entries(NEARBY_LOCALITY_TO_ACTIVATED)
+  .map(([k, target]) => {
+    const alias = normWords(k);
+    return { alias, target, len: alias.length };
+  })
+  .filter((x) => x.alias.length > 0)
+  .sort((a, b) => b.len - a.len);
+
+export function haversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const r = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const s1 = Math.sin(dLat / 2);
+  const s2 = Math.sin(dLng / 2);
+  const a = s1 * s1 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * s2 * s2;
+  const c = Math.max(0, Math.min(1, a));
+  return 2 * r * Math.asin(Math.sqrt(c));
+}
+
+export function extractOrderCoordinates(order, bag) {
+  const tryPair = (rawLat, rawLng) => {
+    const lat = Number(rawLat);
+    const lng = Number(rawLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+    if (lat === 0 || lng === 0) return null;
+    if (lat < 18.2 || lat > 18.9 || lng < 73.45 || lng > 74.25) return null;
+    return { lat, lng };
+  };
+  const tryMap = (m) => {
+    if (!m || typeof m !== "object") return null;
+    return tryPair(m.latitude ?? m.lat, m.longitude ?? m.lng ?? m.lon);
+  };
+  if (order && typeof order === "object") {
+    return (
+      tryMap(order.location) ||
+      tryMap(order.deliveryAddress) ||
+      tryMap(order.pickupLocation) ||
+      tryMap(order) ||
+      tryPair(bag?.area_lat, bag?.area_lng) ||
+      null
+    );
+  }
+  return tryPair(bag?.area_lat, bag?.area_lng) || null;
+}
+
+export function nearestActiveAreaByCoords(lat, lng, activeAreaNames = null) {
+  const filterSet =
+    Array.isArray(activeAreaNames) && activeAreaNames.length > 0
+      ? new Set(activeAreaNames.map((a) => String(a || "").trim().toLowerCase()).filter(Boolean))
+      : null;
+  let bestName = null;
+  let bestDist = Infinity;
+  for (const area of ALL_PUNE_AREAS) {
+    if (filterSet && !filterSet.has(area.name.toLowerCase())) continue;
+    const d = haversineKm(lat, lng, area.lat, area.lng);
+    if (d < bestDist) {
+      bestDist = d;
+      bestName = area.name;
+    }
+  }
+  if (bestName) return bestName;
+  if (filterSet) return nearestActiveAreaByCoords(lat, lng, null);
+  return null;
+}
+
+export function directActivatedMatch(rawText, activeSet = null) {
+  const clean = normWords(rawText);
+  if (!clean) return null;
+  for (const entry of SORTED_ALIAS_ENTRIES) {
+    if (activeSet && !activeSet.has(entry.name.toLowerCase())) continue;
+    if (hasWordAlias(clean, entry.norm)) return entry.name;
+  }
+  return null;
+}
+
+export function extractActiveAreaNamesFromRacks(racks = []) {
+  const out = new Set();
+  for (const r of racks || []) {
+    if (!r || r.excluded) continue;
+    if (r.purpose !== "dispatch_ready") continue;
+    const rAreas = Array.isArray(r.areas) ? r.areas : r.area ? [r.area] : [];
+    for (const a of rAreas) {
+      const m = directActivatedMatch(a);
+      if (m) out.add(m.toLowerCase());
+      else if (String(a || "").trim()) out.add(String(a).trim().toLowerCase());
+    }
+    if (r.shelfOverrides && typeof r.shelfOverrides === "object") {
+      for (const [k, cfg] of Object.entries(r.shelfOverrides)) {
+        if (String(k).toUpperCase() === "U") continue;
+        const sAreas = Array.isArray(cfg?.areas) ? cfg.areas : [];
+        for (const a of sAreas) {
+          const m = directActivatedMatch(a);
+          if (m) out.add(m.toLowerCase());
+          else if (String(a || "").trim()) out.add(String(a).trim().toLowerCase());
+        }
+      }
+    }
+  }
+  if (out.size === 0) {
+    for (const a of ALL_PUNE_AREAS) out.add(a.name.toLowerCase());
+  }
+  return out;
+}
+
+export function resolveActivatedArea({
+  areaKey = "",
+  text = "",
+  lat = null,
+  lng = null,
+  activeAreaNames = null,
+  racks = null,
+  allowStoreHqFallback = false,
+} = {}) {
+  const activeSet =
+    Array.isArray(activeAreaNames) && activeAreaNames.length > 0
+      ? new Set(activeAreaNames.map((a) => (directActivatedMatch(a) || String(a || "").trim()).toLowerCase()).filter(Boolean))
+      : Array.isArray(racks) && racks.length > 0
+        ? extractActiveAreaNamesFromRacks(racks)
+        : new Set(ALL_PUNE_AREAS.map((a) => a.name.toLowerCase()));
+
+  const cleanKey = String(areaKey || "").trim();
+  const cleanText = String(text || "").trim();
+  const combined = [cleanKey, cleanText].filter(Boolean).join(", ");
+
+  // Tier 1: Direct activated area match
+  if (cleanKey) {
+    const mKey = directActivatedMatch(cleanKey, activeSet);
+    if (mKey) return mKey;
+  }
+  if (combined) {
+    const mCombined = directActivatedMatch(combined, activeSet);
+    if (mCombined) return mCombined;
+  }
+
+  // Tier 2: GPS Haversine nearest activated area
+  if (
+    Number.isFinite(Number(lat)) &&
+    Number.isFinite(Number(lng)) &&
+    Number(lat) >= 18.2 &&
+    Number(lat) <= 18.9 &&
+    Number(lng) >= 73.45 &&
+    Number(lng) <= 74.25
+  ) {
+    const byGps = nearestActiveAreaByCoords(Number(lat), Number(lng), Array.from(activeSet));
+    if (byGps) return byGps;
+  }
+
+  // Tier 3: Non-activated nearby Pune locality & extended pincode
+  const normCombined = normWords(combined);
+  if (normCombined) {
+    const mapTargetToActive = (targetName) => {
+      if (activeSet.has(targetName.toLowerCase())) return targetName;
+      const def = ALL_PUNE_AREAS.find((a) => a.name.toLowerCase() === targetName.toLowerCase());
+      return def ? nearestActiveAreaByCoords(def.lat, def.lng, Array.from(activeSet)) : null;
+    };
+
+    for (const item of SORTED_NEARBY_ENTRIES) {
+      if (hasWordAlias(normCombined, item.alias)) {
+        const mapped = mapTargetToActive(item.target);
+        if (mapped) return mapped;
+      }
+    }
+
+    const compactCombined = combined.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    for (const [pin, defaultTarget] of Object.entries(EXTENDED_PINCODE_TO_ACTIVATED)) {
+      if (compactCombined.includes(pin)) {
+        let target = defaultTarget;
+        if (
+          pin === "411041" &&
+          (normCombined.includes("sinhagad") ||
+            normCombined.includes("sinhgad") ||
+            normCombined.includes("dhayari") ||
+            normCombined.includes("wadgaon") ||
+            normCombined.includes("manik"))
+        ) {
+          target = "Sinhagad Road";
+        } else if (
+          pin === "411023" &&
+          (hasWordAlias(normCombined, "nda") ||
+            normCombined.includes("uttam") ||
+            normCombined.includes("khadakwasla"))
+        ) {
+          target = "NDA Road";
+        }
+        const mapped = mapTargetToActive(target);
+        if (mapped) return mapped;
+      }
+    }
+  }
+
+  // Tier 4: Store HQ nearest fallback
+  if (allowStoreHqFallback) {
+    return nearestActiveAreaByCoords(STORE_HQ.lat, STORE_HQ.lng, Array.from(activeSet));
+  }
+  return null;
+}
+
+export function normalizeAreaKey(raw) {
+  const clean = normWords(raw);
+  if (!clean) return "";
+  const direct = directActivatedMatch(clean);
+  if (direct) return direct.toLowerCase();
+  const compact = String(raw || "").toLowerCase().replace(/[^a-z0-9]+/g, "");
+  const corePins = {
+    "411038": "kothrud",
+    "411052": "karve nagar",
+    "411058": "warje",
+    "411021": "bavdhan",
+    "411004": "deccan",
+    "411005": "shivajinagar",
+    "411016": "sb road",
+    "411041": "nanded",
+    "411023": "shivane",
+    "411030": "sadashiv peth",
+  };
+  for (const [pin, canon] of Object.entries(corePins)) {
+    if (compact.includes(pin)) return canon;
   }
   return clean;
 }

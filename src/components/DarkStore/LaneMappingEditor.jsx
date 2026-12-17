@@ -8,16 +8,41 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules, 
   const [saving, setSaving] = useState(false);
 
   const items = useMemo(() => {
-    return (prices || [])
-      .filter((p) => {
-        const st = String(p.status || "active").toLowerCase();
-        return st !== "archived" && p.name;
-      })
-      .map((p) => ({
-        ...p,
-        resolvedLane: resolveLaneForItem(p.name, p.category, laneRules),
-      }))
-      .sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const out = [];
+    for (const p of prices || []) {
+      const st = String(p.status || (p.isActive === false ? "hidden" : "active")).toLowerCase();
+      if (st === "archived") continue;
+      const baseName = String(p.serviceName || p.name || "").trim();
+      if (!baseName) continue;
+      const cat = p.category || "general";
+      const baseSid = p.serviceId || p.id || "";
+      out.push({
+        id: p.id || baseName,
+        name: baseName,
+        category: cat,
+        status: st,
+        resolvedLane: resolveLaneForItem(baseName, cat, laneRules, baseSid),
+      });
+      if (Array.isArray(p.subServices)) {
+        for (const sub of p.subServices) {
+          if (!sub || typeof sub !== "object") continue;
+          const subSt = String(sub.status || (sub.isActive === false ? "hidden" : "active")).toLowerCase();
+          if (subSt === "archived") continue;
+          const subName = String(sub.name || sub.serviceName || "").trim();
+          if (!subName) continue;
+          const isIron = baseName.toLowerCase() === "iron";
+          const qualified = isIron ? `${baseName} – ${subName}` : `${baseName} (${subName})`;
+          out.push({
+            id: `${p.id || baseName}_${sub.serviceId || subName}`,
+            name: qualified,
+            category: cat,
+            status: subSt,
+            resolvedLane: resolveLaneForItem(qualified, cat, laneRules, sub.serviceId || ""),
+          });
+        }
+      }
+    }
+    return out.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   }, [prices, laneRules]);
 
   const countsByLane = useMemo(() => {
