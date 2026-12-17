@@ -29,6 +29,7 @@ import {
 } from "react-icons/fi";
 import { db, functions } from "../../firebase";
 import { bagDisplayCode, bagIsInCirculation, parseBagCode, WORKFLOW_LANES } from "../../utils/darkStore";
+import { buildCompactServiceBreakdown, buildOrderServiceBreakdownFromLines } from "../../utils/orderBagDetails";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
 const DRAFT_KEY = "andes_admin_create_order_draft_v1";
@@ -721,6 +722,23 @@ export default function CreateOrderLinkModal({
 
       const primaryService = cleanLines[0]?.name || "Wash & Fold";
       const primaryLane = laneForService(primaryService, cleanLines[0]?.group);
+      const compactBreakdown = buildCompactServiceBreakdown(
+        buildOrderServiceBreakdownFromLines(
+          cleanLines.map((l) => ({ ...l, label: l.name })),
+          {
+            fallbackBucket:
+              primaryLane === "dry_clean"
+                ? "dry_clean"
+                : primaryLane === "iron_only"
+                  ? "only_iron"
+                  : primaryLane === "wash_iron"
+                    ? "wash_and_iron"
+                    : "wash_and_fold",
+            totalPieces: totalClothes,
+            weightKg: totalKg,
+          }
+        )
+      );
       const linkedBagEntries = selectedBags.map((sb) => {
         const parsedCount = sb.clothCount !== "" && sb.clothCount !== null && sb.clothCount !== undefined
           ? Math.max(0, Math.round(Number(sb.clothCount) || 0))
@@ -769,6 +787,7 @@ export default function CreateOrderLinkModal({
         isInstant: false,
         services: serviceItems,
         perKgDetails,
+        service_breakdown: compactBreakdown,
         clothesCount: totalClothes,
         clothes: totalClothes,
         totalPieces: totalClothes,
@@ -851,6 +870,7 @@ export default function CreateOrderLinkModal({
       batch.set(doc(db, "cartdetails", orderId), cartPayload);
 
       const bagStageOnLink = resolvedStatus === "ready for delivery" ? "ready_for_dispatch" : "at_store_intake";
+      const isSingleBag = linkedBagEntries.length === 1;
       const slotAdded = {};
       linkedBagEntries.forEach((lb) => {
         batch.set(
@@ -861,12 +881,23 @@ export default function CreateOrderLinkModal({
             assigned_at: serverTimestamp(),
             assigned_by: actorEmail,
             current_order_id: orderId,
+            current_collection: "cartdetails",
+            order_global_number: orderNum,
             current_customer_name: trimmedName,
             current_customer_phone: cleanPhone || null,
+            area_zone: defaultAddr || "",
             current_service: lb.service,
             service_lane: lb.lane,
             slot_id: lb.slotId || "",
             cloth_count: lb.clothCount,
+            cloth_count_verified: true,
+            verified_cloth_count: totalClothes,
+            order_total_pieces: totalClothes,
+            order_total_kg: totalKg,
+            ...(isSingleBag ? { weight_kg: totalKg } : {}),
+            service_breakdown: compactBreakdown,
+            order_source: ch.source,
+            subscription_order: isSubLinked,
             updated_at: serverTimestamp(),
             updated_by: actorEmail,
           },
@@ -902,6 +933,7 @@ export default function CreateOrderLinkModal({
           lines: cleanLines,
           kg: totalKg,
           clothes: totalClothes,
+          service_breakdown: compactBreakdown,
           leadSource: ch.leadSource,
           orderChannel: ch.orderChannel,
           isWalkIn: ch.isWalkIn,

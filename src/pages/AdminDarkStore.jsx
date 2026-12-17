@@ -86,37 +86,6 @@ export default function AdminDarkStore() {
   const [toast, setToast] = useState("");
   const [inspectingBag, setInspectingBag] = useState(null);
   const [createOrderModal, setCreateOrderModal] = useState(null);
-  const liveInspectingBag = useMemo(
-    () => (inspectingBag ? bags.find((b) => b.id === inspectingBag.id) || inspectingBag : null),
-    [inspectingBag, bags]
-  );
-
-  const handlePatchLocalBags = (patches) => {
-    if (!Array.isArray(patches) || patches.length === 0) return;
-    const byId = new Map(
-      patches.filter((p) => p?.id && p?.patch).map((p) => [p.id, p.patch])
-    );
-    if (byId.size === 0) return;
-    setBags((prev) => {
-      const seen = new Set();
-      const updated = prev.map((b) => {
-        const p = byId.get(b.id);
-        if (!p) return b;
-        seen.add(b.id);
-        return { ...b, ...p };
-      });
-      for (const [id, patch] of byId.entries()) {
-        if (!seen.has(id)) updated.push({ id, ...patch });
-      }
-      updated.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
-      return updated;
-    });
-    setInspectingBag((cur) => {
-      if (!cur) return cur;
-      const p = byId.get(cur.id);
-      return p ? { ...cur, ...p } : cur;
-    });
-  };
   const [confirmReopenWorker, setConfirmReopenWorker] = useState(null);
   const [confirmStaleOpen, setConfirmStaleOpen] = useState(false);
   // Hide ancient stuck/stale orders (> 100h / > 168h / > 200h / > 720h) from Priority Queue by default
@@ -156,6 +125,38 @@ export default function AdminDarkStore() {
   const [boardOrders, setBoardOrders] = useState([]);
   const [boardLoading, setBoardLoading] = useState(false);
   const [breakPolicyWorker, setBreakPolicyWorker] = useState(null);
+
+  const liveInspectingBag = useMemo(
+    () => (inspectingBag ? bags.find((b) => b.id === inspectingBag.id) || inspectingBag : null),
+    [inspectingBag, bags]
+  );
+
+  const handlePatchLocalBags = (patches) => {
+    if (!Array.isArray(patches) || patches.length === 0) return;
+    const byId = new Map(
+      patches.filter((p) => p?.id && p?.patch).map((p) => [p.id, p.patch])
+    );
+    if (byId.size === 0) return;
+    setBags((prev) => {
+      const seen = new Set();
+      const updated = prev.map((b) => {
+        const p = byId.get(b.id);
+        if (!p) return b;
+        seen.add(b.id);
+        return { ...b, ...p };
+      });
+      for (const [id, patch] of byId.entries()) {
+        if (!seen.has(id)) updated.push({ id, ...patch });
+      }
+      updated.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
+      return updated;
+    });
+    setInspectingBag((cur) => {
+      if (!cur) return cur;
+      const p = byId.get(cur.id);
+      return p ? { ...cur, ...p } : cur;
+    });
+  };
 
   const showToast = (msg) => {
     setToast(msg);
