@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { addDoc, arrayUnion, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
+import { addDoc, arrayUnion, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import { getDownloadURL, listAll, ref } from "firebase/storage";
 import {
   FiCamera,
@@ -10,12 +10,14 @@ import {
   FiLayers,
   FiLock,
   FiMapPin,
+  FiMessageSquare,
   FiMove,
   FiPackage,
   FiPhone,
   FiRefreshCw,
   FiRepeat,
   FiSave,
+  FiSend,
   FiTruck,
   FiUser,
   FiX,
@@ -67,23 +69,30 @@ export default function ManualBagOrderEditModal({
   onClose,
   onSaved,
 }) {
-  const buildFormFromBag = (b) => ({
-    status: b?.status || "unassigned",
-    bag_stage: b?.bag_stage || "",
-    service_lane: b?.service_lane || WORKFLOW_LANES[0].id,
-    slot_id: b?.slot_id || "",
-    current_order_id: b?.current_order_id || "",
-    current_customer_name: b?.current_customer_name || "",
-    current_service: b?.current_service || "",
-    priority_pinned: Boolean(b?.priority_pinned),
-    priority_pin_note: b?.priority_pin_note || "",
-    orderStatus: "",
-    orderZoneStatus: "",
-    orderNote: "",
-    reason: "",
-  });
+  const buildFormFromBag = (b) => {
+    const rawCount = b?.cloth_count ?? b?.cloth_count_verified ?? b?.verified_cloth_count;
+    return {
+      status: b?.status || "unassigned",
+      bag_stage: b?.bag_stage || "",
+      service_lane: b?.service_lane || WORKFLOW_LANES[0].id,
+      slot_id: b?.slot_id || "",
+      cloth_count: rawCount !== undefined && rawCount !== null && rawCount !== "" ? String(rawCount) : "",
+      current_order_id: b?.current_order_id || "",
+      current_customer_name: b?.current_customer_name || "",
+      current_service: b?.current_service || "",
+      priority_pinned: Boolean(b?.priority_pinned),
+      priority_pin_note: b?.priority_pin_note || "",
+      orderStatus: "",
+      orderZoneStatus: "",
+      orderNote: "",
+      reason: "",
+    };
+  };
 
   const [form, setForm] = useState(() => buildFormFromBag(bag));
+  const [bagNotes, setBagNotes] = useState(() => (Array.isArray(bag?.bag_notes) ? bag.bag_notes : []));
+  const [noteInput, setNoteInput] = useState("");
+  const [sendingNote, setSendingNote] = useState(false);
   const [orderDoc, setOrderDoc] = useState(null);
   const [orderCollection, setOrderCollection] = useState("cartdetails");
   const [orderDetailsOpen, setOrderDetailsOpen] = useState(true);
@@ -109,6 +118,8 @@ export default function ManualBagOrderEditModal({
 
   useEffect(() => {
     setForm(buildFormFromBag(bag));
+    setBagNotes(Array.isArray(bag?.bag_notes) ? bag.bag_notes : []);
+    setNoteInput("");
     setError("");
     setBagOpMode("");
     setTargetBagSearch("");
@@ -118,6 +129,12 @@ export default function ManualBagOrderEditModal({
     setSplitService(bag?.current_service || "Wash & Fold");
     setSplitLane(bag?.service_lane || "wash_fold");
   }, [bag?.id]);
+
+  useEffect(() => {
+    if (Array.isArray(bag?.bag_notes)) {
+      setBagNotes(bag.bag_notes);
+    }
+  }, [bag?.bag_notes]);
 
   useEffect(() => {
     let live = true;
@@ -600,6 +617,40 @@ export default function ManualBagOrderEditModal({
     }
   };
 
+  const handleSendBagNote = async () => {
+    const cleanText = noteInput.trim();
+    if (!canEdit || !cleanText || sendingNote) return;
+    setSendingNote(true);
+    setError("");
+    try {
+      const authorName = String(user?.name || user?.email || "Admin").trim();
+      const authorRole = user?.role === "manager" ? "manager" : "admin";
+      const entry = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        text: cleanText,
+        authorName,
+        authorRole,
+        authorId: String(user?.uid || user?.email || "admin"),
+        createdAtMs: Date.now(),
+      };
+      await updateDoc(doc(db, "jute_bags", bag.id), {
+        bag_notes: arrayUnion(entry),
+        latest_bag_note: cleanText,
+        latest_bag_note_by: authorName,
+        latest_bag_note_role: authorRole,
+        latest_bag_note_at: serverTimestamp(),
+        updated_at: serverTimestamp(),
+      });
+      setBagNotes((prev) => [...prev, entry]);
+      setNoteInput("");
+      onSaved?.(`Added note on bag ${bagDisplayCode(bag)}`);
+    } catch (err) {
+      setError(err?.message || "Could not send bag note.");
+    } finally {
+      setSendingNote(false);
+    }
+  };
+
   const handleQuickFreeBag = () => {
     if (!canEdit) return;
     set({
@@ -645,11 +696,19 @@ export default function ManualBagOrderEditModal({
           ? await loadOrderDoc(prevOrderId, bag.current_collection)
           : null;
 
+      const rawCnt = String(form.cloth_count ?? "").trim();
+      const parsedCnt = rawCnt !== "" && Number.isFinite(Number(rawCnt)) && Number(rawCnt) >= 0 ? Math.round(Number(rawCnt)) : null;
+
       const bagPatch = {
         status: form.status || "unassigned",
         bag_stage: form.status === "unassigned" ? null : (form.bag_stage || null),
         service_lane: form.service_lane || null,
         slot_id: form.status === "unassigned" ? null : (nextSlotId || null),
+        ...(form.status === "unassigned"
+          ? { cloth_count: null, cloth_count_verified: null, verified_cloth_count: null }
+          : parsedCnt !== null
+            ? { cloth_count: parsedCnt, cloth_count_verified: parsedCnt, verified_cloth_count: parsedCnt }
+            : {}),
         current_order_id: nextOrderId || null,
         current_collection: targetOrderLoaded?.col || (nextOrderId ? bag.current_collection || "cartdetails" : null),
         current_customer_name: nextOrderId ? (form.current_customer_name.trim() || null) : null,
@@ -799,7 +858,7 @@ export default function ManualBagOrderEditModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-xs" onClick={() => !saving && onClose?.()}>
+    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={() => !saving && onClose?.()}>
       <form
         onSubmit={handleSave}
         onClick={(e) => e.stopPropagation()}
@@ -1030,6 +1089,7 @@ export default function ManualBagOrderEditModal({
               {[
                 ["at_store_intake", "Intake", "at_store"],
                 ["in_wash_dry", "Wash/Dry", "at_store"],
+                ["sun_drying", "Sun Drying", "at_store"],
                 ["ready_for_finishing", "To Finish", "at_store"],
                 ["in_finishing", "Iron/Fold", "at_store"],
                 ["ready_for_dispatch", "Ready on Rack", "at_store"],
@@ -1038,7 +1098,13 @@ export default function ManualBagOrderEditModal({
                 <button
                   key={stId}
                   type="button"
-                  onClick={() => set({ bag_stage: stId, status: bagSt })}
+                  onClick={() =>
+                    set({
+                      bag_stage: stId,
+                      status: bagSt,
+                      ...(stId === "sun_drying" ? { slot_id: "" } : {}),
+                    })
+                  }
                   className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
                     form.bag_stage === stId
                       ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
@@ -1133,6 +1199,19 @@ export default function ManualBagOrderEditModal({
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
               />
             </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Items / Clothes in This Bag</label>
+              <input
+                type="number"
+                min="0"
+                disabled={!canEdit || saving}
+                value={form.cloth_count}
+                onChange={(e) => set({ cloth_count: e.target.value })}
+                placeholder="Piece count for this specific bag"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 disabled:bg-slate-100"
+              />
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 items-center pt-1">
@@ -1152,6 +1231,78 @@ export default function ManualBagOrderEditModal({
               placeholder="Priority note shown to floor workers"
               className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
             />
+          </div>
+
+          {/* Two-Way Bag Notes (Manager <-> Rider) */}
+          <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
+                <FiMessageSquare size={12} className="text-emerald-700" /> Bag Notes (Manager &lt;-&gt; Rider) ({bagNotes.length})
+              </span>
+              {bag?.latest_bag_note && (
+                <span className="text-[10px] font-semibold text-slate-400 truncate max-w-[220px]">
+                  Latest: {bag.latest_bag_note}
+                </span>
+              )}
+            </div>
+            {bagNotes.length === 0 ? (
+              <p className="text-[11px] text-slate-400">No notes on this bag yet. Add a note for floor staff or the delivery rider.</p>
+            ) : (
+              <div className="max-h-36 space-y-1.5 overflow-y-auto pr-1">
+                {[...bagNotes]
+                  .sort((a, b) => Number(b?.createdAtMs || 0) - Number(a?.createdAtMs || 0))
+                  .map((n, idx) => {
+                    const role = String(n?.authorRole || "staff").toLowerCase();
+                    const roleBadge =
+                      role === "rider"
+                        ? "bg-blue-50 text-blue-800 border-blue-200"
+                        : role === "admin" || role === "manager"
+                          ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                          : "bg-slate-100 text-slate-700 border-slate-200";
+                    const timeStr = n?.createdAtMs
+                      ? new Date(Number(n.createdAtMs)).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+                      : "";
+                    return (
+                      <div key={n?.id || idx} className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex items-center gap-1.5">
+                            <span className={`rounded border px-1.5 py-0.2 text-[9.5px] font-extrabold uppercase ${roleBadge}`}>
+                              {role}
+                            </span>
+                            <span className="font-bold text-slate-800">{n?.authorName || "Staff"}</span>
+                          </div>
+                          {timeStr && <span className="text-[10px] text-slate-400">{timeStr}</span>}
+                        </div>
+                        <p className="mt-1 text-slate-700 leading-snug">{n?.text}</p>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+            {canEdit && (
+              <div className="flex gap-1.5 pt-1">
+                <input
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleSendBagNote();
+                    }
+                  }}
+                  placeholder="Write a note visible to Managers, Store & Riders..."
+                  className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-emerald-600"
+                />
+                <button
+                  type="button"
+                  disabled={sendingNote || !noteInput.trim()}
+                  onClick={handleSendBagNote}
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-3 py-1.5 text-xs font-bold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-45"
+                >
+                  <FiSend size={11} /> {sendingNote ? "Sending..." : "Add Note"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1218,6 +1369,14 @@ export default function ManualBagOrderEditModal({
                             }`}
                           >
                             <span className="font-mono font-black">{lb.displayCode}</span>
+                            {lb.clothCount != null && (
+                              <span className={`rounded px-1 py-0.2 text-[9.5px] font-bold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
+                                {lb.clothCount} pcs
+                              </span>
+                            )}
+                            {lb.latestBagNote && (
+                              <FiMessageSquare size={10} className={isCur ? "text-[#bceb90]" : "text-amber-600"} title={lb.latestBagNote} />
+                            )}
                             {lb.slot_id && <span className="font-mono text-[10px] opacity-80">[{lb.slot_id}]</span>}
                             {isCur && <span className="text-[9px] uppercase text-[#bceb90]">This Bag</span>}
                           </button>
@@ -1343,6 +1502,14 @@ export default function ManualBagOrderEditModal({
                                   <span className={`text-[10px] font-semibold ${isCur ? "text-slate-200" : "text-slate-600"}`}>
                                     · {lb.service}
                                   </span>
+                                )}
+                                {lb.clothCount != null && (
+                                  <span className={`rounded px-1 py-0.2 text-[9.5px] font-extrabold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
+                                    {lb.clothCount} pcs
+                                  </span>
+                                )}
+                                {lb.latestBagNote && (
+                                  <FiMessageSquare size={10} className={isCur ? "text-[#bceb90]" : "text-amber-600"} title={lb.latestBagNote} />
                                 )}
                                 {lb.slot_id && (
                                   <span className={`rounded px-1 py-0.2 font-mono text-[9.5px] font-bold ${isCur ? "bg-white/15 text-[#bceb90]" : "bg-slate-900 text-[#bceb90]"}`}>

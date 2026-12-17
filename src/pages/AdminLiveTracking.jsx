@@ -1,24 +1,56 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { collection, doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import {
   FiClock,
+  FiCompass,
   FiExternalLink,
+  FiLayers,
   FiMapPin,
   FiMenu,
   FiNavigation,
   FiPhone,
   FiPower,
   FiRadio,
-  FiRefreshCw,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
+import { STORE_HQ } from "../utils/puneAreas";
 
 const DEFAULT_LAT = 18.5204; // Pune fallback center when idle
 const DEFAULT_LNG = 73.8567;
+
+const TRACKING_TILE_LAYERS = {
+  osm: {
+    label: "Map",
+    url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
+    options: {
+      subdomains: ["a", "b", "c"],
+      attribution: "&copy; OpenStreetMap contributors, Humanitarian OSM Team",
+      maxZoom: 19,
+    },
+  },
+  street: {
+    label: "Street",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    options: {
+      attribution: "Tiles &copy; Esri",
+      maxZoom: 19,
+    },
+  },
+  satellite: {
+    label: "Satellite",
+    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    options: {
+      attribution: "Tiles &copy; Esri",
+      maxZoom: 19,
+    },
+  },
+};
 
 function toMs(val) {
   if (!val) return 0;
@@ -56,6 +88,12 @@ export default function AdminLiveTracking({ embedded = false }) {
   const [confirmToggleModal, setConfirmToggleModal] = useState(null);
   const [toast, setToast] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [basemap, setBasemap] = useState("osm");
+
+  const mapContainerRef = useRef(null);
+  const mapInstanceRef = useRef(null);
+  const tileLayerRef = useRef(null);
+  const markersLayerRef = useRef(null);
 
   const canToggleFlag = Boolean(!isViewer && (hasAdminPermissions || client?.role === "admin" || client?.role === "developer"));
 
@@ -188,12 +226,98 @@ export default function AdminLiveTracking({ embedded = false }) {
     return activeLiveRiders[0] || mergedRiders.find((r) => r.lat != null && r.lng != null) || null;
   }, [focusedRiderId, mergedRiders, activeLiveRiders]);
 
-  const mapLat = focusedRider?.lat ?? DEFAULT_LAT;
-  const mapLng = focusedRider?.lng ?? DEFAULT_LNG;
-  const delta = focusedRider ? 0.012 : 0.045;
-  const osmUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${mapLng - delta},${mapLat - delta},${mapLng + delta},${mapLat + delta}&layer=mapnik${
-    focusedRider ? `&marker=${mapLat},${mapLng}` : ""
-  }`;
+  useEffect(() => {
+    const container = mapContainerRef.current;
+    if (!container || mapInstanceRef.current) return undefined;
+    const map = L.map(container, {
+      center: [focusedRider?.lat ?? STORE_HQ.lat, focusedRider?.lng ?? STORE_HQ.lng],
+      zoom: focusedRider ? 14 : 13,
+      zoomControl: true,
+    });
+    const preset = TRACKING_TILE_LAYERS[basemap] || TRACKING_TILE_LAYERS.osm;
+    const tile = L.tileLayer(preset.url, preset.options).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    mapInstanceRef.current = map;
+    tileLayerRef.current = tile;
+    markersLayerRef.current = layer;
+
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => {
+        map.invalidateSize({ animate: false });
+      });
+      ro.observe(container);
+    }
+    const t1 = window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
+    return () => {
+      window.clearTimeout(t1);
+      ro?.disconnect();
+      map.remove();
+      mapInstanceRef.current = null;
+      tileLayerRef.current = null;
+      markersLayerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const preset = TRACKING_TILE_LAYERS[basemap] || TRACKING_TILE_LAYERS.osm;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    tileLayerRef.current = L.tileLayer(preset.url, preset.options).addTo(map);
+    tileLayerRef.current.bringToBack();
+  }, [basemap]);
+
+  useEffect(() => {
+    const layer = markersLayerRef.current;
+    if (!layer) return;
+    layer.clearLayers();
+
+    const hqIcon = L.divIcon({
+      className: "andes-tracking-hq",
+      html: `<div style="background:#112d25;color:#bceb90;padding:4px 9px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;border:2px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.22);">HQ Store</div>`,
+      iconSize: [76, 24],
+      iconAnchor: [38, 12],
+    });
+    L.marker([STORE_HQ.lat, STORE_HQ.lng], { icon: hqIcon })
+      .bindTooltip("Andes Dark Store HQ")
+      .addTo(layer);
+
+    const plotList = visibleList.filter((r) => r.lat != null && r.lng != null);
+    for (const r of plotList) {
+      const isFocused = focusedRider?.id === r.id;
+      const bg = r.trackingActive ? "#059669" : "#475569";
+      const border = isFocused ? "#bceb90" : "#ffffff";
+      const icon = L.divIcon({
+        className: "andes-live-rider-pin",
+        html: `<div style="transform:translate(-50%,-50%) scale(${isFocused ? 1.08 : 1});display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;background:${bg};color:#fff;font-size:11px;font-weight:800;white-space:nowrap;border:2.5px solid ${border};box-shadow:0 5px 14px rgba(15,23,42,.28);cursor:pointer;">
+          <span style="width:7px;height:7px;border-radius:999px;background:${r.trackingActive ? "#bceb90" : "#cbd5e1"};display:inline-block;"></span>
+          <span>${String(r.name || "Rider").replace(/[<>&"]/g, "")}</span>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0],
+      });
+      const marker = L.marker([r.lat, r.lng], {
+        icon,
+        zIndexOffset: isFocused ? 500 : r.trackingActive ? 250 : 100,
+      }).addTo(layer);
+      marker.on("click", () => setFocusedRiderId(r.id));
+      marker.bindTooltip(
+        `${r.name} · ${r.trackingActive ? "LIVE" : "Standby"}${
+          r.activeOrderNumber ? ` · Order #${r.activeOrderNumber}` : ""
+        }`,
+        { direction: "top", offset: [0, -14] }
+      );
+    }
+  }, [visibleList, focusedRider]);
+
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map || !focusedRider || focusedRider.lat == null || focusedRider.lng == null) return;
+    map.setView([focusedRider.lat, focusedRider.lng], Math.max(map.getZoom(), 14), { animate: true });
+  }, [focusedRider?.id]);
 
   const handleConfirmToggle = async () => {
     const nextEnabled = Boolean(confirmToggleModal?.nextEnabled);
@@ -461,8 +585,8 @@ export default function AdminLiveTracking({ embedded = false }) {
               )}
             </div>
 
-            {/* Right column: Map Viewport */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs lg:col-span-7">
+            {/* Right column: Interactive Leaflet Map Viewport */}
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-7">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
                 <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
                   <FiMapPin className="text-emerald-700" size={14} />
@@ -470,24 +594,43 @@ export default function AdminLiveTracking({ embedded = false }) {
                     ? `Focused: ${focusedRider.name} (${focusedRider.lat.toFixed(4)}, ${focusedRider.lng.toFixed(4)})`
                     : "Store Region Overview (Pune)"}
                 </div>
-                {focusedRider && (
-                  <a
-                    href={`https://www.google.com/maps?q=${focusedRider.lat},${focusedRider.lng}`}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 hover:underline"
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => mapInstanceRef.current?.setView([STORE_HQ.lat, STORE_HQ.lng], 13, { animate: true })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
                   >
-                    Open Fullscreen Google Maps <FiExternalLink size={11} />
-                  </a>
-                )}
+                    <FiCompass size={11} className="text-emerald-700" /> Store HQ
+                  </button>
+                  {focusedRider && (
+                    <a
+                      href={`https://www.google.com/maps?q=${focusedRider.lat},${focusedRider.lng}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      Open in Google Maps <FiExternalLink size={11} />
+                    </a>
+                  )}
+                </div>
               </div>
-              <div className="relative h-[480px] w-full bg-slate-100">
-                <iframe
-                  title="Rider Live Tracking Map"
-                  src={osmUrl}
-                  className="h-full w-full border-0"
-                  loading="lazy"
-                />
+              <div className="relative h-[500px] w-full bg-slate-100">
+                <div ref={mapContainerRef} className="h-full w-full z-0" />
+                <div className="absolute right-3 top-3 z-[400] flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-sm">
+                  <FiLayers size={11} className="ml-1 text-slate-500" />
+                  {Object.entries(TRACKING_TILE_LAYERS).map(([key, cfg]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setBasemap(key)}
+                      className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                        basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {cfg.label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
