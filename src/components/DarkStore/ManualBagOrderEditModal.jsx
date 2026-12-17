@@ -16,6 +16,7 @@ import {
   FiMove,
   FiPackage,
   FiPhone,
+  FiPlus,
   FiRefreshCw,
   FiRepeat,
   FiSave,
@@ -110,6 +111,7 @@ export default function ManualBagOrderEditModal({
   onSelectBag,
   onClose,
   onSaved,
+  onCreateOrderForBag,
 }) {
   const activeBag = useMemo(
     () => (bag?.id ? (bags || []).find((b) => b.id === bag.id) || bag : bag),
@@ -140,6 +142,7 @@ export default function ManualBagOrderEditModal({
 
   const [form, setForm] = useState(() => buildFormFromBag(activeBag));
   const formDirtyRef = useRef(false);
+  const startedOnBackdropRef = useRef(false);
   const targetBagInputRef = useRef(null);
   const [bagNotes, setBagNotes] = useState(() => (Array.isArray(activeBag?.bag_notes) ? activeBag.bag_notes : []));
   const [noteInput, setNoteInput] = useState("");
@@ -1288,7 +1291,17 @@ export default function ManualBagOrderEditModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={() => !saving && onClose?.()}>
+    <div
+      className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm"
+      onMouseDown={(e) => {
+        startedOnBackdropRef.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        const ok = startedOnBackdropRef.current && e.target === e.currentTarget;
+        startedOnBackdropRef.current = false;
+        if (ok && !saving) onClose?.();
+      }}
+    >
       <form
         onSubmit={handleSave}
         onKeyDown={(e) => {
@@ -1296,6 +1309,7 @@ export default function ManualBagOrderEditModal({
             e.preventDefault();
           }
         }}
+        onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
         className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
       >
@@ -1336,6 +1350,15 @@ export default function ManualBagOrderEditModal({
             </h3>
             {canEdit && (
               <div className="flex flex-wrap items-center gap-1.5">
+                {!resolvedOrderId && onCreateOrderForBag && (
+                  <button
+                    type="button"
+                    onClick={() => onCreateOrderForBag(activeBag)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-[#bceb90] hover:bg-[#193d33]"
+                  >
+                    <FiPlus size={11} /> Create &amp; Link Order
+                  </button>
+                )}
                 {resolvedOrderId && (
                   <>
                     <button

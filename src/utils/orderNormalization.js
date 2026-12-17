@@ -356,23 +356,47 @@ function buildCartServiceBreakdown(rawOrder) {
   const perKgDetails = rawOrder.perKgDetails || rawOrder.perKg || {};
   const breakdownMap = new Map();
 
-  Object.entries(services).forEach(([key, value]) => {
-    const name = normalizeCartServiceName(key);
-    const detail = perKgDetails[key] || perKgDetails[name] || {};
-    const confirmed = normalizeNumber(detail.subtotal ?? detail.amount ?? 0);
-    // Not weighed/confirmed yet: show the price the app estimated when the order was placed.
-    const estimate = confirmed > 0 ? 0 : normalizeNumber(rawOrder.serviceItemCosts?.[key] ?? rawOrder.serviceItemCosts?.[name]);
-    const rate = normalizeNumber(rawOrder.serviceRates?.[key] ?? rawOrder.serviceRates?.[name]);
-    breakdownMap.set(key, {
-      id: key,
-      name,
-      quantity: normalizeNumber(value),
-      weight: normalizeNumber(detail.weight),
-      amount: confirmed > 0 ? confirmed : estimate,
-      ...(rate > 0 ? { unitRate: rate } : {}),
-      ...(confirmed <= 0 && estimate > 0 ? { estimated: true } : {}),
+  if (Array.isArray(services)) {
+    services.forEach((item, idx) => {
+      if (!item || typeof item !== "object") return;
+      const rawName = item.name || item.service || item.serviceName || `Service ${idx + 1}`;
+      const name = normalizeCartServiceName(rawName);
+      const qty = normalizeNumber(item.quantity ?? item.pieces ?? item.qty ?? 1);
+      const weight = normalizeNumber(item.weight ?? item.kg ?? 0);
+      const rate = normalizeNumber(item.price ?? item.rate ?? 0);
+      const amount = normalizeNumber(
+        item.subtotal ??
+          item.amount ??
+          (weight > 0 && rate > 0 ? Math.round(weight * rate) : qty * rate)
+      );
+      breakdownMap.set(name, {
+        id: name,
+        name,
+        quantity: qty,
+        weight,
+        amount,
+        ...(rate > 0 ? { unitRate: rate } : {}),
+      });
     });
-  });
+  } else {
+    Object.entries(services).forEach(([key, value]) => {
+      const name = normalizeCartServiceName(key);
+      const detail = perKgDetails[key] || perKgDetails[name] || {};
+      const confirmed = normalizeNumber(detail.subtotal ?? detail.amount ?? 0);
+      // Not weighed/confirmed yet: show the price the app estimated when the order was placed.
+      const estimate = confirmed > 0 ? 0 : normalizeNumber(rawOrder.serviceItemCosts?.[key] ?? rawOrder.serviceItemCosts?.[name]);
+      const rate = normalizeNumber(rawOrder.serviceRates?.[key] ?? rawOrder.serviceRates?.[name]);
+      breakdownMap.set(key, {
+        id: key,
+        name,
+        quantity: normalizeNumber(value),
+        weight: normalizeNumber(detail.weight),
+        amount: confirmed > 0 ? confirmed : estimate,
+        ...(rate > 0 ? { unitRate: rate } : {}),
+        ...(confirmed <= 0 && estimate > 0 ? { estimated: true } : {}),
+      });
+    });
+  }
 
   Object.entries(perKgDetails).forEach(([key, detail]) => {
     if (breakdownMap.has(key)) return;

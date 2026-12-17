@@ -24,6 +24,7 @@ import {
   FiLayers,
   FiMenu,
   FiPackage,
+  FiPlus,
   FiShield,
   FiSliders,
   FiStar,
@@ -38,6 +39,7 @@ import WorkerPinManager from "../components/DarkStore/WorkerPinManager";
 import LiveActivityBoard from "../components/DarkStore/LiveActivityBoard";
 import WorkerBreakPolicyModal from "../components/DarkStore/WorkerBreakPolicyModal";
 import ManualBagOrderEditModal from "../components/DarkStore/ManualBagOrderEditModal";
+import CreateOrderLinkModal from "../components/DarkStore/CreateOrderLinkModal";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
@@ -83,6 +85,7 @@ export default function AdminDarkStore() {
   const [selectedRack, setSelectedRack] = useUrlState("rack", "A");
   const [toast, setToast] = useState("");
   const [inspectingBag, setInspectingBag] = useState(null);
+  const [createOrderModal, setCreateOrderModal] = useState(null);
   const liveInspectingBag = useMemo(
     () => (inspectingBag ? bags.find((b) => b.id === inspectingBag.id) || inspectingBag : null),
     [inspectingBag, bags]
@@ -1387,6 +1390,15 @@ export default function AdminDarkStore() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 text-xs">
+            {canEditDarkStoreOrders && (
+              <button
+                type="button"
+                onClick={() => setCreateOrderModal({ initialBag: null })}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-1.5 font-extrabold text-[#bceb90] shadow-sm hover:bg-[#193d33]"
+              >
+                <FiPlus size={14} /> Create Order
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700">
               <FiLayers size={13} className="text-emerald-700" />
               {bags.filter(bagIsInCirculation).length} Active Bags / {bags.length} Total
@@ -1860,7 +1872,23 @@ export default function AdminDarkStore() {
           canEdit={canEditDarkStoreOrders}
           onBagsPatched={handlePatchLocalBags}
           onSelectBag={(nextBag) => setInspectingBag(nextBag)}
+          onCreateOrderForBag={(bagObj) => {
+            setInspectingBag(null);
+            setCreateOrderModal({ initialBag: bagObj });
+          }}
           onClose={() => setInspectingBag(null)}
+          onSaved={(msg) => showToast(msg)}
+        />
+      )}
+
+      {createOrderModal && (
+        <CreateOrderLinkModal
+          open={Boolean(createOrderModal)}
+          bags={bags}
+          slots={slots}
+          user={client}
+          initialBag={createOrderModal.initialBag || null}
+          onClose={() => setCreateOrderModal(null)}
           onSaved={(msg) => showToast(msg)}
         />
       )}

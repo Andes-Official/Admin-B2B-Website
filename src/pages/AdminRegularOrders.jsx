@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiMenu, FiInbox } from "react-icons/fi";
+import { FiCheck, FiMenu, FiInbox, FiPlus } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminRegularTab from "../components/AdminRegularTab";
+import CreateOrderLinkModal from "../components/DarkStore/CreateOrderLinkModal";
 import { useHostelOrders } from "../context/HostelAuthContext";
 import { useAdminDashboardData } from "../hooks/useAdminDashboardData";
 import LoadingSpinner from "../components/Shared/LoadingSpinner";
@@ -17,6 +18,8 @@ export default function AdminRegularOrders() {
   const { client, orders: baseOrders, logout, isDataLoaded, isViewer, permissions } = useHostelOrders();
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [createOrderOpen, setCreateOrderOpen] = useState(false);
+  const [orderToast, setOrderToast] = useState("");
 
   useEffect(() => {
     const handleResize = () => {
@@ -87,7 +90,23 @@ export default function AdminRegularOrders() {
           title="B2C Orders"
           subtitle="Track consumer orders and delivery exceptions."
           onMenuClick={() => setIsMobileMenuOpen(true)}
+          actions={!isViewer ? (
+            <button
+              type="button"
+              onClick={() => setCreateOrderOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-extrabold text-[#bceb90] shadow-sm hover:bg-[#193d33]"
+            >
+              <FiPlus size={14} /> Create Order
+            </button>
+          ) : null}
         />
+
+        {orderToast && (
+          <div className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900 lg:mx-10">
+            <FiCheck size={14} className="text-emerald-700" />
+            <span>{orderToast}</span>
+          </div>
+        )}
 
         <div className="px-4 pb-10 pt-6 lg:px-10">
           {!isDataLoaded ? (
@@ -119,6 +138,18 @@ export default function AdminRegularOrders() {
         onConfirm={confirmPendingDelete}
         onClose={cancelPendingDelete}
       />
+
+      {createOrderOpen && (
+        <CreateOrderLinkModal
+          open={createOrderOpen}
+          user={client}
+          onClose={() => setCreateOrderOpen(false)}
+          onSaved={(msg) => {
+            setOrderToast(msg);
+            window.setTimeout(() => setOrderToast((cur) => (cur === msg ? "" : cur)), 5000);
+          }}
+        />
+      )}
     </div>
   );
 }
