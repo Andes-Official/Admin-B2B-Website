@@ -126,7 +126,7 @@ export default function BagStickerManager({
     const m = new Map();
     for (const b of bags || []) {
       const oid = String(b?.current_order_id || "").trim();
-      if (!oid) continue;
+      if (!oid || !bagIsInCirculation(b)) continue;
       if (!m.has(oid)) m.set(oid, []);
       m.get(oid).push(b);
     }
@@ -154,6 +154,7 @@ export default function BagStickerManager({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
+    const qCompact = parseBagCode(search).replace(/\s+/g, "").toLowerCase();
     const list = (bags || []).filter((b) => {
       const inCirc = bagIsInCirculation(b);
       const hasActiveShort = isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at);
@@ -176,8 +177,12 @@ export default function BagStickerManager({
         b.replaced_bag_id,
         b.replaced_by_bag_id,
         ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : []),
-      ]
-        .some((v) => String(v || "").toLowerCase().includes(q));
+      ].some((v) => {
+        const rawVal = String(v || "").toLowerCase();
+        if (rawVal.includes(q)) return true;
+        if (!qCompact) return false;
+        return rawVal.replace(/\s+/g, "").includes(qCompact);
+      });
     });
     const toMs = (ts) => {
       if (!ts) return 0;
@@ -337,11 +342,11 @@ export default function BagStickerManager({
       setScanNotice("");
       return;
     }
-    const code = parseBagCode(raw).toUpperCase();
+    const code = parseBagCode(raw).replace(/\s+/g, "").toUpperCase();
     const match = (bags || []).find((b) => {
       const ids = [b.id, b.short_code, b.pending_short_code, ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : [])]
         .filter(Boolean)
-        .map((x) => String(x).toUpperCase());
+        .map((x) => String(x).replace(/\s+/g, "").toUpperCase());
       return ids.includes(code);
     }) || filtered[0];
 

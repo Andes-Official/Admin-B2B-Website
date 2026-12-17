@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
-import { addDoc, arrayUnion, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { addDoc, arrayUnion, collection, doc, getDoc, getDocFromServer, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import { getDownloadURL, listAll, ref } from "firebase/storage";
 import {
+  FiAlertTriangle,
   FiCamera,
+  FiCheckCircle,
   FiChevronDown,
   FiChevronUp,
   FiEdit3,
@@ -17,13 +19,14 @@ import {
   FiRefreshCw,
   FiRepeat,
   FiSave,
+  FiSearch,
   FiSend,
   FiTruck,
   FiUser,
   FiX,
 } from "react-icons/fi";
 import { db, storage } from "../../firebase";
-import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, parseBagCode, WORKFLOW_LANES } from "../../utils/darkStore";
+import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, isShortCode, parseBagCode, WORKFLOW_LANES } from "../../utils/darkStore";
 import { parseOrderContents, resolveOrderLinkedBags } from "../../utils/orderBagDetails";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
@@ -59,6 +62,42 @@ const ZONE_STATUSES = [
   { id: "delivered", label: "Delivered" },
 ];
 
+const SPLIT_SERVICE_PRESETS = [
+  "Wash & Fold",
+  "Wash & Iron",
+  "Dry Clean",
+  "Iron Only",
+  "Shoes & Bags",
+];
+
+function bagMatchesCode(bagObj, compactUpperCode) {
+  if (!bagObj || !compactUpperCode) return false;
+  return [
+    bagObj.id,
+    bagObj.short_code,
+    bagObj.pending_short_code,
+    ...(Array.isArray(bagObj.legacy_ids) ? bagObj.legacy_ids : []),
+  ]
+    .filter(Boolean)
+    .some((x) => String(x).replace(/\s+/g, "").toUpperCase() === compactUpperCode);
+}
+
+function upsertOrderBagEntry(existingBags, entryToUpsert) {
+  const list = Array.isArray(existingBags) ? existingBags : [];
+  const targetId = String(entryToUpsert?.bagId || "").trim().toUpperCase();
+  let replaced = false;
+  const next = list.map((item) => {
+    const itemId = String(item?.bagId || item?.bag_id || "").trim().toUpperCase();
+    if (itemId && itemId === targetId) {
+      replaced = true;
+      return { ...item, ...entryToUpsert };
+    }
+    return item;
+  });
+  if (!replaced) next.push(entryToUpsert);
+  return next;
+}
+
 export default function ManualBagOrderEditModal({
   bag,
   bags = [],
@@ -67,10 +106,16 @@ export default function ManualBagOrderEditModal({
   todayShifts = [],
   user,
   canEdit = false,
+  onBagsPatched,
   onSelectBag,
   onClose,
   onSaved,
 }) {
+  const activeBag = useMemo(
+    () => (bag?.id ? (bags || []).find((b) => b.id === bag.id) || bag : bag),
+    [bag, bags]
+  );
+
   const buildFormFromBag = (b) => {
     const rawCount = b?.cloth_count ?? b?.cloth_count_verified ?? b?.verified_cloth_count;
     return {
@@ -93,52 +138,110 @@ export default function ManualBagOrderEditModal({
     };
   };
 
-  const [form, setForm] = useState(() => buildFormFromBag(bag));
-  const [bagNotes, setBagNotes] = useState(() => (Array.isArray(bag?.bag_notes) ? bag.bag_notes : []));
+  const [form, setForm] = useState(() => buildFormFromBag(activeBag));
+  const formDirtyRef = useRef(false);
+  const targetBagInputRef = useRef(null);
+  const [bagNotes, setBagNotes] = useState(() => (Array.isArray(activeBag?.bag_notes) ? activeBag.bag_notes : []));
   const [noteInput, setNoteInput] = useState("");
   const [sendingNote, setSendingNote] = useState(false);
   const [orderDoc, setOrderDoc] = useState(null);
   const [orderCollection, setOrderCollection] = useState("cartdetails");
   const [orderDetailsOpen, setOrderDetailsOpen] = useState(true);
-  const [orderLoading, setOrderLoading] = useState(Boolean(bag?.current_order_id));
+  const [orderLoading, setOrderLoading] = useState(Boolean(activeBag?.current_order_id));
   const [extraStoragePhotos, setExtraStoragePhotos] = useState([]);
   const [lightboxUrl, setLightboxUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  // Swap / Add Split Bag / Move to Another Order state
+  // Swap / Add Split Bag / Move to Another Order & lookup state
   const [bagOpMode, setBagOpMode] = useState(""); // "" | "swap" | "split" | "move_order"
   const [targetBagSearch, setTargetBagSearch] = useState("");
   const [selectedFreeBagId, setSelectedFreeBagId] = useState("");
+  const [freeBagTypeFilter, setFreeBagTypeFilter] = useState("all"); // "all" | "short" | "legacy"
+  const [scanOpFeedback, setScanOpFeedback] = useState(null); // { type: "ok"|"warn"|"info", text }
+  const [splitSuccessInfo, setSplitSuccessInfo] = useState(null); // { id, code, bagObj }
   const [splitService, setSplitService] = useState("Wash & Fold");
   const [splitLane, setSplitLane] = useState("wash_fold");
   const [splitSlotId, setSplitSlotId] = useState("");
+  const [splitClothCount, setSplitClothCount] = useState("");
   const [splitNote, setSplitNote] = useState("Split load · Bag 2");
   const [targetOrderInput, setTargetOrderInput] = useState("");
   const [foundTargetOrder, setFoundTargetOrder] = useState(null);
   const [lookupOrderBusy, setLookupOrderBusy] = useState(false);
+  const [linkedOrderLookup, setLinkedOrderLookup] = useState(null);
+  const [linkedLookupBusy, setLinkedLookupBusy] = useState(false);
 
-  const resolvedOrderId = String(bag?.current_order_id || "").trim();
+  const resolvedOrderId = String(activeBag?.current_order_id || "").trim();
 
   useEffect(() => {
-    setForm(buildFormFromBag(bag));
-    setBagNotes(Array.isArray(bag?.bag_notes) ? bag.bag_notes : []);
+    if (!activeBag) return;
+    formDirtyRef.current = false;
+    setForm(buildFormFromBag(activeBag));
+    setBagNotes(Array.isArray(activeBag.bag_notes) ? activeBag.bag_notes : []);
     setNoteInput("");
     setError("");
     setBagOpMode("");
     setTargetBagSearch("");
     setSelectedFreeBagId("");
+    setFreeBagTypeFilter("all");
+    setScanOpFeedback(null);
+    setSplitSuccessInfo(null);
+    setSplitClothCount("");
+    setSplitSlotId("");
     setTargetOrderInput("");
     setFoundTargetOrder(null);
-    setSplitService(bag?.current_service || "Wash & Fold");
-    setSplitLane(bag?.service_lane || "wash_fold");
-  }, [bag?.id]);
+    setLinkedOrderLookup(null);
+    setSplitService(activeBag.current_service || "Wash & Fold");
+    setSplitLane(activeBag.service_lane || "wash_fold");
+  }, [activeBag?.id]);
+
+  // Verify live server truth for the opened bag in case IndexedDB cache lagged
+  useEffect(() => {
+    if (!activeBag?.id) return undefined;
+    let alive = true;
+    (async () => {
+      let snap = null;
+      try {
+        snap = await getDocFromServer(doc(db, "jute_bags", activeBag.id));
+      } catch {
+        snap = await getDoc(doc(db, "jute_bags", activeBag.id)).catch(() => null);
+      }
+      if (!alive || !snap?.exists()) return;
+      const srv = { id: snap.id, ...snap.data() };
+      const differs =
+        (srv.status || "unassigned") !== (activeBag.status || "unassigned") ||
+        String(srv.current_order_id || "") !== String(activeBag.current_order_id || "") ||
+        String(srv.bag_stage || "") !== String(activeBag.bag_stage || "") ||
+        String(srv.slot_id || "") !== String(activeBag.slot_id || "") ||
+        String(srv.service_lane || "") !== String(activeBag.service_lane || "");
+      if (differs) {
+        onBagsPatched?.([{ id: snap.id, patch: srv }]);
+        if (!formDirtyRef.current) {
+          setForm((prev) => ({
+            ...buildFormFromBag(srv),
+            orderStatus: prev.orderStatus,
+            orderZoneStatus: prev.orderZoneStatus,
+            orderNote: prev.orderNote,
+          }));
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [activeBag?.id]);
 
   useEffect(() => {
-    if (Array.isArray(bag?.bag_notes)) {
-      setBagNotes(bag.bag_notes);
+    if (Array.isArray(activeBag?.bag_notes)) {
+      setBagNotes(activeBag.bag_notes);
     }
-  }, [bag?.bag_notes]);
+  }, [activeBag?.bag_notes]);
+
+  useEffect(() => {
+    if (bagOpMode !== "swap" && bagOpMode !== "split") return undefined;
+    const t = window.setTimeout(() => targetBagInputRef.current?.focus(), 40);
+    return () => window.clearTimeout(t);
+  }, [bagOpMode]);
 
   useEffect(() => {
     let live = true;
@@ -150,15 +253,20 @@ export default function ManualBagOrderEditModal({
     }
     setOrderLoading(true);
     const cols = Array.from(
-      new Set([bag?.current_collection || "cartdetails", "cartdetails", "hostels_orders"].filter(Boolean))
+      new Set([activeBag?.current_collection || "cartdetails", "cartdetails", "hostels_orders"].filter(Boolean))
     );
     (async () => {
       try {
         let foundSnap = null;
         let foundCol = "cartdetails";
         for (const colName of cols) {
-          const snap = await getDoc(doc(db, colName, resolvedOrderId));
-          if (snap.exists()) {
+          let snap = null;
+          try {
+            snap = await getDocFromServer(doc(db, colName, resolvedOrderId));
+          } catch {
+            snap = await getDoc(doc(db, colName, resolvedOrderId)).catch(() => null);
+          }
+          if (snap?.exists()) {
             foundSnap = snap;
             foundCol = colName;
             break;
@@ -206,7 +314,7 @@ export default function ManualBagOrderEditModal({
     return () => {
       live = false;
     };
-  }, [resolvedOrderId, bag?.current_collection]);
+  }, [resolvedOrderId, activeBag?.current_collection]);
 
   const parsedContents = useMemo(() => parseOrderContents(orderDoc), [orderDoc]);
   const linkedBags = useMemo(
@@ -267,29 +375,61 @@ export default function ManualBagOrderEditModal({
     return Array.from(setVals);
   }, [orderDoc]);
 
-  const freeBagCandidates = useMemo(() => {
+  const allFreeBags = useMemo(() => {
+    const list = (bags || []).filter(
+      (b) => !b.retired_legacy_bag && b.id !== activeBag?.id && !bagIsInCirculation(b)
+    );
+    const tierRank = (b) => {
+      if (isShortCode(b.id) || (b.short_code && b.pasted_confirmed_at)) return 0;
+      if (b.pending_short_code) return 1;
+      return 2;
+    };
+    return [...list].sort((a, b) => {
+      const ra = tierRank(a);
+      const rb = tierRank(b);
+      if (ra !== rb) return ra - rb;
+      return String(bagDisplayCode(a)).localeCompare(String(bagDisplayCode(b)), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      });
+    });
+  }, [bags, activeBag?.id]);
+
+  const filteredFreeBags = useMemo(() => {
     const q = targetBagSearch.trim().toLowerCase();
-    const list = (bags || []).filter((b) => b.id !== bag?.id && !bagIsInCirculation(b));
-    if (!q) return list.slice(0, 40);
-    return list.filter((b) =>
-      [b.id, b.short_code, b.pending_short_code, ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : [])]
+    const qCompact = parseBagCode(targetBagSearch).replace(/\s+/g, "").toLowerCase();
+    return allFreeBags.filter((b) => {
+      const isShort = isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at) || Boolean(b.pending_short_code);
+      if (freeBagTypeFilter === "short" && !isShort) return false;
+      if (freeBagTypeFilter === "legacy" && isShort) return false;
+      if (!q && !qCompact) return true;
+      return [
+        b.id,
+        b.short_code,
+        b.pending_short_code,
+        bagDisplayCode(b),
+        b.slot_id,
+        ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : []),
+      ]
         .filter(Boolean)
-        .some((v) => String(v).toLowerCase().includes(q))
-    ).slice(0, 40);
-  }, [bags, bag?.id, targetBagSearch]);
+        .some((v) => {
+          const s = String(v).toLowerCase();
+          if (q && s.includes(q)) return true;
+          if (qCompact && s.replace(/\s+/g, "").includes(qCompact)) return true;
+          return false;
+        });
+    });
+  }, [allFreeBags, freeBagTypeFilter, targetBagSearch]);
 
   const conflictingBagMatch = useMemo(() => {
-    const raw = parseBagCode(targetBagSearch).toUpperCase();
+    const raw = parseBagCode(targetBagSearch).replace(/\s+/g, "").toUpperCase();
     if (!raw) return null;
-    const found = (bags || []).find((b) =>
-      [b.id, b.short_code, b.pending_short_code, ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : [])]
-        .filter(Boolean)
-        .map((x) => String(x).toUpperCase())
-        .includes(raw)
-    );
-    if (found && found.id !== bag?.id && bagIsInCirculation(found)) return found;
+    const found = (bags || []).find((b) => bagMatchesCode(b, raw));
+    if (found && found.id !== activeBag?.id && (bagIsInCirculation(found) || found.retired_legacy_bag)) {
+      return found;
+    }
     return null;
-  }, [bags, bag?.id, targetBagSearch]);
+  }, [bags, activeBag?.id, targetBagSearch]);
 
   const inferLaneFromSvc = (svc) => {
     const s = String(svc || "").toLowerCase();
@@ -300,9 +440,71 @@ export default function ManualBagOrderEditModal({
     return "wash_fold";
   };
 
-  if (!bag) return null;
+  if (!activeBag) return null;
 
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }));
+  const set = (patch) => {
+    formDirtyRef.current = true;
+    setForm((f) => ({ ...f, ...patch }));
+  };
+
+  const fetchFreshOrderDoc = async (oidOrNumber, hintCol) => {
+    const clean = String(oidOrNumber || "").trim().replace(/^#/, "");
+    if (!clean) return null;
+    const cols = Array.from(new Set([hintCol, orderCollection, "cartdetails", "hostels_orders"].filter(Boolean)));
+    for (const colName of cols) {
+      let snap = null;
+      try {
+        snap = await getDocFromServer(doc(db, colName, clean));
+      } catch {
+        snap = await getDoc(doc(db, colName, clean)).catch(() => null);
+      }
+      if (snap?.exists()) {
+        return { col: colName, data: { id: snap.id, _collection: colName, ...snap.data() } };
+      }
+    }
+    if (/^\d+$/.test(clean)) {
+      const num = Number(clean);
+      for (const colName of cols) {
+        try {
+          const qSnap = await getDocs(query(collection(db, colName), where("globalOrderNumber", "==", num), limit(1)));
+          if (!qSnap.empty) {
+            const d = qSnap.docs[0];
+            return { col: colName, data: { id: d.id, _collection: colName, ...d.data() } };
+          }
+        } catch {
+          // ignore query mismatch across collections
+        }
+      }
+    }
+    return null;
+  };
+
+  const handleLookupLinkedOrder = async () => {
+    const clean = form.current_order_id.trim();
+    if (!clean) return;
+    setLinkedLookupBusy(true);
+    setError("");
+    try {
+      const loaded = await fetchFreshOrderDoc(clean, activeBag.current_collection);
+      if (!loaded) {
+        setLinkedOrderLookup(null);
+        setError(`Order "${clean}" not found in B2C or Hostel orders.`);
+        return;
+      }
+      const d = loaded.data;
+      setLinkedOrderLookup(d);
+      set({
+        current_order_id: d.id,
+        current_customer_name: d.userName || d.customerName || form.current_customer_name,
+        status: form.status === "unassigned" ? "at_store" : form.status,
+        bag_stage: form.bag_stage || "at_store_intake",
+      });
+    } catch (e) {
+      setError(e?.message || "Order lookup failed.");
+    } finally {
+      setLinkedLookupBusy(false);
+    }
+  };
 
   const handleLookupTargetOrder = async () => {
     const clean = targetOrderInput.trim();
@@ -311,23 +513,10 @@ export default function ManualBagOrderEditModal({
     setError("");
     setFoundTargetOrder(null);
     try {
-      for (const colName of ["cartdetails", "hostels_orders"]) {
-        const directSnap = await getDoc(doc(db, colName, clean));
-        if (directSnap.exists()) {
-          setFoundTargetOrder({ id: directSnap.id, _collection: colName, ...directSnap.data() });
-          setLookupOrderBusy(false);
-          return;
-        }
-        const num = Number(clean);
-        if (Number.isFinite(num) && clean !== "") {
-          const qSnap = await getDocs(query(collection(db, colName), where("globalOrderNumber", "==", num), limit(1)));
-          if (!qSnap.empty) {
-            const d = qSnap.docs[0];
-            setFoundTargetOrder({ id: d.id, _collection: colName, ...d.data() });
-            setLookupOrderBusy(false);
-            return;
-          }
-        }
+      const loaded = await fetchFreshOrderDoc(clean, activeBag.current_collection);
+      if (loaded) {
+        setFoundTargetOrder(loaded.data);
+        return;
       }
       setError(`Order "${clean}" not found in B2C or Hostel orders.`);
     } catch (e) {
@@ -340,20 +529,65 @@ export default function ManualBagOrderEditModal({
   const resolveFreeBagObject = () => {
     if (selectedFreeBagId) {
       const b = (bags || []).find((x) => x.id === selectedFreeBagId);
-      if (b && !bagIsInCirculation(b)) return b;
+      if (b && !b.retired_legacy_bag && b.id !== activeBag.id && !bagIsInCirculation(b)) return b;
     }
-    const raw = parseBagCode(targetBagSearch).toUpperCase();
+    const raw = parseBagCode(targetBagSearch).replace(/\s+/g, "").toUpperCase();
     if (raw) {
-      const b = (bags || []).find((x) =>
-        x.id !== bag.id &&
-        [x.id, x.short_code, x.pending_short_code, ...(Array.isArray(x.legacy_ids) ? x.legacy_ids : [])]
-          .filter(Boolean)
-          .map((v) => String(v).toUpperCase())
-          .includes(raw)
-      );
-      if (b && !bagIsInCirculation(b)) return b;
+      const b = (bags || []).find((x) => x.id !== activeBag.id && bagMatchesCode(x, raw));
+      if (b && !b.retired_legacy_bag && !bagIsInCirculation(b)) return b;
     }
     return null;
+  };
+
+  const resolvedCandidateBag = resolveFreeBagObject();
+
+  const handleTargetBagScanEnter = (inputEl) => {
+    const raw = targetBagSearch.trim();
+    if (!raw) return;
+    const code = parseBagCode(raw).replace(/\s+/g, "").toUpperCase();
+    const exact = (bags || []).find((b) => bagMatchesCode(b, code));
+    if (exact) {
+      if (exact.id === activeBag.id) {
+        setSelectedFreeBagId("");
+        setScanOpFeedback({ type: "info", text: `${bagDisplayCode(exact)} is already open right now.` });
+        return;
+      }
+      if (exact.retired_legacy_bag) {
+        setSelectedFreeBagId("");
+        setScanOpFeedback({
+          type: "warn",
+          text: `${bagDisplayCode(exact)} is a retired legacy code${exact.replaced_by_bag_id ? ` (replaced by ${exact.replaced_by_bag_id})` : ""}.`,
+        });
+        inputEl?.select?.();
+        return;
+      }
+      if (bagIsInCirculation(exact)) {
+        setSelectedFreeBagId("");
+        setScanOpFeedback({
+          type: "warn",
+          text: `${bagDisplayCode(exact)} is already assigned to Order #${exact.current_order_id}.`,
+        });
+        inputEl?.select?.();
+        return;
+      }
+      setSelectedFreeBagId(exact.id);
+      setError("");
+      setScanOpFeedback({ type: "ok", text: `Ready: ${bagDisplayCode(exact)} (Free) selected.` });
+      return;
+    }
+    if (filteredFreeBags.length === 1) {
+      const only = filteredFreeBags[0];
+      setSelectedFreeBagId(only.id);
+      setError("");
+      setScanOpFeedback({ type: "ok", text: `Ready: ${bagDisplayCode(only)} (Free) selected.` });
+      return;
+    }
+    setSelectedFreeBagId("");
+    setScanOpFeedback({
+      type: "warn",
+      text: `No Free bag matched "${raw}". Scan another code or pick below.`,
+    });
+    inputEl?.select?.();
   };
 
   const handleExecuteSwapBag = async () => {
@@ -362,58 +596,65 @@ export default function ManualBagOrderEditModal({
     if (!newBag) {
       setError(conflictingBagMatch
         ? `Bag ${bagDisplayCode(conflictingBagMatch)} is already active on Order #${conflictingBagMatch.current_order_id}.`
-        : "Pick a valid Free bag to swap onto this order.");
+        : "Scan or pick a Free bag to swap onto this order.");
       return;
     }
     setSaving(true);
     setError("");
     try {
+      const freshLoaded = await fetchFreshOrderDoc(resolvedOrderId, activeBag.current_collection);
+      const freshOrder = freshLoaded?.data || orderDoc;
+      const targetCol = freshLoaded?.col || orderCollection || activeBag.current_collection || "cartdetails";
       const batch = writeBatch(db);
-      const curSlot = String(bag.slot_id || form.slot_id || "").trim();
-      const newBagPayload = {
-        status: bag.status && bag.status !== "unassigned" ? bag.status : "at_store",
-        bag_stage: bag.bag_stage || "at_store_intake",
-        service_lane: bag.service_lane || form.service_lane || "wash_fold",
+      const curSlot = String(activeBag.slot_id || form.slot_id || "").trim();
+      const newBagBase = {
+        status: activeBag.status && activeBag.status !== "unassigned" ? activeBag.status : "at_store",
+        bag_stage: activeBag.bag_stage || "at_store_intake",
+        service_lane: activeBag.service_lane || form.service_lane || "wash_fold",
         slot_id: curSlot || null,
-        assigned_worker_id: bag.assigned_worker_id || null,
-        assigned_worker_name: bag.assigned_worker_name || null,
-        assigned_worker_at: bag.assigned_worker_at || null,
-        assigned_worker_by: bag.assigned_worker_by || null,
-        current_order_id: resolvedOrderId,
-        current_collection: orderCollection || bag.current_collection || "cartdetails",
-        current_customer_name: bag.current_customer_name || orderDoc?.userName || orderDoc?.customerName || "",
-        current_service: bag.current_service || "",
-        area_zone: bag.area_zone || orderDoc?.area || "",
-        priority_pinned: Boolean(bag.priority_pinned),
-        priority_pin_note: bag.priority_pin_note || "",
-        previous_codes: arrayUnion(bag.id),
+        assigned_worker_id: activeBag.assigned_worker_id || null,
+        assigned_worker_name: activeBag.assigned_worker_name || null,
+        assigned_worker_at: activeBag.assigned_worker_at || null,
+        assigned_worker_by: activeBag.assigned_worker_by || null,
+        current_order_id: freshOrder?.id || resolvedOrderId,
+        current_collection: targetCol,
+        current_customer_name: activeBag.current_customer_name || freshOrder?.userName || freshOrder?.customerName || "",
+        current_service: activeBag.current_service || "",
+        area_zone: activeBag.area_zone || freshOrder?.area || "",
+        priority_pinned: Boolean(activeBag.priority_pinned),
+        priority_pin_note: activeBag.priority_pin_note || "",
+      };
+      const newBagPayload = {
+        ...newBagBase,
+        ...(!newBag.assigned_at ? { assigned_at: activeBag.assigned_at || serverTimestamp() } : {}),
+        previous_codes: arrayUnion(activeBag.id),
         updated_at: serverTimestamp(),
       };
       batch.set(doc(db, "jute_bags", newBag.id), newBagPayload, { merge: true });
+      const oldClearPatch = {
+        status: "unassigned",
+        bag_stage: null,
+        slot_id: null,
+        assigned_worker_id: null,
+        assigned_worker_name: null,
+        assigned_worker_at: null,
+        assigned_worker_by: null,
+        current_order_id: null,
+        current_collection: null,
+        current_customer_name: null,
+        current_service: null,
+        priority_pinned: false,
+        priority_pin_note: "",
+      };
       batch.set(
-        doc(db, "jute_bags", bag.id),
-        {
-          status: "unassigned",
-          bag_stage: null,
-          slot_id: null,
-          assigned_worker_id: null,
-          assigned_worker_name: null,
-          assigned_worker_at: null,
-          assigned_worker_by: null,
-          current_order_id: null,
-          current_collection: null,
-          current_customer_name: null,
-          current_service: null,
-          priority_pinned: false,
-          priority_pin_note: "",
-          updated_at: serverTimestamp(),
-        },
+        doc(db, "jute_bags", activeBag.id),
+        { ...oldClearPatch, updated_at: serverTimestamp() },
         { merge: true }
       );
 
       if (curSlot) {
         const sl = slots.find((s) => s.slotId === curSlot);
-        const nextIds = Array.from(new Set([...(sl?.bagIds || []).filter((id) => id !== bag.id), newBag.id]));
+        const nextIds = Array.from(new Set([...(sl?.bagIds || []).filter((id) => id !== activeBag.id), newBag.id]));
         batch.set(
           doc(db, "dark_store_slots", curSlot),
           { slotId: curSlot, bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
@@ -421,13 +662,14 @@ export default function ManualBagOrderEditModal({
         );
       }
 
-      if (orderDoc?.id) {
+      let nextOrderState = null;
+      if (freshOrder?.id) {
         const replaceId = (arr) =>
-          Array.isArray(arr) ? Array.from(new Set(arr.map((x) => (x === bag.id ? newBag.id : x)))) : undefined;
-        const prevBags = Array.isArray(orderDoc.bags) ? orderDoc.bags : [];
+          Array.isArray(arr) ? Array.from(new Set(arr.map((x) => (x === activeBag.id ? newBag.id : x)))) : undefined;
+        const prevBags = Array.isArray(freshOrder.bags) ? freshOrder.bags : [];
         let replacedEntry = false;
         const nextBags = prevBags.map((entry) => {
-          if (entry && entry.bagId === bag.id) {
+          if (entry && (entry.bagId === activeBag.id || entry.bag_id === activeBag.id)) {
             replacedEntry = true;
             return { ...entry, bagId: newBag.id };
           }
@@ -436,28 +678,49 @@ export default function ManualBagOrderEditModal({
         if (!replacedEntry) {
           nextBags.push({ bagId: newBag.id, service: newBagPayload.current_service || "Laundry" });
         }
+        const nextJuteIds = replaceId(freshOrder.juteBagIds) || nextBags.map((x) => x.bagId);
         const orderPatch = {
           bags: nextBags,
           bagFlow: "per-order-v2",
-          juteBagIds: replaceId(orderDoc.juteBagIds) || nextBags.map((x) => x.bagId),
+          juteBagIds: nextJuteIds,
           updatedAt: serverTimestamp(),
         };
-        if (Array.isArray(orderDoc.readyBagIds)) orderPatch.readyBagIds = replaceId(orderDoc.readyBagIds);
-        if (Array.isArray(orderDoc.deliveryJuteBagIds)) orderPatch.deliveryJuteBagIds = replaceId(orderDoc.deliveryJuteBagIds);
-        batch.set(doc(db, orderCollection || "cartdetails", orderDoc.id), orderPatch, { merge: true });
+        if (Array.isArray(freshOrder.readyBagIds)) orderPatch.readyBagIds = replaceId(freshOrder.readyBagIds);
+        if (Array.isArray(freshOrder.deliveryJuteBagIds)) orderPatch.deliveryJuteBagIds = replaceId(freshOrder.deliveryJuteBagIds);
+        batch.set(doc(db, targetCol, freshOrder.id), orderPatch, { merge: true });
+        nextOrderState = {
+          ...freshOrder,
+          bags: nextBags,
+          juteBagIds: nextJuteIds,
+          bagFlow: "per-order-v2",
+          ...(orderPatch.readyBagIds ? { readyBagIds: orderPatch.readyBagIds } : {}),
+          ...(orderPatch.deliveryJuteBagIds ? { deliveryJuteBagIds: orderPatch.deliveryJuteBagIds } : {}),
+        };
       }
 
       await batch.commit();
 
-      const oldCode = bagDisplayCode(bag);
+      const clientNewPatch = {
+        ...newBagBase,
+        ...(!newBag.assigned_at ? { assigned_at: activeBag.assigned_at || new Date().toISOString() } : {}),
+        updated_at: new Date().toISOString(),
+      };
+      const clientOldPatch = { ...oldClearPatch, updated_at: new Date().toISOString() };
+      onBagsPatched?.([
+        { id: newBag.id, patch: clientNewPatch },
+        { id: activeBag.id, patch: clientOldPatch },
+      ]);
+      if (nextOrderState) setOrderDoc(nextOrderState);
+
+      const oldCode = bagDisplayCode(activeBag);
       const newCode = bagDisplayCode(newBag);
       await addDoc(collection(db, "bag_assignment_history"), {
         event: "bag_swapped",
         action: "bag_swapped",
         bag_id: newBag.id,
-        replaced_bag_id: bag.id,
+        replaced_bag_id: activeBag.id,
         bag_code: newCode,
-        order_id: resolvedOrderId,
+        order_id: freshOrder?.id || resolvedOrderId,
         slot_id: curSlot || null,
         by: user?.email || "admin",
         actor_id: user?.email || "admin",
@@ -472,11 +735,11 @@ export default function ManualBagOrderEditModal({
         emailOverride: user?.email || "",
         nameOverride: user?.name || "",
         uidOverride: user?.uid || "",
-        details: `Swapped bag ${oldCode} -> ${newCode} on Order #${orderDoc?.globalOrderNumber || resolvedOrderId}`,
+        details: `Swapped bag ${oldCode} -> ${newCode} on Order #${freshOrder?.globalOrderNumber || resolvedOrderId}`,
       });
 
-      onSaved?.(`Swapped ${oldCode} -> ${newCode} on order #${orderDoc?.globalOrderNumber || resolvedOrderId}`);
-      onSelectBag?.({ ...newBag, ...newBagPayload });
+      onSaved?.(`Swapped ${oldCode} -> ${newCode} on order #${freshOrder?.globalOrderNumber || resolvedOrderId}`);
+      onSelectBag?.({ ...newBag, ...clientNewPatch });
       setBagOpMode("");
     } catch (e) {
       setError(e?.message || "Could not swap bag.");
@@ -491,26 +754,42 @@ export default function ManualBagOrderEditModal({
     if (!newBag) {
       setError(conflictingBagMatch
         ? `Bag ${bagDisplayCode(conflictingBagMatch)} is already active on Order #${conflictingBagMatch.current_order_id}.`
-        : "Pick a Free bag to add to this order.");
+        : "Scan or pick a Free bag to attach to this order.");
       return;
     }
     setSaving(true);
     setError("");
+    setScanOpFeedback(null);
     try {
+      const freshLoaded = await fetchFreshOrderDoc(resolvedOrderId, activeBag.current_collection);
+      const freshOrder = freshLoaded?.data || orderDoc;
+      const targetCol = freshLoaded?.col || orderCollection || activeBag.current_collection || "cartdetails";
       const batch = writeBatch(db);
       const cleanSlot = String(splitSlotId || "").trim().toUpperCase();
       const chosenLane = splitLane || inferLaneFromSvc(splitService);
-      const newBagPayload = {
+      const rawSplitCnt = String(splitClothCount ?? "").trim();
+      const parsedSplitCnt =
+        rawSplitCnt !== "" && Number.isFinite(Number(rawSplitCnt)) && Number(rawSplitCnt) >= 0
+          ? Math.round(Number(rawSplitCnt))
+          : null;
+      const splitBase = {
         status: "at_store",
         bag_stage: "at_store_intake",
         service_lane: chosenLane,
         slot_id: cleanSlot || null,
-        current_order_id: resolvedOrderId,
-        current_collection: orderCollection || bag.current_collection || "cartdetails",
-        current_customer_name: bag.current_customer_name || orderDoc?.userName || orderDoc?.customerName || "",
+        current_order_id: freshOrder?.id || resolvedOrderId,
+        current_collection: targetCol,
+        current_customer_name: activeBag.current_customer_name || freshOrder?.userName || freshOrder?.customerName || "",
         current_service: splitService.trim() || "Wash & Fold",
-        area_zone: bag.area_zone || orderDoc?.area || "",
+        area_zone: activeBag.area_zone || freshOrder?.area || "",
         split_note: splitNote.trim(),
+        ...(parsedSplitCnt !== null
+          ? { cloth_count: parsedSplitCnt, cloth_count_verified: parsedSplitCnt, verified_cloth_count: parsedSplitCnt }
+          : {}),
+      };
+      const newBagPayload = {
+        ...splitBase,
+        ...(!newBag.assigned_at ? { assigned_at: serverTimestamp() } : {}),
         updated_at: serverTimestamp(),
       };
       batch.set(doc(db, "jute_bags", newBag.id), newBagPayload, { merge: true });
@@ -525,34 +804,54 @@ export default function ManualBagOrderEditModal({
         );
       }
 
-      if (orderDoc?.id) {
-        const existingBags = Array.isArray(orderDoc.bags) ? [...orderDoc.bags] : [];
-        if (!existingBags.some((x) => x?.bagId === bag.id)) {
-          existingBags.push({ bagId: bag.id, service: bag.current_service || "Laundry" });
+      let nextBagsList = null;
+      let nextJuteIds = null;
+      if (freshOrder?.id) {
+        let existingBags = Array.isArray(freshOrder.bags) ? [...freshOrder.bags] : [];
+        if (!existingBags.some((x) => String(x?.bagId || x?.bag_id || "").trim() === activeBag.id)) {
+          existingBags = upsertOrderBagEntry(existingBags, {
+            bagId: activeBag.id,
+            service: activeBag.current_service || "Laundry",
+          });
         }
-        existingBags.push({
+        existingBags = upsertOrderBagEntry(existingBags, {
           bagId: newBag.id,
           service: newBagPayload.current_service,
           ...(splitNote.trim() ? { splitNote: splitNote.trim() } : {}),
         });
-        const nextJuteIds = Array.from(new Set([...(Array.isArray(orderDoc.juteBagIds) ? orderDoc.juteBagIds : []), bag.id, newBag.id]));
+        nextBagsList = existingBags;
+        nextJuteIds = Array.from(
+          new Set([...(Array.isArray(freshOrder.juteBagIds) ? freshOrder.juteBagIds : []), activeBag.id, newBag.id])
+        );
         batch.set(
-          doc(db, orderCollection || "cartdetails", orderDoc.id),
-          { bags: existingBags, juteBagIds: nextJuteIds, bagFlow: "per-order-v2", updatedAt: serverTimestamp() },
+          doc(db, targetCol, freshOrder.id),
+          { bags: nextBagsList, juteBagIds: nextJuteIds, bagFlow: "per-order-v2", updatedAt: serverTimestamp() },
           { merge: true }
         );
       }
 
       await batch.commit();
 
+      const clientNewPatch = {
+        ...splitBase,
+        ...(!newBag.assigned_at ? { assigned_at: new Date().toISOString() } : {}),
+        updated_at: new Date().toISOString(),
+      };
+      const patchedBagObj = { ...newBag, ...clientNewPatch };
+      onBagsPatched?.([{ id: newBag.id, patch: clientNewPatch }]);
+      if (freshOrder?.id && nextBagsList) {
+        setOrderCollection(targetCol);
+        setOrderDoc({ ...freshOrder, bags: nextBagsList, juteBagIds: nextJuteIds, bagFlow: "per-order-v2" });
+      }
+
       const newCode = bagDisplayCode(newBag);
       await addDoc(collection(db, "bag_assignment_history"), {
         event: "bag_added_split",
         action: "bag_added_split",
         bag_id: newBag.id,
-        sibling_bag_id: bag.id,
+        sibling_bag_id: activeBag.id,
         bag_code: newCode,
-        order_id: resolvedOrderId,
+        order_id: freshOrder?.id || resolvedOrderId,
         service: newBagPayload.current_service,
         slot_id: cleanSlot || null,
         by: user?.email || "admin",
@@ -568,13 +867,19 @@ export default function ManualBagOrderEditModal({
         emailOverride: user?.email || "",
         nameOverride: user?.name || "",
         uidOverride: user?.uid || "",
-        details: `Added bag ${newCode} (${newBagPayload.current_service}) to Order #${orderDoc?.globalOrderNumber || resolvedOrderId}`,
+        details: `Added bag ${newCode} (${newBagPayload.current_service}) to Order #${freshOrder?.globalOrderNumber || resolvedOrderId}`,
       });
 
-      onSaved?.(`Added bag ${newCode} to Order #${orderDoc?.globalOrderNumber || resolvedOrderId}`);
-      setBagOpMode("");
+      const orderLabel = `#${freshOrder?.globalOrderNumber || resolvedOrderId}`;
+      onSaved?.(`Attached bag ${newCode} to Order ${orderLabel}`);
+      setSplitSuccessInfo({ id: newBag.id, code: newCode, bagObj: patchedBagObj, orderLabel });
       setSelectedFreeBagId("");
       setTargetBagSearch("");
+      setSplitClothCount("");
+      setSplitSlotId("");
+      const nextBagIndex = Math.max(2, (nextJuteIds?.length || linkedBags.length + 1) + 1);
+      setSplitNote(`Split load · Bag ${nextBagIndex}`);
+      window.setTimeout(() => targetBagInputRef.current?.focus(), 40);
     } catch (e) {
       setError(e?.message || "Could not add bag to order.");
     } finally {
@@ -593,57 +898,93 @@ export default function ManualBagOrderEditModal({
     try {
       const batch = writeBatch(db);
       const targetCol = foundTargetOrder._collection || "cartdetails";
-      if (orderDoc?.id) {
-        const nextOldBags = (Array.isArray(orderDoc.bags) ? orderDoc.bags : []).filter((x) => x?.bagId !== bag.id);
-        const filterOut = (arr) => (Array.isArray(arr) ? arr.filter((x) => x !== bag.id) : undefined);
+      const prevLoaded = resolvedOrderId ? await fetchFreshOrderDoc(resolvedOrderId, activeBag.current_collection) : null;
+      const targetLoaded = await fetchFreshOrderDoc(foundTargetOrder.id, targetCol);
+      const freshPrev = prevLoaded?.data || orderDoc;
+      const freshPrevCol = prevLoaded?.col || orderCollection || "cartdetails";
+      const freshTarget = targetLoaded?.data || foundTargetOrder;
+      const freshTargetCol = targetLoaded?.col || targetCol;
+
+      if (freshPrev?.id) {
+        const nextOldBags = (Array.isArray(freshPrev.bags) ? freshPrev.bags : []).filter(
+          (x) => (x?.bagId || x?.bag_id) !== activeBag.id
+        );
+        const filterOut = (arr) => (Array.isArray(arr) ? arr.filter((x) => x !== activeBag.id) : undefined);
         const oldPatch = {
           bags: nextOldBags,
-          juteBagIds: filterOut(orderDoc.juteBagIds) || [],
+          juteBagIds: filterOut(freshPrev.juteBagIds) || [],
           updatedAt: serverTimestamp(),
         };
-        if (Array.isArray(orderDoc.readyBagIds)) oldPatch.readyBagIds = filterOut(orderDoc.readyBagIds);
-        if (Array.isArray(orderDoc.deliveryJuteBagIds)) oldPatch.deliveryJuteBagIds = filterOut(orderDoc.deliveryJuteBagIds);
-        batch.set(doc(db, orderCollection || "cartdetails", orderDoc.id), oldPatch, { merge: true });
+        if (Array.isArray(freshPrev.readyBagIds)) oldPatch.readyBagIds = filterOut(freshPrev.readyBagIds);
+        if (Array.isArray(freshPrev.deliveryJuteBagIds)) oldPatch.deliveryJuteBagIds = filterOut(freshPrev.deliveryJuteBagIds);
+        batch.set(doc(db, freshPrevCol, freshPrev.id), oldPatch, { merge: true });
       }
-      const nextTargetBags = [...(Array.isArray(foundTargetOrder.bags) ? foundTargetOrder.bags : [])];
-      if (!nextTargetBags.some((x) => x?.bagId === bag.id)) {
-        nextTargetBags.push({ bagId: bag.id, service: form.current_service || bag.current_service || "Wash & Fold" });
-      }
-      const nextTargetJuteIds = Array.from(new Set([...(Array.isArray(foundTargetOrder.juteBagIds) ? foundTargetOrder.juteBagIds : []), bag.id]));
+      const nextTargetBags = upsertOrderBagEntry(freshTarget.bags, {
+        bagId: activeBag.id,
+        service: form.current_service || activeBag.current_service || "Wash & Fold",
+      });
+      const nextTargetJuteIds = Array.from(
+        new Set([...(Array.isArray(freshTarget.juteBagIds) ? freshTarget.juteBagIds : []), activeBag.id])
+      );
       batch.set(
-        doc(db, targetCol, foundTargetOrder.id),
+        doc(db, freshTargetCol, freshTarget.id),
         { bags: nextTargetBags, juteBagIds: nextTargetJuteIds, bagFlow: "per-order-v2", updatedAt: serverTimestamp() },
         { merge: true }
       );
-      const customerName = foundTargetOrder.userName || foundTargetOrder.customerName || "";
+      const customerName = freshTarget.userName || freshTarget.customerName || "";
+      const moveBase = {
+        status: activeBag.status && activeBag.status !== "unassigned" ? activeBag.status : "at_store",
+        current_order_id: freshTarget.id,
+        current_collection: freshTargetCol,
+        current_customer_name: customerName,
+        area_zone: freshTarget.area || "",
+      };
       batch.set(
-        doc(db, "jute_bags", bag.id),
+        doc(db, "jute_bags", activeBag.id),
         {
-          status: bag.status && bag.status !== "unassigned" ? bag.status : "at_store",
-          current_order_id: foundTargetOrder.id,
-          current_collection: targetCol,
-          current_customer_name: customerName,
-          area_zone: foundTargetOrder.area || "",
+          ...moveBase,
+          ...(!activeBag.assigned_at ? { assigned_at: serverTimestamp() } : {}),
           updated_at: serverTimestamp(),
         },
         { merge: true }
       );
       await batch.commit();
 
+      onBagsPatched?.([
+        {
+          id: activeBag.id,
+          patch: {
+            ...moveBase,
+            ...(!activeBag.assigned_at ? { assigned_at: new Date().toISOString() } : {}),
+            updated_at: new Date().toISOString(),
+          },
+        },
+      ]);
+
       await addDoc(collection(db, "bag_assignment_history"), {
         event: "bag_moved_order",
         action: "bag_moved_order",
-        bag_id: bag.id,
-        bag_code: bagDisplayCode(bag),
+        bag_id: activeBag.id,
+        bag_code: bagDisplayCode(activeBag),
         previous_order_id: resolvedOrderId || null,
-        order_id: foundTargetOrder.id,
+        order_id: freshTarget.id,
         by: user?.email || "admin",
         actor_id: user?.email || "admin",
         portal: "b2b",
         timestamp: serverTimestamp(),
       }).catch(() => {});
 
-      onSaved?.(`Moved ${bagDisplayCode(bag)} -> Order #${foundTargetOrder.globalOrderNumber || foundTargetOrder.id}`);
+      logStaffActivity({
+        action: "dark_store_bag_moved_order",
+        portal: "b2b",
+        role: user?.role || "",
+        emailOverride: user?.email || "",
+        nameOverride: user?.name || "",
+        uidOverride: user?.uid || "",
+        details: `Moved bag ${bagDisplayCode(activeBag)} -> Order #${freshTarget.globalOrderNumber || freshTarget.id}`,
+      });
+
+      onSaved?.(`Moved ${bagDisplayCode(activeBag)} -> Order #${freshTarget.globalOrderNumber || freshTarget.id}`);
       onClose?.();
     } catch (e) {
       setError(e?.message || "Could not move bag to target order.");
@@ -668,7 +1009,7 @@ export default function ManualBagOrderEditModal({
         authorId: String(user?.uid || user?.email || "admin"),
         createdAtMs: Date.now(),
       };
-      await updateDoc(doc(db, "jute_bags", bag.id), {
+      await updateDoc(doc(db, "jute_bags", activeBag.id), {
         bag_notes: arrayUnion(entry),
         latest_bag_note: cleanText,
         latest_bag_note_by: authorName,
@@ -678,7 +1019,7 @@ export default function ManualBagOrderEditModal({
       });
       setBagNotes((prev) => [...prev, entry]);
       setNoteInput("");
-      onSaved?.(`Added note on bag ${bagDisplayCode(bag)}`);
+      onSaved?.(`Added note on bag ${bagDisplayCode(activeBag)}`);
     } catch (err) {
       setError(err?.message || "Could not send bag note.");
     } finally {
@@ -710,74 +1051,89 @@ export default function ManualBagOrderEditModal({
     setSaving(true);
     try {
       const reason = form.reason.trim() || "Manual dark store override";
-      const prevSlotId = String(bag.slot_id || "").trim();
+      const prevSlotId = String(activeBag.slot_id || "").trim();
       const nextSlotId = String(form.slot_id || "").trim();
-      const prevOrderId = String(bag.current_order_id || "").trim();
-      const nextOrderId = form.status === "unassigned" ? "" : form.current_order_id.trim();
+      const prevOrderId = String(activeBag.current_order_id || "").trim();
+      const rawOrderInput = form.current_order_id.trim();
 
-      const loadOrderDoc = async (oid, hintCol) => {
-        if (!oid) return null;
-        if (orderDoc?.id === oid) return { col: orderCollection || "cartdetails", data: orderDoc };
-        for (const col of Array.from(new Set([hintCol || "cartdetails", "cartdetails", "hostels_orders"].filter(Boolean)))) {
-          const snap = await getDoc(doc(db, col, oid));
-          if (snap.exists()) return { col, data: { id: snap.id, ...snap.data() } };
-        }
-        return null;
-      };
+      // Prevent silent wipe when an Order ID was entered while Bag Status stayed "unassigned"
+      const effectiveStatus = rawOrderInput && form.status === "unassigned" ? "at_store" : (form.status || "unassigned");
+      const effectiveStage =
+        effectiveStatus === "unassigned"
+          ? null
+          : form.bag_stage || (rawOrderInput && form.status === "unassigned" ? "at_store_intake" : null);
 
-      const targetOrderLoaded = nextOrderId
-        ? await loadOrderDoc(nextOrderId, bag.current_collection)
-        : null;
+      const targetOrderLoaded =
+        effectiveStatus !== "unassigned" && rawOrderInput
+          ? await fetchFreshOrderDoc(rawOrderInput, activeBag.current_collection)
+          : null;
+      const nextOrderId =
+        effectiveStatus === "unassigned"
+          ? ""
+          : targetOrderLoaded?.data?.id || rawOrderInput.replace(/^#/, "");
+
       const prevOrderLoaded =
-        prevOrderId && (prevOrderId !== nextOrderId || form.status === "unassigned")
-          ? await loadOrderDoc(prevOrderId, bag.current_collection)
+        prevOrderId && (prevOrderId !== nextOrderId || effectiveStatus === "unassigned")
+          ? await fetchFreshOrderDoc(prevOrderId, activeBag.current_collection)
           : null;
 
       const rawCnt = String(form.cloth_count ?? "").trim();
       const parsedCnt = rawCnt !== "" && Number.isFinite(Number(rawCnt)) && Number(rawCnt) >= 0 ? Math.round(Number(rawCnt)) : null;
 
-      const cleanWorkerId = form.status === "unassigned" ? "" : String(form.assigned_worker_id || "").trim();
+      const cleanWorkerId = effectiveStatus === "unassigned" ? "" : String(form.assigned_worker_id || "").trim();
       const resolvedWorkerObj = cleanWorkerId ? (workers || []).find((w) => w.id === cleanWorkerId) : null;
       const cleanWorkerName = cleanWorkerId
         ? String(resolvedWorkerObj?.name || form.assigned_worker_name || cleanWorkerId).trim()
         : "";
-      const workerChanged = cleanWorkerId !== String(bag.assigned_worker_id || "").trim();
+      const workerChanged = cleanWorkerId !== String(activeBag.assigned_worker_id || "").trim();
 
-      const bagPatch = {
-        status: form.status || "unassigned",
-        bag_stage: form.status === "unassigned" ? null : (form.bag_stage || null),
+      const resolvedCustomerName = nextOrderId
+        ? (form.current_customer_name.trim() ||
+            targetOrderLoaded?.data?.userName ||
+            targetOrderLoaded?.data?.customerName ||
+            null)
+        : null;
+
+      const bagBase = {
+        status: effectiveStatus,
+        bag_stage: effectiveStage,
         service_lane: form.service_lane || null,
-        slot_id: form.status === "unassigned" ? null : (nextSlotId || null),
+        slot_id: effectiveStatus === "unassigned" ? null : (nextSlotId || null),
         assigned_worker_id: cleanWorkerId || null,
         assigned_worker_name: cleanWorkerId ? cleanWorkerName : null,
         ...(cleanWorkerId
-          ? (workerChanged || !bag.assigned_worker_at
+          ? (workerChanged || !activeBag.assigned_worker_at
               ? { assigned_worker_at: serverTimestamp(), assigned_worker_by: user?.email || "admin" }
               : {})
           : { assigned_worker_at: null, assigned_worker_by: null }),
-        ...(form.status === "unassigned"
+        ...(effectiveStatus === "unassigned"
           ? { cloth_count: null, cloth_count_verified: null, verified_cloth_count: null }
           : parsedCnt !== null
             ? { cloth_count: parsedCnt, cloth_count_verified: parsedCnt, verified_cloth_count: parsedCnt }
             : {}),
         current_order_id: nextOrderId || null,
-        current_collection: targetOrderLoaded?.col || (nextOrderId ? bag.current_collection || "cartdetails" : null),
-        current_customer_name: nextOrderId ? (form.current_customer_name.trim() || null) : null,
+        current_collection: targetOrderLoaded?.col || (nextOrderId ? activeBag.current_collection || "cartdetails" : null),
+        current_customer_name: resolvedCustomerName,
         current_service: nextOrderId ? (form.current_service.trim() || null) : null,
-        priority_pinned: form.status === "unassigned" ? false : Boolean(form.priority_pinned),
-        priority_pin_note: form.status === "unassigned" ? "" : (form.priority_pinned ? form.priority_pin_note.trim() : ""),
+        priority_pinned: effectiveStatus === "unassigned" ? false : Boolean(form.priority_pinned),
+        priority_pin_note: effectiveStatus === "unassigned" ? "" : (form.priority_pinned ? form.priority_pin_note.trim() : ""),
+      };
+
+      const bagPatch = {
+        ...bagBase,
+        ...(effectiveStatus !== "unassigned" && !activeBag.assigned_at ? { assigned_at: serverTimestamp() } : {}),
         updated_at: serverTimestamp(),
         manual_override_at: serverTimestamp(),
         manual_override_by: user?.email || "admin",
       };
 
       const batch = writeBatch(db);
-      batch.set(doc(db, "jute_bags", bag.id), bagPatch, { merge: true });
+      batch.set(doc(db, "jute_bags", activeBag.id), bagPatch, { merge: true });
 
       const finalSlotId = bagPatch.slot_id || "";
       if (prevSlotId && prevSlotId !== finalSlotId) {
         const oldSlot = slots.find((s) => s.slotId === prevSlotId);
-        const nextOldIds = (oldSlot?.bagIds || []).filter((id) => id !== bag.id);
+        const nextOldIds = (oldSlot?.bagIds || []).filter((id) => id !== activeBag.id);
         batch.set(
           doc(db, "dark_store_slots", prevSlotId),
           { bagIds: nextOldIds, usedUnits: nextOldIds.length, updatedAt: serverTimestamp() },
@@ -786,7 +1142,7 @@ export default function ManualBagOrderEditModal({
       }
       if (finalSlotId && finalSlotId !== prevSlotId) {
         const newSlot = slots.find((s) => s.slotId === finalSlotId);
-        const nextNewIds = Array.from(new Set([...(newSlot?.bagIds || []), bag.id]));
+        const nextNewIds = Array.from(new Set([...(newSlot?.bagIds || []), activeBag.id]));
         batch.set(
           doc(db, "dark_store_slots", finalSlotId),
           { bagIds: nextNewIds, usedUnits: nextNewIds.length, updatedAt: serverTimestamp() },
@@ -795,7 +1151,7 @@ export default function ManualBagOrderEditModal({
       }
 
       const aliasSet = new Set(
-        [bag.id, bag.short_code, bag.pending_short_code]
+        [activeBag.id, activeBag.short_code, activeBag.pending_short_code]
           .filter(Boolean)
           .map((x) => String(x).trim().toUpperCase())
       );
@@ -832,18 +1188,15 @@ export default function ManualBagOrderEditModal({
         batch.set(doc(db, prevOrderLoaded.col, pd.id), prevPatch, { merge: true });
       }
 
-      // Ensure linked order contains bag.id on juteBagIds & bags[]
-      if (targetOrderLoaded?.data?.id && nextOrderId && form.status !== "unassigned") {
+      // Ensure linked order contains activeBag.id on juteBagIds & bags[]
+      if (targetOrderLoaded?.data?.id && nextOrderId && effectiveStatus !== "unassigned") {
         const td = targetOrderLoaded.data;
-        const existingBags = Array.isArray(td.bags) ? [...td.bags] : [];
-        if (!existingBags.some((entry) => String(entry?.bagId || entry?.bag_id || "").trim() === bag.id)) {
-          existingBags.push({
-            bagId: bag.id,
-            service: bagPatch.current_service || "Wash & Fold",
-          });
-        }
+        const existingBags = upsertOrderBagEntry(td.bags, {
+          bagId: activeBag.id,
+          service: bagPatch.current_service || "Wash & Fold",
+        });
         const nextJuteIds = Array.from(
-          new Set([...(Array.isArray(td.juteBagIds) ? td.juteBagIds : []), bag.id])
+          new Set([...(Array.isArray(td.juteBagIds) ? td.juteBagIds : []), activeBag.id])
         );
         const targetPatch = {
           bags: existingBags,
@@ -865,19 +1218,35 @@ export default function ManualBagOrderEditModal({
 
       await batch.commit();
 
+      onBagsPatched?.([
+        {
+          id: activeBag.id,
+          patch: {
+            ...bagBase,
+            ...(cleanWorkerId && (workerChanged || !activeBag.assigned_worker_at)
+              ? { assigned_worker_at: new Date().toISOString(), assigned_worker_by: user?.email || "admin" }
+              : {}),
+            ...(effectiveStatus !== "unassigned" && !activeBag.assigned_at
+              ? { assigned_at: new Date().toISOString() }
+              : {}),
+            updated_at: new Date().toISOString(),
+          },
+        },
+      ]);
+
       await addDoc(collection(db, "bag_assignment_history"), {
         action: "manual_override",
-        bag_id: bag.id,
-        bag_code: bagDisplayCode(bag),
+        bag_id: activeBag.id,
+        bag_code: bagDisplayCode(activeBag),
         order_id: nextOrderId || resolvedOrderId || null,
         before: {
-          status: bag.status || null,
-          bag_stage: bag.bag_stage || null,
-          service_lane: bag.service_lane || null,
-          slot_id: bag.slot_id || null,
-          assigned_worker_id: bag.assigned_worker_id || null,
-          assigned_worker_name: bag.assigned_worker_name || null,
-          current_order_id: bag.current_order_id || null,
+          status: activeBag.status || null,
+          bag_stage: activeBag.bag_stage || null,
+          service_lane: activeBag.service_lane || null,
+          slot_id: activeBag.slot_id || null,
+          assigned_worker_id: activeBag.assigned_worker_id || null,
+          assigned_worker_name: activeBag.assigned_worker_name || null,
+          current_order_id: activeBag.current_order_id || null,
           order_status: orderDoc?.status || null,
           zone_status: orderDoc?.zoneStatus || null,
         },
@@ -906,10 +1275,10 @@ export default function ManualBagOrderEditModal({
         emailOverride: user?.email || "",
         nameOverride: user?.name || "",
         uidOverride: user?.uid || "",
-        details: `Manual override on bag ${bagDisplayCode(bag)}${nextOrderId ? ` (Order ${nextOrderId})` : ""}: stage=${bagPatch.bag_stage || "none"}, slot=${bagPatch.slot_id || "none"}${bagPatch.assigned_worker_name ? `, worker=${bagPatch.assigned_worker_name}` : ""}${orderChanges.status ? `, orderStatus=${orderChanges.status}` : ""} · Reason: ${reason}`,
+        details: `Manual override on bag ${bagDisplayCode(activeBag)}${nextOrderId ? ` (Order ${nextOrderId})` : ""}: stage=${bagPatch.bag_stage || "none"}, slot=${bagPatch.slot_id || "none"}${bagPatch.assigned_worker_name ? `, worker=${bagPatch.assigned_worker_name}` : ""}${orderChanges.status ? `, orderStatus=${orderChanges.status}` : ""} · Reason: ${reason}`,
       });
 
-      onSaved?.(`Saved manual override for bag ${bagDisplayCode(bag)}`);
+      onSaved?.(`Saved manual override for bag ${bagDisplayCode(activeBag)}`);
       onClose?.();
     } catch (err) {
       setError(err?.message || "Could not save override.");
@@ -922,6 +1291,11 @@ export default function ManualBagOrderEditModal({
     <div className="fixed inset-0 z-[75] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={() => !saving && onClose?.()}>
       <form
         onSubmit={handleSave}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && e.target?.tagName === "INPUT") {
+            e.preventDefault();
+          }
+        }}
         onClick={(e) => e.stopPropagation()}
         className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
       >
@@ -932,10 +1306,10 @@ export default function ManualBagOrderEditModal({
             </span>
             <div>
               <h2 className="text-base font-extrabold text-slate-900">
-                Inspect / Override Bag <span className="font-mono">{bagDisplayCode(bag)}</span>
+                Inspect / Override Bag <span className="font-mono">{bagDisplayCode(activeBag)}</span>
               </h2>
               <p className="text-xs text-slate-500">
-                Bag ID: <span className="font-mono">{bag.id}</span>
+                Bag ID: <span className="font-mono">{activeBag.id}</span>
                 {resolvedOrderId ? (
                   <> · Linked Order: <span className="font-mono font-bold text-slate-700">{resolvedOrderId}</span></>
                 ) : " · No order linked"}
@@ -966,7 +1340,7 @@ export default function ManualBagOrderEditModal({
                   <>
                     <button
                       type="button"
-                      onClick={() => { setError(""); setBagOpMode((m) => (m === "swap" ? "" : "swap")); }}
+                      onClick={() => { setError(""); setScanOpFeedback(null); setSplitSuccessInfo(null); setBagOpMode((m) => (m === "swap" ? "" : "swap")); }}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
                         bagOpMode === "swap" ? "border-indigo-700 bg-indigo-700 text-white" : "border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
                       }`}
@@ -975,7 +1349,13 @@ export default function ManualBagOrderEditModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setError(""); setBagOpMode((m) => (m === "split" ? "" : "split")); }}
+                      onClick={() => {
+                        setError("");
+                        setScanOpFeedback(null);
+                        setSplitSuccessInfo(null);
+                        setSplitNote(`Split load · Bag ${Math.max(2, linkedBags.length + 1)}`);
+                        setBagOpMode((m) => (m === "split" ? "" : "split"));
+                      }}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
                         bagOpMode === "split" ? "border-emerald-700 bg-emerald-700 text-white" : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
                       }`}
@@ -984,7 +1364,7 @@ export default function ManualBagOrderEditModal({
                     </button>
                     <button
                       type="button"
-                      onClick={() => { setError(""); setBagOpMode((m) => (m === "move_order" ? "" : "move_order")); }}
+                      onClick={() => { setError(""); setScanOpFeedback(null); setBagOpMode((m) => (m === "move_order" ? "" : "move_order")); }}
                       className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
                         bagOpMode === "move_order" ? "border-slate-900 bg-slate-900 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
                       }`}
@@ -1006,100 +1386,370 @@ export default function ManualBagOrderEditModal({
 
           {/* Swap / Split / Move Order Action Panel */}
           {canEdit && bagOpMode && (
-            <div className="rounded-xl border border-indigo-200 bg-white p-3 space-y-2.5 shadow-sm">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
-                  {bagOpMode === "swap"
-                    ? `Swap ${bagDisplayCode(bag)} With Another Free Bag`
-                    : bagOpMode === "split"
-                      ? `Add Another Bag to Order #${orderDoc?.globalOrderNumber || resolvedOrderId} (Split Load / Category)`
-                      : `Move Bag ${bagDisplayCode(bag)} to Another Order`}
-                </span>
-                <button type="button" onClick={() => setBagOpMode("")} className="text-slate-400 hover:text-slate-700">
-                  <FiX size={14} />
+            <div className="rounded-xl border border-emerald-200 bg-white p-3.5 space-y-3 shadow-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-slate-900">
+                    {bagOpMode === "swap"
+                      ? `Swap ${bagDisplayCode(activeBag)} With a Free Bag`
+                      : bagOpMode === "split"
+                        ? `Add Extra Bag to Order #${orderDoc?.globalOrderNumber || resolvedOrderId}`
+                        : `Move Bag ${bagDisplayCode(activeBag)} to Another Order`}
+                  </span>
+                  {(bagOpMode === "swap" || bagOpMode === "split") && (
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-900">
+                      {allFreeBags.length} Free Ready
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { setBagOpMode(""); setScanOpFeedback(null); setSplitSuccessInfo(null); }}
+                  className="rounded-lg px-2 py-0.5 text-[11px] font-bold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                >
+                  Done
                 </button>
               </div>
 
               {(bagOpMode === "swap" || bagOpMode === "split") && (
                 <>
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    <input
-                      value={targetBagSearch}
-                      onChange={(e) => { setTargetBagSearch(e.target.value); setSelectedFreeBagId(""); }}
-                      placeholder="Scan or search Free bag code (e.g. K7M2)..."
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs font-bold text-slate-900"
-                    />
-                    <select
-                      value={selectedFreeBagId}
-                      onChange={(e) => setSelectedFreeBagId(e.target.value)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs font-bold text-slate-900"
-                    >
-                      <option value="">Pick from {freeBagCandidates.length} Free bags...</option>
-                      {freeBagCandidates.map((fb) => (
-                        <option key={fb.id} value={fb.id}>
-                          {bagDisplayCode(fb)} ({fb.id})
-                        </option>
+                  {/* Currently attached bags pill strip */}
+                  {bagOpMode === "split" && linkedBags.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2">
+                      <span className="text-[10px] font-extrabold uppercase text-slate-500">
+                        Already on Order ({linkedBags.length}):
+                      </span>
+                      {linkedBags.map((lb) => (
+                        <button
+                          key={lb.id}
+                          type="button"
+                          disabled={lb.id === activeBag.id}
+                          onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: resolvedOrderId })}
+                          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10.5px] font-bold ${
+                            lb.id === activeBag.id
+                              ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
+                              : "border-slate-200 bg-white text-slate-800 hover:border-emerald-400"
+                          }`}
+                        >
+                          {lb.displayCode}
+                          {lb.clothCount != null && <span className="text-[9.5px] opacity-75">· {lb.clothCount}pcs</span>}
+                          {lb.slot_id && <span className="text-[9.5px] opacity-75">@{lb.slot_id}</span>}
+                        </button>
                       ))}
-                    </select>
-                  </div>
-                  {conflictingBagMatch && (
-                    <div className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-800">
-                      Bag {bagDisplayCode(conflictingBagMatch)} is currently active on Order #{conflictingBagMatch.current_order_id}. Unassign it first or pick a Free bag.
                     </div>
                   )}
+
+                  {splitSuccessInfo && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs text-emerald-950">
+                      <div className="flex items-center gap-1.5 font-bold">
+                        <FiCheckCircle size={14} className="text-emerald-700 shrink-0" />
+                        <span>
+                          Attached <span className="font-mono font-black">{splitSuccessInfo.code}</span> to Order {splitSuccessInfo.orderLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onSelectBag?.(splitSuccessInfo.bagObj)}
+                          className="rounded-lg bg-emerald-700 px-2.5 py-1 text-[10.5px] font-bold text-white hover:bg-emerald-800"
+                        >
+                          Inspect {splitSuccessInfo.code}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Scanner-ready bag search bar */}
+                  <div className="space-y-1">
+                    <div className="relative">
+                      <FiSearch size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-emerald-700" />
+                      <input
+                        ref={targetBagInputRef}
+                        value={targetBagSearch}
+                        onChange={(e) => {
+                          setTargetBagSearch(e.target.value);
+                          setSelectedFreeBagId("");
+                          setScanOpFeedback(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            handleTargetBagScanEnter(e.currentTarget);
+                          }
+                        }}
+                        placeholder="Scan barcode or search Free bag code (e.g. XQN2)..."
+                        className="w-full rounded-xl border-2 border-emerald-200 bg-slate-50 py-2 pl-8 pr-28 font-mono text-xs font-bold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+                      />
+                      <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
+                        {targetBagSearch && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setTargetBagSearch("");
+                              setSelectedFreeBagId("");
+                              setScanOpFeedback(null);
+                              targetBagInputRef.current?.focus();
+                            }}
+                            className="rounded-md bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-300"
+                          >
+                            Clear
+                          </button>
+                        )}
+                        <span className="rounded-md bg-emerald-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-emerald-900">
+                          Scanner Ready
+                        </span>
+                      </div>
+                    </div>
+                    <p className="text-[10.5px] text-slate-500">
+                      Scan a sticker or type bag code — spaces are ignored and Enter selects without closing this popup.
+                    </p>
+                  </div>
+
+                  {/* Scan / Selection live match card */}
+                  {resolvedCandidateBag && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50/70 px-3 py-2 text-xs">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-lg bg-[#112d25] px-2 py-0.5 font-mono text-xs font-black text-[#bceb90]">
+                          {bagDisplayCode(resolvedCandidateBag)}
+                        </span>
+                        <span className="font-bold text-emerald-950">Free bag ready</span>
+                        <span className="rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-600 border border-emerald-200">
+                          {resolvedCandidateBag.pasted_confirmed_at
+                            ? "4-Char Pasted"
+                            : resolvedCandidateBag.pending_short_code
+                              ? `Pending Paste (${resolvedCandidateBag.pending_short_code})`
+                              : isShortCode(resolvedCandidateBag.id)
+                                ? "4-Char QR"
+                                : "Legacy ID"}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedFreeBagId("");
+                          setTargetBagSearch("");
+                          setScanOpFeedback(null);
+                          targetBagInputRef.current?.focus();
+                        }}
+                        className="text-[11px] font-bold text-slate-600 hover:text-slate-900"
+                      >
+                        Change
+                      </button>
+                    </div>
+                  )}
+
+                  {conflictingBagMatch && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-bold text-rose-800">
+                      <span className="flex items-center gap-1.5">
+                        <FiAlertTriangle size={13} className="shrink-0" />
+                        {conflictingBagMatch.retired_legacy_bag
+                          ? `Bag ${bagDisplayCode(conflictingBagMatch)} is a retired legacy sticker.`
+                          : `Bag ${bagDisplayCode(conflictingBagMatch)} is active on Order #${conflictingBagMatch.current_order_id}. Unassign it first or pick a Free bag.`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => onSelectBag?.(conflictingBagMatch)}
+                        className="rounded-lg border border-rose-300 bg-white px-2 py-0.5 text-[10.5px] font-extrabold text-rose-900 hover:bg-rose-100"
+                      >
+                        Inspect {bagDisplayCode(conflictingBagMatch)}
+                      </button>
+                    </div>
+                  )}
+
+                  {scanOpFeedback && !resolvedCandidateBag && !conflictingBagMatch && (
+                    <div
+                      className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-bold ${
+                        scanOpFeedback.type === "warn"
+                          ? "border-amber-200 bg-amber-50 text-amber-900"
+                          : "border-slate-200 bg-slate-50 text-slate-700"
+                      }`}
+                    >
+                      {scanOpFeedback.text}
+                    </div>
+                  )}
+
+                  {/* Full searchable Free bag chip grid (all 286 inventory supported, no 40-bag cap) */}
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-600">
+                        Pick Any Free Bag ({filteredFreeBags.length}{filteredFreeBags.length !== allFreeBags.length ? ` of ${allFreeBags.length}` : ""})
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {[
+                          { id: "all", label: "All Free" },
+                          { id: "short", label: "4-Char QR" },
+                          { id: "legacy", label: "Legacy" },
+                        ].map((fTab) => (
+                          <button
+                            key={fTab.id}
+                            type="button"
+                            onClick={() => setFreeBagTypeFilter(fTab.id)}
+                            className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
+                              freeBagTypeFilter === fTab.id
+                                ? "bg-[#112d25] text-white"
+                                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                            }`}
+                          >
+                            {fTab.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {filteredFreeBags.length === 0 ? (
+                      <p className="py-3 text-center text-[11px] text-slate-400">
+                        No Free bags match this filter/search.
+                      </p>
+                    ) : (
+                      <div className="max-h-36 overflow-y-auto pr-1 grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                        {filteredFreeBags.map((fb) => {
+                          const code = bagDisplayCode(fb);
+                          const isSelected = resolvedCandidateBag?.id === fb.id;
+                          return (
+                            <button
+                              key={fb.id}
+                              type="button"
+                              onClick={() => {
+                                setSelectedFreeBagId(fb.id);
+                                setError("");
+                                setScanOpFeedback({ type: "ok", text: `Ready: ${code} (Free) selected.` });
+                              }}
+                              title={`${code}${fb.id !== code ? ` (${fb.id})` : ""} · ${fb.pasted_confirmed_at ? "4-Char Pasted" : fb.pending_short_code ? `Pending ${fb.pending_short_code}` : "Legacy"}`}
+                              className={`flex flex-col items-start rounded-lg border px-2 py-1.5 text-left transition ${
+                                isSelected
+                                  ? "border-[#112d25] bg-[#112d25] text-[#bceb90] shadow-sm"
+                                  : "border-slate-200 bg-white text-slate-800 hover:border-emerald-400 hover:bg-emerald-50/40"
+                              }`}
+                            >
+                              <span className="font-mono text-xs font-black leading-tight">{code}</span>
+                              <span className={`text-[9px] font-semibold truncate w-full ${isSelected ? "text-emerald-100/80" : "text-slate-400"}`}>
+                                {fb.pasted_confirmed_at ? "Pasted" : fb.pending_short_code ? "Pending" : isShortCode(fb.id) ? "4-Char" : "Legacy"}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
 
                   {bagOpMode === "split" && (
-                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                      <input
-                        value={splitService}
-                        onChange={(e) => {
-                          setSplitService(e.target.value);
-                          setSplitLane(inferLaneFromSvc(e.target.value));
-                        }}
-                        placeholder="Service category (e.g. Wash & Fold)"
-                        className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
-                      />
-                      <select
-                        value={splitLane}
-                        onChange={(e) => setSplitLane(e.target.value)}
-                        className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-bold"
-                      >
-                        {WORKFLOW_LANES.map((l) => (
-                          <option key={l.id} value={l.id}>{l.label}</option>
-                        ))}
-                      </select>
-                      <select
-                        value={splitSlotId}
-                        onChange={(e) => setSplitSlotId(e.target.value)}
-                        className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-mono text-xs font-bold"
-                      >
-                        <option value="">Rack slot (optional)</option>
-                        {sortedSlots.filter((s) => !s.archivedLegacy && !s.excluded).map((s) => (
-                          <option key={s.slotId} value={s.slotId}>{s.slotId} ({(s.bagIds || []).length}/{s.capacity ?? 2})</option>
-                        ))}
-                      </select>
-                      <input
-                        value={splitNote}
-                        onChange={(e) => setSplitNote(e.target.value)}
-                        placeholder="Split label (e.g. Heavy Load Bag 2)"
-                        className="sm:col-span-3 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs"
-                      />
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[10px] font-extrabold uppercase text-slate-500">Service Preset:</span>
+                        {SPLIT_SERVICE_PRESETS.map((preset) => {
+                          const active = splitService.trim().toLowerCase() === preset.toLowerCase();
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => {
+                                setSplitService(preset);
+                                setSplitLane(inferLaneFromSvc(preset));
+                              }}
+                              className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                                active
+                                  ? "border-emerald-700 bg-emerald-700 text-white"
+                                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Service Label</label>
+                          <input
+                            value={splitService}
+                            onChange={(e) => {
+                              setSplitService(e.target.value);
+                              setSplitLane(inferLaneFromSvc(e.target.value));
+                            }}
+                            placeholder="e.g. Wash & Fold"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                          />
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Workflow Lane</label>
+                          <select
+                            value={splitLane}
+                            onChange={(e) => setSplitLane(e.target.value)}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                          >
+                            {WORKFLOW_LANES.map((l) => (
+                              <option key={l.id} value={l.id}>{l.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Rack Slot (optional)</label>
+                          <select
+                            value={splitSlotId}
+                            onChange={(e) => setSplitSlotId(e.target.value)}
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold"
+                          >
+                            <option value="">Floor / Unslotted</option>
+                            {sortedSlots.filter((s) => !s.archivedLegacy && !s.excluded).map((s) => (
+                              <option key={s.slotId} value={s.slotId}>{s.slotId} ({(s.bagIds || []).length}/{s.capacity ?? 2})</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Clothes in New Bag (optional)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={splitClothCount}
+                            onChange={(e) => setSplitClothCount(e.target.value)}
+                            placeholder="Piece count (e.g. 4)"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold"
+                          />
+                        </div>
+                        <div className="sm:col-span-2">
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Split Note</label>
+                          <input
+                            value={splitNote}
+                            onChange={(e) => setSplitNote(e.target.value)}
+                            placeholder="Split label (e.g. Split load · Bag 2)"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                          />
+                        </div>
+                      </div>
                     </div>
                   )}
 
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      disabled={saving || !resolveFreeBagObject()}
-                      onClick={bagOpMode === "swap" ? handleExecuteSwapBag : handleExecuteAddSplitBag}
-                      className="rounded-xl bg-[#112d25] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-45"
-                    >
-                      {saving
-                        ? "Working..."
-                        : bagOpMode === "swap"
-                          ? "Confirm Bag Swap"
-                          : "Attach Additional Bag to Order"}
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <span className="text-[11px] text-slate-500">
+                      {resolvedCandidateBag
+                        ? `Ready to ${bagOpMode === "swap" ? "swap with" : "attach"} ${bagDisplayCode(resolvedCandidateBag)}`
+                        : "Scan or click a Free bag above to enable"}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => { setBagOpMode(""); setScanOpFeedback(null); setSplitSuccessInfo(null); }}
+                        className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving || !resolvedCandidateBag}
+                        onClick={bagOpMode === "swap" ? handleExecuteSwapBag : handleExecuteAddSplitBag}
+                        className="rounded-xl bg-[#112d25] px-4 py-1.5 text-xs font-bold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-40"
+                      >
+                        {saving
+                          ? "Working..."
+                          : bagOpMode === "swap"
+                            ? resolvedCandidateBag
+                              ? `Swap -> ${bagDisplayCode(resolvedCandidateBag)}`
+                              : "Confirm Bag Swap"
+                            : resolvedCandidateBag
+                              ? `Attach ${bagDisplayCode(resolvedCandidateBag)} to Order`
+                              : "Attach Additional Bag to Order"}
+                      </button>
+                    </div>
                   </div>
                 </>
               )}
@@ -1110,7 +1760,14 @@ export default function ManualBagOrderEditModal({
                     <input
                       value={targetOrderInput}
                       onChange={(e) => setTargetOrderInput(e.target.value)}
-                      placeholder="Enter target Order # or ID..."
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          handleLookupTargetOrder();
+                        }
+                      }}
+                      placeholder="Enter target Order # (e.g. 3395) or doc ID..."
                       className="flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-xs font-bold"
                     />
                     <button
@@ -1199,7 +1856,29 @@ export default function ManualBagOrderEditModal({
               <select
                 disabled={!canEdit || saving}
                 value={form.status}
-                onChange={(e) => set({ status: e.target.value })}
+                onChange={(e) => {
+                  const nextSt = e.target.value;
+                  if (nextSt === "unassigned") {
+                    set({
+                      status: "unassigned",
+                      bag_stage: "",
+                      slot_id: "",
+                      assigned_worker_id: "",
+                      assigned_worker_name: "",
+                      current_order_id: "",
+                      current_customer_name: "",
+                      current_service: "",
+                      priority_pinned: false,
+                      priority_pin_note: "",
+                    });
+                    setLinkedOrderLookup(null);
+                  } else {
+                    set({
+                      status: nextSt,
+                      bag_stage: form.bag_stage || "at_store_intake",
+                    });
+                  }
+                }}
                 className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-800 disabled:bg-slate-100"
               >
                 {BAG_STATUSES.map((s) => (
@@ -1241,13 +1920,51 @@ export default function ManualBagOrderEditModal({
 
             <div>
               <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Linked Order ID</label>
-              <input
-                disabled={!canEdit || saving}
-                value={form.current_order_id}
-                onChange={(e) => set({ current_order_id: e.target.value })}
-                placeholder="e.g. ORD..."
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 disabled:bg-slate-100"
-              />
+              <div className="flex gap-1.5">
+                <input
+                  disabled={!canEdit || saving}
+                  value={form.current_order_id}
+                  onChange={(e) => {
+                    const nextVal = e.target.value;
+                    setLinkedOrderLookup(null);
+                    if (nextVal.trim() && form.status === "unassigned") {
+                      set({
+                        current_order_id: nextVal,
+                        status: "at_store",
+                        bag_stage: form.bag_stage || "at_store_intake",
+                      });
+                    } else {
+                      set({ current_order_id: nextVal });
+                    }
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleLookupLinkedOrder();
+                    }
+                  }}
+                  placeholder="Order # (e.g. 3395) or doc ID..."
+                  className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 disabled:bg-slate-100"
+                />
+                {canEdit && (
+                  <button
+                    type="button"
+                    disabled={saving || linkedLookupBusy || !form.current_order_id.trim()}
+                    onClick={handleLookupLinkedOrder}
+                    className="shrink-0 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                    title="Resolve Order # or ID from Firestore"
+                  >
+                    {linkedLookupBusy ? "..." : "Find #"}
+                  </button>
+                )}
+              </div>
+              {linkedOrderLookup && (
+                <p className="mt-1 text-[10.5px] font-bold text-emerald-700">
+                  Matched #{linkedOrderLookup.globalOrderNumber || linkedOrderLookup.id} ·{" "}
+                  {linkedOrderLookup.userName || linkedOrderLookup.customerName || "Customer"}
+                </p>
+              )}
             </div>
 
             <div>
@@ -1349,9 +2066,9 @@ export default function ManualBagOrderEditModal({
               <span className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
                 <FiMessageSquare size={12} className="text-emerald-700" /> Bag Notes (Manager &lt;-&gt; Rider) ({bagNotes.length})
               </span>
-              {bag?.latest_bag_note && (
+              {activeBag?.latest_bag_note && (
                 <span className="text-[10px] font-semibold text-slate-400 truncate max-w-[220px]">
-                  Latest: {bag.latest_bag_note}
+                  Latest: {activeBag.latest_bag_note}
                 </span>
               )}
             </div>
@@ -1397,6 +2114,7 @@ export default function ManualBagOrderEditModal({
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
+                      e.stopPropagation();
                       handleSendBagNote();
                     }
                   }}
@@ -1443,7 +2161,7 @@ export default function ManualBagOrderEditModal({
               <div className="flex items-center gap-2">
                 {orderDoc && (
                   <span className="text-[11px] font-semibold text-slate-500">
-                    {parsedContents.customerName || bag.current_customer_name || "Customer"}
+                    {parsedContents.customerName || activeBag.current_customer_name || "Customer"}
                     {parsedContents.customerPhone ? ` · ${parsedContents.customerPhone}` : ""}
                   </span>
                 )}
@@ -1465,7 +2183,7 @@ export default function ManualBagOrderEditModal({
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {linkedBags.map((lb) => {
-                        const isCur = lb.id === bag.id;
+                        const isCur = lb.id === activeBag.id;
                         return (
                           <button
                             key={lb.id}
@@ -1505,7 +2223,7 @@ export default function ManualBagOrderEditModal({
                       <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Customer &amp; Riders</div>
                       <div className="flex items-center gap-1.5 font-bold text-slate-900">
                         <FiUser size={12} className="text-emerald-700" />
-                        {parsedContents.customerName || bag.current_customer_name || "Customer"}
+                        {parsedContents.customerName || activeBag.current_customer_name || "Customer"}
                       </div>
                       {parsedContents.customerPhone && (
                         <div className="flex items-center gap-1.5 text-slate-600">
@@ -1594,7 +2312,7 @@ export default function ManualBagOrderEditModal({
                         </div>
                         <div className="flex flex-wrap gap-1.5">
                           {linkedBags.map((lb) => {
-                            const isCur = lb.id === bag.id;
+                            const isCur = lb.id === activeBag.id;
                             return (
                               <button
                                 key={lb.id}

@@ -30,13 +30,27 @@ export function parseBagCode(raw) {
       // ignore
     }
   }
+  if (/^https?:/i.test(s) && s.includes("?")) {
+    try {
+      const u = new URL(s);
+      const qId =
+        u.searchParams.get("bag_id") ||
+        u.searchParams.get("bagId") ||
+        u.searchParams.get("bag") ||
+        u.searchParams.get("code");
+      if (qId) s = qId.trim();
+    } catch {
+      // ignore
+    }
+  }
   if (/^andes:\/\/b\//i.test(s)) s = s.replace(/^andes:\/\/b\//i, "");
   else if (/^andes:\/\/jutebag\//i.test(s)) s = s.replace(/^andes:\/\/jutebag\//i, "");
   else if (s.includes("/jutebag/")) s = s.split("/jutebag/").pop();
   if (s.includes("?")) s = s.split("?")[0];
-  s = s.replace(/\//g, "").trim();
-  if (isShortCode(s)) return s.toUpperCase();
-  if (/^jb-\d+/i.test(s)) return `JB-${s.slice(3)}`;
+  s = s.replace(/^#+/, "").replace(/\//g, "").trim();
+  const compact = s.replace(/\s+/g, "");
+  if (isShortCode(compact)) return compact.toUpperCase();
+  if (/^jb-\d+/i.test(compact)) return `JB-${compact.slice(3)}`;
   return s;
 }
 
@@ -46,12 +60,14 @@ export function bagDisplayCode(bag) {
   return bag.short_code || bag.id || bag.bag_id || "";
 }
 
+const FREE_BAG_STATUSES = new Set(["unassigned", "free", "available", "returned", "retired"]);
+
 export function bagIsInCirculation(bag) {
+  if (!bag || bag.retired_legacy_bag) return false;
+  const orderId = String(bag?.current_order_id || bag?.order_id || "").trim();
+  if (!orderId) return false;
   const st = String(bag?.status || "").toLowerCase().trim();
-  return Boolean(
-    (st === "assigned" || st === "at_store" || st === "out_for_delivery" || st === "in_use") &&
-      (bag?.current_order_id || bag?.order_id)
-  );
+  return !FREE_BAG_STATUSES.has(st);
 }
 
 export const RACK_PURPOSES = [

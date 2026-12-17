@@ -83,6 +83,37 @@ export default function AdminDarkStore() {
   const [selectedRack, setSelectedRack] = useUrlState("rack", "A");
   const [toast, setToast] = useState("");
   const [inspectingBag, setInspectingBag] = useState(null);
+  const liveInspectingBag = useMemo(
+    () => (inspectingBag ? bags.find((b) => b.id === inspectingBag.id) || inspectingBag : null),
+    [inspectingBag, bags]
+  );
+
+  const handlePatchLocalBags = (patches) => {
+    if (!Array.isArray(patches) || patches.length === 0) return;
+    const byId = new Map(
+      patches.filter((p) => p?.id && p?.patch).map((p) => [p.id, p.patch])
+    );
+    if (byId.size === 0) return;
+    setBags((prev) => {
+      const seen = new Set();
+      const updated = prev.map((b) => {
+        const p = byId.get(b.id);
+        if (!p) return b;
+        seen.add(b.id);
+        return { ...b, ...p };
+      });
+      for (const [id, patch] of byId.entries()) {
+        if (!seen.has(id)) updated.push({ id, ...patch });
+      }
+      updated.sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true, sensitivity: "base" }));
+      return updated;
+    });
+    setInspectingBag((cur) => {
+      if (!cur) return cur;
+      const p = byId.get(cur.id);
+      return p ? { ...cur, ...p } : cur;
+    });
+  };
   const [confirmReopenWorker, setConfirmReopenWorker] = useState(null);
   const [confirmStaleOpen, setConfirmStaleOpen] = useState(false);
   // Hide ancient stuck/stale orders (> 100h / > 168h / > 200h / > 720h) from Priority Queue by default
@@ -1039,22 +1070,25 @@ export default function AdminDarkStore() {
 
   const handleUnassignBag = async (bag) => {
     try {
+      const baseClearPatch = {
+        status: "unassigned",
+        current_order_id: null,
+        current_collection: null,
+        current_customer_name: null,
+        current_service: null,
+        bag_stage: null,
+        slot_id: null,
+        assigned_worker_id: null,
+        assigned_worker_name: null,
+        assigned_worker_at: null,
+        assigned_worker_by: null,
+        priority_pinned: false,
+        priority_pin_note: "",
+      };
       await setDoc(
         doc(db, "jute_bags", bag.id),
         {
-          status: "unassigned",
-          current_order_id: null,
-          current_collection: null,
-          current_customer_name: null,
-          current_service: null,
-          bag_stage: null,
-          slot_id: null,
-          assigned_worker_id: null,
-          assigned_worker_name: null,
-          assigned_worker_at: null,
-          assigned_worker_by: null,
-          priority_pinned: false,
-          priority_pin_note: "",
+          ...baseClearPatch,
           updated_at: serverTimestamp(),
         },
         { merge: true }
@@ -1071,6 +1105,27 @@ export default function AdminDarkStore() {
         }
       }
       await detachBagsFromLinkedOrders([bag]);
+      handlePatchLocalBags([{ id: bag.id, patch: { ...baseClearPatch, updated_at: new Date().toISOString() } }]);
+      await addDoc(collection(db, "bag_assignment_history"), {
+        action: "manual_unassign",
+        event: "manual_unassign",
+        bag_id: bag.id,
+        bag_code: bagDisplayCode(bag),
+        previous_order_id: bag.current_order_id || null,
+        by: client?.email || "admin",
+        actor_id: client?.email || "admin",
+        portal: "b2b",
+        timestamp: serverTimestamp(),
+      }).catch(() => {});
+      logStaffActivity({
+        action: "dark_store_bag_unassigned",
+        portal: "b2b",
+        role: client?.role || "",
+        emailOverride: client?.email || "",
+        nameOverride: client?.name || "",
+        uidOverride: client?.uid || "",
+        details: `Manually unassigned & freed bag ${bagDisplayCode(bag)}${bag.current_order_id ? ` (was Order ${bag.current_order_id})` : ""}`,
+      });
       showToast(`Freed bag ${bagDisplayCode(bag)}`);
     } catch (err) {
       showToast(err?.message || "Failed to unassign bag");
@@ -1794,15 +1849,16 @@ export default function AdminDarkStore() {
         )}
       </main>
 
-      {inspectingBag && (
+      {liveInspectingBag && (
         <ManualBagOrderEditModal
-          bag={inspectingBag}
+          bag={liveInspectingBag}
           bags={bags}
           slots={slots}
           workers={workers}
           todayShifts={todayShifts}
           user={client}
           canEdit={canEditDarkStoreOrders}
+          onBagsPatched={handlePatchLocalBags}
           onSelectBag={(nextBag) => setInspectingBag(nextBag)}
           onClose={() => setInspectingBag(null)}
           onSaved={(msg) => showToast(msg)}
