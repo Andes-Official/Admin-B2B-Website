@@ -309,9 +309,15 @@ function AddRiderModal({ allRiders, onClose, onDone }) {
   );
 }
 
-function EditRiderModal({ rider, allRiders, onClose, onDone }) {
+function EditRiderModal({ rider, allRiders, canEditProfile = false, onClose, onDone }) {
   const initialAreas = useMemo(() => canonicalizeRiderAreas(rider.assignedAreas), [rider.assignedAreas]);
+  const [name, setName] = useState(rider.name || "");
+  const [email, setEmail] = useState(rider.email || "");
   const [phone, setPhone] = useState(rider.phone || "");
+  const [vehicleNumber, setVehicleNumber] = useState(rider.vehicleNumber || "");
+  const [notes, setNotes] = useState(rider.notes || "");
+  const [showPasswordReset, setShowPasswordReset] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
   const [selectedAreas, setSelectedAreas] = useState(initialAreas);
   const [autoAssignEnabled, setAutoAssignEnabled] = useState(
     rider.autoAssignEnabled === false ? false : initialAreas.length > 0
@@ -329,11 +335,40 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
     e.preventDefault();
     setError(""); setSaving(true);
     try {
+      const cleanName = name.trim().replace(/\s+/g, " ");
+      const cleanEmail = email.trim().toLowerCase();
       const cleanPhone = phone.replace(/[\s-]/g, "").replace(/^(\+91|91)(?=\d{10}$)/, "");
+      const cleanVehicle = vehicleNumber.trim().replace(/\s+/g, " ").toUpperCase();
+      const cleanNotes = notes.trim();
+      const cleanPassword = showPasswordReset ? newPassword : "";
+
+      if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone)) throw new Error("Enter a valid 10 digit mobile number.");
+      if (cleanPhone && cleanPhone !== (rider.phone || "") && allRiders.some((r) => r.id !== rider.id && r.phone === cleanPhone)) {
+        throw new Error("Another rider already has this mobile number.");
+      }
+
+      let passwordChanged = false;
+      if (canEditProfile) {
+        if (cleanName.length < 2 || cleanName.length > 60) throw new Error("Enter the rider's name (2 to 60 characters).");
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) throw new Error("Enter a valid email address.");
+        if (cleanPassword && (cleanPassword.length < 8 || cleanPassword.length > 64)) {
+          throw new Error("The new password must be 8 to 64 characters.");
+        }
+        const profilePayload = { riderId: rider.id };
+        if (cleanName !== (rider.name || "")) profilePayload.name = cleanName;
+        if (cleanEmail !== (rider.email || "").toLowerCase()) profilePayload.email = cleanEmail;
+        if (cleanPhone !== (rider.phone || "")) profilePayload.phone = cleanPhone;
+        if (cleanVehicle !== (rider.vehicleNumber || "")) profilePayload.vehicleNumber = cleanVehicle;
+        if (cleanNotes !== (rider.notes || "")) profilePayload.notes = cleanNotes;
+        if (cleanPassword) profilePayload.password = cleanPassword;
+        if (Object.keys(profilePayload).length > 1) {
+          const res = await call("adminUpdateRider", profilePayload);
+          passwordChanged = Boolean(res?.passwordChanged);
+        }
+      }
+
       const docPatch = { rider_permissions: riderPerms, updatedAt: serverTimestamp() };
-      if (cleanPhone !== (rider.phone || "")) {
-        if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone)) throw new Error("Enter a valid 10 digit mobile number.");
-        if (cleanPhone && allRiders.some((r) => r.id !== rider.id && r.phone === cleanPhone)) throw new Error("Another rider already has this mobile number.");
+      if (!canEditProfile && cleanPhone !== (rider.phone || "")) {
         docPatch.phone = cleanPhone;
       }
       await updateDoc(doc(db, "riders", rider.id), docPatch);
@@ -351,7 +386,11 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
         });
       }
       for (const t of DOC_TYPES) if (files[t.key]) await uploadDoc(rider.id, t.key, files[t.key]);
-      onDone(`${rider.name} updated.`);
+      onDone(
+        passwordChanged
+          ? `${cleanName} updated. Password changed and all active Rider App sessions were signed out.`
+          : `${canEditProfile ? cleanName : rider.name} updated.`
+      );
       onClose();
     } catch (err) {
       setError(errText(err)); setSaving(false);
@@ -359,9 +398,65 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
   };
 
   return (
-    <Modal title={`Edit ${rider.name}`} subtitle={`${rider.phone || ""} · ${rider.email || ""}`} onClose={onClose}>
+    <Modal title={`Edit ${canEditProfile ? (name.trim() || rider.name) : rider.name}`} subtitle={`${phone || rider.phone || "No mobile"} · ${email || rider.email || ""}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-bold text-rose-700">{error}</div>}
+        {canEditProfile && (
+          <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-black uppercase tracking-widest text-blue-900">
+                Rider Profile Details (Admin / Dev)
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowPasswordReset((v) => !v);
+                  if (showPasswordReset) setNewPassword("");
+                }}
+                className="text-[11px] font-bold text-blue-700 hover:underline"
+              >
+                {showPasswordReset ? "Hide Password Reset" : "Reset Password"}
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div>
+                <label className={labelCls}>Full Name *</label>
+                <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} required maxLength={60} />
+              </div>
+              <div>
+                <label className={labelCls}>Email (Login) *</label>
+                <input type="email" className={inputCls} value={email} onChange={(e) => setEmail(e.target.value)} required maxLength={120} />
+              </div>
+              <div>
+                <label className={labelCls}>Vehicle Number</label>
+                <input className={inputCls} value={vehicleNumber} onChange={(e) => setVehicleNumber(e.target.value)} placeholder="e.g. MH12 AB 1234" maxLength={30} />
+              </div>
+              <div>
+                <label className={labelCls}>Notes</label>
+                <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional admin note" maxLength={300} />
+              </div>
+            </div>
+            {showPasswordReset && (
+              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5">
+                <div className="text-[11px] font-bold text-amber-900">
+                  Warning: Changing this rider&apos;s password signs out all active Rider App sessions immediately. They must sign in again with the new password.
+                </div>
+                <div>
+                  <label className={labelCls}>New Password</label>
+                  <input
+                    type="text"
+                    autoComplete="off"
+                    className={inputCls}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="At least 8 characters (leave blank to keep)"
+                    maxLength={64}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className={labelCls}>Mobile number</label>
@@ -432,7 +527,7 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
   );
 }
 
-function RidersPanel({ riders, error, setError, toast, say, canManageRiders, canDeleteRiders, autoAssignmentEnabled }) {
+function RidersPanel({ riders, error, setError, toast, say, canManageRiders, canEditRiderProfile, canDeleteRiders, autoAssignmentEnabled }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [showRemoved, setShowRemoved] = useUrlState("removed", false);
@@ -719,7 +814,7 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
         </Modal>
       )}
       {adding && <AddRiderModal allRiders={riders || []} onClose={() => setAdding(false)} onDone={say} />}
-      {editing && <EditRiderModal rider={editing} allRiders={riders || []} onClose={() => setEditing(null)} onDone={say} />}
+      {editing && <EditRiderModal rider={editing} allRiders={riders || []} canEditProfile={canEditRiderProfile} onClose={() => setEditing(null)} onDone={say} />}
       <DestructiveConfirmModal
         open={Boolean(confirmNoOrderRemove)}
         tone="danger"
@@ -847,6 +942,7 @@ export default function AdminRiders() {
                 toast={toast}
                 say={say}
                 canManageRiders={canManageRiders}
+                canEditRiderProfile={!isViewer && isFullStaff}
                 canDeleteRiders={canDeleteRiders}
                 autoAssignmentEnabled={autoAssignmentEnabled}
               />
