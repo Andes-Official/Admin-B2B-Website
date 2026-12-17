@@ -12,13 +12,12 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
 import { DEFAULT_RIDER_PERMISSIONS } from "../utils/darkStore";
-import { WEBSITE_AREA_NAMES, normalizeAreaKey } from "../utils/puneAreas";
+import { ALL_AREA_NAMES, directActivatedMatch, normalizeAreaKey } from "../utils/puneAreas";
 import AdminLiveTracking from "./AdminLiveTracking";
 
 // Riders: everyone with a rider login. Admin adds a rider (name, mobile, email
 // and a temporary password are required; areas and documents can come later),
-// edits areas and documents, and removes a rider. Removing keeps the record
-// (past orders point at it) and switches the login off.
+// edits areas, duty and per-rider auto-assignment, and removes a rider.
 
 const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
 
@@ -28,8 +27,21 @@ const DOC_TYPES = [
 ];
 const MAX_DOC_MB = 5;
 const ALLOWED_DOC = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const SYSTEM_AREA_SET = new Set(ALL_AREA_NAMES);
 
-const parseAreas = (s) => [...new Set(String(s || "").split(",").map((a) => a.trim()).filter(Boolean))];
+function canonicalizeRiderAreas(list) {
+  const out = [];
+  const seen = new Set();
+  for (const raw of list || []) {
+    const matched = directActivatedMatch(raw);
+    if (matched && SYSTEM_AREA_SET.has(matched) && !seen.has(matched)) {
+      seen.add(matched);
+      out.push(matched);
+    }
+  }
+  return out;
+}
+
 const errText = (e) => (e && e.message ? String(e.message).replace(/^.*?:\s(?=[A-Z])/, "") : "Something went wrong.");
 
 async function uploadDoc(riderId, type, file) {
@@ -45,6 +57,132 @@ async function uploadDoc(riderId, type, file) {
 
 const inputCls = "w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500";
 const labelCls = "mb-1 block text-[11px] font-black uppercase tracking-widest text-slate-400";
+
+function SystemAreasPicker({ selectedAreas, onChange, allRiders = [], currentRiderId = "" }) {
+  const [search, setSearch] = useState("");
+  const ownerMap = useMemo(() => {
+    const m = new Map();
+    for (const r of allRiders || []) {
+      if (!r || r.id === currentRiderId || r.removedAt || r.isActive === false) continue;
+      if (r.role === "admin" || r.role === "riderManager") continue;
+      for (const canon of canonicalizeRiderAreas(r.assignedAreas)) {
+        if (!m.has(canon)) m.set(canon, r.name || "Another rider");
+      }
+    }
+    return m;
+  }, [allRiders, currentRiderId]);
+
+  const visibleAreas = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return ALL_AREA_NAMES.filter((name) => !q || name.toLowerCase().includes(q));
+  }, [search]);
+
+  const toggle = (areaName) => {
+    const active = selectedAreas.some((a) => normalizeAreaKey(a) === normalizeAreaKey(areaName));
+    if (active) {
+      onChange(selectedAreas.filter((a) => normalizeAreaKey(a) !== normalizeAreaKey(areaName)));
+    } else {
+      onChange([...selectedAreas, areaName]);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <label className={labelCls}>
+          Assigned System Areas ({selectedAreas.length} / {ALL_AREA_NAMES.length})
+        </label>
+        {selectedAreas.length > 0 && (
+          <button
+            type="button"
+            onClick={() => onChange([])}
+            className="text-[11px] font-bold text-rose-600 hover:underline"
+          >
+            Clear all
+          </button>
+        )}
+      </div>
+      <input
+        type="text"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Filter our 19 system areas…"
+        className={inputCls}
+      />
+      <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+        {visibleAreas.map((areaName) => {
+          const active = selectedAreas.some((a) => normalizeAreaKey(a) === normalizeAreaKey(areaName));
+          const otherOwner = ownerMap.get(areaName);
+          const lockedByOther = Boolean(otherOwner && !active);
+          return (
+            <button
+              key={areaName}
+              type="button"
+              disabled={lockedByOther}
+              onClick={() => toggle(areaName)}
+              title={lockedByOther ? `Assigned to ${otherOwner}` : areaName}
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                active
+                  ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                  : lockedByOther
+                    ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
+                    : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/60"
+              }`}
+            >
+              {active ? "✓ " : "+ "}
+              {areaName}
+              {lockedByOther ? ` · ${otherOwner}` : ""}
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-[11px] font-semibold text-slate-500">
+        Only our 19 activated system areas are selectable. Uncovered areas route to the nearest auto-assign rider by proximity.
+      </p>
+    </div>
+  );
+}
+
+function AutoAssignToggle({ enabled, onChange, hasAreas }) {
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-[11px] font-black uppercase tracking-widest text-slate-500">
+            Auto-Assignment
+          </div>
+          <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+            {!hasAreas
+              ? "Riders without a region are never auto-assigned."
+              : enabled
+                ? "Yes — receives new pickups/deliveries automatically by area & proximity."
+                : "No — skipped during auto-assignment (manual assignment only)."}
+          </div>
+        </div>
+        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold">
+          <button
+            type="button"
+            onClick={() => onChange(true)}
+            className={`rounded-lg px-3 py-1 transition ${
+              enabled ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            Yes
+          </button>
+          <button
+            type="button"
+            onClick={() => onChange(false)}
+            className={`rounded-lg px-3 py-1 transition ${
+              !enabled ? "bg-slate-800 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            No
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 function DocPicker({ label, file, onFile, existing, onView }) {
   return (
@@ -86,17 +224,25 @@ function Modal({ title, subtitle, onClose, children }) {
   );
 }
 
-function AddRiderModal({ onClose, onDone }) {
-  const [f, setF] = useState({ name: "", phone: "", email: "", password: "", areas: "" });
+function AddRiderModal({ allRiders, onClose, onDone }) {
+  const [f, setF] = useState({ name: "", phone: "", email: "", password: "" });
+  const [selectedAreas, setSelectedAreas] = useState([]);
+  const [autoAssignEnabled, setAutoAssignEnabled] = useState(false);
   const [files, setFiles] = useState({ aadhaar: null, license: null });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [warn, setWarn] = useState("");
   const set = (k, v) => setF((x) => ({ ...x, [k]: v }));
+
+  const handleAreasChange = (nextAreas) => {
+    const prevEmpty = selectedAreas.length === 0;
+    setSelectedAreas(nextAreas);
+    if (prevEmpty && nextAreas.length > 0) setAutoAssignEnabled(true);
+    if (nextAreas.length === 0) setAutoAssignEnabled(false);
+  };
 
   const submit = async (e) => {
     e.preventDefault();
-    setError(""); setWarn("");
+    setError("");
     for (const t of DOC_TYPES) {
       const file = files[t.key];
       if (file && (!ALLOWED_DOC.includes(file.type) || file.size > MAX_DOC_MB * 1024 * 1024)) {
@@ -110,12 +256,15 @@ function AddRiderModal({ onClose, onDone }) {
     } catch (err) {
       setError(errText(err)); setSaving(false); return;
     }
-    // The rider now exists. Anything optional that fails is reported, not fatal.
     const problems = [];
-    const areas = parseAreas(f.areas);
-    if (areas.length) {
-      try { await call("setRiderRole", { riderId, assignedAreas: areas }); }
-      catch (err) { problems.push(`Areas not saved: ${errText(err)}`); }
+    try {
+      await call("setRiderRole", {
+        riderId,
+        assignedAreas: selectedAreas,
+        autoAssignEnabled,
+      });
+    } catch (err) {
+      problems.push(`Areas/auto-assign not saved: ${errText(err)}`);
     }
     for (const t of DOC_TYPES) {
       if (!files[t.key]) continue;
@@ -131,41 +280,22 @@ function AddRiderModal({ onClose, onDone }) {
     <Modal title="Add rider" subtitle="Name, email and a temporary password are required; mobile can come later" onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-bold text-rose-700">{error}</div>}
-        {warn && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 font-bold text-amber-800">{warn}</div>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div><label className={labelCls}>Name *</label><input className={inputCls} value={f.name} onChange={(e) => set("name", e.target.value)} required maxLength={60} /></div>
           <div><label className={labelCls}>Mobile number <span className="normal-case tracking-normal font-semibold text-slate-400">(add later if unknown)</span></label><input className={inputCls} inputMode="numeric" value={f.phone} onChange={(e) => set("phone", e.target.value)} placeholder="10 digits" /></div>
           <div><label className={labelCls}>Email (login) *</label><input type="email" className={inputCls} value={f.email} onChange={(e) => set("email", e.target.value)} required /></div>
           <div><label className={labelCls}>Temporary password *</label><input type="text" autoComplete="off" className={inputCls} value={f.password} onChange={(e) => set("password", e.target.value)} placeholder="At least 8 characters" required minLength={8} /></div>
         </div>
-        <div>
-          <label className={labelCls}>Assigned areas <span className="normal-case tracking-normal font-semibold text-slate-400">(optional, comma separated)</span></label>
-          <input className={inputCls} value={f.areas} onChange={(e) => set("areas", e.target.value)} placeholder="e.g. Kothrud, Karve Nagar" />
-          <div className="mt-2 flex flex-wrap gap-1">
-            {WEBSITE_AREA_NAMES.map((areaName) => {
-              const cur = parseAreas(f.areas);
-              const active = cur.some((a) => normalizeAreaKey(a) === normalizeAreaKey(areaName));
-              return (
-                <button
-                  key={areaName}
-                  type="button"
-                  onClick={() => {
-                    const next = active
-                      ? cur.filter((a) => normalizeAreaKey(a) !== normalizeAreaKey(areaName))
-                      : [...cur, areaName];
-                    set("areas", next.join(", "));
-                  }}
-                  className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold transition ${
-                    active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  {active ? "✓ " : "+ "}{areaName}
-                </button>
-              );
-            })}
-          </div>
-          <p className="mt-1 text-[11px] font-semibold text-slate-400">Use website area names. An area can belong to one active rider.</p>
-        </div>
+        <SystemAreasPicker
+          selectedAreas={selectedAreas}
+          onChange={handleAreasChange}
+          allRiders={allRiders}
+        />
+        <AutoAssignToggle
+          enabled={autoAssignEnabled}
+          onChange={setAutoAssignEnabled}
+          hasAreas={selectedAreas.length > 0}
+        />
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {DOC_TYPES.map((t) => (
             <DocPicker key={t.key} label={t.label} file={files[t.key]} onFile={(file) => setFiles((x) => ({ ...x, [t.key]: file }))} />
@@ -180,8 +310,13 @@ function AddRiderModal({ onClose, onDone }) {
 }
 
 function EditRiderModal({ rider, allRiders, onClose, onDone }) {
+  const initialAreas = useMemo(() => canonicalizeRiderAreas(rider.assignedAreas), [rider.assignedAreas]);
   const [phone, setPhone] = useState(rider.phone || "");
-  const [areas, setAreas] = useState((rider.assignedAreas || []).join(", "));
+  const [selectedAreas, setSelectedAreas] = useState(initialAreas);
+  const [autoAssignEnabled, setAutoAssignEnabled] = useState(
+    rider.autoAssignEnabled === false ? false : initialAreas.length > 0
+  );
+  const [onDuty, setOnDuty] = useState(rider.onDuty === true);
   const [riderPerms, setRiderPerms] = useState(() => ({
     ...DEFAULT_RIDER_PERMISSIONS,
     ...(rider.rider_permissions || {}),
@@ -202,9 +337,19 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
         docPatch.phone = cleanPhone;
       }
       await updateDoc(doc(db, "riders", rider.id), docPatch);
-      const next = parseAreas(areas);
-      const prev = (rider.assignedAreas || []).join("|");
-      if (next.join("|") !== prev) await call("setRiderRole", { riderId: rider.id, assignedAreas: next });
+
+      const prevRaw = (rider.assignedAreas || []).join("|");
+      const nextRaw = selectedAreas.join("|");
+      const autoChanged = autoAssignEnabled !== (rider.autoAssignEnabled !== false);
+      const dutyChanged = onDuty !== (rider.onDuty === true);
+      if (nextRaw !== prevRaw || autoChanged || dutyChanged) {
+        await call("setRiderRole", {
+          riderId: rider.id,
+          ...(nextRaw !== prevRaw ? { assignedAreas: selectedAreas } : {}),
+          ...(autoChanged ? { autoAssignEnabled } : {}),
+          ...(dutyChanged ? { onDuty } : {}),
+        });
+      }
       for (const t of DOC_TYPES) if (files[t.key]) await uploadDoc(rider.id, t.key, files[t.key]);
       onDone(`${rider.name} updated.`);
       onClose();
@@ -217,37 +362,42 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
     <Modal title={`Edit ${rider.name}`} subtitle={`${rider.phone || ""} · ${rider.email || ""}`} onClose={onClose}>
       <form onSubmit={submit} className="space-y-4">
         {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-bold text-rose-700">{error}</div>}
-        <div>
-          <label className={labelCls}>Mobile number</label>
-          <input className={inputCls} inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10 digits" />
-        </div>
-        <div>
-          <label className={labelCls}>Assigned areas <span className="normal-case tracking-normal font-semibold text-slate-400">(comma separated)</span></label>
-          <input className={inputCls} value={areas} onChange={(e) => setAreas(e.target.value)} placeholder="e.g. Kothrud, Karve Nagar" />
-          <div className="mt-2 flex flex-wrap gap-1">
-            {WEBSITE_AREA_NAMES.map((areaName) => {
-              const cur = parseAreas(areas);
-              const active = cur.some((a) => normalizeAreaKey(a) === normalizeAreaKey(areaName));
-              return (
-                <button
-                  key={areaName}
-                  type="button"
-                  onClick={() => {
-                    const next = active
-                      ? cur.filter((a) => normalizeAreaKey(a) !== normalizeAreaKey(areaName))
-                      : [...cur, areaName];
-                    setAreas(next.join(", "));
-                  }}
-                  className={`rounded-lg border px-2 py-0.5 text-[10px] font-bold transition ${
-                    active ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                  }`}
-                >
-                  {active ? "✓ " : "+ "}{areaName}
-                </button>
-              );
-            })}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelCls}>Mobile number</label>
+            <input className={inputCls} inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10 digits" />
+          </div>
+          <div>
+            <label className={labelCls}>Duty status</label>
+            <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-extrabold">
+              <button
+                type="button"
+                onClick={() => setOnDuty(true)}
+                className={`flex-1 rounded-lg py-1.5 transition ${onDuty ? "bg-emerald-600 text-white" : "text-slate-500"}`}
+              >
+                On duty
+              </button>
+              <button
+                type="button"
+                onClick={() => setOnDuty(false)}
+                className={`flex-1 rounded-lg py-1.5 transition ${!onDuty ? "bg-slate-700 text-white" : "text-slate-500"}`}
+              >
+                Off duty
+              </button>
+            </div>
           </div>
         </div>
+        <SystemAreasPicker
+          selectedAreas={selectedAreas}
+          onChange={setSelectedAreas}
+          allRiders={allRiders}
+          currentRiderId={rider.id}
+        />
+        <AutoAssignToggle
+          enabled={autoAssignEnabled}
+          onChange={setAutoAssignEnabled}
+          hasAreas={selectedAreas.length > 0}
+        />
         <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
           <label className={labelCls}>Store Rack Hub &amp; Floor Permissions</label>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs font-semibold text-slate-700">
@@ -282,23 +432,70 @@ function EditRiderModal({ rider, allRiders, onClose, onDone }) {
   );
 }
 
-function RidersPanel({ riders, error, setError, toast, say, canManageRiders, canDeleteRiders }) {
+function RidersPanel({ riders, error, setError, toast, say, canManageRiders, canDeleteRiders, autoAssignmentEnabled }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
   const [showRemoved, setShowRemoved] = useUrlState("removed", false);
   const [search, setSearch] = useState("");
   const [busyId, setBusyId] = useState("");
+  const [globalBusy, setGlobalBusy] = useState(false);
 
   const list = useMemo(() => (riders || [])
     .filter((r) => showRemoved ? !!r.removedAt : !r.removedAt)
     .filter((r) => {
       const q = search.trim().toLowerCase();
-      return !q || [r.name, r.phone, r.email, ...(r.assignedAreas || [])].some((v) => String(v || "").toLowerCase().includes(q));
+      return !q || [r.name, r.phone, r.email, ...canonicalizeRiderAreas(r.assignedAreas), ...(r.assignedAreas || [])].some((v) => String(v || "").toLowerCase().includes(q));
     })
     .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))), [riders, showRemoved, search]);
 
-  const [removing, setRemoving] = useState(null); // { rider, orders }
+  const [removing, setRemoving] = useState(null);
   const [confirmNoOrderRemove, setConfirmNoOrderRemove] = useState(null);
+
+  const toggleGlobalAutoAssign = async () => {
+    if (!canManageRiders || globalBusy) return;
+    setGlobalBusy(true);
+    try {
+      const next = !autoAssignmentEnabled;
+      await call("adminSetAutoAssignment", { enabled: next });
+      say(`Global auto-assignment turned ${next ? "ON" : "OFF"}.`);
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setGlobalBusy(false);
+    }
+  };
+
+  const runAutoAssignNow = async () => {
+    if (!canManageRiders || globalBusy) return;
+    setGlobalBusy(true);
+    try {
+      const res = await call("adminRetryAssignment", {});
+      say(`Auto-assign run complete: ${res.assigned ?? 0} assigned, ${res.remaining ?? 0} remaining.`);
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setGlobalBusy(false);
+    }
+  };
+
+  const toggleRiderAutoAssign = async (r) => {
+    if (!canManageRiders || busyId) return;
+    const current = r.autoAssignEnabled !== false;
+    const next = !current;
+    setBusyId(r.id);
+    try {
+      const res = await call("setRiderRole", { riderId: r.id, autoAssignEnabled: next });
+      say(
+        `Auto-assign for ${r.name}: ${next ? "Yes" : "No"}${
+          next && res?.assignedOrders > 0 ? ` (${res.assignedOrders} today's open orders assigned)` : ""
+        }.`
+      );
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusyId("");
+    }
+  };
 
   const doRemove = async (r, unassignOrders) => {
     setBusyId(r.id);
@@ -310,7 +507,6 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
     setBusyId("");
   };
 
-  // Looks up the rider's unfinished orders first and shows them before asking.
   const remove = async (r) => {
     setBusyId(r.id);
     let orders;
@@ -330,6 +526,47 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
     <div className="space-y-4">
       {error && <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-700"><span>{error}</span><button onClick={() => setError("")}>✕</button></div>}
       {toast && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-800">{toast}</div>}
+
+      {/* Global Auto-Assignment Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-black uppercase tracking-wider text-slate-700">
+              System Auto-Assignment
+            </span>
+            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+              autoAssignmentEnabled ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+            }`}>
+              {autoAssignmentEnabled ? "Active" : "Paused"}
+            </span>
+          </div>
+          <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
+            Matches order backend area to configured riders (or nearest configured rider by proximity). Riders without regions or set to No are skipped.
+          </p>
+        </div>
+        {canManageRiders && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={globalBusy}
+              onClick={runAutoAssignNow}
+              className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+            >
+              {globalBusy ? "Working…" : "Auto-Assign Now"}
+            </button>
+            <button
+              type="button"
+              disabled={globalBusy}
+              onClick={toggleGlobalAutoAssign}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm disabled:opacity-60 ${
+                autoAssignmentEnabled ? "bg-slate-800 hover:bg-slate-900" : "bg-emerald-600 hover:bg-emerald-700"
+              }`}
+            >
+              {autoAssignmentEnabled ? "Turn OFF" : "Turn ON"}
+            </button>
+          </div>
+        )}
+      </div>
 
       <div className="flex flex-wrap items-center gap-3">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, mobile, area…"
@@ -351,8 +588,8 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                <th className="px-4 py-3">Rider</th><th className="px-4 py-3">Mobile</th><th className="px-4 py-3">Areas</th>
-                <th className="px-4 py-3">Documents</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
+                <th className="px-4 py-3">Rider</th><th className="px-4 py-3">Mobile</th><th className="px-4 py-3">System Areas</th>
+                <th className="px-4 py-3">Auto-Assign</th><th className="px-4 py-3">Documents</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
@@ -360,11 +597,61 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
                 const docs = r.documents || {};
                 const removed = !!r.removedAt;
                 const isRider = !r.role || r.role === "rider";
+                const areas = canonicalizeRiderAreas(r.assignedAreas);
+                const autoAssignOn = r.autoAssignEnabled !== false && areas.length > 0;
+                const rawToggleOn = r.autoAssignEnabled !== false;
                 return (
                   <tr key={r.id} className={removed ? "opacity-60" : ""}>
                     <td className="px-4 py-3"><div className="font-extrabold text-slate-900">{r.name || "—"}</div><div className="text-[11px] text-slate-400">{r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div></td>
                     <td className="px-4 py-3 whitespace-nowrap">{r.phone || "—"}</td>
-                    <td className="px-4 py-3">{(r.assignedAreas || []).length ? r.assignedAreas.join(", ") : <span className="text-slate-300">Not set</span>}</td>
+                    <td className="px-4 py-3">
+                      {areas.length ? (
+                        <div className="flex flex-wrap gap-1">
+                          {areas.map((a) => (
+                            <span key={a} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-bold text-slate-700">
+                              {a}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-amber-700 font-bold">No region</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      {removed || !isRider ? (
+                        <span className="text-slate-300">—</span>
+                      ) : (
+                        <div className="flex flex-col items-start gap-1">
+                          {canManageRiders ? (
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() => toggleRiderAutoAssign(r)}
+                              title="Toggle per-rider auto-assignment (Yes / No)"
+                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition disabled:opacity-50 ${
+                                rawToggleOn
+                                  ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                                  : "border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
+                              }`}
+                            >
+                              {rawToggleOn ? "Yes" : "No"}
+                            </button>
+                          ) : (
+                            <span className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold ${rawToggleOn ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}>
+                              {rawToggleOn ? "Yes" : "No"}
+                            </span>
+                          )}
+                          {areas.length === 0 && (
+                            <span className="text-[10px] font-semibold text-amber-700">
+                              Skipped (no region)
+                            </span>
+                          )}
+                          {areas.length > 0 && !autoAssignOn && (
+                            <span className="text-[10px] font-semibold text-slate-400">Manual only</span>
+                          )}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       {DOC_TYPES.map((t) => (
                         <span key={t.key} className={`mr-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${docs[t.key] ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-400"}`}>
@@ -431,7 +718,7 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
           </div>
         </Modal>
       )}
-      {adding && <AddRiderModal onClose={() => setAdding(false)} onDone={say} />}
+      {adding && <AddRiderModal allRiders={riders || []} onClose={() => setAdding(false)} onDone={say} />}
       {editing && <EditRiderModal rider={editing} allRiders={riders || []} onClose={() => setEditing(null)} onDone={say} />}
       <DestructiveConfirmModal
         open={Boolean(confirmNoOrderRemove)}
@@ -456,12 +743,14 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
 export default function AdminRiders() {
   const navigate = useNavigate();
   const { client, logout, isViewer, permissions } = useHostelAuth();
-  const canManageRiders = !isViewer && Boolean(permissions?.canManageRiders ?? false);
-  const canDeleteRiders = !isViewer && Boolean(permissions?.canDelete);
+  const isFullStaff = client?.role === "admin" || client?.role === "developer" || client?.adminPermissions === true;
+  const canManageRiders = !isViewer && Boolean(isFullStaff || permissions?.canManageRiders);
+  const canDeleteRiders = !isViewer && Boolean(isFullStaff || permissions?.canDelete);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [tab, setTab] = useUrlState("tab", "directory");
   const [riders, setRiders] = useState(null);
+  const [autoAssignmentEnabled, setAutoAssignmentEnabled] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
 
@@ -476,6 +765,16 @@ export default function AdminRiders() {
         query(collection(db, "riders"), limit(300)),
         (snap) => setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
         (err) => setError(err.message)
+      ),
+    []
+  );
+
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, "store_settings", "config"),
+        (snap) => setAutoAssignmentEnabled(snap.data()?.autoAssignmentEnabled === true),
+        () => {}
       ),
     []
   );
@@ -498,7 +797,7 @@ export default function AdminRiders() {
       <AdminSidebar activeTab="riders" setActiveTab={onSidebar} user={client} onLogout={logout}
         isCollapsed={collapsed} setIsCollapsed={setCollapsed} isMobileOpen={mobileOpen} setIsMobileOpen={setMobileOpen} />
       <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
-        <AdminPageHeader title="Riders" subtitle="Manage delivery riders, service area coverage map, and live transit tracking." onMenuClick={() => setMobileOpen(true)} />
+        <AdminPageHeader title="Riders" subtitle="Manage delivery riders, service area coverage map, auto-assignment, and live transit tracking." onMenuClick={() => setMobileOpen(true)} />
         <div className="px-4 pb-10 pt-5 lg:px-10 space-y-4">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
             {[
@@ -549,6 +848,7 @@ export default function AdminRiders() {
                 say={say}
                 canManageRiders={canManageRiders}
                 canDeleteRiders={canDeleteRiders}
+                autoAssignmentEnabled={autoAssignmentEnabled}
               />
             </SectionErrorBoundary>
           )}

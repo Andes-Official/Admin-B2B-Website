@@ -18,6 +18,7 @@ import {
   ALL_PUNE_AREAS,
   STORE_HQ,
   WEBSITE_PUNE_AREAS,
+  directActivatedMatch,
   normalizeAreaKey,
 } from "../../utils/puneAreas";
 
@@ -81,7 +82,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
   const activeRiders = useMemo(
     () =>
       (riders || [])
-        .filter((r) => !r.removedAt && r.isActive !== false)
+        .filter((r) => !r.removedAt && r.isActive !== false && r.role !== "admin" && r.role !== "riderManager")
         .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))),
     [riders]
   );
@@ -115,47 +116,24 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
     const ownerByKey = new Map();
     for (const r of activeRiders) {
       for (const rawArea of r.assignedAreas || []) {
-        const key = normalizeAreaKey(rawArea);
-        if (key && !ownerByKey.has(key)) {
+        const canonical = directActivatedMatch(rawArea);
+        if (!canonical) continue;
+        const key = canonical.toLowerCase();
+        if (!ownerByKey.has(key)) {
           ownerByKey.set(key, { rider: r, rawName: rawArea });
         }
       }
     }
 
-    const items = [];
-    const seenKeys = new Set();
-    for (const area of ALL_PUNE_AREAS) {
+    return ALL_PUNE_AREAS.map((area) => {
       const key = area.name.toLowerCase();
-      seenKeys.add(key);
       const hit = ownerByKey.get(key) || null;
-      items.push({
+      return {
         ...area,
         owner: hit?.rider || null,
         storedAreaLabel: hit?.rawName || area.name,
-      });
-    }
-
-    let extraIdx = 0;
-    for (const r of activeRiders) {
-      for (const rawArea of r.assignedAreas || []) {
-        const key = normalizeAreaKey(rawArea);
-        if (!key || seenKeys.has(key)) continue;
-        seenKeys.add(key);
-        const angle = extraIdx * 52 * (Math.PI / 180);
-        extraIdx += 1;
-        items.push({
-          name: rawArea,
-          lat: STORE_HQ.lat + Math.sin(angle) * 0.025,
-          lng: STORE_HQ.lng + Math.cos(angle) * 0.025,
-          pincode: "",
-          isWebsiteArea: false,
-          approximate: true,
-          owner: r,
-          storedAreaLabel: rawArea,
-        });
-      }
-    }
-    return items;
+      };
+    });
   }, [activeRiders]);
 
   const selectedRider = useMemo(
@@ -208,25 +186,25 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
       if (forceRemove || (currentOwner && currentOwner.id === targetRider.id)) {
         const ownerToClear = forceRemove ? currentOwner : currentOwner;
         if (!ownerToClear) return;
-        const nextAreas = (ownerToClear.assignedAreas || []).filter(
-          (x) => normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name) && x !== areaItem.storedAreaLabel
-        );
+        const nextAreas = (ownerToClear.assignedAreas || [])
+          .map((x) => directActivatedMatch(x))
+          .filter((x) => x && normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name));
         await call("setRiderRole", { riderId: ownerToClear.id, assignedAreas: nextAreas });
         onToast?.(`Removed ${areaItem.name} from ${ownerToClear.name}.`);
         return;
       }
 
       if (currentOwner && currentOwner.id !== targetRider.id) {
-        const prevNextAreas = (currentOwner.assignedAreas || []).filter(
-          (x) => normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name) && x !== areaItem.storedAreaLabel
-        );
+        const prevNextAreas = (currentOwner.assignedAreas || [])
+          .map((x) => directActivatedMatch(x))
+          .filter((x) => x && normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name));
         await call("setRiderRole", { riderId: currentOwner.id, assignedAreas: prevNextAreas });
       }
 
-      const existing = (targetRider.assignedAreas || []).filter(
-        (x) => normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name)
-      );
-      const nextTargetAreas = [...existing, areaItem.name];
+      const currentAreasClean = (targetRider.assignedAreas || [])
+        .map((x) => directActivatedMatch(x))
+        .filter((x) => x && normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name));
+      const nextTargetAreas = [...new Set([...currentAreasClean, areaItem.name])];
       await call("setRiderRole", { riderId: targetRider.id, assignedAreas: nextTargetAreas });
       onToast?.(
         currentOwner
@@ -405,7 +383,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
           </div>
         </div>
         <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 shadow-sm">
-          <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Website-14 Coverage</div>
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Website-{WEBSITE_PUNE_AREAS.length} Coverage</div>
           <div className="mt-1 flex items-baseline gap-1.5">
             <span className="text-xl font-black text-emerald-950">{stats.webAssigned}/{stats.webTotal}</span>
             <span className="text-[11px] font-bold text-emerald-700">
@@ -451,7 +429,9 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
               {filteredRiders.map((r) => {
                 const color = riderColorMap.get(r.id) || "#2563eb";
                 const isSel = selectedRider?.id === r.id;
-                const count = (r.assignedAreas || []).length;
+                const cleanAreas = (r.assignedAreas || []).map((a) => directActivatedMatch(a)).filter(Boolean);
+                const count = cleanAreas.length;
+                const autoOn = r.autoAssignEnabled !== false;
                 return (
                   <button
                     key={r.id}
@@ -471,9 +451,44 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                         {initialsOf(r.name)}
                       </span>
                       <div className="min-w-0">
-                        <div className="truncate font-extrabold">{r.name || "Rider"}</div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate font-extrabold">{r.name || "Rider"}</span>
+                          <span
+                            role="button"
+                            tabIndex={0}
+                            title="Toggle auto-assign Yes/No"
+                            onClick={async (e) => {
+                              e.stopPropagation();
+                              if (!canManageRiders || busyArea) return;
+                              setBusyArea(r.name || r.id);
+                              try {
+                                await call("setRiderRole", { riderId: r.id, autoAssignEnabled: !autoOn });
+                                onToast?.(`Auto-assign for ${r.name}: ${!autoOn ? "Yes" : "No"}.`);
+                              } catch (err) {
+                                onError?.(errText(err));
+                              } finally {
+                                setBusyArea("");
+                              }
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                e.currentTarget.click();
+                              }
+                            }}
+                            className={`shrink-0 rounded px-1.5 py-0.2 text-[9.5px] font-black ${
+                              autoOn
+                                ? isSel
+                                  ? "bg-blue-500 text-white"
+                                  : "bg-blue-50 text-blue-700"
+                                : "bg-slate-200 text-slate-600"
+                            }`}
+                          >
+                            Auto: {autoOn ? "Yes" : "No"}
+                          </span>
+                        </div>
                         <div className={`truncate text-[10px] ${isSel ? "text-slate-300" : "text-slate-500"}`}>
-                          {count ? (r.assignedAreas || []).join(", ") : "No areas assigned yet"}
+                          {count ? cleanAreas.join(", ") : "No regions (skipped from auto-assign)"}
                         </div>
                       </div>
                     </div>
@@ -499,7 +514,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
               <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-0.5 text-[10px] font-bold">
                 {[
                   ["all", "All"],
-                  ["website", "Web 14"],
+                  ["website", `Web ${WEBSITE_PUNE_AREAS.length}`],
                   ["unassigned", "Open"],
                   ["mine", "Selected"],
                 ].map(([k, lbl]) => (
@@ -667,7 +682,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                     )}
                     {focusedAreaItem.isWebsiteArea && (
                       <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700">
-                        Website 14
+                        Website {WEBSITE_PUNE_AREAS.length}
                       </span>
                     )}
                   </div>
