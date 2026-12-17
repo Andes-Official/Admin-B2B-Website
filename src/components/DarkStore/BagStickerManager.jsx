@@ -50,6 +50,7 @@ export default function BagStickerManager({
   onConfirmPasted,
   onUndoConfirmPasted,
   onReassignShortCode,
+  onReplaceOldWithNew,
   onCreateNewBags,
   onDeleteBag,
   onUnassignBag,
@@ -92,6 +93,8 @@ export default function BagStickerManager({
   const [newBagCount, setNewBagCount] = useState(1);
   const [customBagCode, setCustomBagCode] = useState("");
   const [confirmBagAction, setConfirmBagAction] = useState(null); // { kind: "delete" | "free" | "paste", bag, pendingShort }
+  const [replacingOldBag, setReplacingOldBag] = useState(null);
+  const [replaceNewCode, setReplaceNewCode] = useState("");
 
   const existingCodesSet = useMemo(() => {
     const s = new Set();
@@ -121,6 +124,7 @@ export default function BagStickerManager({
     let pending = 0;
     let migrated = 0;
     for (const b of bags || []) {
+      if (b.retired_legacy_bag) continue;
       if (bagIsInCirculation(b)) circulation += 1;
       else free += 1;
       const hasActiveShort = isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at);
@@ -138,13 +142,25 @@ export default function BagStickerManager({
       const inCirc = bagIsInCirculation(b);
       const hasActiveShort = isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at);
       const hasPending = Boolean(b.pending_short_code && !b.pasted_confirmed_at);
+      if (!q && filter === "all" && b.retired_legacy_bag) { /* still searchable, shown softly */ }
+      if (filter !== "all" && b.retired_legacy_bag) return false;
       if (filter === "circulation" && !inCirc) return false;
       if (filter === "free" && inCirc) return false;
       if (filter === "legacy" && (hasActiveShort || hasPending)) return false;
       if (filter === "pending_paste" && !hasPending) return false;
       if (filter === "migrated" && !hasActiveShort) return false;
       if (!q) return true;
-      return [b.id, b.short_code, b.pending_short_code, b.current_order_id, b.current_customer_name, b.slot_id, ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : [])]
+      return [
+        b.id,
+        b.short_code,
+        b.pending_short_code,
+        b.current_order_id,
+        b.current_customer_name,
+        b.slot_id,
+        b.replaced_bag_id,
+        b.replaced_by_bag_id,
+        ...(Array.isArray(b.legacy_ids) ? b.legacy_ids : []),
+      ]
         .some((v) => String(v || "").toLowerCase().includes(q));
     });
     const toMs = (ts) => {
@@ -577,6 +593,18 @@ export default function BagStickerManager({
                 <FiPrinter size={12} /> Print QR
               </button>
             )}
+            {canEdit && !scannedBag.retired_legacy_bag && onReplaceOldWithNew && (
+              <button
+                type="button"
+                onClick={() => {
+                  setReplacingOldBag(scannedBag);
+                  setReplaceNewCode("");
+                }}
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-400"
+              >
+                <FiRefreshCw size={12} /> Link New QR Code
+              </button>
+            )}
             {canEdit && scannedBag.pasted_confirmed_at && onUndoConfirmPasted && (
               <button
                 type="button"
@@ -602,6 +630,57 @@ export default function BagStickerManager({
             </button>
           </div>
         </div>
+      )}
+
+      {replacingOldBag && onReplaceOldWithNew && (
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (!replaceNewCode.trim()) return;
+            setBusyId("__replace");
+            try {
+              const targetId = await onReplaceOldWithNew(replacingOldBag, replaceNewCode);
+              if (targetId) {
+                pinBagRecent(targetId);
+                setScannedBagId(targetId);
+                setScanNotice(`Linked ${replacingOldBag.id} -> ${parseBagCode(replaceNewCode).toUpperCase()}`);
+                setReplacingOldBag(null);
+                setReplaceNewCode("");
+              }
+            } finally {
+              setBusyId("");
+            }
+          }}
+          className="flex flex-wrap items-center gap-2 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs shadow-sm"
+        >
+          <span className="font-extrabold text-amber-950">
+            Replacing Old Bag <span className="font-mono underline">{replacingOldBag.id}</span> &rarr; Scan or type New 4-Char QR:
+          </span>
+          <input
+            autoFocus
+            value={replaceNewCode}
+            onChange={(e) => setReplaceNewCode(e.target.value.toUpperCase())}
+            placeholder="Scan or type new code (e.g. K7M2)..."
+            className="min-w-[210px] flex-1 rounded-xl border border-amber-300 bg-white px-3 py-1.5 font-mono text-xs font-black uppercase text-slate-900 outline-none focus:border-amber-600"
+          />
+          <button
+            type="submit"
+            disabled={busyId === "__replace" || !replaceNewCode.trim()}
+            className="rounded-xl bg-[#112d25] px-3.5 py-1.5 text-xs font-bold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-40"
+          >
+            {busyId === "__replace" ? "Linking..." : "Link & Replace"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setReplacingOldBag(null);
+              setReplaceNewCode("");
+            }}
+            className="rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-600"
+          >
+            Cancel
+          </button>
+        </form>
       )}
 
       {/* Inline Default Print Dimensions Card (per-profile) */}
@@ -769,6 +848,16 @@ export default function BagStickerManager({
                         {activeShort && activeShort !== b.id && (
                           <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
                             ACTIVE · Old: {b.id}
+                          </span>
+                        )}
+                        {b.replaced_bag_id && (
+                          <span className="rounded bg-indigo-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-indigo-800">
+                            Old: {b.replaced_bag_id}
+                          </span>
+                        )}
+                        {b.retired_legacy_bag && b.replaced_by_bag_id && (
+                          <span className="rounded bg-slate-200 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-slate-700">
+                            Replaced &rarr; {b.replaced_by_bag_id}
                           </span>
                         )}
                         {canEdit && pendingShort && (
@@ -944,6 +1033,21 @@ export default function BagStickerManager({
                             title="Reassign 4-char ID"
                           >
                             <FiEdit3 size={11} /> ID
+                          </button>
+                        )}
+
+                        {canEdit && !b.retired_legacy_bag && onReplaceOldWithNew && (
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => {
+                              setReplacingOldBag(b);
+                              setReplaceNewCode("");
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                            title="Link this old bag to a new 4-char QR bag/code"
+                          >
+                            <FiRefreshCw size={11} /> Replace Old
                           </button>
                         )}
 

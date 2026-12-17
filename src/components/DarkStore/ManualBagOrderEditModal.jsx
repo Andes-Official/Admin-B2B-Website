@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { addDoc, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
+import { addDoc, arrayUnion, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
 import { getDownloadURL, listAll, ref } from "firebase/storage";
 import {
   FiCamera,
@@ -335,6 +335,7 @@ export default function ManualBagOrderEditModal({
         area_zone: bag.area_zone || orderDoc?.area || "",
         priority_pinned: Boolean(bag.priority_pinned),
         priority_pin_note: bag.priority_pin_note || "",
+        previous_codes: arrayUnion(bag.id),
         updated_at: serverTimestamp(),
       };
       batch.set(doc(db, "jute_bags", newBag.id), newBagPayload, { merge: true });
@@ -620,18 +621,38 @@ export default function ManualBagOrderEditModal({
       const reason = form.reason.trim() || "Manual dark store override";
       const prevSlotId = String(bag.slot_id || "").trim();
       const nextSlotId = String(form.slot_id || "").trim();
-      const nextOrderId = form.current_order_id.trim();
+      const prevOrderId = String(bag.current_order_id || "").trim();
+      const nextOrderId = form.status === "unassigned" ? "" : form.current_order_id.trim();
+
+      const loadOrderDoc = async (oid, hintCol) => {
+        if (!oid) return null;
+        if (orderDoc?.id === oid) return { col: orderCollection || "cartdetails", data: orderDoc };
+        for (const col of Array.from(new Set([hintCol || "cartdetails", "cartdetails", "hostels_orders"].filter(Boolean)))) {
+          const snap = await getDoc(doc(db, col, oid));
+          if (snap.exists()) return { col, data: { id: snap.id, ...snap.data() } };
+        }
+        return null;
+      };
+
+      const targetOrderLoaded = nextOrderId
+        ? await loadOrderDoc(nextOrderId, bag.current_collection)
+        : null;
+      const prevOrderLoaded =
+        prevOrderId && (prevOrderId !== nextOrderId || form.status === "unassigned")
+          ? await loadOrderDoc(prevOrderId, bag.current_collection)
+          : null;
 
       const bagPatch = {
         status: form.status || "unassigned",
-        bag_stage: form.bag_stage || null,
+        bag_stage: form.status === "unassigned" ? null : (form.bag_stage || null),
         service_lane: form.service_lane || null,
-        slot_id: nextSlotId || null,
+        slot_id: form.status === "unassigned" ? null : (nextSlotId || null),
         current_order_id: nextOrderId || null,
-        current_customer_name: form.current_customer_name.trim() || null,
-        current_service: form.current_service.trim() || null,
-        priority_pinned: Boolean(form.priority_pinned),
-        priority_pin_note: form.priority_pinned ? form.priority_pin_note.trim() : "",
+        current_collection: targetOrderLoaded?.col || (nextOrderId ? bag.current_collection || "cartdetails" : null),
+        current_customer_name: nextOrderId ? (form.current_customer_name.trim() || null) : null,
+        current_service: nextOrderId ? (form.current_service.trim() || null) : null,
+        priority_pinned: form.status === "unassigned" ? false : Boolean(form.priority_pinned),
+        priority_pin_note: form.status === "unassigned" ? "" : (form.priority_pinned ? form.priority_pin_note.trim() : ""),
         updated_at: serverTimestamp(),
         manual_override_at: serverTimestamp(),
         manual_override_by: user?.email || "admin",
@@ -640,7 +661,8 @@ export default function ManualBagOrderEditModal({
       const batch = writeBatch(db);
       batch.set(doc(db, "jute_bags", bag.id), bagPatch, { merge: true });
 
-      if (prevSlotId && prevSlotId !== nextSlotId) {
+      const finalSlotId = bagPatch.slot_id || "";
+      if (prevSlotId && prevSlotId !== finalSlotId) {
         const oldSlot = slots.find((s) => s.slotId === prevSlotId);
         const nextOldIds = (oldSlot?.bagIds || []).filter((id) => id !== bag.id);
         batch.set(
@@ -649,14 +671,38 @@ export default function ManualBagOrderEditModal({
           { merge: true }
         );
       }
-      if (nextSlotId && nextSlotId !== prevSlotId) {
-        const newSlot = slots.find((s) => s.slotId === nextSlotId);
+      if (finalSlotId && finalSlotId !== prevSlotId) {
+        const newSlot = slots.find((s) => s.slotId === finalSlotId);
         const nextNewIds = Array.from(new Set([...(newSlot?.bagIds || []), bag.id]));
         batch.set(
-          doc(db, "dark_store_slots", nextSlotId),
+          doc(db, "dark_store_slots", finalSlotId),
           { bagIds: nextNewIds, usedUnits: nextNewIds.length, updatedAt: serverTimestamp() },
           { merge: true }
         );
+      }
+
+      const aliasSet = new Set(
+        [bag.id, bag.short_code, bag.pending_short_code]
+          .filter(Boolean)
+          .map((x) => String(x).trim().toUpperCase())
+      );
+
+      // Remove from previous order if detached or moved
+      if (prevOrderLoaded?.data?.id) {
+        const pd = prevOrderLoaded.data;
+        const cleanArr = (arr) =>
+          Array.isArray(arr) ? arr.filter((x) => !aliasSet.has(String(x || "").trim().toUpperCase())) : undefined;
+        const prevBags = Array.isArray(pd.bags)
+          ? pd.bags.filter((entry) => !aliasSet.has(String(entry?.bagId || entry?.bag_id || "").trim().toUpperCase()))
+          : [];
+        const prevPatch = {
+          bags: prevBags,
+          juteBagIds: cleanArr(pd.juteBagIds) || [],
+          updatedAt: serverTimestamp(),
+        };
+        if (Array.isArray(pd.deliveryJuteBagIds)) prevPatch.deliveryJuteBagIds = cleanArr(pd.deliveryJuteBagIds);
+        if (Array.isArray(pd.readyBagIds)) prevPatch.readyBagIds = cleanArr(pd.readyBagIds);
+        batch.set(doc(db, prevOrderLoaded.col, pd.id), prevPatch, { merge: true });
       }
 
       const orderChanges = {};
@@ -670,10 +716,32 @@ export default function ManualBagOrderEditModal({
         if (form.orderNote.trim() !== String(orderDoc.dark_store_note || "").trim()) {
           orderChanges.dark_store_note = form.orderNote.trim();
         }
-        if (Object.keys(orderChanges).length > 0) {
-          orderChanges.updatedAt = serverTimestamp();
-          batch.set(doc(db, orderCollection || "cartdetails", orderDoc.id), orderChanges, { merge: true });
+      }
+
+      // Ensure linked order contains bag.id on juteBagIds & bags[]
+      if (targetOrderLoaded?.data?.id && nextOrderId && form.status !== "unassigned") {
+        const td = targetOrderLoaded.data;
+        const existingBags = Array.isArray(td.bags) ? [...td.bags] : [];
+        if (!existingBags.some((entry) => String(entry?.bagId || entry?.bag_id || "").trim() === bag.id)) {
+          existingBags.push({
+            bagId: bag.id,
+            service: bagPatch.current_service || "Wash & Fold",
+          });
         }
+        const nextJuteIds = Array.from(
+          new Set([...(Array.isArray(td.juteBagIds) ? td.juteBagIds : []), bag.id])
+        );
+        const targetPatch = {
+          bags: existingBags,
+          juteBagIds: nextJuteIds,
+          bagFlow: "per-order-v2",
+          updatedAt: serverTimestamp(),
+          ...(td.id === orderDoc?.id ? orderChanges : {}),
+        };
+        batch.set(doc(db, targetOrderLoaded.col, td.id), targetPatch, { merge: true });
+      } else if (orderDoc && orderDoc.id && Object.keys(orderChanges).length > 0 && !prevOrderLoaded) {
+        orderChanges.updatedAt = serverTimestamp();
+        batch.set(doc(db, orderCollection || "cartdetails", orderDoc.id), orderChanges, { merge: true });
       }
 
       await batch.commit();

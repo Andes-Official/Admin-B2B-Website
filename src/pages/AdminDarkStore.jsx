@@ -5,6 +5,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -48,6 +49,7 @@ import {
   DEFAULT_B2C_10_RACK_LAYOUT,
   DEFAULT_QUEUE_POLICY,
   laneMeta,
+  parseBagCode,
   stageMeta,
 } from "../utils/darkStore";
 import { logStaffActivity } from "../utils/staffActivityLog";
@@ -746,6 +748,177 @@ export default function AdminDarkStore() {
     }
   };
 
+  const handleReplaceOldBagWithNewCode = async (oldBag, rawNewCode) => {
+    const newCode = parseBagCode(rawNewCode).toUpperCase();
+    if (!oldBag?.id || !newCode || newCode === String(oldBag.id).toUpperCase()) {
+      showToast("Enter a different valid new bag QR code.");
+      return null;
+    }
+    const targetBag = (bags || []).find(
+      (b) =>
+        b.id !== oldBag.id &&
+        (String(b.id || "").toUpperCase() === newCode || String(b.short_code || "").toUpperCase() === newCode),
+    );
+    if (
+      targetBag &&
+      bagIsInCirculation(targetBag) &&
+      targetBag.current_order_id &&
+      targetBag.current_order_id !== oldBag.current_order_id
+    ) {
+      showToast(`Bag ${newCode} is currently active on Order #${targetBag.current_order_id}. Choose a Free bag or free it first.`);
+      return null;
+    }
+
+    const actorEmail = client?.email || "admin";
+    try {
+      const batch = writeBatch(db);
+      if (targetBag) {
+        const targetId = targetBag.id;
+        const mergedLegacy = Array.from(
+          new Set([...(targetBag.legacy_ids || []), ...(oldBag.legacy_ids || []), oldBag.id]),
+        );
+        batch.set(
+          doc(db, "jute_bags", targetId),
+          {
+            status: oldBag.status || "unassigned",
+            bag_stage: oldBag.bag_stage || null,
+            service_lane: oldBag.service_lane || targetBag.service_lane || null,
+            slot_id: oldBag.slot_id || null,
+            current_order_id: oldBag.current_order_id || null,
+            current_collection: oldBag.current_collection || null,
+            current_customer_name: oldBag.current_customer_name || null,
+            current_service: oldBag.current_service || null,
+            area_zone: oldBag.area_zone || null,
+            priority_pinned: Boolean(oldBag.priority_pinned),
+            priority_pin_note: oldBag.priority_pin_note || "",
+            short_code: newCode,
+            pending_short_code: null,
+            replaced_bag_id: oldBag.id,
+            legacy_ids: mergedLegacy,
+            pasted_confirmed_at: serverTimestamp(),
+            pasted_confirmed_by: actorEmail,
+            qr_version: 2,
+            updated_at: serverTimestamp(),
+          },
+          { merge: true },
+        );
+        batch.set(
+          doc(db, "jute_bags", oldBag.id),
+          {
+            retired_legacy_bag: true,
+            replaced_by_bag_id: targetId,
+            migrated_to_code: targetId,
+            status: "unassigned",
+            bag_stage: null,
+            slot_id: null,
+            current_order_id: null,
+            current_collection: null,
+            current_customer_name: null,
+            current_service: null,
+            priority_pinned: false,
+            priority_pin_note: "",
+            updated_at: serverTimestamp(),
+          },
+          { merge: true },
+        );
+
+        if (oldBag.slot_id) {
+          const sl = slots.find((s) => s.slotId === oldBag.slot_id);
+          const nextIds = Array.from(
+            new Set([...(sl?.bagIds || []).filter((id) => id !== oldBag.id), targetId]),
+          );
+          batch.set(
+            doc(db, "dark_store_slots", oldBag.slot_id),
+            { slotId: oldBag.slot_id, bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+            { merge: true },
+          );
+        }
+
+        if (oldBag.current_order_id) {
+          const oid = String(oldBag.current_order_id).trim();
+          const cols = Array.from(new Set([oldBag.current_collection || "cartdetails", "cartdetails", "hostels_orders"]));
+          for (const colName of cols) {
+            const oSnap = await getDoc(doc(db, colName, oid));
+            if (oSnap.exists()) {
+              const od = oSnap.data() || {};
+              const repArr = (arr) =>
+                Array.isArray(arr) ? Array.from(new Set(arr.map((x) => (x === oldBag.id ? targetId : x)))) : undefined;
+              const prevBags = Array.isArray(od.bags) ? od.bags : [];
+              let foundInBags = false;
+              const nextBags = prevBags.map((entry) => {
+                if (entry && (entry.bagId === oldBag.id || entry.bag_id === oldBag.id)) {
+                  foundInBags = true;
+                  return { ...entry, bagId: targetId };
+                }
+                return entry;
+              });
+              if (!foundInBags) {
+                nextBags.push({ bagId: targetId, service: oldBag.current_service || "Wash & Fold" });
+              }
+              const orderPatch = {
+                bags: nextBags,
+                bagFlow: "per-order-v2",
+                juteBagIds: repArr(od.juteBagIds) || nextBags.map((x) => x.bagId),
+                updatedAt: serverTimestamp(),
+              };
+              if (Array.isArray(od.readyBagIds)) orderPatch.readyBagIds = repArr(od.readyBagIds);
+              if (Array.isArray(od.deliveryJuteBagIds)) orderPatch.deliveryJuteBagIds = repArr(od.deliveryJuteBagIds);
+              batch.set(doc(db, colName, oid), orderPatch, { merge: true });
+              break;
+            }
+          }
+        }
+      } else {
+        const legacyIds = Array.from(new Set([...(oldBag.legacy_ids || []), oldBag.id]));
+        batch.set(
+          doc(db, "jute_bags", oldBag.id),
+          {
+            short_code: newCode,
+            pending_short_code: null,
+            legacy_ids: legacyIds,
+            pasted_confirmed_at: serverTimestamp(),
+            pasted_confirmed_by: actorEmail,
+            qr_version: 2,
+            updated_at: serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+
+      await batch.commit();
+      const canonicalId = targetBag ? targetBag.id : oldBag.id;
+      await addDoc(collection(db, "bag_assignment_history"), {
+        event: "bag_code_replaced",
+        action: "bag_code_replaced",
+        old_bag_id: oldBag.id,
+        replaced_bag_id: oldBag.id,
+        bag_id: canonicalId,
+        bag_code: newCode,
+        order_id: oldBag.current_order_id || null,
+        slot_id: oldBag.slot_id || null,
+        by: actorEmail,
+        actor_id: actorEmail,
+        actor_app: "b2b_portal",
+        timestamp: serverTimestamp(),
+      }).catch(() => {});
+
+      logStaffActivity({
+        action: "dark_store_bag_code_replaced",
+        portal: "b2b",
+        role: client?.role || "",
+        emailOverride: client?.email || "",
+        nameOverride: client?.name || "",
+        uidOverride: client?.uid || "",
+        details: `Linked old bag ${oldBag.id} -> new QR ${newCode}`,
+      });
+      showToast(`Linked old ${oldBag.id} -> new ${newCode}`);
+      return canonicalId;
+    } catch (err) {
+      showToast(err?.message || "Failed to replace old bag code");
+      return null;
+    }
+  };
+
   const handleCreateNewBags = async (codes) => {
     try {
       const batch = writeBatch(db);
@@ -1123,6 +1296,7 @@ export default function AdminDarkStore() {
             onConfirmPasted={handleConfirmPasted}
             onUndoConfirmPasted={handleUndoConfirmPasted}
             onReassignShortCode={handleReassignShortCode}
+            onReplaceOldWithNew={handleReplaceOldBagWithNewCode}
             onCreateNewBags={handleCreateNewBags}
             onDeleteBag={handleDeleteBag}
             onUnassignBag={handleUnassignBag}

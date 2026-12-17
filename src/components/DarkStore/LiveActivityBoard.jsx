@@ -101,6 +101,7 @@ const LOG_LABELS = {
   bag_moved_order: "Moved Bag to Order",
   qr_pasted: "Pasted New QR",
   qr_paste_undone: "Undid QR Paste",
+  bag_code_replaced: "Linked Old -> New QR",
 };
 
 const WORKER_COLUMNS = [
@@ -233,6 +234,7 @@ export default function LiveActivityBoard({
       "bag_moved_order",
       "qr_pasted",
       "qr_paste_undone",
+      "bag_code_replaced",
     ]);
     return (bagHistory || [])
       .filter((ev) => auditTypes.has(ev.event || ev.action))
