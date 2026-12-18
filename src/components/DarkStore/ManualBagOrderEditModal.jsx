@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { addDoc, arrayUnion, collection, doc, getDoc, getDocFromServer, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
+import { addDoc, arrayRemove, arrayUnion, collection, doc, getDoc, getDocFromServer, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import {
   FiAlertTriangle,
   FiCheckCircle,
@@ -121,6 +121,9 @@ export default function ManualBagOrderEditModal({
   onClose,
   onSaved,
   onCreateOrderForBag,
+  onMarkOrderDelivered,
+  onMarkBagConflict,
+  onClearBagConflict,
 }) {
   const activeBag = useMemo(
     () => (bag?.id ? (bags || []).find((b) => b.id === bag.id) || bag : bag),
@@ -396,6 +399,19 @@ export default function ManualBagOrderEditModal({
     }
     return list;
   }, [orderDoc?.zoneStatus, form.orderZoneStatus]);
+
+  const liveSlotCounts = useMemo(() => {
+    const counts = new Map();
+    for (const b of bags || []) {
+      if (b?.retired_legacy_bag) continue;
+      const slot = String(b.slot_id || b.slotId || "").trim();
+      if (!slot) continue;
+      const isCrate = slot === "CR1" || slot === "CR2";
+      if (!isCrate && !bagIsInCirculation(b) && !b?.conflict_flag) continue;
+      counts.set(slot, (counts.get(slot) || 0) + 1);
+    }
+    return counts;
+  }, [bags]);
 
   const allFreeBags = useMemo(() => {
     const list = (bags || []).filter(
@@ -990,18 +1006,30 @@ export default function ManualBagOrderEditModal({
 
   const handleExecuteMoveToOrder = async () => {
     if (!canEdit || !foundTargetOrder) return;
+    const isConflictReassign = Boolean(activeBag?.conflict_flag);
+    const effectivePrevOrderId = savedOrderId || String(activeBag?.conflict_order_id || "").trim();
     if (foundTargetOrder.id === savedOrderId) {
       setError("Bag is already on this order.");
       return;
     }
+    const targetLabel = foundTargetOrder.globalOrderNumber || foundTargetOrder.id;
+    const prevLabel = activeBag?.conflict_order_number || orderDoc?.globalOrderNumber || effectivePrevOrderId;
+    if (isConflictReassign) {
+      const ok = window.confirm(
+        `Reassign conflicted bag ${bagDisplayCode(activeBag)} to Order #${targetLabel}?\n\nThis will clear the conflict${effectivePrevOrderId ? ` and AUTOMATICALLY mark previous Order #${prevLabel} as DELIVERED` : ""}.`
+      );
+      if (!ok) return;
+    }
     setSaving(true);
     setError("");
     try {
+      const actor = user?.email || user?.name || "admin";
+      const actorUid = user?.uid || "";
       const batch = writeBatch(db);
       const targetCol = foundTargetOrder._collection || "cartdetails";
-      const prevLoaded = savedOrderId ? await fetchFreshOrderDoc(savedOrderId, activeBag.current_collection) : null;
+      const prevLoaded = effectivePrevOrderId ? await fetchFreshOrderDoc(effectivePrevOrderId, activeBag.current_collection) : null;
       const targetLoaded = await fetchFreshOrderDoc(foundTargetOrder.id, targetCol);
-      const freshPrev = prevLoaded?.data || orderDoc;
+      const freshPrev = prevLoaded?.data || (effectivePrevOrderId === orderDoc?.id ? orderDoc : null);
       const freshPrevCol = prevLoaded?.col || orderCollection || "cartdetails";
       const freshTarget = targetLoaded?.data || foundTargetOrder;
       const freshTargetVer = targetLoaded?.verDoc || null;
@@ -1019,7 +1047,46 @@ export default function ManualBagOrderEditModal({
         };
         if (Array.isArray(freshPrev.readyBagIds)) oldPatch.readyBagIds = filterOut(freshPrev.readyBagIds);
         if (Array.isArray(freshPrev.deliveryJuteBagIds)) oldPatch.deliveryJuteBagIds = filterOut(freshPrev.deliveryJuteBagIds);
+        if (isConflictReassign) {
+          Object.assign(oldPatch, {
+            status: "delivered",
+            zoneStatus: "delivered",
+            deliveredAt: serverTimestamp(),
+            deliveredMarkedAt: serverTimestamp(),
+            deliveryCompletedAt: serverTimestamp(),
+            deliveredMarkedBy: actor,
+            deliveredMarkedByUid: actorUid,
+            deliveredReason: "conflict_bag_reassigned",
+            juteBagsDelivered: true,
+            juteBagsDeliveredAt: serverTimestamp(),
+            deliveredJuteBagIds: arrayUnion(activeBag.id),
+            conflictFlag: false,
+            conflictStatus: "resolved",
+            conflictResolved: true,
+            conflictResolvedAt: serverTimestamp(),
+            conflictResolvedBy: actor,
+            conflictResolvedByUid: actorUid,
+            conflictResolvedByBagId: activeBag.id,
+            conflictResolvedToOrderId: freshTarget.id,
+            conflictResolutionNote: `Bag ${bagDisplayCode(activeBag)} reassigned to Order #${targetLabel}`,
+            conflictBagIds: arrayRemove(activeBag.id),
+          });
+        }
         batch.set(doc(db, freshPrevCol, freshPrev.id), oldPatch, { merge: true });
+      }
+      if (isConflictReassign) {
+        const oldSlots = Array.from(new Set([activeBag.slot_id, activeBag.conflict_slot_id].filter(Boolean)));
+        for (const sid of oldSlots) {
+          const sl = slots.find((s) => s.slotId === sid);
+          if (sl) {
+            const nextIds = (sl.bagIds || []).filter((x) => x !== activeBag.id);
+            batch.set(
+              doc(db, "dark_store_slots", sid),
+              { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+              { merge: true }
+            );
+          }
+        }
       }
       // Pull full order reference details + 4-bucket breakdown from target order onto this bag
       const moveSyncFields = buildBagSyncFieldsFromOrder(freshTarget, freshTargetVer, {
@@ -1050,7 +1117,22 @@ export default function ManualBagOrderEditModal({
       const moveBase = {
         ...moveSyncFields,
         status: activeBag.status && activeBag.status !== "unassigned" ? activeBag.status : "at_store",
-        bag_stage: activeBag.bag_stage || "at_store_intake",
+        bag_stage: isConflictReassign ? "at_store_intake" : (activeBag.bag_stage || "at_store_intake"),
+        ...(isConflictReassign
+          ? {
+              slot_id: null,
+              conflict_flag: false,
+              conflict_status: "resolved",
+              conflict_reason: null,
+              conflict_slot_id: null,
+              conflict_order_id: null,
+              conflict_order_number: null,
+              conflict_customer_name: null,
+              conflict_resolved_by: actor,
+              conflict_resolved_by_uid: actorUid,
+              awaiting_crate_return: false,
+            }
+          : { awaiting_crate_return: false }),
         current_order_id: freshTarget.id,
         current_collection: freshTargetCol,
       };
@@ -1058,6 +1140,7 @@ export default function ManualBagOrderEditModal({
         doc(db, "jute_bags", activeBag.id),
         {
           ...moveBase,
+          ...(isConflictReassign ? { conflict_resolved_at: serverTimestamp() } : {}),
           ...(!activeBag.assigned_at ? { assigned_at: serverTimestamp() } : {}),
           updated_at: serverTimestamp(),
         },
@@ -1070,6 +1153,7 @@ export default function ManualBagOrderEditModal({
           id: activeBag.id,
           patch: {
             ...moveBase,
+            ...(isConflictReassign ? { conflict_resolved_at: new Date().toISOString() } : {}),
             ...(!activeBag.assigned_at ? { assigned_at: new Date().toISOString() } : {}),
             updated_at: new Date().toISOString(),
           },
@@ -1077,29 +1161,36 @@ export default function ManualBagOrderEditModal({
       ]);
 
       await addDoc(collection(db, "bag_assignment_history"), {
-        event: "bag_moved_order",
-        action: "bag_moved_order",
+        event: isConflictReassign ? "conflict_resolved_reassigned" : "bag_moved_order",
+        action: isConflictReassign ? "conflict_resolved_reassigned" : "bag_moved_order",
         bag_id: activeBag.id,
         bag_code: bagDisplayCode(activeBag),
-        previous_order_id: savedOrderId || null,
+        previous_order_id: effectivePrevOrderId || null,
         order_id: freshTarget.id,
-        by: user?.email || "admin",
-        actor_id: user?.email || "admin",
+        previous_order_marked_delivered: isConflictReassign && Boolean(freshPrev?.id),
+        by: actor,
+        actor_id: actor,
         portal: "b2b",
         timestamp: serverTimestamp(),
       }).catch(() => {});
 
       logStaffActivity({
-        action: "dark_store_bag_moved_order",
+        action: isConflictReassign ? "dark_store_conflict_reassigned" : "dark_store_bag_moved_order",
         portal: "b2b",
         role: user?.role || "",
-        emailOverride: user?.email || "",
+        emailOverride: actor,
         nameOverride: user?.name || "",
-        uidOverride: user?.uid || "",
-        details: `Moved bag ${bagDisplayCode(activeBag)} -> Order #${freshTarget.globalOrderNumber || freshTarget.id}`,
+        uidOverride: actorUid,
+        details: isConflictReassign
+          ? `Resolved conflict on bag ${bagDisplayCode(activeBag)} -> Order #${targetLabel}${effectivePrevOrderId ? ` (prev Order #${prevLabel} auto-marked delivered)` : ""}`
+          : `Moved bag ${bagDisplayCode(activeBag)} -> Order #${targetLabel}`,
       });
 
-      onSaved?.(`Moved ${bagDisplayCode(activeBag)} -> Order #${freshTarget.globalOrderNumber || freshTarget.id}`);
+      onSaved?.(
+        isConflictReassign
+          ? `Reassigned ${bagDisplayCode(activeBag)} -> Order #${targetLabel}${effectivePrevOrderId ? ` · Order #${prevLabel} marked Delivered` : ""}`
+          : `Moved ${bagDisplayCode(activeBag)} -> Order #${targetLabel}`
+      );
       onClose?.();
     } catch (e) {
       setError(e?.message || "Could not move bag to target order.");
@@ -1308,6 +1399,8 @@ export default function ManualBagOrderEditModal({
         bag_stage: effectiveStage,
         service_lane: resolvedServiceLane,
         slot_id: effectiveStatus === "unassigned" ? (isCrateSlot ? nextSlotId : null) : (nextSlotId || null),
+        ...(effectiveStatus === "unassigned" && isCrateSlot ? { awaiting_crate_return: false } : {}),
+        ...(effectiveStatus !== "unassigned" ? { awaiting_crate_return: false } : {}),
         assigned_worker_id: cleanWorkerId || null,
         assigned_worker_name: cleanWorkerId ? cleanWorkerName : null,
         ...(cleanWorkerId
@@ -1629,6 +1722,111 @@ export default function ManualBagOrderEditModal({
           </button>
         </div>
 
+        {activeBag?.conflict_flag && (
+          <div
+            className="rounded-xl border-2 p-3.5 space-y-2.5"
+            style={{ backgroundColor: "#fdf4ff", borderColor: "#e879f9" }}
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wide" style={{ color: "#a21caf" }}>
+                  <FiAlertTriangle size={15} />
+                  Conflicted Bag Detected
+                </div>
+                <p className="mt-1 text-xs font-semibold text-slate-800">
+                  {activeBag.conflict_order_number || activeBag.conflict_order_id || activeBag.current_order_id
+                    ? `Prev Order #${activeBag.conflict_order_number || activeBag.conflict_order_id || activeBag.current_order_id}`
+                    : "Unlinked conflict"}
+                  {activeBag.conflict_customer_name ? ` · ${activeBag.conflict_customer_name}` : ""}
+                  {activeBag.conflict_slot_id ? ` · Slot ${activeBag.conflict_slot_id}` : ""}
+                </p>
+                {activeBag.conflict_reason && (
+                  <p className="mt-0.5 text-[11.5px] font-bold" style={{ color: "#a21caf" }}>
+                    Reason: {activeBag.conflict_reason}
+                  </p>
+                )}
+              </div>
+              <span
+                className="rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase text-white"
+                style={{ backgroundColor: "#a21caf" }}
+              >
+                CONFLICT
+              </span>
+            </div>
+            {canEdit && (
+              <div className="flex flex-wrap gap-2">
+                {onClearBagConflict && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => onClearBagConflict(activeBag)}
+                    className="rounded-lg border bg-white px-2.5 py-1.5 text-[11px] font-bold"
+                    style={{ borderColor: "#e879f9", color: "#a21caf" }}
+                  >
+                    Clear Conflict
+                  </button>
+                )}
+                {onMarkOrderDelivered && (activeBag.current_order_id || activeBag.conflict_order_id) && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => onMarkOrderDelivered(activeBag)}
+                    className="rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800"
+                  >
+                    Mark Prev Order Delivered
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => {
+                    setError("");
+                    setScanOpFeedback(null);
+                    setBagOpMode("move_order");
+                  }}
+                  className="rounded-lg px-2.5 py-1.5 text-[11px] font-extrabold text-white"
+                  style={{ backgroundColor: "#a21caf" }}
+                >
+                  Reassign to Another Order (Auto-Delivered)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {form.status === "unassigned" && activeBag?.awaiting_crate_return && (
+          <div className="rounded-xl border-2 border-amber-300 bg-amber-50 p-3 flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-amber-950">
+            <div>
+              <p className="font-extrabold">Unassigned (Order Marked Delivered)</p>
+              <p className="text-[11px] font-semibold text-amber-800">
+                {activeBag.last_delivered_order_number
+                  ? `Order #${activeBag.last_delivered_order_number} marked delivered. `
+                  : ""}
+                Put this bag in Crate 1 (CR1) or Crate 2 (CR2), then save below.
+              </p>
+            </div>
+            {canEdit && (
+              <div className="flex gap-1.5">
+                {["CR1", "CR2"].map((cid) => (
+                  <button
+                    key={cid}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => set({ slot_id: cid })}
+                    className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-black ${
+                      form.slot_id === cid
+                        ? "border-[#112d25] bg-[#112d25] text-white"
+                        : "border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
+                    }`}
+                  >
+                    {cid === "CR1" ? "Crate 1 (CR1)" : "Crate 2 (CR2)"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {!canEdit && (
           <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900">
             <FiLock size={14} className="shrink-0" />
@@ -1689,6 +1887,27 @@ export default function ManualBagOrderEditModal({
                       <FiMove size={11} /> Move Order
                     </button>
                   </>
+                )}
+                {savedOrderId && onMarkOrderDelivered && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => onMarkOrderDelivered(activeBag)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-800"
+                  >
+                    <FiCheckCircle size={11} /> Mark Order as Delivered
+                  </button>
+                )}
+                {!activeBag?.conflict_flag && onMarkBagConflict && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => onMarkBagConflict(activeBag)}
+                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-bold"
+                    style={{ borderColor: "#e879f9", backgroundColor: "#fdf4ff", color: "#a21caf" }}
+                  >
+                    <FiAlertTriangle size={11} /> Mark as Conflict
+                  </button>
                 )}
                 <button
                   type="button"
@@ -2357,7 +2576,7 @@ export default function ManualBagOrderEditModal({
                 <option value="">Not on rack (Keep in Crate 1 / Crate 2 if free)</option>
                 {sortedSlots.map((sl) => (
                   <option key={sl.slotId} value={sl.slotId}>
-                    {sl.slotId} ({(sl.bagIds || []).length}/{sl.capacity ?? 1}{sl.excluded ? " · OFF" : ""})
+                    {sl.slotId} ({liveSlotCounts.get(sl.slotId) || 0}/{sl.capacity ?? 1}{sl.excluded ? " · OFF" : ""})
                   </option>
                 ))}
               </select>

@@ -14,6 +14,7 @@ import {
 } from "react-icons/fi";
 import {
   bagDisplayCode,
+  bagIsInCirculation,
   laneMeta,
   purposeMeta,
   RACK_PURPOSES,
@@ -74,6 +75,9 @@ export default function FloorPlanCanvas({
   onMoveBag,
   onTogglePinBag,
   onInspectBag,
+  onMarkOrderDelivered,
+  onMarkBagConflict,
+  onClearBagConflict,
 }) {
   const racks = useMemo(() => {
     const base = layout?.racks || [];
@@ -170,13 +174,22 @@ export default function FloorPlanCanvas({
   const bagsBySlot = useMemo(() => {
     const map = new Map();
     for (const b of bags || []) {
-      const slot = b.slot_id || b.slotId;
+      if (b?.retired_legacy_bag) continue;
+      const slot = String(b.slot_id || b.slotId || "").trim();
       if (!slot) continue;
+      const isCrate = slot === "CR1" || slot === "CR2";
+      // Regular racks (A–J) only show active in-circulation bags or conflicted bags.
+      if (!isCrate && !bagIsInCirculation(b) && !b?.conflict_flag) continue;
       if (!map.has(slot)) map.set(slot, []);
       map.get(slot).push(b);
     }
     return map;
   }, [bags]);
+
+  const conflictBags = useMemo(
+    () => (bags || []).filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)),
+    [bags]
+  );
 
   const activeRack = useMemo(
     () => racks.find((r) => r.code === selectedRackCode) || racks[0] || null,
@@ -188,23 +201,26 @@ export default function FloorPlanCanvas({
     for (const r of racks) {
       if (isCrateRack(r)) {
         const cs = activeSlots.find((s) => s.slotId === r.code);
-        const liveCount = (bagsBySlot.get(r.code) || []).length;
-        const used = Math.max(liveCount, Number(cs?.usedUnits || 0));
+        const slotBags = bagsBySlot.get(r.code) || [];
+        const used = slotBags.length;
+        const conflictCount = slotBags.filter((b) => b?.conflict_flag).length;
         const cap = cs?.excluded ? 0 : Number(cs?.capacity ?? r.defaultCapacity ?? 25);
-        out[r.code] = { used, cap, slotCount: 1, blockedSlots: cs?.excluded ? 1 : 0 };
+        out[r.code] = { used, cap, slotCount: 1, blockedSlots: cs?.excluded ? 1 : 0, conflictCount };
         continue;
       }
       const rSlots = slotsByRack.get(r.code) || [];
       let used = 0;
       let cap = 0;
       let blockedSlots = 0;
+      let conflictCount = 0;
       for (const s of rSlots) {
-        const liveCount = (bagsBySlot.get(s.slotId) || []).length;
-        used += Math.max(liveCount, Number(s.usedUnits || 0));
+        const slotBags = bagsBySlot.get(s.slotId) || [];
+        used += slotBags.length;
+        conflictCount += slotBags.filter((b) => b?.conflict_flag).length;
         if (s.excluded) blockedSlots += 1;
         else cap += Number(s.capacity ?? r.defaultCapacity ?? 1);
       }
-      out[r.code] = { used, cap, slotCount: rSlots.length, blockedSlots };
+      out[r.code] = { used, cap, slotCount: rSlots.length, blockedSlots, conflictCount };
     }
     return out;
   }, [racks, activeSlots, slotsByRack, bagsBySlot]);
@@ -363,6 +379,62 @@ export default function FloorPlanCanvas({
 
   return (
     <div className="space-y-4">
+      {conflictBags.length > 0 && (
+        <div
+          className="rounded-2xl border-2 p-3.5 shadow-sm"
+          style={{ backgroundColor: "#fdf4ff", borderColor: "#e879f9" }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-extrabold" style={{ color: "#a21caf" }}>
+              <FiAlertTriangle size={15} />
+              {conflictBags.length} Conflicted Bag{conflictBags.length === 1 ? "" : "s"} Need Resolution
+            </div>
+            <span className="text-[11px] font-semibold" style={{ color: "#86198f" }}>
+              Missing physically on rack or mismatched with an order. Inspect to clear, mark delivered, or reassign.
+            </span>
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-2">
+            {conflictBags.map((cb) => (
+              <div
+                key={cb.id}
+                className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-white px-2.5 py-1.5 text-xs"
+                style={{ borderColor: "#e879f9" }}
+              >
+                <span className="font-mono font-black" style={{ color: "#a21caf" }}>
+                  {bagDisplayCode(cb)}
+                </span>
+                {(cb.conflict_slot_id || cb.slot_id) && (
+                  <span
+                    className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                    style={{ backgroundColor: "#fdf4ff", color: "#a21caf" }}
+                  >
+                    {cb.conflict_slot_id || cb.slot_id}
+                  </span>
+                )}
+                {(cb.conflict_order_number || cb.conflict_order_id || cb.current_order_id) && (
+                  <span className="text-[10.5px] font-bold text-slate-700">
+                    #{cb.conflict_order_number || cb.conflict_order_id || cb.current_order_id}
+                  </span>
+                )}
+                {cb.conflict_customer_name && (
+                  <span className="text-[10.5px] text-slate-500">· {cb.conflict_customer_name}</span>
+                )}
+                {onInspectBag && (
+                  <button
+                    type="button"
+                    onClick={() => onInspectBag(cb)}
+                    className="ml-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-white"
+                    style={{ backgroundColor: "#a21caf" }}
+                  >
+                    Inspect
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {archivedBagsToRelocate.length > 0 ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -558,8 +630,14 @@ export default function FloorPlanCanvas({
                     top: `${r.y}%`,
                     width: `${r.w}%`,
                     height: `${r.h}%`,
-                    backgroundColor: r.excluded ? "#fef2f2" : pm.bg,
-                    borderColor: isSelected ? "#112d25" : r.excluded ? "#ef4444" : pm.border,
+                    backgroundColor: r.excluded ? "#fef2f2" : st.conflictCount > 0 ? "#fdf4ff" : pm.bg,
+                    borderColor: isSelected
+                      ? "#112d25"
+                      : r.excluded
+                        ? "#ef4444"
+                        : st.conflictCount > 0
+                          ? "#c026d3"
+                          : pm.border,
                   }}
                   className={`absolute flex flex-col items-center justify-center rounded-xl border-2 ${isCrate ? "border-dashed" : ""} px-1 transition-all ${
                     isSelected ? "z-20 ring-4 ring-[#bceb90] shadow-lg scale-[1.03]" : "z-10 hover:shadow-md"
@@ -568,13 +646,21 @@ export default function FloorPlanCanvas({
                   <div className="flex items-center gap-1">
                     <span
                       className={`${isCrate ? "text-[11px]" : "text-sm"} font-black leading-none`}
-                      style={{ color: r.excluded ? "#b91c1c" : pm.color }}
+                      style={{ color: r.excluded ? "#b91c1c" : st.conflictCount > 0 ? "#a21caf" : pm.color }}
                     >
                       {isCrate ? (r.code === "CR2" ? "Crate 2" : r.code === "CR1" ? "Crate 1" : r.name) : r.code}
                     </span>
                     {r.excluded && (
                       <span className="rounded bg-red-600 px-1 py-0.5 text-[8px] font-black uppercase text-white">
                         OFF
+                      </span>
+                    )}
+                    {!r.excluded && st.conflictCount > 0 && (
+                      <span
+                        className="rounded px-1 py-0.5 text-[8px] font-black uppercase text-white"
+                        style={{ backgroundColor: "#a21caf" }}
+                      >
+                        {st.conflictCount} CF
                       </span>
                     )}
                   </div>
@@ -919,6 +1005,7 @@ export default function FloorPlanCanvas({
                         const isSelected = selectedSlotId === slot.slotId;
                         const isMaxed = !isBlocked && slotBags.length >= 3;
                         const isShared = !isBlocked && slotBags.length > cap && !isMaxed;
+                        const hasConflict = slotBags.some((b) => Boolean(b?.conflict_flag));
                         return (
                           <button
                             key={slot.slotId}
@@ -927,20 +1014,29 @@ export default function FloorPlanCanvas({
                             className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
                               isSelected
                                 ? "border-[#112d25] bg-[#112d25] text-white shadow-md"
-                                : isBlocked
-                                  ? "border-red-200 bg-red-50 text-red-800"
-                                  : isMaxed
-                                    ? "border-rose-300 bg-rose-50 text-slate-900"
-                                    : slotBags.length >= cap
-                                      ? "border-amber-300 bg-amber-50 text-slate-900"
-                                      : slotBags.length > 0
-                                        ? "border-emerald-200 bg-white text-slate-900 hover:border-emerald-400"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"
+                                : hasConflict
+                                  ? "border-2 border-fuchsia-500 bg-fuchsia-50 text-fuchsia-950"
+                                  : isBlocked
+                                    ? "border-red-200 bg-red-50 text-red-800"
+                                    : isMaxed
+                                      ? "border-rose-300 bg-rose-50 text-slate-900"
+                                      : slotBags.length >= cap
+                                        ? "border-amber-300 bg-amber-50 text-slate-900"
+                                        : slotBags.length > 0
+                                          ? "border-emerald-200 bg-white text-slate-900 hover:border-emerald-400"
+                                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"
                             }`}
                           >
                             <div className="flex w-full items-center justify-between gap-1">
                               <span className="font-mono text-xs font-black">{slot.slotId}</span>
-                              {isBlocked ? (
+                              {hasConflict ? (
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-black uppercase text-white"
+                                  style={{ backgroundColor: "#a21caf" }}
+                                >
+                                  Conflict · {slotBags.length}/{cap}
+                                </span>
+                              ) : isBlocked ? (
                                 <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-black text-white">OFF</span>
                               ) : isMaxed ? (
                                 <span className={`text-[10px] font-black ${isSelected ? "text-rose-200" : "text-rose-700"}`}>
@@ -966,14 +1062,17 @@ export default function FloorPlanCanvas({
                                   <span
                                     key={b.id}
                                     className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
-                                      b.priority_pinned
-                                        ? "bg-rose-600 text-white"
-                                        : isSelected
-                                          ? "bg-white/20 text-white"
-                                          : "bg-slate-900 text-white"
+                                      b.conflict_flag
+                                        ? "bg-fuchsia-700 text-white"
+                                        : b.priority_pinned
+                                          ? "bg-rose-600 text-white"
+                                          : isSelected
+                                            ? "bg-white/20 text-white"
+                                            : "bg-slate-900 text-white"
                                     }`}
                                   >
-                                    {b.priority_pinned && <FiStar size={9} />}
+                                    {b.conflict_flag && <FiAlertTriangle size={9} />}
+                                    {!b.conflict_flag && b.priority_pinned && <FiStar size={9} />}
                                     {bagDisplayCode(b)}
                                   </span>
                                 ))
@@ -1075,11 +1174,24 @@ export default function FloorPlanCanvas({
                     <div
                       key={b.id}
                       onClick={() => onInspectBag?.(b)}
-                      className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 hover:border-emerald-300"
+                      style={b.conflict_flag ? { backgroundColor: "#fdf4ff", borderColor: "#e879f9" } : undefined}
+                      className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
+                        b.conflict_flag
+                          ? "border-2"
+                          : "border-slate-200 bg-slate-50 hover:border-emerald-300"
+                      }`}
                     >
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-sm font-black text-slate-900">{bagDisplayCode(b)}</span>
+                          {b.conflict_flag && (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black uppercase text-white"
+                              style={{ backgroundColor: "#a21caf" }}
+                            >
+                              <FiAlertTriangle size={10} /> CONFLICT
+                            </span>
+                          )}
                           <span
                             className="rounded-md px-2 py-0.5 text-[10px] font-bold text-white"
                             style={{ backgroundColor: lm.color }}
@@ -1127,9 +1239,14 @@ export default function FloorPlanCanvas({
                           )}
                           {b.current_service ? `· ${b.current_service}` : ""}
                         </p>
+                        {b.conflict_flag && b.conflict_reason && (
+                          <p className="mt-1 text-[11px] font-bold" style={{ color: "#a21caf" }}>
+                            Conflict: {b.conflict_reason}
+                          </p>
+                        )}
                       </div>
 
-                      <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                         {onInspectBag && (
                           <button
                             type="button"
@@ -1141,6 +1258,36 @@ export default function FloorPlanCanvas({
                         )}
                         {canEditOrders && (
                           <>
+                            {onMarkOrderDelivered && (b.current_order_id || b.conflict_order_id) && (
+                              <button
+                                type="button"
+                                onClick={() => onMarkOrderDelivered(b)}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                              >
+                                <FiCheck size={12} /> Mark Delivered
+                              </button>
+                            )}
+                            {b.conflict_flag
+                              ? onClearBagConflict && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onClearBagConflict(b)}
+                                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
+                                    style={{ borderColor: "#e879f9", backgroundColor: "#fdf4ff", color: "#a21caf" }}
+                                  >
+                                    Clear Conflict
+                                  </button>
+                                )
+                              : onMarkBagConflict && (
+                                  <button
+                                    type="button"
+                                    onClick={() => onMarkBagConflict(b)}
+                                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
+                                    style={{ borderColor: "#e879f9", backgroundColor: "#fdf4ff", color: "#a21caf" }}
+                                  >
+                                    <FiAlertTriangle size={12} /> Conflict
+                                  </button>
+                                )}
                             <button
                               type="button"
                               onClick={() => {

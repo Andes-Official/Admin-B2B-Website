@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   addDoc,
+  arrayRemove,
+  arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -19,6 +21,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import {
+  FiAlertTriangle,
   FiEdit2,
   FiGrid,
   FiLayers,
@@ -1119,6 +1122,341 @@ export default function AdminDarkStore() {
     if (ops > 0) await batch.commit();
   };
 
+  const handleMarkOrderDelivered = async (bag) => {
+    if (!bag?.id) return;
+    const orderId = String(bag.current_order_id || bag.conflict_order_id || "").trim();
+    const orderLabel = bag.order_global_number || bag.order_number || bag.conflict_order_number || orderId;
+    const bagCode = bagDisplayCode(bag);
+    const ok = window.confirm(
+      orderId
+        ? `Mark Order #${orderLabel} as DELIVERED and release bag ${bagCode}?\n\nAll bags linked to this order will reset to Unassigned and prompt to be placed in Crate 1 (CR1) or Crate 2 (CR2).`
+        : `Release bag ${bagCode} as Unassigned (Marked Delivered) and prompt for Crate 1 (CR1) or Crate 2 (CR2)?`
+    );
+    if (!ok) return;
+    try {
+      const actor = client?.email || client?.name || "admin";
+      const actorUid = client?.uid || "";
+      const linkedOrderBags = orderId
+        ? bags.filter(
+            (b) =>
+              b?.id === bag.id ||
+              String(b?.current_order_id || "").trim() === orderId ||
+              String(b?.conflict_order_id || "").trim() === orderId
+          )
+        : [bag];
+      const allAliases = Array.from(
+        new Set(
+          linkedOrderBags
+            .flatMap((b) => [b.id, b.short_code, b.pending_short_code])
+            .filter(Boolean)
+            .map((x) => String(x).trim())
+        )
+      );
+      const batch = writeBatch(db);
+      if (orderId) {
+        const hintCol = String(bag.current_collection || "cartdetails").trim() || "cartdetails";
+        const cols = Array.from(new Set([hintCol, "cartdetails", "hostels_orders"]));
+        for (const colName of cols) {
+          const oSnap = await getDoc(doc(db, colName, orderId)).catch(() => null);
+          if (oSnap && oSnap.exists()) {
+            const od = oSnap.data() || {};
+            const aliasSet = new Set(allAliases.map((x) => x.toUpperCase()));
+            const nextBags = Array.isArray(od.bags)
+              ? od.bags.filter((entry) => !aliasSet.has(String(entry?.bagId || entry?.bag_id || "").trim().toUpperCase()))
+              : [];
+            const orderPatch = {
+              status: "delivered",
+              zoneStatus: "delivered",
+              deliveredAt: serverTimestamp(),
+              deliveredMarkedAt: serverTimestamp(),
+              deliveryCompletedAt: serverTimestamp(),
+              deliveredMarkedBy: actor,
+              deliveredMarkedByUid: actorUid,
+              deliveredReason: "manual_rack_inspection",
+              juteBagsDelivered: true,
+              juteBagsDeliveredAt: serverTimestamp(),
+              deliveredJuteBagIds: allAliases.length > 0 ? arrayUnion(...allAliases) : arrayUnion(bag.id),
+              juteBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),
+              deliveryJuteBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),
+              bags: nextBags,
+              conflictFlag: false,
+              conflictStatus: "resolved",
+              updatedAt: serverTimestamp(),
+            };
+            batch.set(doc(db, colName, orderId), orderPatch, { merge: true });
+            break;
+          }
+        }
+      }
+      const bagClearBase = {
+        status: "unassigned",
+        current_order_id: null,
+        current_collection: null,
+        current_customer_name: null,
+        current_customer_phone: null,
+        current_service: null,
+        bag_stage: null,
+        slot_id: null,
+        delivery_rack_override: null,
+        assigned_worker_id: null,
+        assigned_worker_name: null,
+        assigned_worker_at: null,
+        assigned_worker_by: null,
+        priority_pinned: false,
+        priority_pin_note: "",
+        conflict_flag: false,
+        conflict_status: "resolved",
+        conflict_reason: null,
+        conflict_slot_id: null,
+        conflict_order_id: null,
+        conflict_order_number: null,
+        conflict_customer_name: null,
+        awaiting_crate_return: true,
+        last_delivered_order_id: orderId || null,
+        last_delivered_order_number: orderLabel ? String(orderLabel) : null,
+      };
+      const slotRemovals = new Map();
+      const localPatches = [];
+      for (const b of linkedOrderBags) {
+        batch.set(
+          doc(db, "jute_bags", b.id),
+          {
+            ...bagClearBase,
+            last_delivered_at: serverTimestamp(),
+            updated_at: serverTimestamp(),
+          },
+          { merge: true }
+        );
+        localPatches.push({
+          id: b.id,
+          patch: { ...bagClearBase, last_delivered_at: new Date().toISOString(), updated_at: new Date().toISOString() },
+        });
+        if (b.slot_id) {
+          if (!slotRemovals.has(b.slot_id)) slotRemovals.set(b.slot_id, new Set());
+          slotRemovals.get(b.slot_id).add(b.id);
+        }
+      }
+      for (const [sid, remSet] of slotRemovals.entries()) {
+        const sl = slots.find((s) => s.slotId === sid);
+        if (sl) {
+          const nextIds = (sl.bagIds || []).filter((x) => !remSet.has(x));
+          batch.set(
+            doc(db, "dark_store_slots", sid),
+            { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
+      }
+      await batch.commit();
+      handlePatchLocalBags(localPatches);
+      setInspectingBag((prev) => {
+        if (!prev || prev.id === bag.id) {
+          return { ...bag, ...bagClearBase, last_delivered_at: new Date().toISOString() };
+        }
+        return prev;
+      });
+      await addDoc(collection(db, "bag_assignment_history"), {
+        action: "marked_delivered_from_rack",
+        event: "marked_delivered_from_rack",
+        bag_id: bag.id,
+        bag_code: bagCode,
+        released_bag_ids: linkedOrderBags.map((b) => b.id),
+        previous_order_id: orderId || null,
+        order_number: orderLabel ? String(orderLabel) : null,
+        previous_slot_id: bag.slot_id || null,
+        by: actor,
+        actor_id: actor,
+        portal: "b2b",
+        timestamp: serverTimestamp(),
+      }).catch(() => {});
+      logStaffActivity({
+        action: "dark_store_order_marked_delivered",
+        portal: "b2b",
+        role: client?.role || "",
+        emailOverride: client?.email || "",
+        nameOverride: client?.name || "",
+        uidOverride: actorUid,
+        details: `Marked Order #${orderLabel || "—"} delivered from rack inspection & freed ${linkedOrderBags.length} bag(s) (${bagCode}) — awaiting CR1/CR2 crate return`,
+      });
+      showToast(`Order #${orderLabel || "—"} marked delivered · Put ${bagCode} in Crate 1 (CR1) or Crate 2 (CR2)`);
+    } catch (err) {
+      showToast(err?.message || "Failed to mark order as delivered");
+    }
+  };
+
+  const handleMarkBagConflict = async (bag, explicitReason) => {
+    if (!bag?.id) return;
+    const bagCode = bagDisplayCode(bag);
+    const reasonInput =
+      typeof explicitReason === "string"
+        ? explicitReason
+        : window.prompt(
+            `Conflict reason for Bag ${bagCode} (e.g. "Not physically on rack"):`,
+            "Not physically on rack"
+          );
+    if (reasonInput === null) return;
+    const reason = reasonInput.trim() || "Not physically on rack";
+    const orderId = String(bag.current_order_id || "").trim();
+    const orderLabel = bag.order_global_number || bag.order_number || orderId;
+    const ok = window.confirm(
+      `Mark Bag ${bagCode}${orderId ? ` (Order #${orderLabel})` : ""} as CONFLICT?\n\nReason: ${reason}\n\nThis will highlight it in magenta across all 4 apps until resolved or reassigned.`
+    );
+    if (!ok) return;
+    try {
+      const actor = client?.email || client?.name || "admin";
+      const actorUid = client?.uid || "";
+      const role = client?.role || "admin";
+      const bagPatch = {
+        conflict_flag: true,
+        conflict_status: "open",
+        conflict_reason: reason,
+        conflict_slot_id: bag.slot_id || null,
+        conflict_order_id: orderId || null,
+        conflict_order_number: orderLabel ? String(orderLabel) : null,
+        conflict_customer_name: bag.current_customer_name || null,
+        conflict_marked_by: actor,
+        conflict_marked_by_uid: actorUid,
+        conflict_marked_role: role,
+      };
+      const batch = writeBatch(db);
+      batch.set(
+        doc(db, "jute_bags", bag.id),
+        { ...bagPatch, conflict_marked_at: serverTimestamp(), updated_at: serverTimestamp() },
+        { merge: true }
+      );
+      if (orderId) {
+        const hintCol = String(bag.current_collection || "cartdetails").trim() || "cartdetails";
+        const cols = Array.from(new Set([hintCol, "cartdetails", "hostels_orders"]));
+        for (const colName of cols) {
+          const oSnap = await getDoc(doc(db, colName, orderId)).catch(() => null);
+          if (oSnap && oSnap.exists()) {
+            batch.set(
+              doc(db, colName, orderId),
+              {
+                conflictFlag: true,
+                conflictStatus: "open",
+                conflictReason: reason,
+                conflictBagIds: arrayUnion(bag.id),
+                conflictSlotId: bag.slot_id || null,
+                conflictMarkedAt: serverTimestamp(),
+                conflictMarkedBy: actor,
+                conflictMarkedByUid: actorUid,
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            );
+            break;
+          }
+        }
+      }
+      await batch.commit();
+      handlePatchLocalBags([
+        { id: bag.id, patch: { ...bagPatch, conflict_marked_at: new Date().toISOString(), updated_at: new Date().toISOString() } },
+      ]);
+      await addDoc(collection(db, "bag_assignment_history"), {
+        action: "conflict_marked",
+        event: "conflict_marked",
+        bag_id: bag.id,
+        bag_code: bagCode,
+        order_id: orderId || null,
+        slot_id: bag.slot_id || null,
+        reason,
+        by: actor,
+        actor_id: actor,
+        portal: "b2b",
+        timestamp: serverTimestamp(),
+      }).catch(() => {});
+      logStaffActivity({
+        action: "dark_store_bag_conflict_marked",
+        portal: "b2b",
+        role,
+        emailOverride: client?.email || "",
+        nameOverride: client?.name || "",
+        uidOverride: actorUid,
+        details: `Marked bag ${bagCode}${orderId ? ` (Order #${orderLabel})` : ""} as CONFLICT: ${reason}`,
+      });
+      showToast(`Marked bag ${bagCode} as CONFLICT`);
+    } catch (err) {
+      showToast(err?.message || "Failed to mark conflict");
+    }
+  };
+
+  const handleClearBagConflict = async (bag) => {
+    if (!bag?.id) return;
+    const bagCode = bagDisplayCode(bag);
+    const ok = window.confirm(`Clear conflict flag on Bag ${bagCode}?\n\nThis marks the conflict resolved without changing the order's delivery status.`);
+    if (!ok) return;
+    try {
+      const actor = client?.email || client?.name || "admin";
+      const actorUid = client?.uid || "";
+      const orderId = String(bag.current_order_id || bag.conflict_order_id || "").trim();
+      const bagPatch = {
+        conflict_flag: false,
+        conflict_status: "resolved",
+        conflict_reason: null,
+        conflict_resolved_by: actor,
+        conflict_resolved_by_uid: actorUid,
+      };
+      const batch = writeBatch(db);
+      batch.set(
+        doc(db, "jute_bags", bag.id),
+        { ...bagPatch, conflict_resolved_at: serverTimestamp(), updated_at: serverTimestamp() },
+        { merge: true }
+      );
+      if (orderId) {
+        const hintCol = String(bag.current_collection || "cartdetails").trim() || "cartdetails";
+        const cols = Array.from(new Set([hintCol, "cartdetails", "hostels_orders"]));
+        for (const colName of cols) {
+          const oSnap = await getDoc(doc(db, colName, orderId)).catch(() => null);
+          if (oSnap && oSnap.exists()) {
+            batch.set(
+              doc(db, colName, orderId),
+              {
+                conflictFlag: false,
+                conflictStatus: "resolved",
+                conflictResolved: true,
+                conflictResolvedAt: serverTimestamp(),
+                conflictResolvedBy: actor,
+                conflictResolvedByUid: actorUid,
+                conflictBagIds: arrayRemove(bag.id),
+                updatedAt: serverTimestamp(),
+              },
+              { merge: true }
+            );
+            break;
+          }
+        }
+      }
+      await batch.commit();
+      handlePatchLocalBags([
+        { id: bag.id, patch: { ...bagPatch, conflict_resolved_at: new Date().toISOString(), updated_at: new Date().toISOString() } },
+      ]);
+      await addDoc(collection(db, "bag_assignment_history"), {
+        action: "conflict_cleared",
+        event: "conflict_cleared",
+        bag_id: bag.id,
+        bag_code: bagCode,
+        order_id: orderId || null,
+        by: actor,
+        actor_id: actor,
+        portal: "b2b",
+        timestamp: serverTimestamp(),
+      }).catch(() => {});
+      logStaffActivity({
+        action: "dark_store_bag_conflict_cleared",
+        portal: "b2b",
+        role: client?.role || "",
+        emailOverride: client?.email || "",
+        nameOverride: client?.name || "",
+        uidOverride: actorUid,
+        details: `Cleared conflict on bag ${bagCode}`,
+      });
+      showToast(`Cleared conflict on bag ${bagCode}`);
+    } catch (err) {
+      showToast(err?.message || "Failed to clear conflict");
+    }
+  };
+
   const handleUnassignBag = async (bag) => {
     try {
       const baseClearPatch = {
@@ -1447,6 +1785,23 @@ export default function AdminDarkStore() {
                 <FiPlus size={14} /> Create Order
               </button>
             )}
+            {bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const first = bags.find((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag));
+                  setTab("floor");
+                  if (first?.slot_id) setSelectedRack(String(first.slot_id).replace(/[0-9U]+$/i, "") || selectedRack);
+                  if (first) setInspectingBag(first);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 font-extrabold shadow-sm"
+                style={{ backgroundColor: "#fdf4ff", borderColor: "#e879f9", color: "#a21caf" }}
+              >
+                <FiAlertTriangle size={13} />
+                {bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length} Conflict
+                {bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length === 1 ? "" : "s"}
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700">
               <FiLayers size={13} className="text-emerald-700" />
               {bags.filter(bagIsInCirculation).length} Active Bags / {bags.length} Total
@@ -1503,6 +1858,9 @@ export default function AdminDarkStore() {
             onMoveBag={handleMoveBag}
             onTogglePinBag={handleTogglePinBag}
             onInspectBag={(b) => setInspectingBag(b)}
+            onMarkOrderDelivered={handleMarkOrderDelivered}
+            onMarkBagConflict={handleMarkBagConflict}
+            onClearBagConflict={handleClearBagConflict}
           />
         )}
 
@@ -1929,6 +2287,9 @@ export default function AdminDarkStore() {
           }}
           onClose={() => setInspectingBag(null)}
           onSaved={(msg) => showToast(msg)}
+          onMarkOrderDelivered={handleMarkOrderDelivered}
+          onMarkBagConflict={handleMarkBagConflict}
+          onClearBagConflict={handleClearBagConflict}
         />
       )}
 

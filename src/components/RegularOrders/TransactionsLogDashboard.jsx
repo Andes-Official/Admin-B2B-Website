@@ -63,6 +63,7 @@ function getFormattedCreatedDate(order) {
 export default function TransactionsLogDashboard({ currentOrders, onAddOrder, onEditOrder, onDeleteOrder }) {
   const { isViewer } = useHostelAuth();
   const [channelFilter, setChannelFilter] = useState("All");
+  const [conflictsOnly, setConflictsOnly] = useState(false);
   const [selectedDrilldownOrder, setSelectedDrilldownOrder] = useState(null);
   const [isDrilldownOpen, setIsDrilldownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -134,20 +135,28 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   };
 
   const { channelStats, searchedOrders } = useRegularOrders(currentOrders, channelFilter, deferredSearch);
+  const conflictCount = useMemo(
+    () => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag)).length,
+    [currentOrders]
+  );
+  const displayedOrders = useMemo(
+    () => (conflictsOnly ? searchedOrders.filter((o) => Boolean(o?.conflictFlag)) : searchedOrders),
+    [conflictsOnly, searchedOrders]
+  );
   const isSearchStale = searchQuery !== deferredSearch;
 
   // Reset page when filters change
-  useEffect(() => { setCurrentPage(1); }, [channelFilter, deferredSearch]);
+  useEffect(() => { setCurrentPage(1); }, [channelFilter, deferredSearch, conflictsOnly]);
 
   // ─── Pagination ───
-  const totalPages = Math.max(1, Math.ceil(searchedOrders.length / ITEMS_PER_PAGE));
+  const totalPages = Math.max(1, Math.ceil(displayedOrders.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedOrders = useMemo(
-    () => searchedOrders.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE),
-    [searchedOrders, safePage]
+    () => displayedOrders.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE),
+    [displayedOrders, safePage]
   );
-  const startItem = searchedOrders.length === 0 ? 0 : (safePage - 1) * ITEMS_PER_PAGE + 1;
-  const endItem = Math.min(safePage * ITEMS_PER_PAGE, searchedOrders.length);
+  const startItem = displayedOrders.length === 0 ? 0 : (safePage - 1) * ITEMS_PER_PAGE + 1;
+  const endItem = Math.min(safePage * ITEMS_PER_PAGE, displayedOrders.length);
 
   // ─── Optimization #2: Single-pass partition & sort for channels ───
   const { activeChannels, zeroChannels } = useMemo(() => {
@@ -213,6 +222,22 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
             </button>
           );
         })}
+
+        {(conflictCount > 0 || conflictsOnly) && (
+          <button
+            type="button"
+            onClick={() => setConflictsOnly((prev) => !prev)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-black border-2 transition-all"
+            style={
+              conflictsOnly
+                ? { backgroundColor: "#a21caf", borderColor: "#a21caf", color: "#ffffff" }
+                : { backgroundColor: "#fdf4ff", borderColor: "#e879f9", color: "#a21caf" }
+            }
+          >
+            <span>Conflicts</span>
+            <span>{conflictCount}</span>
+          </button>
+        )}
 
         {zeroChannels.length > 0 && (
           <button
@@ -340,9 +365,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         title="Placed Orders"
         subtitle={
           deferredSearch
-            ? `${searchedOrders.length} results for "${deferredSearch}"`
-            : searchedOrders.length > 0
-              ? `Showing ${startItem}–${endItem} of ${searchedOrders.length} orders`
+            ? `${displayedOrders.length} results for "${deferredSearch}"`
+            : displayedOrders.length > 0
+              ? `Showing ${startItem}–${endItem} of ${displayedOrders.length} orders`
               : "0 orders found"
         }
       >
@@ -484,9 +509,20 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                     <td className="px-2 py-3 text-[12px] font-bold text-slate-500">{formatTimeSlot(order.deliveryDate) || "Pending"}</td>
                     {/* Status */}
                     <td className="px-2 py-3 text-center">
-                      <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border whitespace-nowrap ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
-                        {order.status}
-                      </span>
+                      <div className="inline-flex flex-col items-center gap-1">
+                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border whitespace-nowrap ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
+                          {order.status}
+                        </span>
+                        {order.conflictFlag && (
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white whitespace-nowrap"
+                            style={{ backgroundColor: "#a21caf" }}
+                            title={order.conflictReason || "Bag conflict"}
+                          >
+                            CONFLICT
+                          </span>
+                        )}
+                      </div>
                     </td>
                     {/* TAT */}
                     <td className="hidden 2xl:table-cell px-2 py-3 text-center">
@@ -547,10 +583,10 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         </div>
 
         {/* ── Desktop Pagination ── */}
-        {searchedOrders.length > ITEMS_PER_PAGE && (
+        {displayedOrders.length > ITEMS_PER_PAGE && (
           <div className="hidden md:flex items-center justify-between px-6 py-3 border-t border-gray-100 bg-[#FAFBFC]">
             <p className="text-[12px] font-bold text-slate-400">
-              Showing {startItem}–{endItem} of {searchedOrders.length} orders
+              Showing {startItem}–{endItem} of {displayedOrders.length} orders
             </p>
             <div className="flex items-center gap-1">
               <button
@@ -614,6 +650,14 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                   <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border mb-1.5 ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
                     {order.status}
                   </span>
+                  {order.conflictFlag && (
+                    <span
+                      className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white mb-1"
+                      style={{ backgroundColor: "#a21caf" }}
+                    >
+                      CONFLICT
+                    </span>
+                  )}
                   <div className="text-[9px] font-bold text-slate-400 mb-1 uppercase">
                     TAT: {calculateTAT(order.createdAtRaw, order.updatedAtRaw)}
                   </div>
@@ -681,7 +725,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
           ))}
 
           {/* Mobile Pagination */}
-          {searchedOrders.length > ITEMS_PER_PAGE && (
+          {displayedOrders.length > ITEMS_PER_PAGE && (
             <div className="flex items-center justify-between px-4 py-3 bg-[#FAFBFC]">
               <button
                 onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
