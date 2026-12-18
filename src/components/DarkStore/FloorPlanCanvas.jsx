@@ -917,6 +917,8 @@ export default function FloorPlanCanvas({
                         const cap = Number(slot.capacity ?? 1);
                         const isBlocked = activeRack.excluded || slot.excluded;
                         const isSelected = selectedSlotId === slot.slotId;
+                        const isMaxed = !isBlocked && slotBags.length >= 3;
+                        const isShared = !isBlocked && slotBags.length > cap && !isMaxed;
                         return (
                           <button
                             key={slot.slotId}
@@ -927,17 +929,27 @@ export default function FloorPlanCanvas({
                                 ? "border-[#112d25] bg-[#112d25] text-white shadow-md"
                                 : isBlocked
                                   ? "border-red-200 bg-red-50 text-red-800"
-                                  : slotBags.length >= cap
-                                    ? "border-amber-300 bg-amber-50 text-slate-900"
-                                    : slotBags.length > 0
-                                      ? "border-emerald-200 bg-white text-slate-900 hover:border-emerald-400"
-                                      : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"
+                                  : isMaxed
+                                    ? "border-rose-300 bg-rose-50 text-slate-900"
+                                    : slotBags.length >= cap
+                                      ? "border-amber-300 bg-amber-50 text-slate-900"
+                                      : slotBags.length > 0
+                                        ? "border-emerald-200 bg-white text-slate-900 hover:border-emerald-400"
+                                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"
                             }`}
                           >
-                            <div className="flex w-full items-center justify-between">
+                            <div className="flex w-full items-center justify-between gap-1">
                               <span className="font-mono text-xs font-black">{slot.slotId}</span>
                               {isBlocked ? (
                                 <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-black text-white">OFF</span>
+                              ) : isMaxed ? (
+                                <span className={`text-[10px] font-black ${isSelected ? "text-rose-200" : "text-rose-700"}`}>
+                                  {slotBags.length}/3 · Full
+                                </span>
+                              ) : isShared ? (
+                                <span className={`text-[10px] font-black ${isSelected ? "text-amber-300" : "text-amber-700"}`}>
+                                  {slotBags.length}/{cap} · Shared
+                                </span>
                               ) : (
                                 <span className={`text-[10px] font-bold ${isSelected ? "text-[#bceb90]" : "text-slate-500"}`}>
                                   {slotBags.length}/{cap}

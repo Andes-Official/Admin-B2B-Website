@@ -545,51 +545,81 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
 
   const [removing, setRemoving] = useState(null);
   const [confirmNoOrderRemove, setConfirmNoOrderRemove] = useState(null);
+  const [pendingConfirm, setPendingConfirm] = useState(null);
 
-  const toggleGlobalAutoAssign = async () => {
+  const toggleGlobalAutoAssign = () => {
     if (!canManageRiders || globalBusy) return;
-    setGlobalBusy(true);
-    try {
-      const next = !autoAssignmentEnabled;
-      await call("adminSetAutoAssignment", { enabled: next });
-      say(`Global auto-assignment turned ${next ? "ON" : "OFF"}.`);
-    } catch (err) {
-      setError(errText(err));
-    } finally {
-      setGlobalBusy(false);
-    }
+    const next = !autoAssignmentEnabled;
+    setPendingConfirm({
+      title: `Turn System Auto-Assignment ${next ? "ON" : "OFF"}?`,
+      body: next
+        ? "Turning auto-assignment ON will automatically assign new and eligible orders to on-duty configured riders based on area and proximity."
+        : "Turning auto-assignment OFF pauses automatic order dispatch until you turn it back ON.",
+      confirmLabel: next ? "Turn ON Auto-Assign" : "Turn OFF Auto-Assign",
+      tone: next ? "primary" : "amber",
+      onConfirm: async () => {
+        setGlobalBusy(true);
+        try {
+          await call("adminSetAutoAssignment", { enabled: next });
+          say(`Global auto-assignment turned ${next ? "ON" : "OFF"}.`);
+        } catch (err) {
+          setError(errText(err));
+        } finally {
+          setGlobalBusy(false);
+        }
+      },
+    });
   };
 
-  const runAutoAssignNow = async () => {
+  const runAutoAssignNow = () => {
     if (!canManageRiders || globalBusy) return;
-    setGlobalBusy(true);
-    try {
-      const res = await call("adminRetryAssignment", {});
-      say(`Auto-assign run complete: ${res.assigned ?? 0} assigned, ${res.remaining ?? 0} remaining.`);
-    } catch (err) {
-      setError(errText(err));
-    } finally {
-      setGlobalBusy(false);
-    }
+    setPendingConfirm({
+      title: "Run Auto-Assign Now?",
+      body: "This will scan currently unassigned orders and immediately assign eligible ones to available on-duty riders matching area and proximity.",
+      confirmLabel: "Run Auto-Assign Now",
+      tone: "primary",
+      onConfirm: async () => {
+        setGlobalBusy(true);
+        try {
+          const res = await call("adminRetryAssignment", {});
+          say(`Auto-assign run complete: ${res.assigned ?? 0} assigned, ${res.remaining ?? 0} remaining.`);
+        } catch (err) {
+          setError(errText(err));
+        } finally {
+          setGlobalBusy(false);
+        }
+      },
+    });
   };
 
-  const toggleRiderAutoAssign = async (r) => {
+  const toggleRiderAutoAssign = (r) => {
     if (!canManageRiders || busyId) return;
     const current = r.autoAssignEnabled !== false;
     const next = !current;
-    setBusyId(r.id);
-    try {
-      const res = await call("setRiderRole", { riderId: r.id, autoAssignEnabled: next });
-      say(
-        `Auto-assign for ${r.name}: ${next ? "Yes" : "No"}${
-          next && res?.assignedOrders > 0 ? ` (${res.assignedOrders} today's open orders assigned)` : ""
-        }.`
-      );
-    } catch (err) {
-      setError(errText(err));
-    } finally {
-      setBusyId("");
-    }
+    const name = r.name || "Rider";
+    setPendingConfirm({
+      title: `Turn Auto-Assign ${next ? "ON" : "OFF"} for ${name}?`,
+      body: next
+        ? `Auto-assignment will be enabled for ${name}. Any matching open unassigned orders for today may be assigned to them immediately.`
+        : `${name} will stop receiving automatic assignments and will only take manually assigned orders.`,
+      confirmLabel: next ? "Enable Auto-Assign" : "Disable Auto-Assign",
+      tone: next ? "primary" : "amber",
+      onConfirm: async () => {
+        setBusyId(r.id);
+        try {
+          const res = await call("setRiderRole", { riderId: r.id, autoAssignEnabled: next });
+          say(
+            `Auto-assign for ${name}: ${next ? "Yes" : "No"}${
+              next && res?.assignedOrders > 0 ? ` (${res.assignedOrders} today's open orders assigned)` : ""
+            }.`
+          );
+        } catch (err) {
+          setError(errText(err));
+        } finally {
+          setBusyId("");
+        }
+      },
+    });
   };
 
   const doRemove = async (r, unassignOrders) => {
@@ -831,6 +861,35 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
         onConfirm={() => doRemove(confirmNoOrderRemove, false)}
         onClose={() => setConfirmNoOrderRemove(null)}
       />
+      {pendingConfirm && (
+        <Modal title={pendingConfirm.title} onClose={() => setPendingConfirm(null)}>
+          <div className="space-y-4 text-xs">
+            <p className="font-medium leading-relaxed text-slate-600">{pendingConfirm.body}</p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingConfirm(null)}
+                className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = pendingConfirm.onConfirm;
+                  setPendingConfirm(null);
+                  fn?.();
+                }}
+                className={`rounded-xl px-4 py-2 font-black text-white shadow-sm ${
+                  pendingConfirm.tone === "amber" ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
+                }`}
+              >
+                {pendingConfirm.confirmLabel || "Confirm"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 }

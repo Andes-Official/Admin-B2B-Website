@@ -718,11 +718,11 @@ export default function AdminDarkStore() {
     const isCrate = cleanTarget === "CR1" || cleanTarget === "CR2";
     const occCount = bags.filter((x) => x.id !== bag.id && (x.slot_id || x.slotId) === cleanTarget).length;
     if (!isCrate && occCount >= 3) {
-      showToast(`Rack ${cleanTarget} already holds ${occCount} bags (max 3 allowed even for extreme cases)`);
+      showToast(`Rack ${cleanTarget} is full (3/3 max). Please pick another slot.`);
       return;
     }
     if (!isCrate && occCount >= 1) {
-      const ok = window.confirm(`Rack ${cleanTarget} already holds ${occCount} bag(s) (standard is 1 per rack). Place anyway for extreme case?`);
+      const ok = window.confirm(`Rack ${cleanTarget} already holds ${occCount} bag${occCount === 1 ? "" : "s"} (standard is 1 per slot, max 3 for small bags or tight racks). Keep ${bagDisplayCode(bag)} here too (${occCount + 1}/3)?`);
       if (!ok) return;
     }
     try {
@@ -1880,6 +1880,7 @@ export default function AdminDarkStore() {
                             type="button"
                             onClick={() => {
                               if (b.priority_pinned) {
+                                if (!window.confirm(`Unpin bag ${bagDisplayCode(b)} from Priority Queue?`)) return;
                                 handleTogglePinBag(b, false, "");
                               } else {
                                 const note = window.prompt(
