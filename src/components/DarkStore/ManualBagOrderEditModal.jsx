@@ -232,7 +232,9 @@ export default function ManualBagOrderEditModal({
         String(srv.current_order_id || "") !== String(activeBag.current_order_id || "") ||
         String(srv.bag_stage || "") !== String(activeBag.bag_stage || "") ||
         String(srv.slot_id || "") !== String(activeBag.slot_id || "") ||
-        String(srv.service_lane || "") !== String(activeBag.service_lane || "");
+        String(srv.service_lane || "") !== String(activeBag.service_lane || "") ||
+        Boolean(srv.conflict_flag) !== Boolean(activeBag.conflict_flag) ||
+        Boolean(srv.awaiting_crate_return) !== Boolean(activeBag.awaiting_crate_return);
       if (differs) {
         onBagsPatched?.([{ id: snap.id, patch: srv }]);
         if (!formDirtyRef.current) {
@@ -249,6 +251,21 @@ export default function ManualBagOrderEditModal({
       alive = false;
     };
   }, [activeBag?.id]);
+
+  useEffect(() => {
+    if (
+      activeBag &&
+      activeBag.status === "unassigned" &&
+      Boolean(activeBag.awaiting_crate_return) &&
+      !String(activeBag.current_order_id || "").trim()
+    ) {
+      formDirtyRef.current = false;
+      setForm(buildFormFromBag(activeBag));
+      setOrderDoc(null);
+      setVerDoc(null);
+      setBagOpMode("");
+    }
+  }, [activeBag?.id, activeBag?.status, activeBag?.awaiting_crate_return, activeBag?.current_order_id]);
 
   useEffect(() => {
     if (Array.isArray(activeBag?.bag_notes)) {
@@ -1233,6 +1250,60 @@ export default function ManualBagOrderEditModal({
     }
   };
 
+  const handlePlaceInCrate = async (crateId) => {
+    if (!canEdit || !activeBag?.id || saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      const batch = writeBatch(db);
+      const prevSlot = String(activeBag.slot_id || "").trim();
+      const bagPatch = {
+        status: "unassigned",
+        slot_id: crateId,
+        awaiting_crate_return: false,
+        updated_at: serverTimestamp(),
+      };
+      batch.set(doc(db, "jute_bags", activeBag.id), bagPatch, { merge: true });
+      if (prevSlot && prevSlot !== crateId) {
+        const oldSl = slots.find((s) => s.slotId === prevSlot);
+        if (oldSl) {
+          const nextOldIds = (oldSl.bagIds || []).filter((x) => x !== activeBag.id);
+          batch.set(
+            doc(db, "dark_store_slots", prevSlot),
+            { bagIds: nextOldIds, usedUnits: nextOldIds.length, updatedAt: serverTimestamp() },
+            { merge: true }
+          );
+        }
+      }
+      const crateSl = slots.find((s) => s.slotId === crateId);
+      const nextCrateIds = Array.from(new Set([...(crateSl?.bagIds || []), activeBag.id]));
+      batch.set(
+        doc(db, "dark_store_slots", crateId),
+        { slotId: crateId, bagIds: nextCrateIds, usedUnits: nextCrateIds.length, updatedAt: serverTimestamp() },
+        { merge: true }
+      );
+      await batch.commit();
+      formDirtyRef.current = false;
+      setForm((prev) => ({ ...prev, status: "unassigned", slot_id: crateId }));
+      onBagsPatched?.([
+        {
+          id: activeBag.id,
+          patch: {
+            status: "unassigned",
+            slot_id: crateId,
+            awaiting_crate_return: false,
+            updated_at: new Date().toISOString(),
+          },
+        },
+      ]);
+      onSaved?.(`Placed ${bagDisplayCode(activeBag)} in ${crateId === "CR1" ? "Crate 1 (CR1)" : "Crate 2 (CR2)"}`);
+    } catch (err) {
+      setError(err?.message || "Failed to place bag in crate.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleQuickFreeBag = () => {
     if (!canEdit) return;
     laneTouchedRef.current = false;
@@ -1802,7 +1873,7 @@ export default function ManualBagOrderEditModal({
                 {activeBag.last_delivered_order_number
                   ? `Order #${activeBag.last_delivered_order_number} marked delivered. `
                   : ""}
-                Put this bag in Crate 1 (CR1) or Crate 2 (CR2), then save below.
+                Put this bag in Crate 1 (CR1) or Crate 2 (CR2).
               </p>
             </div>
             {canEdit && (
@@ -1812,7 +1883,7 @@ export default function ManualBagOrderEditModal({
                     key={cid}
                     type="button"
                     disabled={saving}
-                    onClick={() => set({ slot_id: cid })}
+                    onClick={() => handlePlaceInCrate(cid)}
                     className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-black ${
                       form.slot_id === cid
                         ? "border-[#112d25] bg-[#112d25] text-white"
