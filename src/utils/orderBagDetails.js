@@ -69,7 +69,287 @@ const BUCKET_DISPLAY_LABEL = {
   other: "Shoes & Bags",
 };
 
-export function getAcceptedPickupBuckets(orderDoc) {
+export function washBucketFromHint(raw = "") {
+  const s = String(raw || "")
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+and\s+/g, " & ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!s) return "";
+  if (s === "wash iron" || s === "wash & iron" || (s.includes("wash") && s.includes("iron"))) {
+    return "wash_and_iron";
+  }
+  if (s === "wash fold" || s === "wash & fold" || s === "wash & dry") {
+    return "wash_and_fold";
+  }
+  return "";
+}
+
+export function resolvePreferredWashBucket(orderDoc = null, verDoc = null, bags = [], breakdown = null) {
+  const scoreWash = { wash_and_iron: { kg: 0, qty: 0, hits: 0 }, wash_and_fold: { kg: 0, qty: 0, hits: 0 } };
+  const addScore = (bucket, kg = 0, qty = 0, hits = 1) => {
+    if (bucket !== "wash_and_iron" && bucket !== "wash_and_fold") return;
+    scoreWash[bucket].kg += Math.max(0, Number(kg) || 0);
+    scoreWash[bucket].qty += Math.max(0, Number(qty) || 0);
+    scoreWash[bucket].hits += hits;
+  };
+  const pickFromScore = () => {
+    const wi = scoreWash.wash_and_iron;
+    const wf = scoreWash.wash_and_fold;
+    if (wi.hits > 0 && wf.hits === 0) return "wash_and_iron";
+    if (wf.hits > 0 && wi.hits === 0) return "wash_and_fold";
+    if (wi.hits > 0 && wf.hits > 0) {
+      if (wi.kg !== wf.kg) return wi.kg > wf.kg ? "wash_and_iron" : "wash_and_fold";
+      if (wi.qty !== wf.qty) return wi.qty > wf.qty ? "wash_and_iron" : "wash_and_fold";
+      return "wash_and_iron";
+    }
+    return "";
+  };
+
+  // 1. Manager-overridden bag lane wins immediately
+  const allBags = [
+    ...(Array.isArray(bags) ? bags : []),
+    ...(Array.isArray(orderDoc?.bags) ? orderDoc.bags : []),
+  ];
+  for (const b of allBags) {
+    if (!b || typeof b !== "object") continue;
+    if (b.lane_overridden_by_manager === true) {
+      const wb = washBucketFromHint(b.service_lane || b.lane || b.current_service || b.service);
+      if (wb) return wb;
+    }
+  }
+
+  // 2. Explicit manager verification lines
+  if (Array.isArray(verDoc?.lines) && verDoc.lines.length > 0) {
+    for (const l of verDoc.lines) {
+      const wb =
+        washBucketFromHint(l?.group || l?.groupId) ||
+        washBucketFromHint(l?.name || l?.service || l?.serviceName);
+      if (wb) addScore(wb, l?.kg ?? l?.weight, l?.qty ?? l?.quantity ?? l?.count);
+    }
+    const verWinner = pickFromScore();
+    if (verWinner) return verWinner;
+  }
+
+  // 3. Rider accepted categories & pickup bag entries
+  if (Array.isArray(orderDoc?.riderAcceptedCategories)) {
+    for (const c of orderDoc.riderAcceptedCategories) {
+      const wb = washBucketFromHint(c);
+      if (wb) addScore(wb, 0, 0, 1);
+    }
+  }
+  if (Array.isArray(orderDoc?.bags)) {
+    for (const b of orderDoc.bags) {
+      if (!b || typeof b !== "object") continue;
+      const wb = washBucketFromHint(b.service_lane || b.lane || b.current_service || b.service);
+      if (wb) addScore(wb, 0, 0, 1);
+      if (Array.isArray(b.services)) {
+        for (const s of b.services) {
+          const swb = washBucketFromHint(s);
+          if (swb) addScore(swb, 0, 0, 1);
+        }
+      }
+    }
+  }
+  const acceptedWinner = pickFromScore();
+  if (acceptedWinner) return acceptedWinner;
+
+  // 4. Order service / perKgDetails / services / extraServices
+  if (orderDoc && typeof orderDoc === "object") {
+    const topWb = washBucketFromHint(orderDoc.service);
+    if (topWb) addScore(topWb, 0, 0, 1);
+    if (orderDoc.perKgDetails && typeof orderDoc.perKgDetails === "object") {
+      for (const [k, v] of Object.entries(orderDoc.perKgDetails)) {
+        const wb = washBucketFromHint(k);
+        if (wb) addScore(wb, v?.weight ?? v?.kg, v?.count ?? v?.qty ?? v?.quantity, 1);
+      }
+    }
+    for (const arr of [orderDoc.services, orderDoc.extraServices]) {
+      if (!Array.isArray(arr)) continue;
+      for (const item of arr) {
+        const label = typeof item === "string" ? item : item?.serviceName || item?.name || item?.service || "";
+        const wb = washBucketFromHint(label);
+        if (wb) {
+          addScore(
+            wb,
+            typeof item === "object" ? item?.weight ?? item?.kg : 0,
+            typeof item === "object" ? item?.quantity ?? item?.pieces ?? item?.count : 0,
+            1
+          );
+        }
+      }
+    }
+    const orderWinner = pickFromScore();
+    if (orderWinner) return orderWinner;
+  }
+
+  // 5. Breakdown fallback
+  if (breakdown && typeof breakdown === "object") {
+    const wiKg = toNum(breakdown.wash_and_iron?.kg);
+    const wiQty = toNum(breakdown.wash_and_iron?.qty);
+    const wfKg = toNum(breakdown.wash_and_fold?.kg);
+    const wfQty = toNum(breakdown.wash_and_fold?.qty);
+    if (wiKg > 0 || wiQty > 0) addScore("wash_and_iron", wiKg, wiQty, 1);
+    if (wfKg > 0 || wfQty > 0) addScore("wash_and_fold", wfKg, wfQty, 1);
+    const bdWinner = pickFromScore();
+    if (bdWinner) return bdWinner;
+  }
+
+  return "";
+}
+
+export function reconcileExclusiveWashBreakdown(breakdown, preferredWash = "") {
+  if (!breakdown || typeof breakdown !== "object") return breakdown;
+  const clone = {};
+  for (const [k, v] of Object.entries(breakdown)) {
+    clone[k] = {
+      qty: Math.max(0, Math.round(toNum(v?.qty))),
+      kg: roundKg(v?.kg),
+    };
+  }
+  if (!clone.wash_and_iron) clone.wash_and_iron = { qty: 0, kg: 0 };
+  if (!clone.wash_and_fold) clone.wash_and_fold = { qty: 0, kg: 0 };
+
+  const wiActive = clone.wash_and_iron.qty > 0 || clone.wash_and_iron.kg > 0;
+  const wfActive = clone.wash_and_fold.qty > 0 || clone.wash_and_fold.kg > 0;
+  if (wiActive && wfActive) {
+    let winner = preferredWash === "wash_and_iron" || preferredWash === "wash_and_fold" ? preferredWash : "";
+    if (!winner) {
+      if (clone.wash_and_iron.kg !== clone.wash_and_fold.kg) {
+        winner = clone.wash_and_iron.kg > clone.wash_and_fold.kg ? "wash_and_iron" : "wash_and_fold";
+      } else if (clone.wash_and_iron.qty !== clone.wash_and_fold.qty) {
+        winner = clone.wash_and_iron.qty > clone.wash_and_fold.qty ? "wash_and_iron" : "wash_and_fold";
+      } else {
+        winner = "wash_and_iron";
+      }
+    }
+    const loser = winner === "wash_and_iron" ? "wash_and_fold" : "wash_and_iron";
+    clone[winner] = {
+      qty: clone[winner].qty + clone[loser].qty,
+      kg: roundKg(clone[winner].kg + clone[loser].kg),
+    };
+    clone[loser] = { qty: 0, kg: 0 };
+  }
+  return clone;
+}
+
+export function migrateWashBreakdownBucket(breakdown, targetWashBucket = "") {
+  if (!breakdown || typeof breakdown !== "object") return breakdown;
+  const target =
+    targetWashBucket === "wash_iron" || targetWashBucket === "wash_and_iron"
+      ? "wash_and_iron"
+      : targetWashBucket === "wash_fold" || targetWashBucket === "wash_and_fold"
+        ? "wash_and_fold"
+        : "";
+  const reconciled = reconcileExclusiveWashBreakdown(breakdown, target);
+  if (!target) return reconciled;
+  const other = target === "wash_and_iron" ? "wash_and_fold" : "wash_and_iron";
+  if ((reconciled[other]?.qty || 0) > 0 || (reconciled[other]?.kg || 0) > 0) {
+    reconciled[target] = {
+      qty: (reconciled[target]?.qty || 0) + (reconciled[other]?.qty || 0),
+      kg: roundKg((reconciled[target]?.kg || 0) + (reconciled[other]?.kg || 0)),
+    };
+    reconciled[other] = { qty: 0, kg: 0 };
+  }
+  return reconciled;
+}
+
+export function reconcileExclusiveWashLines(lines = [], preferredWash = "") {
+  const arr = Array.isArray(lines) ? lines.filter(Boolean) : [];
+  if (arr.length === 0) return [];
+  const lineText = (l) => String(l?.name || l?.label || l?.service || l?.serviceName || "").trim();
+  const washBuckets = new Set();
+  for (const l of arr) {
+    const wb = washBucketFromHint(l?.group || l?.groupId) || washBucketFromHint(lineText(l));
+    if (wb) washBuckets.add(wb);
+  }
+  let winner = preferredWash === "wash_and_iron" || preferredWash === "wash_and_fold" ? preferredWash : "";
+  if (washBuckets.size <= 1 && (!winner || washBuckets.size === 0 || washBuckets.has(winner))) {
+    return arr;
+  }
+  if (!winner) {
+    let wiKg = 0;
+    let wiQty = 0;
+    let wfKg = 0;
+    let wfQty = 0;
+    for (const l of arr) {
+      const wb = washBucketFromHint(l?.group || l?.groupId) || washBucketFromHint(lineText(l));
+      const kg = toNum(l?.kg ?? l?.weight);
+      const qty = toNum(l?.qty ?? l?.quantity ?? l?.count);
+      if (wb === "wash_and_iron") {
+        wiKg += kg;
+        wiQty += qty;
+      } else if (wb === "wash_and_fold") {
+        wfKg += kg;
+        wfQty += qty;
+      }
+    }
+    if (wiKg !== wfKg) winner = wiKg > wfKg ? "wash_and_iron" : "wash_and_fold";
+    else if (wiQty !== wfQty) winner = wiQty > wfQty ? "wash_and_iron" : "wash_and_fold";
+    else winner = "wash_and_iron";
+  }
+
+  const winGroup = winner === "wash_and_iron" ? "wash_iron" : "wash_fold";
+  const winName = winner === "wash_and_iron" ? "Wash & Iron" : "Wash & Fold";
+  const winRate = winner === "wash_and_iron" ? 99 : 69;
+
+  const out = [];
+  let primaryWashIdx = -1;
+  for (const l of arr) {
+    const wb = washBucketFromHint(l?.group || l?.groupId) || washBucketFromHint(lineText(l));
+    if (!wb) {
+      out.push(l);
+      continue;
+    }
+    const rawName = lineText(l);
+    const isGenericWash = /^(wash\s*(&|and)?\s*(fold|iron|dry))(_(regular|instant|premium|express|fast))?$/i.test(rawName);
+    const qtyField = l.qty !== undefined ? "qty" : l.quantity !== undefined ? "quantity" : "qty";
+    const kgField = l.kg !== undefined ? "kg" : l.weight !== undefined ? "weight" : "kg";
+    if (wb === winner) {
+      if (isGenericWash && primaryWashIdx >= 0) {
+        const prev = out[primaryWashIdx];
+        out[primaryWashIdx] = {
+          ...prev,
+          [qtyField]: toNum(prev.qty ?? prev.quantity ?? prev.count) + toNum(l.qty ?? l.quantity ?? l.count),
+          [kgField]: roundKg(toNum(prev.kg ?? prev.weight) + toNum(l.kg ?? l.weight)),
+        };
+      } else {
+        if (isGenericWash) primaryWashIdx = out.length;
+        out.push({ ...l, group: l.group || winGroup });
+      }
+    } else if (isGenericWash) {
+      if (primaryWashIdx >= 0) {
+        const prev = out[primaryWashIdx];
+        out[primaryWashIdx] = {
+          ...prev,
+          [qtyField]: toNum(prev.qty ?? prev.quantity ?? prev.count) + toNum(l.qty ?? l.quantity ?? l.count),
+          [kgField]: roundKg(toNum(prev.kg ?? prev.weight) + toNum(l.kg ?? l.weight)),
+        };
+      } else {
+        primaryWashIdx = out.length;
+        out.push({
+          ...l,
+          ...(l.name !== undefined ? { name: winName } : {}),
+          ...(l.label !== undefined ? { label: winName } : {}),
+          ...(l.rawLabel !== undefined ? { rawLabel: winName } : {}),
+          ...(l.service !== undefined ? { service: winName } : {}),
+          ...(l.serviceName !== undefined ? { serviceName: winName } : {}),
+          group: winGroup,
+          ...(l.rate !== undefined ? { rate: winRate } : {}),
+        });
+      }
+    } else {
+      out.push({
+        ...l,
+        group: winGroup,
+      });
+    }
+  }
+  return out;
+}
+
+export function getAcceptedPickupBuckets(orderDoc, verDoc = null) {
   const accepted = new Set();
   if (!orderDoc || typeof orderDoc !== "object") return accepted;
   if (Array.isArray(orderDoc.riderAcceptedCategories)) {
@@ -92,6 +372,11 @@ export function getAcceptedPickupBuckets(orderDoc) {
       }
     }
   }
+  if (accepted.has("wash_and_iron") && accepted.has("wash_and_fold")) {
+    const preferred = resolvePreferredWashBucket(orderDoc, verDoc) || "wash_and_iron";
+    const loser = preferred === "wash_and_iron" ? "wash_and_fold" : "wash_and_iron";
+    accepted.delete(loser);
+  }
   return accepted;
 }
 
@@ -113,17 +398,24 @@ export const SERVICE_BUCKETS = [
   { key: "dry_clean", label: "Dry Clean", lane: "dry_clean" },
 ];
 
-export function classifyServiceBucket(label, groupHint = "", noteHint = "", serviceIdHint = "") {
+export function classifyServiceBucket(
+  label,
+  groupHint = "",
+  noteHint = "",
+  serviceIdHint = "",
+  defaultWashBucket = "wash_and_fold"
+) {
   const g = String(groupHint || "").toLowerCase().trim();
   const n = String(noteHint || "").toLowerCase().trim();
   const s = String(label || "").toLowerCase().trim();
+  const fallbackWash = defaultWashBucket === "wash_and_iron" ? "wash_and_iron" : "wash_and_fold";
 
   if (g === "wash_iron" || g === "wash_and_iron") return "wash_and_iron";
   if (g === "wash_fold" || g === "wash_and_fold") return "wash_and_fold";
   if (g === "iron" || g === "iron_only" || g === "only_iron") return "only_iron";
   if (g === "dry_clean" || g === "dryclean" || n.includes("dry")) return "dry_clean";
   if (g === "shoes" || g === "footwear" || g === "bags") return "other";
-  if (s.startsWith("clothes:")) return "wash_and_fold";
+  if (s.startsWith("clothes:")) return fallbackWash;
 
   const lane = resolveLaneForItem(label, groupHint || noteHint, null, serviceIdHint);
   switch (lane) {
@@ -135,8 +427,14 @@ export function classifyServiceBucket(label, groupHint = "", noteHint = "", serv
       return "dry_clean";
     case "shoes":
       return "other";
-    default:
-      return "wash_and_fold";
+    default: {
+      const explicitWash = washBucketFromHint(label);
+      if (explicitWash) return explicitWash;
+      const sid = String(serviceIdHint || "").trim().toLowerCase();
+      if (sid.endsWith("_wash_iron")) return "wash_and_iron";
+      if (sid.endsWith("_wash")) return "wash_and_fold";
+      return fallbackWash;
+    }
   }
 }
 
@@ -164,7 +462,10 @@ function roundKg(v) {
  * Computes compulsory 4-bucket segregation (`wash_and_iron`, `wash_and_fold`,
  * `only_iron`, `dry_clean`, plus `other`) from parsed contents or existing bag breakdown.
  */
-export function buildOrderServiceBreakdownFromLines(lines = [], { fallbackBucket = "wash_and_fold", totalPieces = 0, weightKg = 0, serviceIds = null } = {}) {
+export function buildOrderServiceBreakdownFromLines(
+  lines = [],
+  { fallbackBucket = "wash_and_fold", totalPieces = 0, weightKg = 0, serviceIds = null, preferredWash = "" } = {}
+) {
   const out = {
     wash_and_iron: { qty: 0, kg: 0, items: [] },
     wash_and_fold: { qty: 0, kg: 0, items: [] },
@@ -173,15 +474,48 @@ export function buildOrderServiceBreakdownFromLines(lines = [], { fallbackBucket
     other: { qty: 0, kg: 0, items: [] },
   };
 
+  let inferredWash =
+    preferredWash === "wash_and_iron" || preferredWash === "wash_and_fold"
+      ? preferredWash
+      : fallbackBucket === "wash_and_iron" || fallbackBucket === "wash_and_fold"
+        ? ""
+        : "";
+  if (!inferredWash) {
+    for (const l of lines || []) {
+      const wb = washBucketFromHint(l?.group) || washBucketFromHint(l?.label || l?.rawLabel);
+      if (wb) {
+        inferredWash = wb;
+        if (toNum(l?.kg) > 0 || toNum(l?.qty) > 0) break;
+      }
+    }
+  }
+  if (!inferredWash && (fallbackBucket === "wash_and_iron" || fallbackBucket === "wash_and_fold")) {
+    inferredWash = fallbackBucket;
+  }
+  const defaultWashBucket = inferredWash || "wash_and_fold";
+
   for (const l of lines || []) {
     const sid = l.serviceId || lookupServiceIdFromMap(serviceIds, l.rawLabel || l.label);
-    const key = classifyServiceBucket(l.label, l.group, l.note, sid);
+    const key = classifyServiceBucket(l.label, l.group, l.note, sid, defaultWashBucket);
     const b = out[key] || out.other;
     b.qty += Math.max(0, Math.round(toNum(l.qty)));
     b.kg = roundKg(b.kg + Math.max(0, toNum(l.kg)));
     if (l.label) {
       b.items.push(`${l.label}${toNum(l.qty) > 0 ? ` (${toNum(l.qty)})` : ""}${toNum(l.kg) > 0 ? ` ${roundKg(l.kg)}kg` : ""}`);
     }
+  }
+
+  const reconciled = reconcileExclusiveWashBreakdown(out, inferredWash);
+  for (const bKey of ["wash_and_iron", "wash_and_fold", "only_iron", "dry_clean", "other"]) {
+    out[bKey].qty = reconciled[bKey]?.qty || 0;
+    out[bKey].kg = reconciled[bKey]?.kg || 0;
+  }
+  if (out.wash_and_iron.qty === 0 && out.wash_and_iron.kg === 0 && out.wash_and_fold.items.length > 0 && out.wash_and_iron.items.length > 0) {
+    out.wash_and_fold.items.push(...out.wash_and_iron.items);
+    out.wash_and_iron.items = [];
+  } else if (out.wash_and_fold.qty === 0 && out.wash_and_fold.kg === 0 && out.wash_and_iron.items.length > 0 && out.wash_and_fold.items.length > 0) {
+    out.wash_and_iron.items.push(...out.wash_and_fold.items);
+    out.wash_and_fold.items = [];
   }
 
   let sumQty = Object.values(out).reduce((s, x) => s + x.qty, 0);
@@ -200,13 +534,21 @@ export function buildOrderServiceBreakdownFromLines(lines = [], { fallbackBucket
 
   // If verified/order totals exist on doc without itemized per-bucket breakdown, assign to fallback bucket
   if (sumQty === 0 && toNum(totalPieces) > 0) {
-    const fb = out[fallbackBucket] || out.wash_and_fold;
+    const effectiveFb =
+      fallbackBucket === "wash_and_fold" || fallbackBucket === "wash_and_iron"
+        ? defaultWashBucket
+        : fallbackBucket;
+    const fb = out[effectiveFb] || out[defaultWashBucket];
     fb.qty = Math.round(toNum(totalPieces));
     sumQty = fb.qty;
   }
   const effectiveWeightKg = allowKgFallback ? roundKg(weightKg) : 0;
   if (sumKg === 0 && toNum(effectiveWeightKg) > 0) {
-    const fb = out[fallbackBucket] || out.wash_and_fold;
+    const effectiveFb =
+      fallbackBucket === "wash_and_fold" || fallbackBucket === "wash_and_iron"
+        ? defaultWashBucket
+        : fallbackBucket;
+    const fb = out[effectiveFb] || out[defaultWashBucket];
     fb.kg = roundKg(effectiveWeightKg);
     sumKg = fb.kg;
   }
@@ -219,26 +561,27 @@ export function buildOrderServiceBreakdownFromLines(lines = [], { fallbackBucket
 }
 
 export function buildCompactServiceBreakdown(breakdown = {}) {
+  const clean = reconcileExclusiveWashBreakdown(breakdown);
   return {
     wash_and_iron: {
-      qty: Math.round(toNum(breakdown.wash_and_iron?.qty)),
-      kg: roundKg(breakdown.wash_and_iron?.kg),
+      qty: Math.round(toNum(clean?.wash_and_iron?.qty)),
+      kg: roundKg(clean?.wash_and_iron?.kg),
     },
     wash_and_fold: {
-      qty: Math.round(toNum(breakdown.wash_and_fold?.qty)),
-      kg: roundKg(breakdown.wash_and_fold?.kg),
+      qty: Math.round(toNum(clean?.wash_and_fold?.qty)),
+      kg: roundKg(clean?.wash_and_fold?.kg),
     },
     only_iron: {
-      qty: Math.round(toNum(breakdown.only_iron?.qty)),
-      kg: roundKg(breakdown.only_iron?.kg),
+      qty: Math.round(toNum(clean?.only_iron?.qty)),
+      kg: roundKg(clean?.only_iron?.kg),
     },
     dry_clean: {
-      qty: Math.round(toNum(breakdown.dry_clean?.qty)),
-      kg: roundKg(breakdown.dry_clean?.kg),
+      qty: Math.round(toNum(clean?.dry_clean?.qty)),
+      kg: roundKg(clean?.dry_clean?.kg),
     },
     other: {
-      qty: Math.round(toNum(breakdown.other?.qty)),
-      kg: roundKg(breakdown.other?.kg),
+      qty: Math.round(toNum(clean?.other?.qty)),
+      kg: roundKg(clean?.other?.kg),
     },
   };
 }
@@ -410,13 +753,21 @@ export function parseOrderContents(orderDoc, verDoc = null) {
     }
   }
 
+  const preferredWash = resolvePreferredWashBucket(orderDoc, verDoc);
   const finalized = isOrderPickupFinalized(orderDoc);
-  const acceptedBuckets = getAcceptedPickupBuckets(orderDoc);
+  const acceptedBuckets = getAcceptedPickupBuckets(orderDoc, verDoc);
   const enforceAccepted = !Array.isArray(verDoc?.lines) && finalized && acceptedBuckets.size > 0;
+  const defaultWashBucket =
+    preferredWash ||
+    (acceptedBuckets.has("wash_and_iron")
+      ? "wash_and_iron"
+      : acceptedBuckets.has("wash_and_fold")
+        ? "wash_and_fold"
+        : "wash_and_fold");
   if (enforceAccepted) {
     const filtered = lines.filter((l) => {
       const sid = l.serviceId || lookupServiceIdFromMap(orderDoc.serviceIds, l.rawLabel || l.label);
-      const b = classifyServiceBucket(l.label, l.group, l.note, sid);
+      const b = classifyServiceBucket(l.label, l.group, l.note, sid, defaultWashBucket);
       return acceptedBuckets.has(b);
     });
     lines.length = 0;
@@ -424,7 +775,7 @@ export function parseOrderContents(orderDoc, verDoc = null) {
     for (const bucket of acceptedBuckets) {
       const hasBucket = lines.some((l) => {
         const sid = l.serviceId || lookupServiceIdFromMap(orderDoc.serviceIds, l.rawLabel || l.label);
-        return classifyServiceBucket(l.label, l.group, l.note, sid) === bucket;
+        return classifyServiceBucket(l.label, l.group, l.note, sid, defaultWashBucket) === bucket;
       });
       if (!hasBucket) {
         const fallbackLabel = BUCKET_DISPLAY_LABEL[bucket] || "Wash & Fold";
@@ -443,6 +794,12 @@ export function parseOrderContents(orderDoc, verDoc = null) {
     }
   }
 
+  if (lines.length > 1) {
+    const reconciledLines = reconcileExclusiveWashLines(lines, preferredWash);
+    lines.length = 0;
+    lines.push(...reconciledLines);
+  }
+
   const linePieces = lines.reduce((sum, l) => sum + (l.qty > 0 ? l.qty : 0), 0);
   const totalPieces =
     toNum(verDoc?.clothes) ||
@@ -453,7 +810,7 @@ export function parseOrderContents(orderDoc, verDoc = null) {
   const hasWashBucket = enforceAccepted
     ? acceptedBuckets.has("wash_and_fold") || acceptedBuckets.has("wash_and_iron")
     : lines.some((l) => {
-        const b = classifyServiceBucket(l.label, l.group, l.note, l.serviceId);
+        const b = classifyServiceBucket(l.label, l.group, l.note, l.serviceId, defaultWashBucket);
         return b === "wash_and_fold" || b === "wash_and_iron";
       }) || lines.length === 0;
 
@@ -471,16 +828,18 @@ export function parseOrderContents(orderDoc, verDoc = null) {
     : 0;
 
   const fallbackBucket = classifyServiceBucket(
-    lines[0]?.label || (!enforceAccepted ? orderDoc.service : "") || "Wash & Fold",
+    lines[0]?.label || (!enforceAccepted ? orderDoc.service : "") || BUCKET_DISPLAY_LABEL[defaultWashBucket] || "Wash & Fold",
     lines[0]?.group || "",
     lines[0]?.note || "",
-    lines[0]?.serviceId || lookupServiceIdFromMap(orderDoc.serviceIds, (!enforceAccepted ? orderDoc.service : "") || "")
+    lines[0]?.serviceId || lookupServiceIdFromMap(orderDoc.serviceIds, (!enforceAccepted ? orderDoc.service : "") || ""),
+    defaultWashBucket
   );
   const serviceBreakdown = buildOrderServiceBreakdownFromLines(lines, {
     fallbackBucket,
     totalPieces,
     weightKg,
     serviceIds: orderDoc.serviceIds || null,
+    preferredWash: preferredWash || "",
   });
 
   const amount = toNum(verDoc?.payment?.amount ?? orderDoc.totalCost ?? orderDoc.totalAmount ?? orderDoc.price);
@@ -541,8 +900,9 @@ export function buildBagSyncFieldsFromOrder(
   { bag = null, bagId = "", collectionName = "cartdetails", preferredService = "", preferredLane = "", explicitClothCount = null } = {}
 ) {
   const parsed = parseOrderContents(orderDoc, verDoc);
+  const preferredWashFromOrder = resolvePreferredWashBucket(orderDoc, verDoc, bag ? [bag] : [], parsed.serviceBreakdown);
   const bd = parsed.serviceBreakdown;
-  const compactBreakdown = buildCompactServiceBreakdown(bd);
+  let compactBreakdown = buildCompactServiceBreakdown(bd);
 
   const bagIdsToMatch = new Set(
     [bagId, bag?.id, bag?.bag_id, bag?.short_code, bag?.pending_short_code]
@@ -572,10 +932,24 @@ export function buildBagSyncFieldsFromOrder(
     const firstLine = parsed.lines[0];
     if (firstLine?.label) {
       const firstLane = resolveLaneForItem(firstLine.label, firstLine.group || "", null, firstLine.serviceId || "");
-      const firstKey = classifyServiceBucket(firstLine.label, firstLine.group || "", firstLine.note || "", firstLine.serviceId || "");
-      return { label: canonicalServiceDisplay(firstLane), lane: firstLane, key: firstKey };
+      const defaultWb = preferredWashFromOrder || "wash_and_fold";
+      const resolvedFirstLane =
+        firstLane === "wash_fold" && defaultWb === "wash_and_iron" && !washBucketFromHint(firstLine.label)
+          ? "wash_iron"
+          : firstLane;
+      const firstKey = classifyServiceBucket(
+        firstLine.label,
+        firstLine.group || "",
+        firstLine.note || "",
+        firstLine.serviceId || "",
+        defaultWb
+      );
+      return { label: canonicalServiceDisplay(resolvedFirstLane), lane: resolvedFirstLane, key: firstKey };
     }
-    return { label: "Wash & Fold", lane: "wash_fold", key: "wash_and_fold" };
+    const defaultWb = preferredWashFromOrder || "wash_and_fold";
+    return defaultWb === "wash_and_iron"
+      ? { label: "Wash & Iron", lane: "wash_iron", key: "wash_and_iron" }
+      : { label: "Wash & Fold", lane: "wash_fold", key: "wash_and_fold" };
   })();
 
   const preferredOrEntry = String(preferredService || matchingOrderBagEntry?.service || "").trim();
@@ -591,12 +965,7 @@ export function buildBagSyncFieldsFromOrder(
       bucketFromBreakdown.label ||
       "Wash & Fold"
   ).trim();
-  const bucketKey = classifyServiceBucket(
-    serviceName,
-    "",
-    "",
-    lookupServiceIdFromMap(orderDoc?.serviceIds, serviceName)
-  );
+  const defaultWbForBag = preferredWashFromOrder || (bucketFromBreakdown.key === "wash_and_iron" ? "wash_and_iron" : "wash_and_fold");
   const laneFromSvc = resolveLaneForItem(
     serviceName,
     "",
@@ -606,10 +975,27 @@ export function buildBagSyncFieldsFromOrder(
   const serviceLane = String(
     bag?.lane_overridden_by_manager === true && bag?.service_lane
       ? bag.service_lane
-      : (preferredLane || matchingOrderBagEntry?.lane || laneFromSvc || "wash_fold")
+      : (preferredLane || matchingOrderBagEntry?.lane || (laneFromSvc === "wash_fold" && defaultWbForBag === "wash_and_iron" && !washBucketFromHint(serviceName) ? "wash_iron" : laneFromSvc) || "wash_fold")
   ).trim();
-  if (["wash_fold", "wash_iron", "iron_only", "dry_clean", "shoes"].includes(serviceName.toLowerCase())) {
+  const washFromService = washBucketFromHint(serviceName);
+  const washFromLane = washBucketFromHint(serviceLane);
+  if (
+    ["wash_fold", "wash_iron", "iron_only", "dry_clean", "shoes"].includes(serviceName.toLowerCase()) ||
+    (washFromLane && washFromService && washFromLane !== washFromService)
+  ) {
     serviceName = canonicalServiceDisplay(serviceLane);
+  }
+  const bucketKey = classifyServiceBucket(
+    serviceName,
+    "",
+    "",
+    lookupServiceIdFromMap(orderDoc?.serviceIds, serviceName),
+    washFromLane || defaultWbForBag
+  );
+  if (washFromLane && (bag?.lane_overridden_by_manager === true || preferredLane)) {
+    compactBreakdown = migrateWashBreakdownBucket(compactBreakdown, washFromLane);
+  } else {
+    compactBreakdown = reconcileExclusiveWashBreakdown(compactBreakdown, washFromLane || preferredWashFromOrder);
   }
 
   const linkedOrderBagCount = Array.isArray(orderDoc?.juteBagIds)

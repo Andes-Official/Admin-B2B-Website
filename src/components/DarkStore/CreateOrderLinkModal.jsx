@@ -29,7 +29,12 @@ import {
 } from "react-icons/fi";
 import { db, functions } from "../../firebase";
 import { bagDisplayCode, bagIsInCirculation, parseBagCode, WORKFLOW_LANES } from "../../utils/darkStore";
-import { buildCompactServiceBreakdown, buildOrderServiceBreakdownFromLines } from "../../utils/orderBagDetails";
+import {
+  buildCompactServiceBreakdown,
+  buildOrderServiceBreakdownFromLines,
+  reconcileExclusiveWashLines,
+  washBucketFromHint,
+} from "../../utils/orderBagDetails";
 import { isPlaceholderPhone } from "../../utils/phoneUtils";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
@@ -167,17 +172,62 @@ function clearDraftStorage() {
   }
 }
 
-function makeBagEntry(bagObj, serviceName = "Wash & Fold") {
+function makeBagEntry(bagObj, serviceName = "Wash & Fold", serviceCustom = false) {
   const id = String(bagObj?.id || bagObj?.bagId || "").trim();
   const code = bagDisplayCode(bagObj) || id;
+  const lane = laneForService(serviceName);
   return {
     bagId: id,
     bagCode: code,
     service: serviceName || "Wash & Fold",
-    lane: laneForService(serviceName),
+    lane,
     slotId: String(bagObj?.slot_id || "").trim(),
     clothCount: "",
+    serviceCustom: Boolean(serviceCustom),
   };
+}
+
+function activeWashGroupInLines(list = [], excludeIdx = -1) {
+  for (let i = 0; i < list.length; i += 1) {
+    if (i === excludeIdx) continue;
+    const g = String(list[i]?.group || "");
+    if (g === "wash_fold" || g === "wash_iron") return g;
+  }
+  return "";
+}
+
+function nextAvailableLineTemplate(currentLines = [], serviceOptions = CORE_SERVICES) {
+  const activeWash = activeWashGroupInLines(currentLines);
+  const opposing = activeWash === "wash_fold" ? "wash_iron" : activeWash === "wash_iron" ? "wash_fold" : "";
+  const pool = Array.isArray(serviceOptions) && serviceOptions.length > 0 ? serviceOptions : CORE_SERVICES;
+  const next =
+    pool.find((s) => s.group !== opposing && !currentLines.some((l) => l.group === s.group)) ||
+    pool.find((s) => s.group !== opposing) ||
+    pool[0];
+  return { ...next, kg: "", qty: 1 };
+}
+
+function syncBagsWithOrderLines(nextLines = [], prevBags = []) {
+  const activeWash = activeWashGroupInLines(nextLines);
+  const primaryLine = activeWash
+    ? nextLines.find((l) => l.group === activeWash)
+    : nextLines.find((l) => l?.group) || nextLines[0];
+  if (!primaryLine) return prevBags;
+  const targetLane = laneForService(primaryLine.name, primaryLine.group);
+  const targetSvc = primaryLine.name || (targetLane === "wash_iron" ? "Wash & Iron" : "Wash & Fold");
+  const lineWash = washBucketFromHint(targetLane);
+  return prevBags.map((b) => {
+    const bagWash = washBucketFromHint(b.lane || b.service);
+    const hasWashConflict = Boolean(bagWash && lineWash && bagWash !== lineWash);
+    if (!b.serviceCustom || hasWashConflict) {
+      return {
+        ...b,
+        service: targetSvc,
+        lane: targetLane,
+      };
+    }
+    return b;
+  });
 }
 
 let customerLookupCache = { ts: 0, items: null, promise: null };
@@ -587,7 +637,9 @@ export default function CreateOrderLinkModal({
       setBagFeedback({ tone: "info", text: `Bag ${bagDisplayCode(bagObj)} already attached.` });
       return;
     }
-    setSelectedBags((prev) => [...prev, makeBagEntry(bagObj, lines[0]?.name || "Wash & Fold")]);
+    const washLine = lines.find((l) => l.group === "wash_fold" || l.group === "wash_iron");
+    const defaultSvc = String(washLine?.name || lines[0]?.name || "Wash & Fold").trim();
+    setSelectedBags((prev) => [...prev, makeBagEntry(bagObj, defaultSvc, false)]);
     if (initialOrderStatus === "pending") setInitialOrderStatus("reached store");
     setBagScanInput("");
     setBagFeedback({ tone: "ok", text: `Attached Bag ${bagDisplayCode(bagObj)}.` });
@@ -620,20 +672,33 @@ export default function CreateOrderLinkModal({
   };
 
   const updateLine = (idx, field, val) => {
-    setLines((prev) =>
-      prev.map((l, i) => {
-        if (i !== idx) return l;
-        const next = { ...l, [field]: val };
-        if (field === "name") {
-          const opt = serviceOptions.find((o) => o.name.toLowerCase() === String(val).toLowerCase());
-          if (opt) {
-            next.group = opt.group;
-            next.rate = opt.rate;
+    setLines((prev) => {
+      let next = prev;
+      if (field === "name") {
+        const opt = serviceOptions.find((o) => o.name.toLowerCase() === String(val).toLowerCase());
+        const newGroup = opt ? opt.group : prev[idx]?.group;
+        const isWash = newGroup === "wash_fold" || newGroup === "wash_iron";
+        const opposingWash = newGroup === "wash_fold" ? "wash_iron" : newGroup === "wash_iron" ? "wash_fold" : "";
+        next = prev.map((l, i) => {
+          if (i === idx) {
+            const updated = { ...l, name: val };
+            if (opt) {
+              updated.group = opt.group;
+              updated.rate = opt.rate;
+            }
+            return updated;
           }
-        }
-        return next;
-      })
-    );
+          if (isWash && opt && l.group === opposingWash) {
+            return { ...l, name: opt.name, group: opt.group, rate: opt.rate };
+          }
+          return l;
+        });
+      } else {
+        next = prev.map((l, i) => (i === idx ? { ...l, [field]: val } : l));
+      }
+      setSelectedBags((prevBags) => syncBagsWithOrderLines(next, prevBags));
+      return next;
+    });
   };
 
   const calculatedSubtotal = useMemo(() => {
@@ -676,6 +741,13 @@ export default function CreateOrderLinkModal({
       return;
     }
 
+    const hasFold = lines.some((l) => l.group === "wash_fold");
+    const hasIron = lines.some((l) => l.group === "wash_iron");
+    if (hasFold && hasIron) {
+      setError("An order can use either Wash & Fold or Wash & Iron, not both together.");
+      return;
+    }
+
     const hasPieces = lines.some((l) => Number(l.kg) > 0 || Number(l.qty) > 0)
       || selectedBags.some((b) => Number(b.clothCount) > 0);
     if (!hasPieces) {
@@ -695,13 +767,14 @@ export default function CreateOrderLinkModal({
       const actorEmail = user?.email || "admin";
 
       const resolvedStatus = initialOrderStatus || (selectedBags.length > 0 || ch.isWalkIn ? "reached store" : "pending");
-      const cleanLines = lines.map((l) => ({
+      const rawCleanLines = lines.map((l) => ({
         name: l.name || "Service",
         group: l.group || "other",
         kg: Math.round((Number(l.kg) || 0) * 100) / 100,
         qty: Number(l.qty) || 1,
         rate: Number(l.rate) || 0,
       }));
+      const cleanLines = reconcileExclusiveWashLines(rawCleanLines);
 
       const perKgDetails = {};
       const serviceItems = cleanLines.map((l) => {
@@ -719,8 +792,10 @@ export default function CreateOrderLinkModal({
         };
       });
 
-      const primaryService = cleanLines[0]?.name || "Wash & Fold";
-      const primaryLane = laneForService(primaryService, cleanLines[0]?.group);
+      const activeWashLine = cleanLines.find((l) => l.group === "wash_fold" || l.group === "wash_iron");
+      const primaryService = activeWashLine?.name || cleanLines[0]?.name || "Wash & Fold";
+      const primaryLane = laneForService(primaryService, activeWashLine?.group || cleanLines[0]?.group);
+      const orderWashBucket = washBucketFromHint(primaryLane);
       const compactBreakdown = buildCompactServiceBreakdown(
         buildOrderServiceBreakdownFromLines(
           cleanLines.map((l) => ({ ...l, label: l.name })),
@@ -735,19 +810,28 @@ export default function CreateOrderLinkModal({
                     : "wash_and_fold",
             totalPieces: totalClothes,
             weightKg: totalKg,
+            preferredWash: orderWashBucket,
           }
         )
       );
-      const linkedBagEntries = selectedBags.map((sb) => {
+      const syncedSubmitBags = syncBagsWithOrderLines(cleanLines, selectedBags);
+      const linkedBagEntries = syncedSubmitBags.map((sb) => {
         const parsedCount = sb.clothCount !== "" && sb.clothCount !== null && sb.clothCount !== undefined
           ? Math.max(0, Math.round(Number(sb.clothCount) || 0))
-          : (selectedBags.length === 1 && totalClothes > 0 ? totalClothes : null);
+          : (syncedSubmitBags.length === 1 && totalClothes > 0 ? totalClothes : null);
+        let bagLane = String(sb.lane || primaryLane).trim();
+        let bagSvc = String(sb.service || primaryService).trim();
+        const bagWb = washBucketFromHint(bagLane || bagSvc);
+        if (orderWashBucket && bagWb && orderWashBucket !== bagWb) {
+          bagLane = primaryLane;
+          bagSvc = primaryService;
+        }
         return {
           bagId: sb.bagId,
           bag_id: sb.bagId,
           bagCode: sb.bagCode || sb.bagId,
-          service: String(sb.service || primaryService).trim(),
-          lane: String(sb.lane || primaryLane).trim(),
+          service: bagSvc,
+          lane: bagLane,
           slotId: String(sb.slotId || "").trim() || null,
           clothCount: parsedCount,
           linkedAt: nowIso,
@@ -785,6 +869,7 @@ export default function CreateOrderLinkModal({
         channel: ch.source,
         isInstant: false,
         services: serviceItems,
+        service: primaryService,
         perKgDetails,
         service_breakdown: compactBreakdown,
         clothesCount: totalClothes,
@@ -1365,11 +1450,13 @@ export default function CreateOrderLinkModal({
                   <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Bag Service</label>
                   <input
                     value={sb.service}
-                    onChange={(e) =>
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      const inferredLane = laneForService(val);
                       setSelectedBags((prev) =>
-                        prev.map((x, i) => (i === idx ? { ...x, service: e.target.value, lane: laneForService(e.target.value) } : x))
-                      )
-                    }
+                        prev.map((x, i) => (i === idx ? { ...x, service: val, lane: inferredLane, serviceCustom: true } : x))
+                      );
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold"
                   />
                 </div>
@@ -1377,9 +1464,48 @@ export default function CreateOrderLinkModal({
                   <label className="block text-[10px] font-bold text-slate-500 mb-0.5">Workflow Lane</label>
                   <select
                     value={sb.lane}
-                    onChange={(e) =>
-                      setSelectedBags((prev) => prev.map((x, i) => (i === idx ? { ...x, lane: e.target.value } : x)))
-                    }
+                    onChange={(e) => {
+                      const nextLane = e.target.value;
+                      const laneObj = WORKFLOW_LANES.find((l) => l.id === nextLane);
+                      const isWashLane = nextLane === "wash_fold" || nextLane === "wash_iron";
+                      const opt = serviceOptions.find((o) => o.group === nextLane);
+                      setSelectedBags((prev) =>
+                        prev.map((x, i) => {
+                          if (i === idx) {
+                            return {
+                              ...x,
+                              lane: nextLane,
+                              service: laneObj?.label || x.service,
+                              serviceCustom: true,
+                            };
+                          }
+                          const otherWb = washBucketFromHint(x.lane || x.service);
+                          const nextWb = washBucketFromHint(nextLane);
+                          if (isWashLane && otherWb && nextWb && otherWb !== nextWb) {
+                            return {
+                              ...x,
+                              lane: nextLane,
+                              service: laneObj?.label || x.service,
+                            };
+                          }
+                          return x;
+                        })
+                      );
+                      if (isWashLane) {
+                        setLines((prevLines) =>
+                          prevLines.map((l) =>
+                            l.group === "wash_fold" || l.group === "wash_iron"
+                              ? {
+                                  ...l,
+                                  group: nextLane,
+                                  name: opt?.name || laneObj?.label || l.name,
+                                  rate: opt?.rate ?? l.rate,
+                                }
+                              : l
+                          )
+                        );
+                      }
+                    }}
                     className="w-full rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold"
                   >
                     {WORKFLOW_LANES.map((ln) => (
@@ -1434,7 +1560,10 @@ export default function CreateOrderLinkModal({
             </span>
           </div>
 
-          {lines.map((l, i) => (
+          {lines.map((l, i) => {
+            const otherWash = activeWashGroupInLines(lines, i);
+            const blockedWash = otherWash === "wash_fold" ? "wash_iron" : otherWash === "wash_iron" ? "wash_fold" : "";
+            return (
             <div key={i} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5">
               <div className="flex items-center gap-2">
                 <select
@@ -1443,7 +1572,7 @@ export default function CreateOrderLinkModal({
                   className="flex-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
                 >
                   {serviceOptions.map((opt, idx) => (
-                    <option key={idx} value={opt.name}>
+                    <option key={idx} value={opt.name} disabled={Boolean(blockedWash && opt.group === blockedWash)}>
                       {opt.name} — ₹{opt.rate}{opt.isKg ? "/kg" : "/pc"}
                     </option>
                   ))}
@@ -1451,7 +1580,11 @@ export default function CreateOrderLinkModal({
                 {lines.length > 1 && (
                   <button
                     type="button"
-                    onClick={() => setLines((prev) => prev.filter((_, idx) => idx !== i))}
+                    onClick={() => {
+                      const nextLines = lines.filter((_, idx) => idx !== i);
+                      setLines(nextLines);
+                      setSelectedBags((prevBags) => syncBagsWithOrderLines(nextLines, prevBags));
+                    }}
                     className="rounded-lg bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
                   >
                     <FiTrash2 size={13} />
@@ -1484,12 +1617,18 @@ export default function CreateOrderLinkModal({
                 </div>
               </div>
             </div>
-          ))}
+            );
+          })}
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
-              onClick={() => setLines((prev) => [...prev, { ...CORE_SERVICES[0], kg: "", qty: 1 }])}
+              onClick={() => {
+                const nextTemplate = nextAvailableLineTemplate(lines, serviceOptions);
+                const nextLines = [...lines, nextTemplate];
+                setLines(nextLines);
+                setSelectedBags((prevBags) => syncBagsWithOrderLines(nextLines, prevBags));
+              }}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-100"
             >
               <FiPlus size={12} /> Add service

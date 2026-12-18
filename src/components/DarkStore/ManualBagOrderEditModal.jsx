@@ -30,9 +30,12 @@ import {
   buildBagSyncFieldsFromOrder,
   buildOrderLookupFormPatch,
   deriveBagStageAndStatusFromOrder,
+  migrateWashBreakdownBucket,
   parseOrderContents,
+  reconcileExclusiveWashBreakdown,
   resolveOrderLinkedBags,
   SERVICE_BUCKETS,
+  washBucketFromHint,
 } from "../../utils/orderBagDetails";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
@@ -843,7 +846,15 @@ export default function ManualBagOrderEditModal({
       const targetCol = freshLoaded?.col || orderCollection || activeBag.current_collection || "cartdetails";
       const batch = writeBatch(db);
       const cleanSlot = String(splitSlotId || "").trim().toUpperCase();
-      const chosenLane = splitLane || inferLaneFromSvc(splitService);
+      let chosenLane = splitLane || inferLaneFromSvc(splitService);
+      let chosenService = splitService.trim() || canonicalServiceDisplay(chosenLane) || "Wash & Fold";
+      const activeOrderWash =
+        washBucketFromHint(form.service_lane || form.current_service || freshOrder?.service || activeBag.service_lane);
+      const splitWash = washBucketFromHint(chosenLane || chosenService);
+      if (activeOrderWash && splitWash && activeOrderWash !== splitWash) {
+        chosenLane = activeOrderWash === "wash_and_iron" ? "wash_iron" : "wash_fold";
+        chosenService = canonicalServiceDisplay(chosenLane);
+      }
       const rawSplitCnt = String(splitClothCount ?? "").trim();
       const parsedSplitCnt =
         rawSplitCnt !== "" && Number.isFinite(Number(rawSplitCnt)) && Number(rawSplitCnt) >= 0
@@ -853,7 +864,7 @@ export default function ManualBagOrderEditModal({
         ? buildBagSyncFieldsFromOrder(freshOrder, freshVer, {
             bagId: newBag.id,
             collectionName: targetCol,
-            preferredService: splitService.trim() || "Wash & Fold",
+            preferredService: chosenService,
             preferredLane: chosenLane,
             explicitClothCount: parsedSplitCnt,
           })
@@ -867,7 +878,10 @@ export default function ManualBagOrderEditModal({
         current_order_id: freshOrder?.id || savedOrderId,
         current_collection: targetCol,
         current_customer_name: syncedSplit.current_customer_name || activeBag.current_customer_name || freshOrder?.userName || freshOrder?.customerName || "",
-        current_service: splitService.trim() || syncedSplit.current_service || "Wash & Fold",
+        current_service: canonicalServiceDisplay(chosenLane) || syncedSplit.current_service || chosenService,
+        ...(syncedSplit.service_breakdown
+          ? { service_breakdown: reconcileExclusiveWashBreakdown(syncedSplit.service_breakdown, washBucketFromHint(chosenLane)) }
+          : {}),
         area_zone: syncedSplit.area_zone || activeBag.area_zone || freshOrder?.area || "",
         split_note: splitNote.trim(),
         ...(parsedSplitCnt !== null
@@ -1242,8 +1256,29 @@ export default function ManualBagOrderEditModal({
         laneTouchedRef.current &&
         Boolean(resolvedServiceLane && resolvedServiceLane !== (activeBag.service_lane || ""));
       const currentServiceTrimmed = form.current_service.trim();
+      let resolvedCurrentService = nextOrderId
+        ? (laneExplicitlyChanged
+            ? canonicalServiceDisplay(resolvedServiceLane)
+            : isSwitchingOrder && !laneTouchedRef.current
+              ? syncedOrderFields.current_service || currentServiceTrimmed || canonicalServiceDisplay(resolvedServiceLane) || null
+              : currentServiceTrimmed || syncedOrderFields.current_service || null)
+        : null;
+      const washFromLaneSave = washBucketFromHint(resolvedServiceLane);
+      const washFromSvcSave = washBucketFromHint(resolvedCurrentService);
+      if (resolvedCurrentService && washFromLaneSave && washFromSvcSave && washFromLaneSave !== washFromSvcSave) {
+        resolvedCurrentService = canonicalServiceDisplay(resolvedServiceLane);
+      }
+
+      let resolvedBagBreakdown = syncedOrderFields.service_breakdown;
+      if (resolvedBagBreakdown && washFromLaneSave) {
+        resolvedBagBreakdown = laneExplicitlyChanged
+          ? migrateWashBreakdownBucket(resolvedBagBreakdown, washFromLaneSave)
+          : reconcileExclusiveWashBreakdown(resolvedBagBreakdown, washFromLaneSave);
+      }
+
       const bagBase = {
         ...(effectiveStatus === "unassigned" ? {} : syncedOrderFields),
+        ...(effectiveStatus !== "unassigned" && resolvedBagBreakdown ? { service_breakdown: resolvedBagBreakdown } : {}),
         status: effectiveStatus,
         bag_stage: effectiveStage,
         service_lane: resolvedServiceLane,
@@ -1282,13 +1317,7 @@ export default function ManualBagOrderEditModal({
         current_order_id: nextOrderId || null,
         current_collection: targetOrderLoaded?.col || (nextOrderId ? activeBag.current_collection || "cartdetails" : null),
         current_customer_name: resolvedCustomerName,
-        current_service: nextOrderId
-          ? (laneExplicitlyChanged
-              ? canonicalServiceDisplay(resolvedServiceLane)
-              : isSwitchingOrder && !laneTouchedRef.current
-                ? syncedOrderFields.current_service || currentServiceTrimmed || canonicalServiceDisplay(resolvedServiceLane) || null
-                : currentServiceTrimmed || syncedOrderFields.current_service || null)
-          : null,
+        current_service: resolvedCurrentService,
         priority_pinned: effectiveStatus === "unassigned" ? false : Boolean(form.priority_pinned),
         priority_pin_note: effectiveStatus === "unassigned" ? "" : (form.priority_pinned ? form.priority_pin_note.trim() : ""),
       };
@@ -1393,18 +1422,56 @@ export default function ManualBagOrderEditModal({
       // Ensure linked order contains activeBag.id on juteBagIds & bags[]
       if (targetOrderLoaded?.data?.id && nextOrderId && effectiveStatus !== "unassigned") {
         const td = targetOrderLoaded.data;
-        const existingBags = upsertOrderBagEntry(td.bags, {
+        const winWashBucket = laneExplicitlyChanged ? washBucketFromHint(resolvedServiceLane) : "";
+        const winSvcLabel = winWashBucket ? canonicalServiceDisplay(resolvedServiceLane) : "";
+        const winLaneId = winWashBucket ? (winWashBucket === "wash_and_iron" ? "wash_iron" : "wash_fold") : "";
+        let existingBags = upsertOrderBagEntry(td.bags, {
           bagId: activeBag.id,
           service: bagPatch.current_service || "Wash & Fold",
+          ...(resolvedServiceLane ? { lane: resolvedServiceLane } : {}),
         });
+        if (winWashBucket) {
+          existingBags = existingBags.map((entry) => {
+            const ew = washBucketFromHint(entry?.lane || entry?.service);
+            if (ew && ew !== winWashBucket) {
+              return { ...entry, service: winSvcLabel, lane: winLaneId };
+            }
+            return entry;
+          });
+        }
         const nextJuteIds = Array.from(
           new Set([...(Array.isArray(td.juteBagIds) ? td.juteBagIds : []), activeBag.id])
         );
+        const washSyncPatch = {};
+        if (winWashBucket) {
+          if (td.service_breakdown && typeof td.service_breakdown === "object") {
+            washSyncPatch.service_breakdown = migrateWashBreakdownBucket(td.service_breakdown, winWashBucket);
+          } else if (resolvedBagBreakdown) {
+            washSyncPatch.service_breakdown = resolvedBagBreakdown;
+          }
+          if (Array.isArray(td.riderAcceptedCategories) && td.riderAcceptedCategories.length > 0) {
+            const updatedCats = [];
+            const seenCats = new Set();
+            for (const c of td.riderAcceptedCategories) {
+              const wb = washBucketFromHint(c);
+              const val = wb ? winSvcLabel : String(c || "").trim();
+              if (val && !seenCats.has(val.toLowerCase())) {
+                seenCats.add(val.toLowerCase());
+                updatedCats.push(val);
+              }
+            }
+            washSyncPatch.riderAcceptedCategories = updatedCats;
+          }
+          if (washBucketFromHint(td.service)) {
+            washSyncPatch.service = winSvcLabel;
+          }
+        }
         const targetPatch = {
           bags: existingBags,
           juteBagIds: nextJuteIds,
           bagFlow: "per-order-v2",
           updatedAt: serverTimestamp(),
+          ...washSyncPatch,
           ...(td.id === orderDoc?.id ? orderChanges : {}),
         };
         batch.set(doc(db, targetOrderLoaded.col, td.id), targetPatch, { merge: true });
@@ -1857,21 +1924,29 @@ export default function ManualBagOrderEditModal({
                     )}
                   </div>
 
-                  {bagOpMode === "split" && (
+                  {bagOpMode === "split" && (() => {
+                    const orderWash = washBucketFromHint(form.service_lane || form.current_service || orderDoc?.service || activeBag.service_lane);
+                    const blockedWashLane = orderWash === "wash_and_iron" ? "wash_fold" : orderWash === "wash_and_fold" ? "wash_iron" : "";
+                    return (
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="text-[10px] font-extrabold uppercase text-slate-500">Service Preset:</span>
                         {SPLIT_SERVICE_PRESETS.map((preset) => {
                           const active = splitService.trim().toLowerCase() === preset.toLowerCase();
+                          const presetLane = inferLaneFromSvc(preset);
+                          const blocked = Boolean(blockedWashLane && presetLane === blockedWashLane);
                           return (
                             <button
                               key={preset}
                               type="button"
+                              disabled={blocked}
+                              title={blocked ? "An order cannot use both Wash & Fold and Wash & Iron" : undefined}
                               onClick={() => {
+                                if (blocked) return;
                                 setSplitService(preset);
-                                setSplitLane(inferLaneFromSvc(preset));
+                                setSplitLane(presetLane);
                               }}
-                              className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
+                              className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition disabled:cursor-not-allowed disabled:opacity-40 ${
                                 active
                                   ? "border-emerald-700 bg-emerald-700 text-white"
                                   : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
@@ -1889,7 +1964,10 @@ export default function ManualBagOrderEditModal({
                             value={splitService}
                             onChange={(e) => {
                               setSplitService(e.target.value);
-                              setSplitLane(inferLaneFromSvc(e.target.value));
+                              const inferred = inferLaneFromSvc(e.target.value);
+                              if (!blockedWashLane || inferred !== blockedWashLane) {
+                                setSplitLane(inferred);
+                              }
                             }}
                             placeholder="e.g. Wash & Fold"
                             className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
@@ -1899,11 +1977,18 @@ export default function ManualBagOrderEditModal({
                           <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Workflow Lane</label>
                           <select
                             value={splitLane}
-                            onChange={(e) => setSplitLane(e.target.value)}
+                            onChange={(e) => {
+                              const nl = e.target.value;
+                              if (blockedWashLane && nl === blockedWashLane) return;
+                              setSplitLane(nl);
+                              setSplitService(canonicalServiceDisplay(nl));
+                            }}
                             className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
                           >
                             {WORKFLOW_LANES.map((l) => (
-                              <option key={l.id} value={l.id}>{l.label}</option>
+                              <option key={l.id} value={l.id} disabled={Boolean(blockedWashLane && l.id === blockedWashLane)}>
+                                {l.label}
+                              </option>
                             ))}
                           </select>
                         </div>
@@ -1942,7 +2027,8 @@ export default function ManualBagOrderEditModal({
                         </div>
                       </div>
                     </div>
-                  )}
+                    );
+                  })()}
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-[11px] text-slate-500">
