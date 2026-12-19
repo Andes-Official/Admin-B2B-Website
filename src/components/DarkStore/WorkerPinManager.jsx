@@ -19,7 +19,13 @@ import {
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { db } from "../../firebase";
 import { DEFAULT_WORKER_PERMISSIONS, workerInternalEmail } from "../../utils/darkStore";
-import { formatBreakPolicySummary, normalizeBreakPolicyPayload } from "../../utils/orderBagDetails";
+import {
+  formatBreakPolicySummary,
+  formatHhmm12,
+  inferWorkerRoleId,
+  normalizeBreakPolicyPayload,
+  resolveWorkerSchedule,
+} from "../../utils/orderBagDetails";
 import DestructiveConfirmModal from "../Shared/DestructiveConfirmModal";
 import WorkerBreakPolicyModal, {
   BreakPolicyEditorFields,
@@ -31,21 +37,14 @@ const STORE_ROLES = [
   { id: "ironing_folding", label: "Ironing & Folding Crew" },
   { id: "shoe_tech", label: "Shoes & Bags Care" },
   { id: "b2b", label: "B2B Laundry (Attendance Only)" },
+  { id: "b2b_delivery", label: "B2B Delivery (Rider)" },
   { id: "manager", label: "Store Manager" },
   { id: "tagging", label: "Tagging / Sorting" },
   { id: "pickup_delivery", label: "Pickup & Delivery (Rider)" },
 ];
 
 function inferStoreRole(role) {
-  const r = String(role || "").toLowerCase();
-  if (r.includes("b2b")) return "b2b";
-  if (r.includes("wash") || r.includes("process")) return "washer";
-  if (r.includes("iron") || r.includes("fold")) return "ironing_folding";
-  if (r.includes("shoe")) return "shoe_tech";
-  if (r.includes("manager")) return "manager";
-  if (r.includes("tag")) return "tagging";
-  if (r.includes("rider") || r.includes("pickup") || r.includes("delivery")) return "pickup_delivery";
-  return "ironing_folding";
+  return inferWorkerRoleId(role);
 }
 
 function randomPin() {
@@ -181,8 +180,24 @@ export default function WorkerPinManager({
       return;
     }
     const roleLabel = STORE_ROLES.find((r) => r.id === form.store_role)?.label.split(" (")[0] || form.store_role;
-    const rolesList = normalizeRolesArray(form.store_role, form.roles);
+    const cleanBlocks = (Array.isArray(form.shift_blocks) ? form.shift_blocks : [])
+      .filter((b) => !(b.role === form.store_role && b.start === form.shift_start && b.end === form.shift_end))
+      .map((b, idx) => {
+        const normRole = STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role);
+        return {
+          id: b.id || `block_${idx + 1}`,
+          role: normRole,
+          label: STORE_ROLES.find((r) => r.id === normRole)?.label.split(" (")[0] || b.label || normRole,
+          start: b.start || "18:00",
+          end: b.end || "22:00",
+          breakMins: Math.max(0, Number(b.breakMins) || 0),
+        };
+      });
+    const extraRoles = cleanBlocks.map((b) => b.role);
+    const rolesList = normalizeRolesArray(form.store_role, [...(form.roles || []), ...extraRoles]);
     const breakPolicy = normalizeBreakPolicyPayload(form);
+    const fullShiftStart = form.shift_start;
+    const fullShiftEnd = cleanBlocks.length > 0 ? cleanBlocks[cleanBlocks.length - 1].end : form.shift_end;
     setBusyId("__add");
     try {
       await onSaveWorker({
@@ -196,8 +211,10 @@ export default function WorkerPinManager({
         pin_code: form.pin_code,
         shift_start: form.shift_start,
         shift_end: form.shift_end,
+        full_shift_start: fullShiftStart,
+        full_shift_end: fullShiftEnd,
         ...breakPolicy,
-        shift_blocks: Array.isArray(form.shift_blocks) ? form.shift_blocks : [],
+        shift_blocks: cleanBlocks,
         floor_permissions: { ...DEFAULT_WORKER_PERMISSIONS, ...(form.floor_permissions || {}) },
         status: "active",
         currentMonthlySalary: Number(form.currentMonthlySalary) || 0,
@@ -267,9 +284,19 @@ export default function WorkerPinManager({
           const checkedIn = Boolean(shift?.check_in_at && !checkedOut && !reopened && !betweenBlocks);
           const hasLiveShift = checkedIn || onBreak || betweenBlocks;
           const signOutWarning = Boolean(shift?.signed_out_warning);
-          const shiftBlocks = Array.isArray(w.shift_blocks) ? w.shift_blocks : [];
-          const breakAllowance = Number(shift?.break_allowance_mins ?? w.break_window_allowance_mins ?? w.break_duration_mins ?? w.break_allowance_mins ?? 60);
+          const schedule = resolveWorkerSchedule(w);
           const breakSummary = formatBreakPolicySummary(w);
+          const isNoBreak = breakSummary === "No breaks" || shift?.break_policy_mode === "no_break";
+          const rawBreakAllow = shift?.break_allowance_mins !== undefined && shift?.break_allowance_mins !== null
+            ? Number(shift.break_allowance_mins)
+            : (w.break_window_allowance_mins !== undefined && w.break_window_allowance_mins !== null
+                ? Number(w.break_window_allowance_mins)
+                : (w.break_duration_mins !== undefined && w.break_duration_mins !== null
+                    ? Number(w.break_duration_mins)
+                    : (w.break_allowance_mins !== undefined && w.break_allowance_mins !== null
+                        ? Number(w.break_allowance_mins)
+                        : 60)));
+          const breakAllowance = isNoBreak ? 0 : (Number.isFinite(rawBreakAllow) ? Math.max(0, rawBreakAllow) : 60);
 
           let breakMins = 0;
           let activeBreakMins = 0;
@@ -281,7 +308,7 @@ export default function WorkerPinManager({
               if (!shift.break_end_at) activeBreakMins = breakMins;
             }
           }
-          const breakOverdue = breakMins > breakAllowance;
+          const breakOverdue = breakAllowance > 0 && breakMins > breakAllowance;
 
           const firstCheckInDate = tsToDate(shift?.first_check_in_at || shift?.check_in_at);
           const activeBlockCheckInDate = tsToDate(shift?.check_in_at);
@@ -554,8 +581,12 @@ export default function WorkerPinManager({
                 </div>
                 <div className="rounded-lg bg-slate-50 p-2">
                   <div className="text-[9px] font-bold uppercase text-slate-400">Break</div>
-                  <div className={`mt-0.5 font-bold ${breakOverdue ? "text-red-600" : "text-slate-800"}`}>
-                    {shift?.break_start_at ? `${fmtDuration(breakMins)} / ${breakAllowance}m` : "—"}
+                  <div className={`mt-0.5 font-bold ${breakOverdue ? "text-red-600" : isNoBreak ? "text-slate-500" : "text-slate-800"}`}>
+                    {isNoBreak
+                      ? "No breaks"
+                      : shift?.break_start_at
+                        ? `${fmtDuration(breakMins)} / ${breakAllowance}m`
+                        : "—"}
                   </div>
                 </div>
                 <div className="rounded-lg bg-slate-50 p-2">
@@ -581,11 +612,11 @@ export default function WorkerPinManager({
                 </div>
               </div>
 
-              {(workerRoles.length > 1 || w.shift_start || w.shift_end || shiftBlocks.length > 0) && (
-                <div className="mt-2 space-y-1 text-[11px] text-slate-500">
+              {(workerRoles.length > 1 || w.shift_start || w.shift_end || schedule.isMultiShift) && (
+                <div className="mt-2 space-y-1.5 text-[11px] text-slate-500">
                   {workerRoles.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[10px] font-bold uppercase text-slate-400">Multi-Role:</span>
+                      <span className="text-[10px] font-bold uppercase text-slate-400">Roles:</span>
                       {workerRoles.map((rId) => (
                         <span key={rId} className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
                           {STORE_ROLES.find((r) => r.id === rId)?.label.split(" (")[0] || rId}
@@ -593,22 +624,35 @@ export default function WorkerPinManager({
                       ))}
                     </div>
                   )}
-                  {(w.shift_start || w.shift_end) && (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1">
-                        <FiClock size={11} /> Planned shift: {w.shift_start || "09:00"} – {w.shift_end || "19:00"}
-                      </span>
-                      <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1 font-bold text-slate-700">
+                      <FiClock size={11} className="text-emerald-700" />
+                      Shift: {schedule.overviewRangeLabel}
+                      {schedule.isMultiShift && (
+                        <span className="ml-1 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-indigo-800">
+                          {schedule.shiftCount} Shifts
+                        </span>
+                      )}
+                    </span>
+                    {!schedule.isMultiShift && (
+                      <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${isNoBreak ? "border-slate-300 bg-slate-100 text-slate-600" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
                         <FiCoffee size={10} /> {breakSummary}
                       </span>
-                    </div>
-                  )}
-                  {shiftBlocks.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {shiftBlocks.map((b, idx) => (
-                        <span key={b.id || idx} className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800">
-                          {idx + 1}. {STORE_ROLES.find((r) => r.id === b.role)?.label.split(" (")[0] || b.label || b.role} ({b.start}–{b.end})
-                        </span>
+                    )}
+                  </div>
+                  {schedule.isMultiShift && (
+                    <div className="flex flex-col gap-1">
+                      {schedule.shifts.map((s) => (
+                        <div key={s.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[10.5px] font-bold text-indigo-950">
+                          <span className="rounded bg-indigo-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                            Shift {s.number}
+                          </span>
+                          <span>{s.label}</span>
+                          <span className="text-indigo-700">({formatHhmm12(s.start)} – {formatHhmm12(s.end)})</span>
+                          <span className={`ml-auto rounded px-1.5 py-0.5 text-[9.5px] font-extrabold ${s.noBreak ? "bg-slate-200 text-slate-700" : "bg-amber-100 text-amber-900"}`}>
+                            {s.breakText}
+                          </span>
+                        </div>
                       ))}
                     </div>
                   )}
@@ -745,23 +789,31 @@ export default function WorkerPinManager({
                   })}
                 </div>
               </div>
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500">Shift Start</label>
-                <input
-                  type="time"
-                  value={form.shift_start}
-                  onChange={(e) => setForm((p) => ({ ...p, shift_start: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-                />
-              </div>
-              <div>
-                <label className="block text-[10px] font-bold uppercase text-slate-500">Shift End</label>
-                <input
-                  type="time"
-                  value={form.shift_end}
-                  onChange={(e) => setForm((p) => ({ ...p, shift_end: e.target.value }))}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold"
-                />
+              <div className="col-span-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2.5 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="text-[10px] font-extrabold uppercase text-indigo-900">Shift 1 (Primary Shift)</div>
+                  <span className="text-[10px] font-bold text-indigo-700">{formatHhmm12(form.shift_start)} – {formatHhmm12(form.shift_end)}</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500">Shift 1 Start</label>
+                    <input
+                      type="time"
+                      value={form.shift_start}
+                      onChange={(e) => setForm((p) => ({ ...p, shift_start: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500">Shift 1 End</label>
+                    <input
+                      type="time"
+                      value={form.shift_end}
+                      onChange={(e) => setForm((p) => ({ ...p, shift_end: e.target.value }))}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold"
+                    />
+                  </div>
+                </div>
               </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-500">Phone (optional)</label>
@@ -785,6 +837,25 @@ export default function WorkerPinManager({
                 <BreakPolicyEditorFields
                   value={form}
                   onChange={(next) => setForm((p) => ({ ...p, ...next }))}
+                />
+              </div>
+              <div className="col-span-2">
+                <AdditionalShiftsEditor
+                  primaryRole={form.store_role}
+                  primaryStart={form.shift_start}
+                  primaryEnd={form.shift_end}
+                  primaryBreakSummary={formatBreakPolicySummary(normalizeBreakPolicyPayload(form))}
+                  blocks={form.shift_blocks || []}
+                  onChange={(nextBlocks) => {
+                    setForm((p) => {
+                      const extraRoles = nextBlocks.map((b) => b.role);
+                      return {
+                        ...p,
+                        shift_blocks: nextBlocks,
+                        roles: normalizeRolesArray(p.store_role, [...(p.roles || []), ...extraRoles]),
+                      };
+                    });
+                  }}
                 />
               </div>
               <div className="col-span-2 rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
@@ -1038,6 +1109,175 @@ export default function WorkerPinManager({
   );
 }
 
+function AdditionalShiftsEditor({
+  primaryRole,
+  primaryStart,
+  primaryEnd,
+  primaryBreakSummary,
+  blocks,
+  onChange,
+}) {
+  const safeBlocks = Array.isArray(blocks) ? blocks : [];
+  const overviewStart = primaryStart || "09:00";
+  const overviewEnd = safeBlocks.length > 0 ? (safeBlocks[safeBlocks.length - 1].end || primaryEnd || "19:00") : (primaryEnd || "19:00");
+  const primaryLabel = STORE_ROLES.find((r) => r.id === primaryRole)?.label.split(" (")[0] || primaryRole;
+
+  const addShift = () => {
+    const prevEnd = safeBlocks.length > 0 ? (safeBlocks[safeBlocks.length - 1].end || "18:00") : (primaryEnd || "18:00");
+    onChange([
+      ...safeBlocks,
+      {
+        id: `block_${Date.now().toString(36)}`,
+        role: primaryRole === "pickup_delivery" ? "b2b_delivery" : "pickup_delivery",
+        label: primaryRole === "pickup_delivery" ? "B2B Delivery" : "Pickup & Delivery",
+        start: prevEnd,
+        end: "22:00",
+        breakMins: 0,
+      },
+    ]);
+  };
+
+  return (
+    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-xs font-extrabold text-slate-800">Additional Shifts (Shift 2, Shift 3...)</div>
+          <p className="text-[11px] text-slate-500">
+            Add back-to-back shifts with different roles (e.g. Pickup &amp; Delivery or B2B Delivery after floor duty).
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={addShift}
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1a4337]"
+        >
+          <FiPlus size={12} /> Add Shift
+        </button>
+      </div>
+
+      {/* Live Overview Preview */}
+      <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-2 text-[11px] text-indigo-950 space-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-1 font-extrabold">
+          <span>Overview Preview: {formatHhmm12(overviewStart)} – {formatHhmm12(overviewEnd)}</span>
+          <span className="rounded-full bg-indigo-700 px-2 py-0.5 text-[9.5px] font-black text-white">
+            {safeBlocks.length + 1} {safeBlocks.length + 1 === 1 ? "Shift" : "Shifts"}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-1 text-[10.5px]">
+          <span className="rounded bg-white px-1.5 py-0.5 font-bold border border-indigo-200">
+            Shift 1: {primaryLabel} ({formatHhmm12(primaryStart)}–{formatHhmm12(primaryEnd)} · {primaryBreakSummary})
+          </span>
+          {safeBlocks.map((b, i) => {
+            const rl = STORE_ROLES.find((r) => r.id === b.role)?.label.split(" (")[0] || b.label || b.role;
+            const bm = Math.max(0, Number(b.breakMins) || 0);
+            return (
+              <span key={b.id || i} className="rounded bg-white px-1.5 py-0.5 font-bold border border-indigo-200">
+                Shift {i + 2}: {rl} ({formatHhmm12(b.start)}–{formatHhmm12(b.end)} · {bm === 0 ? "No break" : `${bm}m break`})
+              </span>
+            );
+          })}
+        </div>
+      </div>
+
+      {safeBlocks.length === 0 ? (
+        <p className="text-[11px] italic text-slate-400">Single shift day. Click "+ Add Shift" to add a second role block.</p>
+      ) : (
+        <div className="space-y-2">
+          {safeBlocks.map((b, i) => {
+            const bm = Math.max(0, Number(b.breakMins) || 0);
+            const noBrk = bm === 0;
+            return (
+              <div key={b.id || i} className="rounded-xl border border-slate-200 bg-white p-2.5 text-[11px] space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="rounded-md bg-indigo-700 px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                    Shift {i + 2}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onChange(safeBlocks.filter((_, idx) => idx !== i))}
+                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10.5px] font-bold text-red-600 hover:bg-red-50"
+                  >
+                    <FiTrash2 size={12} /> Remove
+                  </button>
+                </div>
+                <div className="grid grid-cols-12 items-end gap-2">
+                  <div className="col-span-12 sm:col-span-5">
+                    <label className="block text-[9.5px] font-bold uppercase text-slate-400">Role</label>
+                    <select
+                      value={b.role}
+                      onChange={(e) => {
+                        const nr = e.target.value;
+                        const nl = STORE_ROLES.find((r) => r.id === nr)?.label.split(" (")[0] || nr;
+                        onChange(safeBlocks.map((x, idx) => (idx === i ? { ...x, role: nr, label: nl } : x)));
+                      }}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 font-bold"
+                    >
+                      {STORE_ROLES.map((r) => <option key={r.id} value={r.id}>{r.label}</option>)}
+                    </select>
+                  </div>
+                  <div className="col-span-6 sm:col-span-3">
+                    <label className="block text-[9.5px] font-bold uppercase text-slate-400">Start</label>
+                    <input
+                      type="time"
+                      value={b.start}
+                      onChange={(e) => onChange(safeBlocks.map((x, idx) => (idx === i ? { ...x, start: e.target.value } : x)))}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 font-bold"
+                    />
+                  </div>
+                  <div className="col-span-6 sm:col-span-4">
+                    <label className="block text-[9.5px] font-bold uppercase text-slate-400">End</label>
+                    <input
+                      type="time"
+                      value={b.end}
+                      onChange={(e) => onChange(safeBlocks.map((x, idx) => (idx === i ? { ...x, end: e.target.value } : x)))}
+                      className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 font-bold"
+                    />
+                  </div>
+                  <div className="col-span-12 flex flex-wrap items-center gap-3 pt-0.5">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={noBrk}
+                        onChange={(e) =>
+                          onChange(
+                            safeBlocks.map((x, idx) =>
+                              idx === i ? { ...x, breakMins: e.target.checked ? 0 : 30 } : x
+                            )
+                          )
+                        }
+                      />
+                      No break
+                    </label>
+                    {!noBrk && (
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className="text-[10px] font-bold uppercase text-slate-400">Break mins</span>
+                        <input
+                          type="number"
+                          min={5}
+                          max={180}
+                          value={b.breakMins}
+                          onChange={(e) =>
+                            onChange(
+                              safeBlocks.map((x, idx) =>
+                                idx === i ? { ...x, breakMins: Math.max(0, Number(e.target.value) || 0) } : x
+                              )
+                            )
+                          }
+                          className="w-20 rounded-lg border border-slate-200 px-2 py-1 font-bold"
+                        />
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function EditWorkerModal({ worker, onClose, onSave }) {
   const initialPrimaryRole = worker.store_role && STORE_ROLES.some((r) => r.id === worker.store_role)
     ? worker.store_role
@@ -1057,14 +1297,18 @@ function EditWorkerModal({ worker, onClose, onSave }) {
     ...(worker.floor_permissions || {}),
   }));
   const [blocks, setBlocks] = useState(() =>
-    Array.isArray(worker.shift_blocks) ? worker.shift_blocks.map((b, i) => ({
-      id: b.id || `block_${i + 1}`,
-      role: STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role),
-      label: b.label || "",
-      start: b.start || "09:00",
-      end: b.end || "13:00",
-      breakMins: Number(b.breakMins ?? 60),
-    })) : []
+    Array.isArray(worker.shift_blocks)
+      ? worker.shift_blocks
+          .filter((b) => !(inferStoreRole(b?.role) === initialPrimaryRole && String(b?.start || "") === (worker.shift_start || "09:00") && String(b?.end || "") === (worker.shift_end || "19:00")))
+          .map((b, i) => ({
+            id: b.id || `block_${i + 1}`,
+            role: STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role),
+            label: b.label || "",
+            start: b.start || "18:00",
+            end: b.end || "22:00",
+            breakMins: b.breakMins !== undefined && b.breakMins !== null ? Math.max(0, Number(b.breakMins) || 0) : 0,
+          }))
+      : []
   );
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -1072,27 +1316,18 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   const pinChanged = pinCode.trim() !== (worker.pin_code || "").trim();
   const normalizedInitialRoles = useMemo(() => normalizeRolesArray(initialPrimaryRole, worker.roles), [initialPrimaryRole, worker.roles]);
   const rolesChanged = storeRole !== initialPrimaryRole || JSON.stringify([...roles].sort()) !== JSON.stringify([...normalizedInitialRoles].sort());
-  const blocksSignature = JSON.stringify(blocks.map((b) => ({ r: b.role, s: b.start, e: b.end })));
-  const initialBlocksSignature = JSON.stringify((Array.isArray(worker.shift_blocks) ? worker.shift_blocks : []).map((b) => ({
-    r: STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role),
-    s: b.start || "09:00",
-    e: b.end || "13:00",
-  })));
+  const blocksSignature = JSON.stringify(blocks.map((b) => ({ r: b.role, s: b.start, e: b.end, bm: Number(b.breakMins) || 0 })));
+  const initialBlocksSignature = JSON.stringify(
+    (Array.isArray(worker.shift_blocks) ? worker.shift_blocks : [])
+      .filter((b) => !(inferStoreRole(b?.role) === initialPrimaryRole && String(b?.start || "") === (worker.shift_start || "09:00") && String(b?.end || "") === (worker.shift_end || "19:00")))
+      .map((b) => ({
+        r: STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role),
+        s: b.start || "18:00",
+        e: b.end || "22:00",
+        bm: b.breakMins !== undefined && b.breakMins !== null ? Math.max(0, Number(b.breakMins) || 0) : 0,
+      }))
+  );
   const scheduleRolesChanged = rolesChanged || blocksSignature !== initialBlocksSignature;
-
-  const addBlock = () => {
-    setBlocks((prev) => [
-      ...prev,
-      {
-        id: `block_${Date.now().toString(36)}`,
-        role: prev.length === 0 ? "b2b" : "ironing_folding",
-        label: prev.length === 0 ? "B2B Laundry (Attendance Only)" : "Ironing & Folding",
-        start: prev.length === 0 ? "09:00" : "14:00",
-        end: prev.length === 0 ? "13:00" : "19:00",
-        breakMins: prev.length === 0 ? 60 : 0,
-      },
-    ]);
-  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -1102,18 +1337,21 @@ function EditWorkerModal({ worker, onClose, onSave }) {
     setErr("");
     try {
       const roleLabel = STORE_ROLES.find((r) => r.id === storeRole)?.label.split(" (")[0] || storeRole;
-      const finalRoles = normalizeRolesArray(storeRole, roles);
-      const cleanBlocks = blocks.map((b, idx) => {
-        const normRole = STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role);
-        return {
-          id: b.id || `block_${idx + 1}`,
-          role: normRole,
-          label: STORE_ROLES.find((r) => r.id === normRole)?.label.split(" (")[0] || b.label || normRole,
-          start: b.start || "09:00",
-          end: b.end || "19:00",
-          breakMins: Number(b.breakMins) || 0,
-        };
-      });
+      const cleanBlocks = blocks
+        .filter((b) => !(b.role === storeRole && b.start === shiftStart && b.end === shiftEnd))
+        .map((b, idx) => {
+          const normRole = STORE_ROLES.some((r) => r.id === b.role) ? b.role : inferStoreRole(b.role);
+          return {
+            id: b.id || `block_${idx + 1}`,
+            role: normRole,
+            label: STORE_ROLES.find((r) => r.id === normRole)?.label.split(" (")[0] || b.label || normRole,
+            start: b.start || "18:00",
+            end: b.end || "22:00",
+            breakMins: Math.max(0, Number(b.breakMins) || 0),
+          };
+        });
+      const finalRoles = normalizeRolesArray(storeRole, [...roles, ...cleanBlocks.map((b) => b.role)]);
+      const fullShiftEnd = cleanBlocks.length > 0 ? cleanBlocks[cleanBlocks.length - 1].end : shiftEnd;
       const patch = {
         ...worker,
         name: name.trim(),
@@ -1126,6 +1364,8 @@ function EditWorkerModal({ worker, onClose, onSave }) {
         role_updated_at: scheduleRolesChanged ? new Date().toISOString() : worker.role_updated_at || null,
         shift_start: shiftStart,
         shift_end: shiftEnd,
+        full_shift_start: shiftStart,
+        full_shift_end: fullShiftEnd,
         ...normalizeBreakPolicyPayload(breakPolicy),
         currentMonthlySalary: Number(salary) || 0,
         status,
@@ -1213,13 +1453,21 @@ function EditWorkerModal({ worker, onClose, onSave }) {
               <option value="inactive">Inactive (Locked Out)</option>
             </select>
           </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-slate-500">General Shift Start</label>
-            <input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
-          </div>
-          <div>
-            <label className="block text-[10px] font-bold uppercase text-slate-500">General Shift End</label>
-            <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-bold" />
+          <div className="col-span-2 rounded-xl border border-indigo-200 bg-indigo-50/40 p-2.5 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] font-extrabold uppercase text-indigo-900">Shift 1 (Primary Shift)</div>
+              <span className="text-[10px] font-bold text-indigo-700">{formatHhmm12(shiftStart)} – {formatHhmm12(shiftEnd)}</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500">Shift 1 Start</label>
+                <input type="time" value={shiftStart} onChange={(e) => setShiftStart(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold" />
+              </div>
+              <div>
+                <label className="block text-[10px] font-bold uppercase text-slate-500">Shift 1 End</label>
+                <input type="time" value={shiftEnd} onChange={(e) => setShiftEnd(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold" />
+              </div>
+            </div>
           </div>
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500">Monthly Salary (₹)</label>
@@ -1254,57 +1502,18 @@ function EditWorkerModal({ worker, onClose, onSave }) {
           </div>
         </div>
 
-        {/* Multi-Shift / Split Schedule Blocks */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-extrabold text-slate-800">Multi-Shift Daily Schedule Blocks (Optional)</div>
-              <p className="text-[11px] text-slate-500">
-                Use when a worker does multiple roles in one day (e.g. B2B attendance-only in morning, then Ironing/Washer in afternoon).
-              </p>
-            </div>
-            <button type="button" onClick={addBlock} className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1a4337]">
-              <FiPlus size={12} /> Add Block
-            </button>
-          </div>
-          {blocks.length === 0 ? (
-            <p className="text-[11px] italic text-slate-400">No split blocks set. Uses primary store role for the whole shift.</p>
-          ) : (
-            <div className="space-y-2">
-              {blocks.map((b, i) => (
-                <div key={b.id || i} className="grid grid-cols-12 items-end gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-[11px]">
-                  <div className="col-span-12 sm:col-span-4">
-                    <label className="block text-[9.5px] font-bold uppercase text-slate-400">Shift {i + 1} Role</label>
-                    <select
-                      value={b.role}
-                      onChange={(e) => setBlocks((prev) => prev.map((x, idx) => (idx === i ? { ...x, role: e.target.value } : x)))}
-                      className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1.5 font-bold"
-                    >
-                      {STORE_ROLES.map((r) => <option key={r.id} value={r.id}>{r.label.split(" (")[0]}</option>)}
-                    </select>
-                  </div>
-                  <div className="col-span-4 sm:col-span-3">
-                    <label className="block text-[9.5px] font-bold uppercase text-slate-400">Start</label>
-                    <input type="time" value={b.start} onChange={(e) => setBlocks((prev) => prev.map((x, idx) => (idx === i ? { ...x, start: e.target.value } : x)))} className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1 font-bold" />
-                  </div>
-                  <div className="col-span-4 sm:col-span-3">
-                    <label className="block text-[9.5px] font-bold uppercase text-slate-400">End</label>
-                    <input type="time" value={b.end} onChange={(e) => setBlocks((prev) => prev.map((x, idx) => (idx === i ? { ...x, end: e.target.value } : x)))} className="mt-0.5 w-full rounded-lg border border-slate-200 px-2 py-1 font-bold" />
-                  </div>
-                  <div className="col-span-3 sm:col-span-1">
-                    <label className="block text-[9.5px] font-bold uppercase text-slate-400">Brk</label>
-                    <input type="number" min={0} max={180} value={b.breakMins} onChange={(e) => setBlocks((prev) => prev.map((x, idx) => (idx === i ? { ...x, breakMins: e.target.value } : x)))} className="mt-0.5 w-full rounded-lg border border-slate-200 px-1.5 py-1 font-bold" />
-                  </div>
-                  <div className="col-span-1 text-right">
-                    <button type="button" onClick={() => setBlocks((prev) => prev.filter((_, idx) => idx !== i))} className="rounded-lg p-1.5 text-red-600 hover:bg-red-50" title="Remove block">
-                      <FiTrash2 size={13} />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        {/* Multi-Shift / Additional Shift Blocks */}
+        <AdditionalShiftsEditor
+          primaryRole={storeRole}
+          primaryStart={shiftStart}
+          primaryEnd={shiftEnd}
+          primaryBreakSummary={formatBreakPolicySummary(normalizeBreakPolicyPayload(breakPolicy))}
+          blocks={blocks}
+          onChange={(nextBlocks) => {
+            setBlocks(nextBlocks);
+            setRoles((prev) => normalizeRolesArray(storeRole, [...prev, ...nextBlocks.map((b) => b.role)]));
+          }}
+        />
 
         {(pinChanged || scheduleRolesChanged) && (
           <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
@@ -1348,6 +1557,7 @@ function WorkerHistoryModal({ worker, onClose }) {
   const [loading, setLoading] = useState(true);
   const [shifts, setShifts] = useState([]);
   const [logs, setLogs] = useState([]);
+  const [expandedDate, setExpandedDate] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -1445,22 +1655,52 @@ function WorkerHistoryModal({ worker, onClose }) {
                         <th className="px-3 py-2">Check Out</th>
                         <th className="px-3 py-2">Worked</th>
                         <th className="px-3 py-2">Bags / Role</th>
+                        <th className="px-3 py-2">GPS</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {shifts.slice(0, 60).map((s) => {
                         const rowWorked = liveWorkedForHistoryRow(s);
-                        const isLive = !s.check_out_at && Boolean(s.check_in_at) && s.status !== "checked_out" && s.status !== "reopened";
+                        const isLive = !s.check_out_at && Boolean(s.check_in_at) && s.status !== "checked_out" && s.status !== "checked_out_stale" && s.status !== "reopened";
+                        const pings = Array.isArray(s.location_pings) ? s.location_pings.filter((p) => p?.lat != null && p?.lng != null) : [];
+                        const isExp = expandedDate === s.date;
                         return (
-                        <tr key={s.id}>
+                        <tr key={s.id} className="align-top">
                           <td className="px-3 py-2 font-mono font-bold text-slate-800">{s.date}</td>
                           <td className="px-3 py-2">{fmtTime(s.first_check_in_at || s.check_in_at)}</td>
                           <td className={`px-3 py-2 ${s.break_overdue ? "font-bold text-red-600" : ""}`}>{fmtDuration(s.break_minutes || 0)}</td>
-                          <td className="px-3 py-2">{isLive ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Active</span> : fmtTime(s.check_out_at)}</td>
+                          <td className="px-3 py-2">{isLive ? <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">Active</span> : s.status === "checked_out_stale" ? <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Auto-closed</span> : fmtTime(s.check_out_at)}</td>
                           <td className="px-3 py-2 font-extrabold text-emerald-800">{fmtDuration(rowWorked)}{isLive ? " (live)" : ""}</td>
                           <td className="px-3 py-2 text-[11px] text-slate-600">
                             {s.bags_processed || 0} bags · {s.storeRole || worker.store_role || "floor"}
                             {s.signed_out_warning && <span className="ml-1 rounded bg-rose-100 px-1.5 py-0.5 text-[9px] font-bold text-rose-700">Sign-out warn</span>}
+                            {isExp && pings.length > 0 && (
+                              <div className="mt-2 space-y-1 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                                {pings.map((p, idx) => (
+                                  <div key={idx} className="flex items-center justify-between gap-2 text-[10px]">
+                                    <span className="font-mono text-slate-600">
+                                      {fmtTime(p.tsMs || p.capturedAtMs)} · {p.kind || "ping"} (±{Math.round(Number(p.acc ?? p.accuracy ?? 0))}m)
+                                    </span>
+                                    <a href={`https://www.google.com/maps?q=${p.lat},${p.lng}`} target="_blank" rel="noreferrer" className="font-bold text-emerald-700 hover:underline">
+                                      Map
+                                    </a>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-3 py-2">
+                            {pings.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() => setExpandedDate(isExp ? "" : s.date)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 hover:bg-emerald-100"
+                              >
+                                <FiMapPin size={9} /> {pings.length} {isExp ? "Hide" : "Trail"}
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">0</span>
+                            )}
                           </td>
                         </tr>
                         );

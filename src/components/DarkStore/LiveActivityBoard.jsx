@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
+import { collection, getDocs, query, where } from "firebase/firestore";
 import {
   FiActivity,
   FiAlertTriangle,
@@ -11,6 +14,7 @@ import {
   FiFileText,
   FiLayers,
   FiMapPin,
+  FiNavigation,
   FiPackage,
   FiPhone,
   FiRotateCcw,
@@ -21,9 +25,201 @@ import {
   FiUserX,
   FiX,
 } from "react-icons/fi";
+import { db } from "../../firebase";
 import { bagDisplayCode, laneMeta, stageMeta } from "../../utils/darkStore";
-import { formatBreakPolicySummary, hhmmToMins } from "../../utils/orderBagDetails";
+import {
+  formatBreakPolicySummary,
+  formatHhmm12,
+  hhmmToMins,
+  resolveWorkerSchedule,
+} from "../../utils/orderBagDetails";
+import { STORE_HQ } from "../../utils/puneAreas";
 import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "../../utils/walletExport";
+
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function fmtDistance(m) {
+  if (!Number.isFinite(m)) return "—";
+  if (m < 1000) return `${Math.round(m)}m`;
+  return `${(m / 1000).toFixed(2)} km`;
+}
+
+function buildWorkerGpsTrail(shift, logs = []) {
+  const points = [];
+  const pushPt = (raw, label, kind) => {
+    if (!raw || raw.lat == null || raw.lng == null) return;
+    const lat = Number(raw.lat);
+    const lng = Number(raw.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+    const tsMs =
+      Number(raw.tsMs || raw.capturedAtMs || 0) ||
+      (typeof raw.at === "number" ? raw.at : 0) ||
+      (raw.timestamp ? tsToDate(raw.timestamp)?.getTime() || 0 : 0);
+    const acc = Number(raw.acc ?? raw.accuracy ?? 0);
+    points.push({
+      lat,
+      lng,
+      tsMs,
+      accuracy: Number.isFinite(acc) ? acc : 0,
+      label,
+      kind,
+      provider: raw.provider || "",
+      distFromHqM: haversineMeters(STORE_HQ.lat, STORE_HQ.lng, lat, lng),
+      mapsUrl: raw.mapsUrl || `https://www.google.com/maps?q=${lat},${lng}`,
+    });
+  };
+  if (shift) {
+    pushPt(shift.check_in_location, "Check-In", "check_in");
+    pushPt(shift.break_start_location, "Break Started", "break_start");
+    pushPt(shift.break_end_location, "Returned from Break", "break_end");
+    pushPt(shift.check_out_location, "Check-Out", "check_out");
+    if (Array.isArray(shift.location_pings)) {
+      for (const p of shift.location_pings) {
+        const k = String(p?.kind || "auto_15m");
+        const lbl =
+          k === "auto_15m" || k === "ping"
+            ? "15m Auto Ping"
+            : k === "role_switched"
+              ? "Role Switch"
+              : LOG_LABELS[k] || k;
+        pushPt(p, lbl, k);
+      }
+    }
+  }
+  for (const l of logs || []) {
+    if (l?.location?.lat != null && l?.location?.lng != null) {
+      pushPt(
+        {
+          ...l.location,
+          capturedAtMs: l.location.capturedAtMs || Number(l.timestampMs || 0) || tsToDate(l.timestamp)?.getTime() || 0,
+        },
+        LOG_LABELS[l.action] || l.action || "Event",
+        l.action || "log"
+      );
+    }
+  }
+  points.sort((a, b) => (a.tsMs || 0) - (b.tsMs || 0));
+  const deduped = [];
+  for (const pt of points) {
+    const prev = deduped[deduped.length - 1];
+    if (
+      prev &&
+      Math.abs((pt.tsMs || 0) - (prev.tsMs || 0)) < 60000 &&
+      Math.abs(pt.lat - prev.lat) < 0.0001 &&
+      Math.abs(pt.lng - prev.lng) < 0.0001
+    ) {
+      continue;
+    }
+    deduped.push(pt);
+  }
+  return deduped;
+}
+
+function shiftDateIst(offsetDays = 0) {
+  return new Date(Date.now() + 5.5 * 3600e3 + offsetDays * 86400e3).toISOString().slice(0, 10);
+}
+
+function fmtAgo(ms, nowMs) {
+  if (!ms) return "";
+  const mins = Math.max(0, Math.round((nowMs - ms) / 60000));
+  if (mins < 2) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  return `${Math.floor(hrs / 24)}d ago`;
+}
+
+function WorkerGpsLeafletMap({ trail = [] }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const layerRef = useRef(null);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || mapRef.current) return undefined;
+    const center = trail.length > 0 ? [trail[trail.length - 1].lat, trail[trail.length - 1].lng] : [STORE_HQ.lat, STORE_HQ.lng];
+    const map = L.map(el, { center, zoom: 15, zoomControl: true });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      attribution: "&copy; OpenStreetMap",
+      maxZoom: 19,
+    }).addTo(map);
+    const layer = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    layerRef.current = layer;
+    const t = window.setTimeout(() => map.invalidateSize({ animate: false }), 180);
+    return () => {
+      window.clearTimeout(t);
+      map.remove();
+      mapRef.current = null;
+      layerRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    const layer = layerRef.current;
+    if (!map || !layer) return;
+    layer.clearLayers();
+
+    const hqIcon = L.divIcon({
+      className: "",
+      html: `<div style="background:#112d25;color:#bceb90;border:2px solid #fff;border-radius:999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:10px;box-shadow:0 2px 6px rgba(0,0,0,0.35);">HQ</div>`,
+      iconSize: [28, 28],
+      iconAnchor: [14, 14],
+    });
+    L.marker([STORE_HQ.lat, STORE_HQ.lng], { icon: hqIcon })
+      .bindPopup(`<strong>${STORE_HQ.label}</strong>`)
+      .addTo(layer);
+
+    const bounds = [[STORE_HQ.lat, STORE_HQ.lng]];
+    if (trail.length > 1) {
+      L.polyline(
+        trail.map((p) => [p.lat, p.lng]),
+        { color: "#059669", weight: 3, opacity: 0.85, dashArray: "6 5" }
+      ).addTo(layer);
+    }
+    trail.forEach((p, idx) => {
+      bounds.push([p.lat, p.lng]);
+      const isLast = idx === trail.length - 1;
+      const bg =
+        p.kind === "check_in"
+          ? "#059669"
+          : p.kind === "check_out"
+            ? "#dc2626"
+            : p.kind === "break_start" || p.kind === "break_end"
+              ? "#d97706"
+              : "#2563eb";
+      const icon = L.divIcon({
+        className: "",
+        html: `<div style="background:${bg};color:#fff;border:${isLast ? "3px solid #fde047" : "2px solid #fff"};border-radius:999px;width:${isLast ? 26 : 22}px;height:${isLast ? 26 : 22}px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:10px;box-shadow:0 2px 6px rgba(0,0,0,0.3);">${idx + 1}</div>`,
+        iconSize: [isLast ? 26 : 22, isLast ? 26 : 22],
+        iconAnchor: [isLast ? 13 : 11, isLast ? 13 : 11],
+      });
+      L.marker([p.lat, p.lng], { icon })
+        .bindPopup(
+          `<div style="font-size:12px;"><strong>#${idx + 1} ${p.label}</strong><br/>${fmtTime(p.tsMs)} IST<br/>±${Math.round(p.accuracy)}m · ${fmtDistance(p.distFromHqM)} from HQ</div>`
+        )
+        .addTo(layer);
+    });
+    if (bounds.length === 1) {
+      map.setView(bounds[0], 15);
+    } else {
+      map.fitBounds(bounds, { padding: [34, 34], maxZoom: 16 });
+    }
+    window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
+  }, [trail]);
+
+  return <div ref={containerRef} className="h-64 w-full rounded-xl border border-slate-200 overflow-hidden bg-slate-100" />;
+}
 
 function tsToDate(val) {
   if (!val) return null;
@@ -91,7 +287,10 @@ const LOG_LABELS = {
   break_start: "Started Break",
   break_end: "Returned from Break",
   check_out: "Checked Out",
+  checked_out_stale: "Auto-Closed Stale Shift",
   block_check_out: "Finished Shift Block",
+  role_switched: "Switched Active Role",
+  self_reopen_shift: "Restarted Shift on App",
   shift_reopened: "Re-Check-In Allowed",
   signed_out_while_checked_in: "Signed Out While Checked In",
   slot_override_rack_full: "Rack Full · Moved Slot",
@@ -204,8 +403,34 @@ export default function LiveActivityBoard({
   const [search, setSearch] = useState("");
   const [roleFilter, setRoleFilter] = useState("all");
   const [selectedEntity, setSelectedEntity] = useState(null); // { type: 'worker'|'rider', id }
+  const [drawerTab, setDrawerTab] = useState("overview"); // overview | location | history
+  const [workerHistoryRows, setWorkerHistoryRows] = useState([]);
+  const [loadingWorkerHistory, setLoadingWorkerHistory] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [exporting, setExporting] = useState("");
+
+  useEffect(() => {
+    setDrawerTab("overview");
+    setWorkerHistoryRows([]);
+  }, [selectedEntity?.id, selectedEntity?.type]);
+
+  useEffect(() => {
+    if (drawerTab !== "history" || !selectedEntity || selectedEntity.type !== "worker") return undefined;
+    let alive = true;
+    setLoadingWorkerHistory(true);
+    getDocs(query(collection(db, "worker_shifts"), where("workerId", "==", selectedEntity.id)))
+      .then((snap) => {
+        if (!alive) return;
+        const rows = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+          .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
+          .slice(0, 30);
+        setWorkerHistoryRows(rows);
+      })
+      .catch(() => { if (alive) setWorkerHistoryRows([]); })
+      .finally(() => { if (alive) setLoadingWorkerHistory(false); });
+    return () => { alive = false; };
+  }, [drawerTab, selectedEntity]);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 30000);
@@ -283,8 +508,21 @@ export default function LiveActivityBoard({
       const onBreak = Boolean(sh?.break_start_at && !sh?.break_end_at && !checkedOut && !reopened);
       const checkedIn = Boolean(sh?.check_in_at && !checkedOut && !reopened && !betweenBlocks);
 
-      // Break elapsed & compliance
-      const allowance = Number(sh?.break_allowance_mins ?? w.break_window_allowance_mins ?? w.break_duration_mins ?? w.break_allowance_mins ?? 60);
+      // Break elapsed & compliance (preserve 0 / no_break)
+      const schedule = resolveWorkerSchedule(w);
+      const breakPolicyText = formatBreakPolicySummary(w);
+      const isNoBreak = breakPolicyText === "No breaks" || sh?.break_policy_mode === "no_break";
+      const rawAllow =
+        sh?.break_allowance_mins !== undefined && sh?.break_allowance_mins !== null
+          ? Number(sh.break_allowance_mins)
+          : (w.break_window_allowance_mins !== undefined && w.break_window_allowance_mins !== null
+              ? Number(w.break_window_allowance_mins)
+              : (w.break_duration_mins !== undefined && w.break_duration_mins !== null
+                  ? Number(w.break_duration_mins)
+                  : (w.break_allowance_mins !== undefined && w.break_allowance_mins !== null
+                      ? Number(w.break_allowance_mins)
+                      : 60)));
+      const allowance = isNoBreak ? 0 : (Number.isFinite(rawAllow) ? Math.max(0, rawAllow) : 60);
       const grace = Number(w.break_grace_mins || 0);
       let activeBreakMins = 0;
       if (onBreak && sh?.break_start_at) {
@@ -293,7 +531,9 @@ export default function LiveActivityBoard({
       }
       const recordedBreakMins = Number(sh?.break_minutes || 0);
       const totalBreakMins = onBreak ? recordedBreakMins + activeBreakMins : recordedBreakMins;
-      const breakOverdue = Boolean(sh?.break_overdue) || (allowance > 0 && totalBreakMins > allowance + grace);
+      const breakOverdue = allowance > 0 && (Boolean(sh?.break_overdue) || totalBreakMins > allowance + grace);
+      const gpsTrail = buildWorkerGpsTrail(sh, myLogs);
+      const lastPingMs = gpsTrail.length > 0 ? gpsTrail[gpsTrail.length - 1].tsMs : 0;
       const winStart = hhmmToMins(w.break_window_start);
       const winEnd = hhmmToMins(w.break_window_end);
       let breakOutsideWindow = Boolean(sh?.break_outside_window);
@@ -428,9 +668,13 @@ export default function LiveActivityBoard({
         touchedOrderIds: Array.from(touchedOrderIds),
         totalBreakMins,
         breakAllowance: allowance,
-        breakPolicyText: formatBreakPolicySummary(w),
+        isNoBreak,
+        breakPolicyText,
         breakOverdue,
         breakOutsideWindow,
+        schedule,
+        gpsTrail,
+        lastPingMs,
         signedOutWarn: Boolean(sh?.signed_out_warning),
         checkInTime: sh?.first_check_in_at || sh?.check_in_at || null,
         checkOutTime: sh?.check_out_at || null,
@@ -803,6 +1047,23 @@ export default function LiveActivityBoard({
             </select>
           )}
 
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={() => onDateChange?.(shiftDateIst(0))}
+              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(0) ? "bg-[#112d25] text-white" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              onClick={() => onDateChange?.(shiftDateIst(-1))}
+              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(-1) ? "bg-[#112d25] text-white" : "text-slate-600 hover:text-slate-900"}`}
+            >
+              Yesterday
+            </button>
+          </div>
+
           <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">
             <FiCalendar size={13} className="text-emerald-700" />
             <span>Date:</span>
@@ -813,6 +1074,23 @@ export default function LiveActivityBoard({
               className="bg-transparent font-mono text-xs font-extrabold text-slate-900 outline-none"
             />
           </label>
+        </div>
+
+        {/* Operational KPI Strip */}
+        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-3 lg:grid-cols-6">
+          {[
+            { label: "Working Now", val: filteredWorkers.filter((c) => c.column === "working" || c.column === "idle").length, cls: "bg-emerald-50 border-emerald-200 text-emerald-900" },
+            { label: "On Break", val: filteredWorkers.filter((c) => c.column === "on_break").length, cls: "bg-amber-50 border-amber-200 text-amber-900" },
+            { label: "Off Shift", val: filteredWorkers.filter((c) => c.column === "signed_out").length, cls: "bg-slate-50 border-slate-200 text-slate-800" },
+            { label: "Worked Hours", val: fmtDuration(filteredWorkers.reduce((s, c) => s + c.workedMins, 0)), cls: "bg-indigo-50 border-indigo-200 text-indigo-900" },
+            { label: "Bags Processed", val: filteredWorkers.reduce((s, c) => s + c.bagsDone, 0), cls: "bg-sky-50 border-sky-200 text-sky-900" },
+            { label: "GPS Pings", val: filteredWorkers.reduce((s, c) => s + (c.gpsTrail?.length || 0), 0), cls: "bg-emerald-50/70 border-emerald-200 text-emerald-950" },
+          ].map((k) => (
+            <div key={k.label} className={`rounded-xl border px-3 py-2 ${k.cls}`}>
+              <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-70">{k.label}</div>
+              <div className="mt-0.5 text-base font-black">{k.val}</div>
+            </div>
+          ))}
         </div>
       </div>
 
@@ -888,15 +1166,30 @@ export default function LiveActivityBoard({
                               </span>
                             </div>
 
-                            {/* Orders & Bags Metrics */}
-                            <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                            {/* Multi-shift schedule + Orders & Bags Metrics */}
+                            {c.schedule && (
+                              <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] font-bold text-slate-600">
+                                <FiClock size={10} className="text-indigo-600" />
+                                <span>{c.schedule.overviewRangeLabel}</span>
+                                {c.schedule.isMultiShift && (
+                                  <span className="rounded bg-indigo-100 px-1.5 py-0.2 text-[9px] font-black text-indigo-800">
+                                    {c.schedule.shiftCount} Shifts
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
                               <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-extrabold text-emerald-800 border border-emerald-200">
                                 <FiCheckCircle size={10} /> {c.ordersCompleted} orders
                               </span>
                               <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 font-extrabold text-indigo-800 border border-indigo-200">
                                 <FiPackage size={10} /> {c.bagsDone} bags
                               </span>
-                              {(col.id === "on_break" || c.totalBreakMins > 0) && (
+                              {c.isNoBreak ? (
+                                <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-600 border border-slate-200">
+                                  No breaks
+                                </span>
+                              ) : (col.id === "on_break" || c.totalBreakMins > 0) && (
                                 <span
                                   className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-extrabold border ${
                                     c.breakOverdue
@@ -919,12 +1212,14 @@ export default function LiveActivityBoard({
                               </div>
                             )}
 
-                            <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-1.5 text-[10px] text-slate-500">
+                            <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5 text-[10px] text-slate-500">
                               <span className="truncate">
                                 {lastEv ? `${fmtTime(lastEv.time)} · ${lastEv.title}` : c.subStatus}
                               </span>
-                              {c.lastLocation?.lat != null && (
-                                <FiMapPin size={10} className="shrink-0 text-emerald-700" title="GPS logged" />
+                              {c.gpsTrail?.length > 0 && (
+                                <span className="inline-flex shrink-0 items-center gap-0.5 font-bold text-emerald-700" title="GPS trail points logged">
+                                  <FiMapPin size={10} /> {c.lastPingMs ? fmtAgo(c.lastPingMs, nowMs) : c.gpsTrail.length}
+                                </span>
                               )}
                             </div>
                           </button>
@@ -1159,32 +1454,204 @@ export default function LiveActivityBoard({
               </button>
             </div>
 
+            {/* Worker Drawer Tabs */}
+            {activeEntity.type === "worker" && (
+              <div className="flex border-b border-slate-200 bg-white px-5 pt-2 gap-1 text-xs font-bold">
+                {[
+                  { id: "overview", label: "Overview & Timeline" },
+                  { id: "location", label: `Location Map (${activeEntity.gpsTrail?.length || 0})` },
+                  { id: "history", label: "Past History (30d)" },
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setDrawerTab(t.id)}
+                    className={`border-b-2 px-3 py-2 transition ${
+                      drawerTab === t.id
+                        ? "border-emerald-700 text-emerald-900"
+                        : "border-transparent text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Body */}
             <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
-              {/* Stats Grid */}
-              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">Orders Completed</div>
-                  <div className="mt-1 text-xl font-black text-emerald-950">{activeEntity.ordersCompleted}</div>
-                </div>
-                <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-                  <div className="text-[10px] font-bold uppercase text-indigo-700">Bags / Scans</div>
-                  <div className="mt-1 text-xl font-black text-indigo-950">{activeEntity.bagsDone}</div>
-                </div>
-                {activeEntity.type === "worker" ? (
-                  <>
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Net Worked</div>
-                      <div className="mt-1 text-lg font-black text-slate-900">{fmtDuration(activeEntity.workedMins)}</div>
+              {activeEntity.type === "worker" && drawerTab === "location" ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h4 className="font-extrabold text-slate-900">GPS Trail · {selectedDate}</h4>
+                      <p className="text-[11px] text-slate-500">
+                        Check-in, breaks, check-out &amp; 15-min background pings relative to {STORE_HQ.label}.
+                      </p>
                     </div>
-                    <div className={`rounded-xl border p-3 ${activeEntity.breakOverdue ? "border-red-200 bg-red-50" : "border-amber-200 bg-amber-50"}`}>
-                      <div className="text-[10px] font-bold uppercase text-amber-800">Break Used</div>
-                      <div className="mt-1 text-lg font-black text-slate-900">
-                        {activeEntity.totalBreakMins}m / {activeEntity.breakAllowance}m
+                    {activeEntity.gpsTrail?.length >= 2 && (
+                      <a
+                        href={`https://www.google.com/maps/dir/${activeEntity.gpsTrail.slice(-10).map((p) => `${p.lat},${p.lng}`).join("/")}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-1.5 text-[11px] font-bold text-[#bceb90]"
+                      >
+                        <FiNavigation size={11} /> Full Route in Maps
+                      </a>
+                    )}
+                  </div>
+
+                  <WorkerGpsLeafletMap trail={activeEntity.gpsTrail || []} />
+
+                  {(activeEntity.gpsTrail?.length || 0) === 0 ? (
+                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                      No GPS points recorded for {activeEntity.name} on {selectedDate}.
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto rounded-xl border border-slate-200">
+                      <table className="w-full text-left text-[11px]">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
+                          <tr>
+                            <th className="px-2.5 py-2">#</th>
+                            <th className="px-2.5 py-2">Time</th>
+                            <th className="px-2.5 py-2">Event</th>
+                            <th className="px-2.5 py-2">Accuracy</th>
+                            <th className="px-2.5 py-2">From HQ</th>
+                            <th className="px-2.5 py-2">Map</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {activeEntity.gpsTrail.map((p, idx) => (
+                            <tr key={`${p.tsMs}_${idx}`}>
+                              <td className="px-2.5 py-2 font-black text-slate-700">{idx + 1}</td>
+                              <td className="px-2.5 py-2 font-mono font-bold text-slate-800">{fmtTime(p.tsMs)}</td>
+                              <td className="px-2.5 py-2 font-semibold text-slate-900">{p.label}</td>
+                              <td className="px-2.5 py-2 text-slate-600">±{Math.round(p.accuracy)}m</td>
+                              <td className="px-2.5 py-2 font-semibold text-slate-700">{fmtDistance(p.distFromHqM)}</td>
+                              <td className="px-2.5 py-2">
+                                <a href={p.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-bold text-emerald-700 hover:underline">
+                                  <FiExternalLink size={10} /> Pin
+                                </a>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ) : activeEntity.type === "worker" && drawerTab === "history" ? (
+                <div className="space-y-3">
+                  {loadingWorkerHistory ? (
+                    <div className="py-10 text-center text-xs font-semibold text-slate-400">Loading past 30 days…</div>
+                  ) : (
+                    <>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-center">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
+                          <div className="text-[9.5px] font-bold uppercase text-slate-500">Days</div>
+                          <div className="mt-0.5 text-lg font-black text-slate-900">{workerHistoryRows.length}</div>
+                        </div>
+                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5">
+                          <div className="text-[9.5px] font-bold uppercase text-emerald-700">Total Hrs</div>
+                          <div className="mt-0.5 text-lg font-black text-emerald-900">
+                            {fmtDuration(workerHistoryRows.reduce((s, r) => s + (Number(r.worked_minutes) || 0), 0))}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-2.5">
+                          <div className="text-[9.5px] font-bold uppercase text-indigo-700">Bags</div>
+                          <div className="mt-0.5 text-lg font-black text-indigo-900">
+                            {workerHistoryRows.reduce((s, r) => s + (Number(r.bags_processed) || 0), 0)}
+                          </div>
+                        </div>
+                        <div className="rounded-xl border border-sky-200 bg-sky-50 p-2.5">
+                          <div className="text-[9.5px] font-bold uppercase text-sky-700">GPS Pings</div>
+                          <div className="mt-0.5 text-lg font-black text-sky-900">
+                            {workerHistoryRows.reduce((s, r) => s + (Array.isArray(r.location_pings) ? r.location_pings.length : 0), 0)}
+                          </div>
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-slate-500">Click any date below to open that day&apos;s timeline &amp; GPS trail map.</p>
+                      <div className="space-y-1.5">
+                        {workerHistoryRows.map((r) => {
+                          const pingsCount = Array.isArray(r.location_pings) ? r.location_pings.length : 0;
+                          return (
+                            <button
+                              key={r.id}
+                              type="button"
+                              onClick={() => {
+                                if (r.date) {
+                                  onDateChange?.(r.date);
+                                  setDrawerTab("location");
+                                }
+                              }}
+                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left hover:border-emerald-400 hover:bg-emerald-50/40"
+                            >
+                              <div>
+                                <div className="font-mono text-xs font-extrabold text-slate-900">
+                                  {r.date} <span className="font-sans text-[10px] font-bold text-slate-500">· {r.storeRole || "floor"}</span>
+                                </div>
+                                <div className="mt-0.5 text-[10.5px] text-slate-600">
+                                  In {fmtTime(r.first_check_in_at || r.check_in_at)} · Out {r.check_out_at ? fmtTime(r.check_out_at) : (r.status === "checked_out_stale" ? "Auto-closed" : "Active")}
+                                </div>
+                              </div>
+                              <div className="text-right">
+                                <div className="font-extrabold text-emerald-800">{fmtDuration(r.worked_minutes || 0)}</div>
+                                <div className="text-[10px] text-slate-500">{r.bags_processed || 0} bags · {pingsCount} GPS</div>
+                              </div>
+                            </button>
+                          );
+                        })}
+                        {workerHistoryRows.length === 0 && (
+                          <p className="py-6 text-center text-xs text-slate-400">No shift history found.</p>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Multi-Shift Schedule Breakdown inside Drawer */}
+                  {activeEntity.type === "worker" && activeEntity.schedule?.isMultiShift && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-1.5">
+                      <div className="flex items-center justify-between text-[11px] font-extrabold text-indigo-950">
+                        <span>Daily Multi-Shift Plan</span>
+                        <span>{activeEntity.schedule.overviewRangeLabel} ({activeEntity.schedule.shiftCount} Shifts)</span>
+                      </div>
+                      <div className="space-y-1">
+                        {activeEntity.schedule.shifts.map((s) => (
+                          <div key={s.id} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold border border-indigo-100">
+                            <span>Shift {s.number} · {s.label}</span>
+                            <span className="text-indigo-800">{formatHhmm12(s.start)} – {formatHhmm12(s.end)} · {s.breakText}</span>
+                          </div>
+                        ))}
                       </div>
                     </div>
-                  </>
-                ) : (
+                  )}
+
+                  {/* Stats Grid */}
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                      <div className="text-[10px] font-bold uppercase text-emerald-700">Orders Completed</div>
+                      <div className="mt-1 text-xl font-black text-emerald-950">{activeEntity.ordersCompleted}</div>
+                    </div>
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
+                      <div className="text-[10px] font-bold uppercase text-indigo-700">Bags / Scans</div>
+                      <div className="mt-1 text-xl font-black text-indigo-950">{activeEntity.bagsDone}</div>
+                    </div>
+                    {activeEntity.type === "worker" ? (
+                      <>
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                          <div className="text-[10px] font-bold uppercase text-slate-500">Net Worked</div>
+                          <div className="mt-1 text-lg font-black text-slate-900">{fmtDuration(activeEntity.workedMins)}</div>
+                        </div>
+                        <div className={`rounded-xl border p-3 ${activeEntity.breakOverdue ? "border-red-200 bg-red-50" : activeEntity.isNoBreak ? "border-slate-200 bg-slate-50" : "border-amber-200 bg-amber-50"}`}>
+                          <div className="text-[10px] font-bold uppercase text-amber-800">Break Used</div>
+                          <div className="mt-1 text-lg font-black text-slate-900">
+                            {activeEntity.isNoBreak ? "No breaks" : `${activeEntity.totalBreakMins}m / ${activeEntity.breakAllowance}m`}
+                          </div>
+                        </div>
+                      </>
+                    ) : (
                   <>
                     <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
                       <div className="text-[10px] font-bold uppercase text-amber-800">Pending Legs</div>
@@ -1338,6 +1805,8 @@ export default function LiveActivityBoard({
                   </div>
                 )}
               </div>
+                </>
+              )}
             </div>
           </div>
         </div>
