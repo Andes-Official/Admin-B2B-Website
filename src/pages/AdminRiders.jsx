@@ -957,7 +957,7 @@ export default function AdminRiders() {
             {[
               { id: "directory", label: "Riders Directory" },
               { id: "areas", label: "Area Assignment Map" },
-              { id: "live-tracking", label: "Live Tracking" },
+              { id: "live-tracking", label: "Live Map" },
             ].map((item) => (
               <button
                 key={item.id}

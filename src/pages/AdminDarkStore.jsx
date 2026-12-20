@@ -25,6 +25,7 @@ import {
   FiEdit2,
   FiGrid,
   FiLayers,
+  FiMapPin,
   FiMenu,
   FiPackage,
   FiPlus,
@@ -1785,6 +1786,13 @@ export default function AdminDarkStore() {
                 <FiPlus size={14} /> Create Order
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => navigate("/admin/live-tracking")}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-extrabold text-emerald-800 shadow-sm hover:bg-emerald-100"
+            >
+              <FiMapPin size={13} /> Live Map
+            </button>
             {bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length > 0 && (
               <button
                 type="button"

@@ -167,10 +167,10 @@ export const ADMIN_TAB_CONFIG = {
   },
   liveTracking: {
     key: "liveTracking",
-    title: "Rider Live Tracking",
-    navLabel: "Live Tracking",
+    title: "Live Map (Riders & Workers)",
+    navLabel: "Live Map",
     navIcon: FiNavigation,
-    showSidebar: false,
+    showSidebar: true,
     showHeaderActions: false,
     showKpis: false,
     kpiColumnsClass: "",
@@ -243,7 +243,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 export const ADMIN_NAV_GROUPS = [
   { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
-  { label: "Operations", items: [["darkStore", "Dark Store"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
+  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
 ];
@@ -498,6 +498,9 @@ export function getEffectiveAllowedTabs(user) {
   } else {
     const set = ROLE_ALLOWED_TABS[role];
     tabs = set ? Array.from(set) : [];
+  }
+  if ((tabs.includes("darkStore") || tabs.includes("riders")) && !tabs.includes("liveTracking")) {
+    tabs.push("liveTracking");
   }
   if (isFullAccessStaff(user) && !user.storeAppConfigured && !tabs.includes("liveTracking")) {
     tabs.push("liveTracking");

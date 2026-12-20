@@ -2,18 +2,20 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { collection, doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
+import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import {
   FiClock,
   FiCompass,
   FiExternalLink,
   FiLayers,
   FiMapPin,
+  FiMaximize2,
   FiMenu,
   FiNavigation,
   FiPhone,
   FiPower,
   FiRadio,
+  FiSearch,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
@@ -21,8 +23,9 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { STORE_HQ } from "../utils/puneAreas";
 
-const DEFAULT_LAT = 18.5204; // Pune fallback center when idle
-const DEFAULT_LNG = 73.8567;
+const HQ_GEOFENCE_METERS = 200;
+const RIDER_LIVE_WINDOW_MS = 12 * 60 * 1000;
+const WORKER_LIVE_WINDOW_MS = 25 * 60 * 1000;
 
 const TRACKING_TILE_LAYERS = {
   osm: {
@@ -52,6 +55,10 @@ const TRACKING_TILE_LAYERS = {
   },
 };
 
+function todayIst() {
+  return new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
+}
+
 function toMs(val) {
   if (!val) return 0;
   if (typeof val?.toMillis === "function") return val.toMillis();
@@ -64,7 +71,7 @@ function toMs(val) {
 function fmtRelative(ms, nowMs) {
   if (!ms) return "Never";
   const diffSec = Math.max(0, Math.round((nowMs - ms) / 1000));
-  if (diffSec < 10) return "Just now";
+  if (diffSec < 15) return "Just now";
   if (diffSec < 60) return `${diffSec}s ago`;
   const mins = Math.round(diffSec / 60);
   if (mins < 60) return `${mins}m ago`;
@@ -98,7 +105,153 @@ function fmtIstTime(ms) {
   return `${h12}:${mm} ${suf}`;
 }
 
-export default function AdminLiveTracking({ embedded = false }) {
+function buildWorkerTrail(shift) {
+  if (!shift) return [];
+  const points = [];
+  const pushPt = (raw, kind, fallbackMs = 0) => {
+    if (!raw || raw.lat == null || raw.lng == null) return;
+    const lat = Number(raw.lat);
+    const lng = Number(raw.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+    const tsMs =
+      toMs(raw.tsMs) ||
+      toMs(raw.capturedAtMs) ||
+      toMs(raw.at) ||
+      toMs(raw.timestamp) ||
+      fallbackMs;
+    const acc = Number(raw.acc ?? raw.accuracy ?? 0);
+    points.push({
+      lat,
+      lng,
+      tsMs,
+      accuracy: Number.isFinite(acc) && acc > 0 ? acc : null,
+      kind,
+    });
+  };
+
+  pushPt(shift.check_in_location, "check_in", toMs(shift.check_in_at));
+  pushPt(shift.break_start_location, "break_start", toMs(shift.break_start_at));
+  pushPt(shift.break_end_location, "break_end", toMs(shift.break_end_at));
+  pushPt(shift.check_out_location, "check_out", toMs(shift.check_out_at));
+  if (Array.isArray(shift.location_pings)) {
+    for (const p of shift.location_pings) {
+      pushPt(p, String(p?.kind || "auto_15m"));
+    }
+  }
+  pushPt(shift.last_location, "last_ping", toMs(shift.last_location_ms));
+
+  points.sort((a, b) => (a.tsMs || 0) - (b.tsMs || 0));
+  const deduped = [];
+  for (const pt of points) {
+    const prev = deduped[deduped.length - 1];
+    if (
+      prev &&
+      Math.abs((pt.tsMs || 0) - (prev.tsMs || 0)) < 60000 &&
+      Math.abs(pt.lat - prev.lat) < 0.0001 &&
+      Math.abs(pt.lng - prev.lng) < 0.0001
+    ) {
+      continue;
+    }
+    deduped.push(pt);
+  }
+  return deduped;
+}
+
+function workerRoleLabel(w) {
+  const role = String(w?.store_role || "").toLowerCase();
+  if (w?.is_b2b || role === "b2b_delivery") return "B2B Delivery";
+  if (role === "manager") return "Manager";
+  if (role === "washer") return "Washer";
+  if (role === "ironing_folding") return "Iron & Fold";
+  if (role === "shoe_tech") return "Shoe Tech";
+  if (role === "tagging") return "Tagging";
+  return role ? role.replaceAll("_", " ") : "Floor Worker";
+}
+
+function computeWorkedMins(shift, nowMs) {
+  if (!shift) return 0;
+  const st = String(shift.status || "").toLowerCase();
+  const checkedOut = st === "checked_out" || st === "checked_out_stale" || (!st && Boolean(shift.check_out_at));
+  if (checkedOut) return Number(shift.worked_minutes) || 0;
+  const prior = Number(shift.prior_worked_minutes ?? shift.worked_minutes ?? 0);
+  if (st === "between_blocks" || st === "reopened") return prior;
+  const ciMs = toMs(shift.check_in_at);
+  if (!ciMs) return prior;
+  const total = Math.max(0, Math.floor((nowMs - ciMs) / 60000));
+  const priorBrk = Number(shift.prior_break_minutes) || 0;
+  const allBrk = Number(shift.break_minutes) || 0;
+  const sessionBrk = Math.max(0, allBrk - priorBrk);
+  let ongoingBrk = 0;
+  if (shift.break_start_at && !shift.break_end_at) {
+    ongoingBrk = Math.max(0, Math.floor((nowMs - toMs(shift.break_start_at)) / 60000));
+  }
+  return Math.max(0, Math.min(1440, prior + Math.max(0, total - sessionBrk - ongoingBrk)));
+}
+
+function fmtMins(mins) {
+  const m = Math.max(0, Math.round(Number(mins) || 0));
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  return h > 0 ? `${h}h ${rem}m` : `${rem}m`;
+}
+
+// Apply a tiny visual ring offset (~14m) when pins overlap within < 20m so each stays clickable.
+function spiderfyPoints(items) {
+  const groups = [];
+  for (const item of items) {
+    if (item.lat == null || item.lng == null) continue;
+    let placed = false;
+    for (const g of groups) {
+      if (haversineMeters(g.anchorLat, g.anchorLng, item.lat, item.lng) < 20) {
+        g.members.push(item);
+        placed = true;
+        break;
+      }
+    }
+    if (!placed) {
+      groups.push({ anchorLat: item.lat, anchorLng: item.lng, members: [item] });
+    }
+  }
+  const coordsByKey = new Map();
+  for (const g of groups) {
+    if (g.members.length === 1) {
+      const m = g.members[0];
+      coordsByKey.set(m.key, [m.lat, m.lng]);
+    } else {
+      const radiusDeg = 0.00013;
+      g.members.forEach((m, idx) => {
+        const angle = (2 * Math.PI * idx) / g.members.length;
+        coordsByKey.set(m.key, [
+          g.anchorLat + radiusDeg * Math.sin(angle),
+          g.anchorLng + radiusDeg * Math.cos(angle),
+        ]);
+      });
+    }
+  }
+  return coordsByKey;
+}
+
+function buildMapsRouteUrl(item) {
+  const pts = item?.trail || [];
+  if (pts.length >= 2) {
+    const origin = `${pts[0].lat},${pts[0].lng}`;
+    const dest = `${pts[pts.length - 1].lat},${pts[pts.length - 1].lng}`;
+    const middle = pts.slice(1, -1);
+    const step = Math.max(1, Math.ceil(middle.length / 8));
+    const waypoints = middle
+      .filter((_, i) => i % step === 0)
+      .slice(0, 8)
+      .map((p) => `${p.lat},${p.lng}`)
+      .join("|");
+    return `https://www.google.com/maps/dir/?api=1&origin=${origin}&destination=${dest}${waypoints ? `&waypoints=${encodeURIComponent(waypoints)}` : ""}&travelmode=driving`;
+  }
+  if (item?.lat != null && item?.lng != null) {
+    return `https://www.google.com/maps?q=${item.lat},${item.lng}`;
+  }
+  return `https://www.google.com/maps?q=${STORE_HQ.lat},${STORE_HQ.lng}`;
+}
+
+export default function AdminLiveTracking({ embedded = false, initialFilter = "all" }) {
   const { client, logout, isViewer, hasAdminPermissions } = useHostelAuth();
   const navigate = useNavigate();
 
@@ -109,8 +262,13 @@ export default function AdminLiveTracking({ embedded = false }) {
   const [flagLoaded, setFlagLoaded] = useState(false);
   const [liveRows, setLiveRows] = useState([]);
   const [ridersMap, setRidersMap] = useState(() => new Map());
-  const [focusedRiderId, setFocusedRiderId] = useState("");
-  const [showStandbyRiders, setShowStandbyRiders] = useState(true);
+  const [workersList, setWorkersList] = useState([]);
+  const [todayShiftsMap, setTodayShiftsMap] = useState(() => new Map());
+
+  const [entityFilter, setEntityFilter] = useState(initialFilter); // all | riders | workers | live
+  const [search, setSearch] = useState("");
+  const [focusedKey, setFocusedKey] = useState("");
+  const [showOffline, setShowOffline] = useState(true);
   const [confirmToggleModal, setConfirmToggleModal] = useState(null);
   const [showTrailList, setShowTrailList] = useState(true);
   const [toast, setToast] = useState("");
@@ -121,11 +279,12 @@ export default function AdminLiveTracking({ embedded = false }) {
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const lastCenteredKeyRef = useRef("");
 
   const canToggleFlag = Boolean(!isViewer && (hasAdminPermissions || client?.role === "admin" || client?.role === "developer"));
 
   useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 5000);
+    const id = window.setInterval(() => setNowMs(Date.now()), 10000);
     return () => window.clearInterval(id);
   }, []);
 
@@ -149,10 +308,7 @@ export default function AdminLiveTracking({ embedded = false }) {
 
     const unsubLive = onSnapshot(
       collection(db, "rider_live_locations"),
-      (snap) => {
-        const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }));
-        setLiveRows(rows);
-      },
+      (snap) => setLiveRows(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
       () => {}
     );
 
@@ -160,10 +316,28 @@ export default function AdminLiveTracking({ embedded = false }) {
       collection(db, "riders"),
       (snap) => {
         const m = new Map();
-        for (const d of snap.docs) {
-          m.set(d.id, { id: d.id, ...(d.data() || {}) });
-        }
+        for (const d of snap.docs) m.set(d.id, { id: d.id, ...(d.data() || {}) });
         setRidersMap(m);
+      },
+      () => {}
+    );
+
+    const unsubWorkers = onSnapshot(
+      collection(db, "salary_workers"),
+      (snap) => setWorkersList(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
+      () => {}
+    );
+
+    const unsubShifts = onSnapshot(
+      query(collection(db, "worker_shifts"), where("date", "==", todayIst())),
+      (snap) => {
+        const m = new Map();
+        for (const d of snap.docs) {
+          const data = { id: d.id, ...(d.data() || {}) };
+          const wid = String(data.workerId || d.id.split("_")[0] || "");
+          if (wid) m.set(wid, data);
+        }
+        setTodayShiftsMap(m);
       },
       () => {}
     );
@@ -172,6 +346,8 @@ export default function AdminLiveTracking({ embedded = false }) {
       unsubFlag();
       unsubLive();
       unsubRiders();
+      unsubWorkers();
+      unsubShifts();
     };
   }, []);
 
@@ -186,28 +362,47 @@ export default function AdminLiveTracking({ embedded = false }) {
     for (const r of liveRows) {
       seen.add(r.id);
       const profile = ridersMap.get(r.id) || {};
+      if (profile.removedAt || profile.role === "admin" || profile.role === "riderManager") continue;
       const updatedMs = toMs(r.updatedAt) || Number(r.updatedAtMs) || toMs(profile.locationUpdatedAt);
-      const isFresh = updatedMs > 0 && nowMs - updatedMs < 12 * 60 * 1000;
-      const lat = r.lat ?? profile.currentLatitude;
-      const lng = r.lng ?? profile.currentLongitude;
+      const isFresh = updatedMs > 0 && nowMs - updatedMs <= RIDER_LIVE_WINDOW_MS;
+      const rawLat = r.lat ?? profile.currentLatitude;
+      const rawLng = r.lng ?? profile.currentLongitude;
+      const lat = typeof rawLat === "number" ? rawLat : (rawLat != null ? Number(rawLat) : null);
+      const lng = typeof rawLng === "number" ? rawLng : (rawLng != null ? Number(rawLng) : null);
+      const validCoords = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
       const activeOrderId = r.activeOrderId || "";
       const trackingMode = r.trackingMode || (activeOrderId ? "transit" : "on_duty");
+      const trackingActive = Boolean(r.trackingActive !== false && isFresh && validCoords);
       const trail = Array.isArray(r.trail)
-        ? r.trail.filter((p) => typeof p?.lat === "number" && typeof p?.lng === "number")
+        ? r.trail
+            .map((p) => ({
+              lat: Number(p?.lat),
+              lng: Number(p?.lng),
+              tsMs: toMs(p?.tsMs ?? p?.at ?? p?.timestamp),
+              kind: String(p?.kind || "ping"),
+            }))
+            .filter((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng) && !(p.lat === 0 && p.lng === 0))
+            .sort((a, b) => a.tsMs - b.tsMs)
         : [];
+      const inTransit = trackingActive && (trackingMode === "transit" || Boolean(activeOrderId));
       list.push({
+        key: `rider:${r.id}`,
+        entityType: "rider",
         id: r.id,
         name: r.riderName || profile.name || "Rider",
+        roleLabel: "Delivery Rider",
         phone: r.riderPhone || profile.phone || profile.mobile || "",
-        lat: typeof lat === "number" ? lat : null,
-        lng: typeof lng === "number" ? lng : null,
+        lat: validCoords ? lat : null,
+        lng: validCoords ? lng : null,
+        distFromHqM: validCoords ? haversineMeters(STORE_HQ.lat, STORE_HQ.lng, lat, lng) : null,
         accuracy: r.accuracy ?? null,
         speed: r.speed ?? null,
-        trackingActive: Boolean(r.trackingActive !== false && isFresh),
-        trackingMode,
-        onDuty: Boolean(r.onDuty || profile.onDuty),
-        activeStops: Number(r.activeStops || profile.activeOrderCount || 0),
-        isFresh,
+        isLive: trackingActive,
+        inTransit,
+        isOnShift: Boolean(r.onDuty || profile.onDuty),
+        isOnBreak: false,
+        statusBucket: inTransit ? "in_transit" : trackingActive ? "rider_live" : (r.onDuty || profile.onDuty) ? "standby" : "offline",
+        statusLabel: inTransit ? "IN TRANSIT · 2m" : trackingActive ? "ON DUTY · LIVE" : (r.onDuty || profile.onDuty) ? "Standby" : "Offline",
         updatedMs,
         activeOrderId,
         activeOrderNumber: r.activeOrderNumber || activeOrderId || "",
@@ -218,22 +413,30 @@ export default function AdminLiveTracking({ embedded = false }) {
       });
     }
     for (const [id, profile] of ridersMap.entries()) {
-      if (seen.has(id) || profile.removedAt) continue;
-      if (profile.currentLatitude == null || profile.currentLongitude == null) continue;
+      if (seen.has(id) || profile.removedAt || profile.isActive === false) continue;
+      if (profile.role === "admin" || profile.role === "riderManager") continue;
+      const lat = profile.currentLatitude != null ? Number(profile.currentLatitude) : null;
+      const lng = profile.currentLongitude != null ? Number(profile.currentLongitude) : null;
+      const validCoords = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
       const updatedMs = toMs(profile.locationUpdatedAt);
       list.push({
+        key: `rider:${id}`,
+        entityType: "rider",
         id,
         name: profile.name || "Rider",
+        roleLabel: "Delivery Rider",
         phone: profile.phone || profile.mobile || "",
-        lat: Number(profile.currentLatitude),
-        lng: Number(profile.currentLongitude),
+        lat: validCoords ? lat : null,
+        lng: validCoords ? lng : null,
+        distFromHqM: validCoords ? haversineMeters(STORE_HQ.lat, STORE_HQ.lng, lat, lng) : null,
         accuracy: null,
         speed: null,
-        trackingActive: false,
-        trackingMode: "standby",
-        onDuty: Boolean(profile.onDuty),
-        activeStops: Number(profile.activeOrderCount || 0),
-        isFresh: false,
+        isLive: false,
+        inTransit: false,
+        isOnShift: Boolean(profile.onDuty),
+        isOnBreak: false,
+        statusBucket: profile.onDuty ? "standby" : "offline",
+        statusLabel: profile.onDuty ? "Standby" : "Offline",
         updatedMs,
         activeOrderId: "",
         activeOrderNumber: "",
@@ -243,37 +446,165 @@ export default function AdminLiveTracking({ embedded = false }) {
         trail: [],
       });
     }
-    list.sort((a, b) => {
-      if (a.trackingActive !== b.trackingActive) return a.trackingActive ? -1 : 1;
-      return b.updatedMs - a.updatedMs;
-    });
     return list;
   }, [liveRows, ridersMap, nowMs]);
 
-  const activeLiveRiders = useMemo(
-    () => mergedRiders.filter((r) => r.trackingActive && r.lat != null && r.lng != null),
-    [mergedRiders]
+  const mergedWorkers = useMemo(() => {
+    return workersList
+      .filter((w) => w.is_active !== false)
+      .map((w) => {
+        const shift = todayShiftsMap.get(w.id) || null;
+        const trail = buildWorkerTrail(shift);
+        const latestTrail = trail.length > 0 ? trail[trail.length - 1] : null;
+        const posSrc =
+          shift?.last_location?.lat != null && shift?.last_location?.lng != null
+            ? {
+                lat: Number(shift.last_location.lat),
+                lng: Number(shift.last_location.lng),
+                tsMs: toMs(shift.last_location_ms) || toMs(shift.last_location.tsMs) || latestTrail?.tsMs || 0,
+                accuracy: Number(shift.last_location.acc ?? shift.last_location.accuracy ?? 0) || null,
+              }
+            : latestTrail
+              ? { lat: latestTrail.lat, lng: latestTrail.lng, tsMs: latestTrail.tsMs, accuracy: latestTrail.accuracy }
+              : shift?.check_out_location?.lat != null && shift?.check_out_location?.lng != null
+                ? {
+                    lat: Number(shift.check_out_location.lat),
+                    lng: Number(shift.check_out_location.lng),
+                    tsMs: toMs(shift.check_out_at),
+                    accuracy: null,
+                  }
+                : shift?.check_in_location?.lat != null && shift?.check_in_location?.lng != null
+                  ? {
+                      lat: Number(shift.check_in_location.lat),
+                      lng: Number(shift.check_in_location.lng),
+                      tsMs: toMs(shift.check_in_at),
+                      accuracy: null,
+                    }
+                  : null;
+        const validCoords =
+          posSrc != null && Number.isFinite(posSrc.lat) && Number.isFinite(posSrc.lng) && !(posSrc.lat === 0 && posSrc.lng === 0);
+        const updatedMs = validCoords ? posSrc.tsMs : 0;
+        const st = String(shift?.status || "").toLowerCase();
+        const checkedOut = st === "checked_out" || st === "checked_out_stale" || (!st && Boolean(shift?.check_out_at));
+        const onBreak = Boolean(shift?.break_start_at && !shift?.break_end_at && !checkedOut && st !== "reopened");
+        const betweenShifts = !checkedOut && (st === "between_blocks" || st === "reopened");
+        const working = Boolean(shift?.check_in_at && !checkedOut && !onBreak && !betweenShifts);
+        const isFresh = validCoords && updatedMs > 0 && nowMs - updatedMs <= WORKER_LIVE_WINDOW_MS && !checkedOut;
+        const isB2b = Boolean(w.is_b2b || String(w.store_role || "").toLowerCase() === "b2b_delivery");
+        const isLinkedStaff = Boolean(w.linked_staff_uid || w.linked_staff_email);
+        const statusBucket = onBreak
+          ? "on_break"
+          : working
+            ? isB2b
+              ? "worker_b2b"
+              : "worker_on_shift"
+            : betweenShifts
+              ? "between_shifts"
+              : "off_shift";
+        const statusLabel = onBreak
+          ? "On Break"
+          : working
+            ? "On Shift"
+            : betweenShifts
+              ? "Between Shifts"
+              : checkedOut
+                ? "Checked Out"
+                : "Off Shift";
+
+        return {
+          key: `worker:${w.id}`,
+          entityType: "worker",
+          id: w.id,
+          name: w.name || w.id,
+          roleLabel: workerRoleLabel(w),
+          phone: w.phone || w.mobile || "",
+          lat: validCoords ? posSrc.lat : null,
+          lng: validCoords ? posSrc.lng : null,
+          distFromHqM: validCoords ? haversineMeters(STORE_HQ.lat, STORE_HQ.lng, posSrc.lat, posSrc.lng) : null,
+          accuracy: validCoords ? posSrc.accuracy : null,
+          speed: null,
+          isLive: isFresh || working || onBreak,
+          hasFreshGps: isFresh,
+          inTransit: false,
+          isOnShift: working,
+          isOnBreak: onBreak,
+          isB2b,
+          isLinkedStaff,
+          statusBucket,
+          statusLabel,
+          updatedMs,
+          workedMins: computeWorkedMins(shift, nowMs),
+          bagsProcessed: Number(shift?.bags_processed) || 0,
+          trail,
+        };
+      });
+  }, [workersList, todayShiftsMap, nowMs]);
+
+  const allTeam = useMemo(() => {
+    const rank = {
+      in_transit: 0,
+      rider_live: 1,
+      worker_b2b: 2,
+      worker_on_shift: 3,
+      on_break: 4,
+      between_shifts: 5,
+      standby: 6,
+      off_shift: 7,
+      offline: 8,
+    };
+    return [...mergedRiders, ...mergedWorkers].sort((a, b) => {
+      const ra = rank[a.statusBucket] ?? 9;
+      const rb = rank[b.statusBucket] ?? 9;
+      if (ra !== rb) return ra - rb;
+      if (a.updatedMs !== b.updatedMs) return b.updatedMs - a.updatedMs;
+      return String(a.name).localeCompare(String(b.name));
+    });
+  }, [mergedRiders, mergedWorkers]);
+
+  const stats = useMemo(
+    () => ({
+      liveRiders: mergedRiders.filter((r) => r.isLive).length,
+      workersOnShift: mergedWorkers.filter((w) => w.isOnShift).length,
+      workersOnBreak: mergedWorkers.filter((w) => w.isOnBreak).length,
+      mappedPins: allTeam.filter((x) => x.lat != null && x.lng != null).length,
+    }),
+    [mergedRiders, mergedWorkers, allTeam]
   );
 
-  const visibleList = useMemo(
-    () => (showStandbyRiders ? mergedRiders : activeLiveRiders),
-    [showStandbyRiders, mergedRiders, activeLiveRiders]
-  );
+  const visibleList = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allTeam.filter((item) => {
+      if (entityFilter === "riders" && item.entityType !== "rider") return false;
+      if (entityFilter === "workers" && item.entityType !== "worker") return false;
+      if (entityFilter === "live") {
+        const isCurrentlyLive =
+          item.entityType === "rider" ? item.isLive : Boolean(item.hasFreshGps || item.isOnShift || item.isOnBreak);
+        if (!isCurrentlyLive) return false;
+      }
+      if (!showOffline && item.lat == null) return false;
+      if (!showOffline && item.statusBucket === "offline") return false;
+      if (!showOffline && item.statusBucket === "off_shift" && item.lat == null) return false;
+      if (!q) return true;
+      return [item.name, item.phone, item.roleLabel, item.activeOrderNumber, item.statusLabel].some((v) =>
+        String(v || "").toLowerCase().includes(q)
+      );
+    });
+  }, [allTeam, entityFilter, search, showOffline]);
 
-  const focusedRider = useMemo(() => {
-    if (focusedRiderId) {
-      const hit = mergedRiders.find((r) => r.id === focusedRiderId && r.lat != null && r.lng != null);
+  const focusedItem = useMemo(() => {
+    if (focusedKey) {
+      const hit = allTeam.find((r) => r.key === focusedKey && r.lat != null && r.lng != null);
       if (hit) return hit;
     }
-    return activeLiveRiders[0] || mergedRiders.find((r) => r.lat != null && r.lng != null) || null;
-  }, [focusedRiderId, mergedRiders, activeLiveRiders]);
+    return visibleList.find((r) => r.lat != null && r.lng != null) || null;
+  }, [focusedKey, allTeam, visibleList]);
 
   useEffect(() => {
     const container = mapContainerRef.current;
     if (!container || mapInstanceRef.current) return undefined;
     const map = L.map(container, {
-      center: [focusedRider?.lat ?? STORE_HQ.lat, focusedRider?.lng ?? STORE_HQ.lng],
-      zoom: focusedRider ? 14 : 13,
+      center: [focusedItem?.lat ?? STORE_HQ.lat, focusedItem?.lng ?? STORE_HQ.lng],
+      zoom: focusedItem ? 14 : 13,
       zoomControl: true,
     });
     const preset = TRACKING_TILE_LAYERS[basemap] || TRACKING_TILE_LAYERS.osm;
@@ -285,9 +616,7 @@ export default function AdminLiveTracking({ embedded = false }) {
 
     let ro = null;
     if (typeof ResizeObserver !== "undefined") {
-      ro = new ResizeObserver(() => {
-        map.invalidateSize({ animate: false });
-      });
+      ro = new ResizeObserver(() => map.invalidateSize({ animate: false }));
       ro.observe(container);
     }
     const t1 = window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
@@ -305,9 +634,7 @@ export default function AdminLiveTracking({ embedded = false }) {
     const map = mapInstanceRef.current;
     if (!map) return;
     const preset = TRACKING_TILE_LAYERS[basemap] || TRACKING_TILE_LAYERS.osm;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
+    if (tileLayerRef.current) map.removeLayer(tileLayerRef.current);
     tileLayerRef.current = L.tileLayer(preset.url, preset.options).addTo(map);
     tileLayerRef.current.bringToBack();
   }, [basemap]);
@@ -317,6 +644,17 @@ export default function AdminLiveTracking({ embedded = false }) {
     if (!layer) return;
     layer.clearLayers();
 
+    // 200m Store HQ geofence circle
+    L.circle([STORE_HQ.lat, STORE_HQ.lng], {
+      radius: HQ_GEOFENCE_METERS,
+      color: "#059669",
+      weight: 1.5,
+      opacity: 0.55,
+      dashArray: "6 5",
+      fillColor: "#10b981",
+      fillOpacity: 0.08,
+    }).addTo(layer);
+
     const hqIcon = L.divIcon({
       className: "andes-tracking-hq",
       html: `<div style="background:#112d25;color:#bceb90;padding:4px 9px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;border:2px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.22);">HQ Store</div>`,
@@ -324,66 +662,97 @@ export default function AdminLiveTracking({ embedded = false }) {
       iconAnchor: [38, 12],
     });
     L.marker([STORE_HQ.lat, STORE_HQ.lng], { icon: hqIcon })
-      .bindTooltip("Andes Dark Store HQ")
+      .bindTooltip("Andes Dark Store HQ (200m zone)")
       .addTo(layer);
 
     const plotList = visibleList.filter((r) => r.lat != null && r.lng != null);
-    for (const r of plotList) {
-      const isFocused = focusedRider?.id === r.id;
-      const bg = r.trackingActive ? "#059669" : "#475569";
+    const coordsByKey = spiderfyPoints(plotList);
+
+    const colorFor = (item) => {
+      if (item.statusBucket === "in_transit") return { bg: "#1d4ed8", dot: "#bfdbfe" };
+      if (item.statusBucket === "rider_live") return { bg: "#059669", dot: "#bceb90" };
+      if (item.statusBucket === "worker_b2b") return { bg: "#4338ca", dot: "#c7d2fe" };
+      if (item.statusBucket === "worker_on_shift") return { bg: "#0f766e", dot: "#99f6e4" };
+      if (item.statusBucket === "on_break") return { bg: "#d97706", dot: "#fde68a" };
+      if (item.entityType === "worker") return { bg: "#64748b", dot: "#cbd5e1" };
+      return { bg: "#475569", dot: "#cbd5e1" };
+    };
+
+    for (const item of plotList) {
+      const [plotLat, plotLng] = coordsByKey.get(item.key) || [item.lat, item.lng];
+      const isFocused = focusedItem?.key === item.key;
+      const { bg, dot } = colorFor(item);
       const border = isFocused ? "#bceb90" : "#ffffff";
+      const tag = item.entityType === "worker" ? "W" : "R";
+      const safeName = String(item.name || "").replace(/[<>&"]/g, "");
       const icon = L.divIcon({
-        className: "andes-live-rider-pin",
-        html: `<div style="transform:translate(-50%,-50%) scale(${isFocused ? 1.08 : 1});display:flex;align-items:center;gap:5px;padding:4px 9px;border-radius:999px;background:${bg};color:#fff;font-size:11px;font-weight:800;white-space:nowrap;border:2.5px solid ${border};box-shadow:0 5px 14px rgba(15,23,42,.28);cursor:pointer;">
-          <span style="width:7px;height:7px;border-radius:999px;background:${r.trackingActive ? "#bceb90" : "#cbd5e1"};display:inline-block;"></span>
-          <span>${String(r.name || "Rider").replace(/[<>&"]/g, "")}</span>
+        className: "andes-live-team-pin",
+        html: `<div style="transform:translate(-50%,-50%) scale(${isFocused ? 1.1 : 1});display:flex;align-items:center;gap:4px;padding:3px 8px 3px 4px;border-radius:999px;background:${bg};color:#fff;font-size:10.5px;font-weight:800;white-space:nowrap;border:2.5px solid ${border};box-shadow:0 5px 14px rgba(15,23,42,.28);cursor:pointer;">
+          <span style="width:16px;height:16px;border-radius:999px;background:rgba(255,255,255,0.22);color:${dot};font-size:9px;font-weight:900;display:inline-flex;align-items:center;justify-content:center;">${tag}</span>
+          <span>${safeName}</span>
         </div>`,
         iconSize: [0, 0],
         iconAnchor: [0, 0],
       });
-      const marker = L.marker([r.lat, r.lng], {
+      const marker = L.marker([plotLat, plotLng], {
         icon,
-        zIndexOffset: isFocused ? 500 : r.trackingActive ? 250 : 100,
+        zIndexOffset: isFocused ? 500 : item.isLive ? 250 : 100,
       }).addTo(layer);
-      marker.on("click", () => setFocusedRiderId(r.id));
+      marker.on("click", () => setFocusedKey(item.key));
       marker.bindTooltip(
-        `${r.name} · ${r.trackingActive ? (r.trackingMode === "transit" ? "IN TRANSIT" : "ON DUTY · LIVE") : "Standby"}${
-          r.activeOrderNumber ? ` · Order #${r.activeOrderNumber}` : ""
+        `${item.name} (${item.roleLabel}) · ${item.statusLabel}${
+          item.distFromHqM != null ? ` · ${fmtDist(item.distFromHqM)} from HQ` : ""
         }`,
         { direction: "top", offset: [0, -14] }
       );
     }
 
-    // Draw focused rider's daily GPS trail polyline + breadcrumb markers
-    if (focusedRider && Array.isArray(focusedRider.trail) && focusedRider.trail.length > 0) {
-      const coords = focusedRider.trail.map((p) => [p.lat, p.lng]);
+    if (focusedItem && Array.isArray(focusedItem.trail) && focusedItem.trail.length > 0) {
+      const trailColor = focusedItem.entityType === "worker" ? "#0f766e" : "#1d4ed8";
+      const coords = focusedItem.trail.map((p) => [p.lat, p.lng]);
       if (coords.length >= 2) {
         L.polyline(coords, {
-          color: "#1d4ed8",
+          color: trailColor,
           weight: 3.5,
-          opacity: 0.78,
+          opacity: 0.82,
           dashArray: "6 6",
         }).addTo(layer);
       }
-      focusedRider.trail.forEach((p, idx) => {
+      focusedItem.trail.forEach((p, idx) => {
         const dotIcon = L.divIcon({
           className: "andes-trail-dot",
-          html: `<div style="width:18px;height:18px;border-radius:999px;background:#1d4ed8;color:#fff;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.22);">${idx + 1}</div>`,
+          html: `<div style="width:18px;height:18px;border-radius:999px;background:${trailColor};color:#fff;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.22);">${idx + 1}</div>`,
           iconSize: [18, 18],
           iconAnchor: [9, 9],
         });
         L.marker([p.lat, p.lng], { icon: dotIcon, zIndexOffset: 150 })
-          .bindTooltip(`#${idx + 1} · ${fmtIstTime(Number(p.tsMs) || 0)} · ${p.kind || "ping"}`)
+          .bindTooltip(`#${idx + 1} · ${fmtIstTime(Number(p.tsMs) || 0)} · ${String(p.kind || "ping").replaceAll("_", " ")}`)
           .addTo(layer);
       });
     }
-  }, [visibleList, focusedRider]);
+  }, [visibleList, focusedItem]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
-    if (!map || !focusedRider || focusedRider.lat == null || focusedRider.lng == null) return;
-    map.setView([focusedRider.lat, focusedRider.lng], Math.max(map.getZoom(), 14), { animate: true });
-  }, [focusedRider?.id]);
+    if (!map || !focusedItem || focusedItem.lat == null || focusedItem.lng == null) return;
+    if (lastCenteredKeyRef.current === focusedItem.key) return;
+    lastCenteredKeyRef.current = focusedItem.key;
+    map.setView([focusedItem.lat, focusedItem.lng], Math.max(map.getZoom(), 15), { animate: true });
+  }, [focusedItem?.key]);
+
+  const handleFitAll = () => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    const pts = [
+      [STORE_HQ.lat, STORE_HQ.lng],
+      ...visibleList.filter((r) => r.lat != null && r.lng != null).map((r) => [r.lat, r.lng]),
+    ];
+    if (pts.length <= 1) {
+      map.setView([STORE_HQ.lat, STORE_HQ.lng], 14, { animate: true });
+      return;
+    }
+    map.fitBounds(pts, { padding: [44, 44], maxZoom: 16 });
+  };
 
   const handleConfirmToggle = async () => {
     const nextEnabled = Boolean(confirmToggleModal?.nextEnabled);
@@ -416,6 +785,15 @@ export default function AdminLiveTracking({ embedded = false }) {
     showToastMsg(`On-duty GPS interval updated to ${Math.round(seconds / 60)} min.`);
   };
 
+  const badgeClassFor = (item) => {
+    if (item.statusBucket === "in_transit") return "bg-blue-100 text-blue-800";
+    if (item.statusBucket === "rider_live") return "bg-emerald-100 text-emerald-800";
+    if (item.statusBucket === "worker_b2b") return "bg-indigo-100 text-indigo-800";
+    if (item.statusBucket === "worker_on_shift") return "bg-teal-100 text-teal-800";
+    if (item.statusBucket === "on_break") return "bg-amber-100 text-amber-800";
+    return "bg-slate-100 text-slate-600";
+  };
+
   const bodyContent = (
     <>
       {toast && (
@@ -432,12 +810,10 @@ export default function AdminLiveTracking({ embedded = false }) {
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-extrabold text-slate-900">Rider Live Tracking</h2>
+                <h2 className="text-sm font-extrabold text-slate-900">Live Map (Riders &amp; Workers)</h2>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                    flagConfig.enabled
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-slate-100 text-slate-600"
+                    flagConfig.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
                   }`}
                 >
                   <FiRadio size={11} className={flagConfig.enabled ? "animate-pulse" : ""} />
@@ -445,7 +821,7 @@ export default function AdminLiveTracking({ embedded = false }) {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Battery-friendly GPS: 5m on duty, 2m in active transit, 15m parked heartbeat.
+                Riders: 5m on duty / 2m transit / 15m parked. Workers: shift check-ins &amp; 15m GPS pings.
               </p>
             </div>
           </div>
@@ -459,9 +835,7 @@ export default function AdminLiveTracking({ embedded = false }) {
                     type="button"
                     onClick={() => handleIntervalChange(sec)}
                     className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition ${
-                      (flagConfig.intervalSeconds || 300) === sec
-                        ? "bg-[#112d25] text-[#bceb90]"
-                        : "text-slate-600 hover:bg-white"
+                      (flagConfig.intervalSeconds || 300) === sec ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-white"
                     }`}
                   >
                     {sec / 60}m
@@ -478,7 +852,7 @@ export default function AdminLiveTracking({ embedded = false }) {
                 }`}
               >
                 <FiPower size={14} />
-                {flagConfig.enabled ? "Turn Off Live Tracking" : "Enable Live Tracking"}
+                {flagConfig.enabled ? "Turn Off Rider Tracking" : "Enable Rider Tracking"}
               </button>
             </div>
           )}
@@ -490,16 +864,14 @@ export default function AdminLiveTracking({ embedded = false }) {
               <FiMenu size={22} />
             </button>
             <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
-              <FiNavigation size={20} />
+              <FiMapPin size={20} />
             </span>
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Rider Live Tracking</h1>
+                <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Live Map (Riders &amp; Workers)</h1>
                 <span
                   className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                    flagConfig.enabled
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-slate-100 text-slate-600"
+                    flagConfig.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
                   }`}
                 >
                   <FiRadio size={11} className={flagConfig.enabled ? "animate-pulse" : ""} />
@@ -507,20 +879,30 @@ export default function AdminLiveTracking({ embedded = false }) {
                 </span>
               </div>
               <p className="mt-0.5 text-xs text-slate-500">
-                Real-time rider GPS during active pickup and delivery runs. Dormant with zero Firestore overhead while OFF.
+                Unified team positions &amp; daily GPS trails. Riders: 5m on duty / 2m transit. Workers: shift check-ins &amp; 15m pings.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {canToggleFlag && (
+          {canToggleFlag && (
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                {[120, 300, 600].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => handleIntervalChange(sec)}
+                    className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition ${
+                      (flagConfig.intervalSeconds || 300) === sec ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-white"
+                    }`}
+                  >
+                    {sec / 60}m
+                  </button>
+                ))}
+              </div>
               <button
                 type="button"
-                onClick={() =>
-                  setConfirmToggleModal({
-                    nextEnabled: !flagConfig.enabled,
-                  })
-                }
+                onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
                 className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
                   flagConfig.enabled
                     ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
@@ -528,257 +910,303 @@ export default function AdminLiveTracking({ embedded = false }) {
                 }`}
               >
                 <FiPower size={14} />
-                {flagConfig.enabled ? "Turn Off Live Tracking" : "Enable Live Tracking"}
+                {flagConfig.enabled ? "Turn Off Rider Tracking" : "Enable Rider Tracking"}
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </header>
       )}
 
       <div className={embedded ? "w-full space-y-4" : "mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6"}>
-        {!flagConfig.enabled && !embedded && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div>
-              <div className="text-sm font-extrabold text-slate-900">Live Tracking is on Standby (OFF by default)</div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Rider apps are NOT streaming live coordinates yet so extra Firestore writes and battery use stay at 0. Turn it on when dispatchers need live map visibility.
-              </p>
-            </div>
-            {canToggleFlag && (
-              <button
-                type="button"
-                onClick={() => setConfirmToggleModal({ nextEnabled: true })}
-                className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
-              >
-                Enable Now
-              </button>
-            )}
+        {/* KPI Strip */}
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Live Riders</div>
+            <div className="mt-1 text-2xl font-black text-blue-700">{stats.liveRiders}</div>
+            <div className="text-[11px] text-slate-400">12m live window</div>
           </div>
-        )}
-
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-            {/* Left column: Active / Standby Riders */}
-            <div className="space-y-3 lg:col-span-5">
-              <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
-                <div>
-                  <h2 className="text-sm font-extrabold text-slate-900">
-                    Live &amp; On-Duty Riders ({activeLiveRiders.length})
-                  </h2>
-                  <p className="text-[11px] text-slate-500">
-                    Every {Math.round((flagConfig.intervalSeconds || 300) / 60)}m on duty · {Math.round((flagConfig.transitIntervalSeconds || 120) / 60)}m in transit · 15m parked.
-                  </p>
-                </div>
-                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
-                  <input
-                    type="checkbox"
-                    checked={showStandbyRiders}
-                    onChange={(e) => setShowStandbyRiders(e.target.checked)}
-                  />
-                  Show standby ({mergedRiders.length})
-                </label>
-              </div>
-
-              {visibleList.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center">
-                  <FiMapPin size={26} className="mx-auto text-slate-300" />
-                  <p className="mt-2 text-xs font-bold text-slate-600">
-                    {flagConfig.enabled
-                      ? "No riders are currently in active transit."
-                      : "Live tracking is turned OFF."}
-                  </p>
-                  <p className="mt-1 text-[11px] text-slate-400">
-                    {flagConfig.enabled
-                      ? "Once a rider marks an order Pickup On The Way or Delivery On The Way, their live pin appears here."
-                      : "Enable Live Tracking above to stream live locations from rider devices."}
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {visibleList.map((r) => {
-                    const isFocused = focusedRider?.id === r.id;
-                    const mapsUrl = r.lat != null && r.lng != null ? `https://www.google.com/maps?q=${r.lat},${r.lng}` : "";
-                    return (
-                      <div
-                        key={r.id}
-                        className={`rounded-2xl border bg-white p-4 shadow-sm transition ${
-                          isFocused ? "border-emerald-500 ring-2 ring-emerald-500/15" : "border-slate-200"
-                        }`}
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <span className="text-sm font-extrabold text-slate-900">{r.name}</span>
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                                  r.trackingActive && r.trackingMode === "transit"
-                                    ? "bg-blue-100 text-blue-800"
-                                    : r.trackingActive
-                                    ? "bg-emerald-100 text-emerald-800"
-                                    : "bg-slate-100 text-slate-500"
-                                }`}
-                              >
-                                {r.trackingActive
-                                  ? r.trackingMode === "transit"
-                                    ? "IN TRANSIT · 2m"
-                                    : "ON DUTY · LIVE"
-                                  : r.onDuty
-                                  ? "Standby"
-                                  : "Offline"}
-                              </span>
-                            </div>
-                            {r.phone && (
-                              <div className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                                <FiPhone size={10} /> {r.phone}
-                              </div>
-                            )}
-                          </div>
-                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500">
-                            <FiClock size={11} /> {fmtRelative(r.updatedMs, nowMs)}
-                          </span>
-                        </div>
-
-                        {r.activeOrderId && (
-                          <div className="mt-2.5 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
-                            <div className="flex flex-wrap items-center justify-between gap-1">
-                              <span className="font-extrabold text-slate-900">
-                                Order #{r.activeOrderNumber}
-                              </span>
-                              <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-blue-700">
-                                {r.activeStage || "In Transit"}
-                              </span>
-                            </div>
-                            {r.activeCustomerName && (
-                              <div className="mt-0.5 font-medium text-slate-600">{r.activeCustomerName}</div>
-                            )}
-                            {r.activeAddress && (
-                              <div className="mt-0.5 line-clamp-1 text-[10px] text-slate-400">{r.activeAddress}</div>
-                            )}
-                          </div>
-                        )}
-
-                        <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <div className="font-mono text-[10px] text-slate-500">
-                            {r.lat != null && r.lng != null
-                              ? `${r.lat.toFixed(5)}, ${r.lng.toFixed(5)}${
-                                  r.accuracy != null ? ` (~${Math.round(r.accuracy)}m)` : ""
-                                }${r.speed != null && r.speed > 0 ? ` · ${Math.round(r.speed * 3.6)} km/h` : ""}`
-                              : "No GPS fix yet"}
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {r.lat != null && r.lng != null && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => setFocusedRiderId(r.id)}
-                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-50"
-                                >
-                                  Focus Map
-                                </button>
-                                <a
-                                  href={mapsUrl}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 hover:bg-emerald-100"
-                                >
-                                  <FiExternalLink size={11} /> Maps
-                                </a>
-                              </>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {/* Right column: Interactive Leaflet Map Viewport */}
-            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-7">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
-                <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
-                  <FiMapPin className="text-emerald-700" size={14} />
-                  {focusedRider
-                    ? `Focused: ${focusedRider.name} (${focusedRider.lat.toFixed(4)}, ${focusedRider.lng.toFixed(4)})`
-                    : "Store Region Overview (Pune)"}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => mapInstanceRef.current?.setView([STORE_HQ.lat, STORE_HQ.lng], 13, { animate: true })}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                  >
-                    <FiCompass size={11} className="text-emerald-700" /> Store HQ
-                  </button>
-                  {focusedRider && (
-                    <a
-                      href={`https://www.google.com/maps?q=${focusedRider.lat},${focusedRider.lng}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
-                    >
-                      Open in Google Maps <FiExternalLink size={11} />
-                    </a>
-                  )}
-                </div>
-              </div>
-              <div className="relative h-[500px] w-full bg-slate-100">
-                <div ref={mapContainerRef} className="h-full w-full z-0" />
-                <div className="absolute right-3 top-3 z-[400] flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-sm">
-                  <FiLayers size={11} className="ml-1 text-slate-500" />
-                  {Object.entries(TRACKING_TILE_LAYERS).map(([key, cfg]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setBasemap(key)}
-                      className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
-                        basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      {cfg.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {focusedRider && Array.isArray(focusedRider.trail) && focusedRider.trail.length > 0 && (
-                <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-slate-800">
-                      Today&apos;s GPS Trail ({focusedRider.trail.length} pings)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowTrailList((v) => !v)}
-                      className="text-[11px] font-bold text-indigo-700 hover:underline"
-                    >
-                      {showTrailList ? "Hide Trail" : "Show Trail"}
-                    </button>
-                  </div>
-                  {showTrailList && (
-                    <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1 text-[11px]">
-                      {[...focusedRider.trail].reverse().map((pt, idx) => (
-                        <div key={`${pt.tsMs}-${idx}`} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-                          <span className="font-semibold text-slate-700">
-                            {fmtIstTime(Number(pt.tsMs) || 0)} · {String(pt.kind || "ping").replaceAll("_", " ")} ·{" "}
-                            {fmtDist(haversineMeters(STORE_HQ.lat, STORE_HQ.lng, pt.lat, pt.lng))} from HQ
-                          </span>
-                          <a
-                            href={`https://www.google.com/maps?q=${pt.lat},${pt.lng}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="font-bold text-emerald-700 hover:underline"
-                          >
-                            Maps
-                          </a>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Workers On Shift</div>
+            <div className="mt-1 text-2xl font-black text-teal-700">{stats.workersOnShift}</div>
+            <div className="text-[11px] text-slate-400">Active today</div>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Workers On Break</div>
+            <div className="mt-1 text-2xl font-black text-amber-600">{stats.workersOnBreak}</div>
+            <div className="text-[11px] text-slate-400">Timed break active</div>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Mapped Pins</div>
+            <div className="mt-1 text-2xl font-black text-[#112d25]">{stats.mappedPins}</div>
+            <div className="text-[11px] text-slate-400">Riders + workers with GPS</div>
           </div>
         </div>
+
+        {/* Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              ["all", "All Team"],
+              ["riders", "Riders"],
+              ["workers", "Workers"],
+              ["live", "Live GPS"],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setEntityFilter(key)}
+                className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
+                  entityFilter === key
+                    ? "bg-[#112d25] text-[#bceb90]"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="relative">
+              <FiSearch size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search rider, worker, role..."
+                className="w-56 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-500"
+              />
+            </div>
+            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
+              <input
+                type="checkbox"
+                checked={showOffline}
+                onChange={(e) => setShowOffline(e.target.checked)}
+              />
+              Show offline / no GPS
+            </label>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+          {/* Left column: Team List */}
+          <div className="space-y-2.5 lg:col-span-5 lg:max-h-[640px] lg:overflow-y-auto lg:pr-1">
+            {visibleList.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center">
+                <FiMapPin size={26} className="mx-auto text-slate-300" />
+                <p className="mt-2 text-xs font-bold text-slate-600">No matching riders or workers.</p>
+                <p className="mt-1 text-[11px] text-slate-400">Try clearing the filter or showing offline team members.</p>
+              </div>
+            ) : (
+              visibleList.map((item) => {
+                const isFocused = focusedItem?.key === item.key;
+                const mapsUrl = item.lat != null && item.lng != null ? `https://www.google.com/maps?q=${item.lat},${item.lng}` : "";
+                return (
+                  <div
+                    key={item.key}
+                    onClick={() => item.lat != null && setFocusedKey(item.key)}
+                    className={`rounded-2xl border bg-white p-4 shadow-sm transition ${
+                      item.lat != null ? "cursor-pointer" : ""
+                    } ${isFocused ? "border-emerald-500 ring-2 ring-emerald-500/15" : "border-slate-200 hover:border-slate-300"}`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase ${
+                              item.entityType === "worker" ? "bg-teal-100 text-teal-800" : "bg-blue-100 text-blue-800"
+                            }`}
+                          >
+                            {item.entityType === "worker" ? "Worker" : "Rider"}
+                          </span>
+                          <span className="text-sm font-extrabold text-slate-900">{item.name}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${badgeClassFor(item)}`}>
+                            {item.statusLabel}
+                          </span>
+                          {item.isLinkedStaff && (
+                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700">
+                              Staff Linked
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
+                          <span>{item.roleLabel}</span>
+                          {item.phone && (
+                            <span className="inline-flex items-center gap-1">
+                              <FiPhone size={10} /> {item.phone}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-500">
+                        <FiClock size={11} /> {fmtRelative(item.updatedMs, nowMs)}
+                      </span>
+                    </div>
+
+                    {item.entityType === "rider" && item.activeOrderId && (
+                      <div className="mt-2.5 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
+                        <div className="flex flex-wrap items-center justify-between gap-1">
+                          <span className="font-extrabold text-slate-900">Order #{item.activeOrderNumber}</span>
+                          <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold uppercase text-blue-700">
+                            {item.activeStage || "In Transit"}
+                          </span>
+                        </div>
+                        {item.activeCustomerName && <div className="mt-0.5 font-medium text-slate-600">{item.activeCustomerName}</div>}
+                      </div>
+                    )}
+
+                    {item.entityType === "worker" && (item.workedMins > 0 || item.bagsProcessed > 0) && (
+                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
+                        <span className="rounded-lg bg-slate-100 px-2 py-0.5">Shift: {fmtMins(item.workedMins)}</span>
+                        {item.bagsProcessed > 0 && (
+                          <span className="rounded-lg bg-teal-50 px-2 py-0.5 text-teal-800">{item.bagsProcessed} bags</span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                      <div className="font-mono text-[10px] text-slate-500">
+                        {item.lat != null && item.lng != null
+                          ? `${fmtDist(item.distFromHqM)} from HQ · ${item.lat.toFixed(4)}, ${item.lng.toFixed(4)}${
+                              item.accuracy != null ? ` (~${Math.round(item.accuracy)}m)` : ""
+                            }`
+                          : "No GPS fix yet"}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {item.lat != null && item.lng != null && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                lastCenteredKeyRef.current = "";
+                                setFocusedKey(item.key);
+                              }}
+                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-50"
+                            >
+                              Focus
+                            </button>
+                            <a
+                              href={mapsUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              <FiExternalLink size={11} /> Maps
+                            </a>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Right column: Unified Interactive Leaflet Map */}
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-7">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
+              <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
+                <FiMapPin className="text-emerald-700" size={14} />
+                {focusedItem
+                  ? `${focusedItem.name} (${focusedItem.roleLabel}) · ${fmtDist(focusedItem.distFromHqM)} from HQ`
+                  : "Store Region Overview (Pune)"}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleFitAll}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <FiMaximize2 size={11} className="text-emerald-700" /> Fit All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => mapInstanceRef.current?.setView([STORE_HQ.lat, STORE_HQ.lng], 15, { animate: true })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  <FiCompass size={11} className="text-emerald-700" /> Store HQ
+                </button>
+                {focusedItem && (
+                  <a
+                    href={buildMapsRouteUrl(focusedItem)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    Google Maps <FiExternalLink size={11} />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            <div className="relative h-[500px] w-full bg-slate-100">
+              <div ref={mapContainerRef} className="z-0 h-full w-full" />
+              <div className="absolute right-3 top-3 z-[400] flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-sm">
+                <FiLayers size={11} className="ml-1 text-slate-500" />
+                {Object.entries(TRACKING_TILE_LAYERS).map(([key, cfg]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setBasemap(key)}
+                    className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                      basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
+                    }`}
+                  >
+                    {cfg.label}
+                  </button>
+                ))}
+              </div>
+              <div className="absolute bottom-3 left-3 z-[400] flex flex-wrap gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-[10px] font-bold text-slate-700 shadow-md backdrop-blur-sm">
+                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#1d4ed8]" />Rider Transit</span>
+                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#059669]" />Rider Live</span>
+                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#0f766e]" />Worker On Shift</span>
+                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#d97706]" />On Break</span>
+                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#64748b]" />Off Shift</span>
+              </div>
+            </div>
+
+            {focusedItem && Array.isArray(focusedItem.trail) && focusedItem.trail.length > 0 && (
+              <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-slate-800">
+                    {focusedItem.name} · Today&apos;s GPS Trail ({focusedItem.trail.length} pings)
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowTrailList((v) => !v)}
+                    className="text-[11px] font-bold text-indigo-700 hover:underline"
+                  >
+                    {showTrailList ? "Hide Trail" : "Show Trail"}
+                  </button>
+                </div>
+                {showTrailList && (
+                  <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1 text-[11px]">
+                    {[...focusedItem.trail].reverse().map((pt, idx) => (
+                      <div key={`${pt.tsMs}-${idx}`} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                        <span className="font-semibold text-slate-700">
+                          {fmtIstTime(Number(pt.tsMs) || 0)} · {String(pt.kind || "ping").replaceAll("_", " ")} ·{" "}
+                          {fmtDist(haversineMeters(STORE_HQ.lat, STORE_HQ.lng, pt.lat, pt.lng))} from HQ
+                        </span>
+                        <a
+                          href={`https://www.google.com/maps?q=${pt.lat},${pt.lng}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="font-bold text-emerald-700 hover:underline"
+                        >
+                          Maps
+                        </a>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+
       <DestructiveConfirmModal
         open={Boolean(confirmToggleModal)}
         tone="warning"
@@ -791,7 +1219,7 @@ export default function AdminLiveTracking({ embedded = false }) {
             ? [
                 "Logged-in on-duty riders report GPS every 5 minutes (2 minutes when in active transit, 15 minutes when parked).",
                 "Off-duty or signed-out riders stay dormant with zero extra writes.",
-                "You can adjust the interval or turn this OFF anytime from this page.",
+                "Worker shift GPS pings continue independently during active shifts.",
               ]
             : [
                 "All rider apps will stop broadcasting live telemetry to rider_live_locations immediately.",
@@ -810,7 +1238,7 @@ export default function AdminLiveTracking({ embedded = false }) {
   return (
     <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
       <AdminSidebar
-        activeTab="riders"
+        activeTab="liveTracking"
         setActiveTab={(key) => navigate("/admin", { state: { initialTab: key } })}
         user={client}
         onLogout={logout}
@@ -819,7 +1247,7 @@ export default function AdminLiveTracking({ embedded = false }) {
         isMobileOpen={mobileOpen}
         setIsMobileOpen={setMobileOpen}
       />
-      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} p-6`}>
+      <main className={`ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"}`}>
         {bodyContent}
       </main>
     </div>
