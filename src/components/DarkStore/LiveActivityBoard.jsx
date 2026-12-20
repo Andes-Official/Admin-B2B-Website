@@ -1176,6 +1176,11 @@ export default function LiveActivityBoard({
                                     {c.schedule.shiftCount} Shifts
                                   </span>
                                 )}
+                                {(c.worker?.linked_staff_email || c.worker?.linked_staff_uid) && (
+                                  <span className="rounded bg-sky-100 px-1.5 py-0.2 text-[9px] font-black text-sky-800">
+                                    Staff Linked
+                                  </span>
+                                )}
                               </div>
                             )}
                             <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">

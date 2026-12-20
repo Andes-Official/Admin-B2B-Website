@@ -108,6 +108,7 @@ export default function WorkerPinManager({
     store_role: "washer",
     roles: ["washer"],
     phone: "",
+    linked_staff_email: "",
     shift_start: "09:00",
     shift_end: "19:00",
     break_duration_mins: 60,
@@ -207,6 +208,7 @@ export default function WorkerPinManager({
         store_role: form.store_role,
         roles: rolesList,
         internal_email: candidateEmail,
+        linked_staff_email: String(form.linked_staff_email || "").trim().toLowerCase(),
         phone: form.phone.trim(),
         pin_code: form.pin_code,
         shift_start: form.shift_start,
@@ -226,6 +228,7 @@ export default function WorkerPinManager({
         store_role: "washer",
         roles: ["washer"],
         phone: "",
+        linked_staff_email: "",
         shift_start: "09:00",
         shift_end: "19:00",
         break_duration_mins: 60,
@@ -331,6 +334,14 @@ export default function WorkerPinManager({
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-sm font-extrabold text-slate-900">{w.name}</span>
+                    {(w.linked_staff_email || w.linked_staff_uid) && (
+                      <span
+                        className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800"
+                        title={`Linked staff login: ${w.linked_staff_email || w.linked_staff_uid}`}
+                      >
+                        Staff Linked
+                      </span>
+                    )}
                     {w.status === "inactive" && (
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">Inactive</span>
                     )}
@@ -824,6 +835,15 @@ export default function WorkerPinManager({
                   className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs"
                 />
               </div>
+              <div className="col-span-2">
+                <label className="block text-[10px] font-bold uppercase text-slate-500">Linked Staff Account Email (Optional)</label>
+                <input
+                  value={form.linked_staff_email || ""}
+                  onChange={(e) => setForm((p) => ({ ...p, linked_staff_email: e.target.value }))}
+                  placeholder="e.g. shubham@andes.co.in (lets password logins check in here)"
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono"
+                />
+              </div>
               <div>
                 <label className="block text-[10px] font-bold uppercase text-slate-500">Monthly Salary (₹)</label>
                 <input
@@ -1286,6 +1306,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   const [storeRole, setStoreRole] = useState(initialPrimaryRole);
   const [roles, setRoles] = useState(() => normalizeRolesArray(initialPrimaryRole, worker.roles));
   const [phone, setPhone] = useState(worker.phone || "");
+  const [linkedStaffEmail, setLinkedStaffEmail] = useState(worker.linked_staff_email || "");
   const [pinCode, setPinCode] = useState(worker.pin_code || "");
   const [shiftStart, setShiftStart] = useState(worker.shift_start || "09:00");
   const [shiftEnd, setShiftEnd] = useState(worker.shift_end || "19:00");
@@ -1359,6 +1380,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
         store_role: storeRole,
         roles: finalRoles,
         phone: phone.trim(),
+        linked_staff_email: linkedStaffEmail.trim().toLowerCase(),
         pin_code: pinCode.trim(),
         pin_updated_at: pinChanged ? new Date().toISOString() : worker.pin_updated_at || null,
         role_updated_at: scheduleRolesChanged ? new Date().toISOString() : worker.role_updated_at || null,
@@ -1476,6 +1498,15 @@ function EditWorkerModal({ worker, onClose, onSave }) {
           <div>
             <label className="block text-[10px] font-bold uppercase text-slate-500">Phone</label>
             <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10-digit mobile" className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2" />
+          </div>
+          <div className="col-span-2">
+            <label className="block text-[10px] font-bold uppercase text-slate-500">Linked Staff Account Email (Optional)</label>
+            <input
+              value={linkedStaffEmail}
+              onChange={(e) => setLinkedStaffEmail(e.target.value)}
+              placeholder="e.g. shubham@andes.co.in"
+              className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono"
+            />
           </div>
           <div className="col-span-2">
             <BreakPolicyEditorFields value={breakPolicy} onChange={setBreakPolicy} />

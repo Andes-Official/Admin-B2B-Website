@@ -72,6 +72,32 @@ function fmtRelative(ms, nowMs) {
   return `${hrs}h ago`;
 }
 
+function haversineMeters(lat1, lng1, lat2, lng2) {
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function fmtDist(meters) {
+  if (!Number.isFinite(meters)) return "";
+  return meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+}
+
+function fmtIstTime(ms) {
+  if (!ms) return "--";
+  const d = new Date(ms + 5.5 * 3600 * 1000);
+  const hh = d.getUTCHours();
+  const mm = String(d.getUTCMinutes()).padStart(2, "0");
+  const suf = hh >= 12 ? "PM" : "AM";
+  const h12 = hh % 12 === 0 ? 12 : hh % 12;
+  return `${h12}:${mm} ${suf}`;
+}
+
 export default function AdminLiveTracking({ embedded = false }) {
   const { client, logout, isViewer, hasAdminPermissions } = useHostelAuth();
   const navigate = useNavigate();
@@ -79,13 +105,14 @@ export default function AdminLiveTracking({ embedded = false }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const [flagConfig, setFlagConfig] = useState({ enabled: false, intervalSeconds: 15 });
+  const [flagConfig, setFlagConfig] = useState({ enabled: true, intervalSeconds: 300, transitIntervalSeconds: 120 });
   const [flagLoaded, setFlagLoaded] = useState(false);
   const [liveRows, setLiveRows] = useState([]);
   const [ridersMap, setRidersMap] = useState(() => new Map());
   const [focusedRiderId, setFocusedRiderId] = useState("");
-  const [showStandbyRiders, setShowStandbyRiders] = useState(false);
+  const [showStandbyRiders, setShowStandbyRiders] = useState(true);
   const [confirmToggleModal, setConfirmToggleModal] = useState(null);
+  const [showTrailList, setShowTrailList] = useState(true);
   const [toast, setToast] = useState("");
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [basemap, setBasemap] = useState("osm");
@@ -108,8 +135,10 @@ export default function AdminLiveTracking({ embedded = false }) {
       (snap) => {
         const d = snap.data() || {};
         setFlagConfig({
-          enabled: d.enabled === true,
-          intervalSeconds: Number(d.intervalSeconds) || 15,
+          enabled: d.enabled !== false,
+          intervalSeconds: Number(d.intervalSeconds) || 300,
+          transitIntervalSeconds: Number(d.transitIntervalSeconds) || 120,
+          trackAllLoggedInOnDuty: d.trackAllLoggedInOnDuty !== false,
           updatedBy: d.updatedBy || "",
           updatedAt: d.updatedAt || null,
         });
@@ -158,9 +187,14 @@ export default function AdminLiveTracking({ embedded = false }) {
       seen.add(r.id);
       const profile = ridersMap.get(r.id) || {};
       const updatedMs = toMs(r.updatedAt) || Number(r.updatedAtMs) || toMs(profile.locationUpdatedAt);
-      const isFresh = updatedMs > 0 && nowMs - updatedMs < 5 * 60 * 1000;
+      const isFresh = updatedMs > 0 && nowMs - updatedMs < 12 * 60 * 1000;
       const lat = r.lat ?? profile.currentLatitude;
       const lng = r.lng ?? profile.currentLongitude;
+      const activeOrderId = r.activeOrderId || "";
+      const trackingMode = r.trackingMode || (activeOrderId ? "transit" : "on_duty");
+      const trail = Array.isArray(r.trail)
+        ? r.trail.filter((p) => typeof p?.lat === "number" && typeof p?.lng === "number")
+        : [];
       list.push({
         id: r.id,
         name: r.riderName || profile.name || "Rider",
@@ -169,14 +203,18 @@ export default function AdminLiveTracking({ embedded = false }) {
         lng: typeof lng === "number" ? lng : null,
         accuracy: r.accuracy ?? null,
         speed: r.speed ?? null,
-        trackingActive: Boolean(r.trackingActive && isFresh),
+        trackingActive: Boolean(r.trackingActive !== false && isFresh),
+        trackingMode,
+        onDuty: Boolean(r.onDuty || profile.onDuty),
+        activeStops: Number(r.activeStops || profile.activeOrderCount || 0),
         isFresh,
         updatedMs,
-        activeOrderId: r.activeOrderId || "",
-        activeOrderNumber: r.activeOrderNumber || r.activeOrderId || "",
+        activeOrderId,
+        activeOrderNumber: r.activeOrderNumber || activeOrderId || "",
         activeStage: r.activeStage || "",
         activeCustomerName: r.activeCustomerName || "",
         activeAddress: r.activeAddress || "",
+        trail,
       });
     }
     for (const [id, profile] of ridersMap.entries()) {
@@ -192,6 +230,9 @@ export default function AdminLiveTracking({ embedded = false }) {
         accuracy: null,
         speed: null,
         trackingActive: false,
+        trackingMode: "standby",
+        onDuty: Boolean(profile.onDuty),
+        activeStops: Number(profile.activeOrderCount || 0),
         isFresh: false,
         updatedMs,
         activeOrderId: "",
@@ -199,6 +240,7 @@ export default function AdminLiveTracking({ embedded = false }) {
         activeStage: "",
         activeCustomerName: "",
         activeAddress: "",
+        trail: [],
       });
     }
     list.sort((a, b) => {
@@ -305,11 +347,35 @@ export default function AdminLiveTracking({ embedded = false }) {
       }).addTo(layer);
       marker.on("click", () => setFocusedRiderId(r.id));
       marker.bindTooltip(
-        `${r.name} · ${r.trackingActive ? "LIVE" : "Standby"}${
+        `${r.name} · ${r.trackingActive ? (r.trackingMode === "transit" ? "IN TRANSIT" : "ON DUTY · LIVE") : "Standby"}${
           r.activeOrderNumber ? ` · Order #${r.activeOrderNumber}` : ""
         }`,
         { direction: "top", offset: [0, -14] }
       );
+    }
+
+    // Draw focused rider's daily GPS trail polyline + breadcrumb markers
+    if (focusedRider && Array.isArray(focusedRider.trail) && focusedRider.trail.length > 0) {
+      const coords = focusedRider.trail.map((p) => [p.lat, p.lng]);
+      if (coords.length >= 2) {
+        L.polyline(coords, {
+          color: "#1d4ed8",
+          weight: 3.5,
+          opacity: 0.78,
+          dashArray: "6 6",
+        }).addTo(layer);
+      }
+      focusedRider.trail.forEach((p, idx) => {
+        const dotIcon = L.divIcon({
+          className: "andes-trail-dot",
+          html: `<div style="width:18px;height:18px;border-radius:999px;background:#1d4ed8;color:#fff;font-size:9px;font-weight:800;display:flex;align-items:center;justify-content:center;border:1.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.22);">${idx + 1}</div>`,
+          iconSize: [18, 18],
+          iconAnchor: [9, 9],
+        });
+        L.marker([p.lat, p.lng], { icon: dotIcon, zIndexOffset: 150 })
+          .bindTooltip(`#${idx + 1} · ${fmtIstTime(Number(p.tsMs) || 0)} · ${p.kind || "ping"}`)
+          .addTo(layer);
+      });
     }
   }, [visibleList, focusedRider]);
 
@@ -325,13 +391,29 @@ export default function AdminLiveTracking({ embedded = false }) {
       doc(db, "store_settings", "live_tracking"),
       {
         enabled: nextEnabled,
-        intervalSeconds: flagConfig.intervalSeconds || 15,
+        intervalSeconds: flagConfig.intervalSeconds || 300,
+        transitIntervalSeconds: flagConfig.transitIntervalSeconds || 120,
+        trackAllLoggedInOnDuty: true,
         updatedAt: serverTimestamp(),
         updatedBy: client?.email || "admin",
       },
       { merge: true }
     );
-    showToastMsg(nextEnabled ? "Live rider GPS tracking enabled." : "Live rider tracking turned OFF (standby).");
+    showToastMsg(nextEnabled ? "Live rider GPS tracking enabled (5m on-duty / 2m transit)." : "Live rider tracking turned OFF (standby).");
+  };
+
+  const handleIntervalChange = async (seconds) => {
+    if (!canToggleFlag) return;
+    await setDoc(
+      doc(db, "store_settings", "live_tracking"),
+      {
+        intervalSeconds: seconds,
+        updatedAt: serverTimestamp(),
+        updatedBy: client?.email || "admin",
+      },
+      { merge: true }
+    );
+    showToastMsg(`On-duty GPS interval updated to ${Math.round(seconds / 60)} min.`);
   };
 
   const bodyContent = (
@@ -363,24 +445,42 @@ export default function AdminLiveTracking({ embedded = false }) {
                 </span>
               </div>
               <p className="text-[11px] text-slate-500">
-                Real-time rider GPS during active pickup and delivery runs. Dormant with zero Firestore overhead while OFF.
+                Battery-friendly GPS: 5m on duty, 2m in active transit, 15m parked heartbeat.
               </p>
             </div>
           </div>
 
           {canToggleFlag && (
-            <button
-              type="button"
-              onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
-                flagConfig.enabled
-                  ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                  : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
-              }`}
-            >
-              <FiPower size={14} />
-              {flagConfig.enabled ? "Turn Off Live Tracking" : "Enable Live Tracking"}
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+                {[120, 300, 600].map((sec) => (
+                  <button
+                    key={sec}
+                    type="button"
+                    onClick={() => handleIntervalChange(sec)}
+                    className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition ${
+                      (flagConfig.intervalSeconds || 300) === sec
+                        ? "bg-[#112d25] text-[#bceb90]"
+                        : "text-slate-600 hover:bg-white"
+                    }`}
+                  >
+                    {sec / 60}m
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
+                  flagConfig.enabled
+                    ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
+                    : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
+                }`}
+              >
+                <FiPower size={14} />
+                {flagConfig.enabled ? "Turn Off Live Tracking" : "Enable Live Tracking"}
+              </button>
+            </div>
           )}
         </div>
       ) : (
@@ -462,10 +562,10 @@ export default function AdminLiveTracking({ embedded = false }) {
               <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-4 py-3">
                 <div>
                   <h2 className="text-sm font-extrabold text-slate-900">
-                    Active Transit Riders ({activeLiveRiders.length})
+                    Live &amp; On-Duty Riders ({activeLiveRiders.length})
                   </h2>
                   <p className="text-[11px] text-slate-500">
-                    Updates every ~{flagConfig.intervalSeconds || 15}s when on pickup/delivery.
+                    Every {Math.round((flagConfig.intervalSeconds || 300) / 60)}m on duty · {Math.round((flagConfig.transitIntervalSeconds || 120) / 60)}m in transit · 15m parked.
                   </p>
                 </div>
                 <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
@@ -510,12 +610,20 @@ export default function AdminLiveTracking({ embedded = false }) {
                               <span className="text-sm font-extrabold text-slate-900">{r.name}</span>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
-                                  r.trackingActive
+                                  r.trackingActive && r.trackingMode === "transit"
+                                    ? "bg-blue-100 text-blue-800"
+                                    : r.trackingActive
                                     ? "bg-emerald-100 text-emerald-800"
                                     : "bg-slate-100 text-slate-500"
                                 }`}
                               >
-                                {r.trackingActive ? "LIVE" : "Standby"}
+                                {r.trackingActive
+                                  ? r.trackingMode === "transit"
+                                    ? "IN TRANSIT · 2m"
+                                    : "ON DUTY · LIVE"
+                                  : r.onDuty
+                                  ? "Standby"
+                                  : "Offline"}
                               </span>
                             </div>
                             {r.phone && (
@@ -632,6 +740,42 @@ export default function AdminLiveTracking({ embedded = false }) {
                   ))}
                 </div>
               </div>
+              {focusedRider && Array.isArray(focusedRider.trail) && focusedRider.trail.length > 0 && (
+                <div className="border-t border-slate-100 bg-slate-50/60 px-4 py-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-slate-800">
+                      Today&apos;s GPS Trail ({focusedRider.trail.length} pings)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowTrailList((v) => !v)}
+                      className="text-[11px] font-bold text-indigo-700 hover:underline"
+                    >
+                      {showTrailList ? "Hide Trail" : "Show Trail"}
+                    </button>
+                  </div>
+                  {showTrailList && (
+                    <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1 text-[11px]">
+                      {[...focusedRider.trail].reverse().map((pt, idx) => (
+                        <div key={`${pt.tsMs}-${idx}`} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
+                          <span className="font-semibold text-slate-700">
+                            {fmtIstTime(Number(pt.tsMs) || 0)} · {String(pt.kind || "ping").replaceAll("_", " ")} ·{" "}
+                            {fmtDist(haversineMeters(STORE_HQ.lat, STORE_HQ.lng, pt.lat, pt.lng))} from HQ
+                          </span>
+                          <a
+                            href={`https://www.google.com/maps?q=${pt.lat},${pt.lng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-bold text-emerald-700 hover:underline"
+                          >
+                            Maps
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -645,9 +789,9 @@ export default function AdminLiveTracking({ embedded = false }) {
         consequences={
           confirmToggleModal?.nextEnabled
             ? [
-                "Riders with an active pickup or delivery run will begin streaming GPS coordinates every ~15 seconds.",
-                "Idle riders and riders signed out will stay dormant.",
-                "You can turn this switch back OFF anytime from this page.",
+                "Logged-in on-duty riders report GPS every 5 minutes (2 minutes when in active transit, 15 minutes when parked).",
+                "Off-duty or signed-out riders stay dormant with zero extra writes.",
+                "You can adjust the interval or turn this OFF anytime from this page.",
               ]
             : [
                 "All rider apps will stop broadcasting live telemetry to rider_live_locations immediately.",
