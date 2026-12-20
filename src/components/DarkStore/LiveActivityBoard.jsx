@@ -26,7 +26,8 @@ import {
   FiX,
 } from "react-icons/fi";
 import { db } from "../../firebase";
-import { bagDisplayCode, laneMeta, stageMeta } from "../../utils/darkStore";
+import { bagDisplayCode, isTerminalOrderStatus, laneMeta, resolveOrderRouteDate, stageMeta, todayIstStr } from "../../utils/darkStore";
+import { canonicalAreaForOrder, fullAddressForOrder } from "../Shared/RiderAssignModal";
 import {
   formatBreakPolicySummary,
   formatHhmm12,
@@ -384,6 +385,8 @@ const RIDER_COLUMNS = [
 export default function LiveActivityBoard({
   workers = [],
   shifts = [],
+  riderShifts = [],
+  riderDailyOrderCap = 20,
   activityLogs = [],
   bagHistory = [],
   riders = [],
@@ -695,18 +698,28 @@ export default function LiveActivityBoard({
       if (!bagByOrder.has(oid)) bagByOrder.set(oid, []);
       bagByOrder.get(oid).push(b);
     }
+    const shiftByRider = new Map();
+    for (const rs of riderShifts || []) {
+      const rid = String(rs?.rider_id || rs?.riderId || "").trim();
+      if (rid) shiftByRider.set(rid, rs);
+    }
+    const workerById = new Map((workers || []).map((w) => [w.id, w]));
+    const todayIst = todayIstStr();
 
     return (riders || [])
       .filter((r) => !r.removedAt)
       .map((r) => {
         const rid = r.id;
         const rEmail = String(r.email || "").toLowerCase();
+        const rShift = shiftByRider.get(rid) || null;
+        const linkedWorker = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) || null : null;
         const myOrders = (orders || []).filter(
           (o) => o.riderId === rid || o.pickupRiderId === rid || o.deliveryRiderId === rid
         );
+        const openOrders = myOrders.filter((o) => !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus));
         const dayOrders = myOrders.filter((o) => {
           const d1 = toIstDay(o.deliveredAt || o.pickedUpAt || o.updatedAt || o.createdAt);
-          return d1 === selectedDate || !["delivered", "delivered_at_next_door", "completed", "cancelled", "canceled"].includes(String(o.status || "").toLowerCase());
+          return d1 === selectedDate || !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus);
         });
 
         const completedOrders = myOrders.filter((o) => {
@@ -767,16 +780,28 @@ export default function LiveActivityBoard({
 
         const pendingItems = [];
         for (const o of pendingPickups) {
-          pendingItems.push(`Pickup pending: #${o.globalOrderNumber || o.id} (${o.userName || o.customerName || "Customer"} · ${o.area || ""})`);
+          pendingItems.push(`Pickup pending: #${o.globalOrderNumber || o.id} (${o.userName || o.customerName || "Customer"} · ${canonicalAreaForOrder(o) || o.area || ""})`);
         }
         for (const o of activeDeliveries) {
-          pendingItems.push(`Delivery pending: #${o.globalOrderNumber || o.id} (${o.userName || o.customerName || "Customer"} · ${o.area || ""})`);
+          pendingItems.push(`Delivery pending: #${o.globalOrderNumber || o.id} (${o.userName || o.customerName || "Customer"} · ${canonicalAreaForOrder(o) || o.area || ""})`);
         }
 
         return {
           type: "rider",
           id: rid,
           rider: r,
+          riderShift: rShift,
+          linkedWorker,
+          dailyLoad: openOrders.length,
+          dailyCap: riderDailyOrderCap || 20,
+          openOrders: openOrders.map((o) => ({
+            ...o,
+            _area: canonicalAreaForOrder(o),
+            _fullAddr: fullAddressForOrder(o),
+            _routeDate: resolveOrderRouteDate(o),
+            _isOverdue: Boolean(resolveOrderRouteDate(o) && resolveOrderRouteDate(o) < todayIst),
+            _bags: bagByOrder.get(o.id) || [],
+          })),
           name: r.name || r.email || rid,
           phone: r.phone || "",
           areas: Array.isArray(r.assignedAreas) ? r.assignedAreas : [],
@@ -791,7 +816,7 @@ export default function LiveActivityBoard({
           activeBags: outBags,
         };
       });
-  }, [riders, orders, bags, bagHistory, selectedDate]);
+  }, [riders, riderShifts, riderDailyOrderCap, workers, orders, bags, bagHistory, selectedDate]);
 
   const filteredWorkers = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1300,6 +1325,17 @@ export default function LiveActivityBoard({
                           </div>
 
                           <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono font-black ${
+                                r.dailyLoad >= r.dailyCap
+                                  ? "bg-rose-50 border-rose-200 text-rose-800"
+                                  : r.dailyLoad >= Math.ceil(r.dailyCap * 0.8)
+                                    ? "bg-amber-50 border-amber-200 text-amber-800"
+                                    : "bg-slate-50 border-slate-200 text-slate-800"
+                              }`}
+                            >
+                              {r.dailyLoad} / {r.dailyCap} load
+                            </span>
                             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-extrabold text-emerald-800 border border-emerald-200">
                               <FiCheckCircle size={10} /> {r.ordersCompleted} done
                             </span>
@@ -1311,7 +1347,20 @@ export default function LiveActivityBoard({
                                 {r.activeBags.length} bags out
                               </span>
                             )}
+                            {r.linkedWorker && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[9.5px] font-extrabold text-sky-800">
+                                Worker: {r.linkedWorker.name}
+                              </span>
+                            )}
                           </div>
+
+                          {r.riderShift && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-slate-600">
+                              <FiClock size={10} className="text-emerald-700" />
+                              <span>In: <strong>{fmtTime(r.riderShift.check_in_at_ms || r.riderShift.check_in_at)}</strong></span>
+                              <span>Out: <strong>{fmtTime(r.riderShift.check_out_at_ms || r.riderShift.check_out_at)}</strong></span>
+                            </div>
+                          )}
 
                           <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-1.5 text-[10px] text-slate-500">
                             <span className="truncate">
@@ -1703,9 +1752,93 @@ export default function LiveActivityBoard({
                 </div>
               )}
 
-              {activeEntity.type === "rider" && activeEntity.phone && (
-                <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700 font-semibold">
-                  <FiPhone size={13} className="text-emerald-700" /> {activeEntity.phone}
+              {activeEntity.type === "rider" && (
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700 font-semibold">
+                    {activeEntity.phone && (
+                      <span className="inline-flex items-center gap-1.5">
+                        <FiPhone size={13} className="text-emerald-700" /> {activeEntity.phone}
+                      </span>
+                    )}
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                        activeEntity.dailyLoad >= activeEntity.dailyCap
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
+                      Load: {activeEntity.dailyLoad} / {activeEntity.dailyCap}
+                    </span>
+                    {activeEntity.linkedWorker && (
+                      <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10.5px] font-extrabold text-sky-800">
+                        Worker: {activeEntity.linkedWorker.name}
+                      </span>
+                    )}
+                    {activeEntity.riderShift && (
+                      <span className="text-[10.5px] text-slate-600">
+                        In {fmtTime(activeEntity.riderShift.check_in_at_ms || activeEntity.riderShift.check_in_at)} · Out{" "}
+                        {fmtTime(activeEntity.riderShift.check_out_at_ms || activeEntity.riderShift.check_out_at)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* ALL Assigned Open Orders for Rider */}
+                  {Array.isArray(activeEntity.openOrders) && (
+                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2">
+                      <h4 className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
+                        <FiPackage size={12} /> All Assigned Open Orders ({activeEntity.openOrders.length})
+                      </h4>
+                      {activeEntity.openOrders.length === 0 ? (
+                        <p className="text-[11px] text-slate-500">No open orders assigned to this rider.</p>
+                      ) : (
+                        <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                          {activeEntity.openOrders.map((o) => (
+                            <div
+                              key={o.id}
+                              className={`rounded-lg border bg-white p-2.5 text-[11px] ${
+                                o._isOverdue ? "border-rose-300" : "border-slate-200"
+                              }`}
+                            >
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-mono font-black text-slate-900">#{o.globalOrderNumber || o.id}</span>
+                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-700">
+                                  {o.rawStatus || o.status}
+                                </span>
+                                {o._area && (
+                                  <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-800">
+                                    {o._area}
+                                  </span>
+                                )}
+                                {o._isOverdue && (
+                                  <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                                    Overdue ({o._routeDate})
+                                  </span>
+                                )}
+                              </div>
+                              <div className="mt-1 font-bold text-slate-800">{o.userName || o.customerName || "Customer"}</div>
+                              {o._fullAddr && (
+                                <div className="mt-0.5 text-[10.5px] text-slate-600 break-words">{o._fullAddr}</div>
+                              )}
+                              {o._bags?.length > 0 && (
+                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                  {o._bags.map((b) => (
+                                    <button
+                                      key={b.id}
+                                      type="button"
+                                      onClick={() => onInspectBag?.(b)}
+                                      className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[9.5px] font-black text-[#bceb90] hover:opacity-85"
+                                    >
+                                      {bagDisplayCode(b)}
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 

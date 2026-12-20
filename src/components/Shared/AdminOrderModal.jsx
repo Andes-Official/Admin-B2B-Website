@@ -1,9 +1,10 @@
 import { useState, useEffect, useMemo } from "react";
-import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy } from "react-icons/fi";
+import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
-import { doc, setDoc } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, query, setDoc } from "firebase/firestore";
 import { CANCELLATION_REASONS } from "../../constants/cancellationReasons";
 import { db } from "../../firebase";
+import RiderAssignModal, { canonicalAreaForOrder, fullAddressForOrder } from "./RiderAssignModal";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getOrAssignInvoiceNumber } from "../../utils/invoiceCounter";
@@ -13,13 +14,17 @@ import { recalculateB2COrderTotal } from "../../utils/orderPricing";
 import { cleanFirestoreData } from "../../utils/cleanFirestoreData";
 import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
 
-export default function AdminOrderModal({ isOpen, onClose, order }) {
+export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
   const { client } = useHostelAuth();
   const isViewer = client?.role === "admin_viewer";
   const [isEditing, setIsEditing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
   const [copiedPayId, setCopiedPayId] = useState(false);
+  const [localRiders, setLocalRiders] = useState([]);
+  const [localCap, setLocalCap] = useState(20);
+  const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [assignNotice, setAssignNotice] = useState("");
   const [editForm, setEditForm] = useState({
     status: "Pending",
     amount: 0,
@@ -61,6 +66,38 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
     loadLivePrices().then((p) => { if (alive) setLivePrices(p); }).catch((e) => console.error("prices:", e));
     return () => { alive = false; };
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    setAssignNotice("");
+    const unsubs = [];
+    if (!ridersProp) {
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, "riders"), limit(300)),
+          (snap) => setLocalRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+          () => {}
+        )
+      );
+    }
+    if (dailyCapProp == null) {
+      unsubs.push(
+        onSnapshot(
+          doc(db, "store_settings", "config"),
+          (snap) => {
+            const rawCap = Number(snap.data()?.riderDailyOrderCap);
+            setLocalCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+          },
+          () => {}
+        )
+      );
+    }
+    return () => unsubs.forEach((u) => u());
+  }, [isOpen, ridersProp, dailyCapProp]);
+
+  const effectiveRiders = ridersProp || localRiders;
+  const effectiveCap = dailyCapProp ?? localCap;
+  const effectiveLoads = riderLoadsProp || new Map();
   const pricedOrder = useMemo(
     () => (order && isB2COrder ? fillFromCatalog(order, livePrices) : order),
     [order, isB2COrder, livePrices],
@@ -400,26 +437,85 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
             </div>
           )}
 
-          {/* Pickup Rider & Schedule Information */}
-          <div className="mt-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100 flex items-center justify-between text-[12px]">
-            <div className="flex items-center gap-2.5">
-              <span className="text-xl">🚴</span>
-              <div>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Pickup Rider</p>
-                <p className="font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
-                  <span>{order.pickupRiderName || order.riderName || "Not assigned"}</span>
-                  {order.riderPhone && (
-                    <a href={`tel:${order.riderPhone}`} className="text-blue-600 font-medium hover:underline text-[11px]" title={`Call rider (${order.riderPhone})`}>
-                      📞 {order.riderPhone}
-                    </a>
+          {/* Full Customer Address, Canonical Area Pill & SLA Badges */}
+          {(() => {
+            const orderArea = canonicalAreaForOrder(order);
+            const fullAddr = fullAddressForOrder(order);
+            if (!orderArea && !fullAddr && !order.priorityAutoEscalated && !order.slaApologyWhatsAppSent) return null;
+            return (
+              <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-1.5 text-[12px]">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Customer Address</span>
+                  {orderArea && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                      <FiMapPin size={9} /> {orderArea}
+                    </span>
                   )}
-                </p>
+                  {order.priorityAutoEscalated && (
+                    <span className="rounded bg-fuchsia-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                      AUTO-SLA
+                    </span>
+                  )}
+                  {order.slaApologyWhatsAppSent && (
+                    <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                      WA SENT
+                    </span>
+                  )}
+                  {order.slaApologyWhatsAppError && (
+                    <span className="rounded bg-rose-100 border border-rose-200 px-1.5 py-0.5 text-[9px] font-bold text-rose-800" title={order.slaApologyWhatsAppError}>
+                      WA ERR
+                    </span>
+                  )}
+                </div>
+                {fullAddr && (
+                  <p className="text-xs font-medium text-slate-700 break-words whitespace-normal leading-relaxed">
+                    {fullAddr}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* Pickup Rider & Schedule Information */}
+          <div className="mt-4 bg-slate-50 p-3.5 rounded-xl border border-slate-100 space-y-2.5 text-[12px]">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="text-xl">🚴</span>
+                <div>
+                  <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Assigned Rider</p>
+                  <p className="font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
+                    <span>{order.pickupRiderName || order.riderName || "Not assigned"}</span>
+                    {order.riderPhone && (
+                      <a href={`tel:${order.riderPhone}`} className="text-blue-600 font-medium hover:underline text-[11px]" title={`Call rider (${order.riderPhone})`}>
+                        📞 {order.riderPhone}
+                      </a>
+                    )}
+                  </p>
+                </div>
+              </div>
+              <div className="text-right">
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Pickup Slot</p>
+                <p className="font-bold text-slate-700">{formatTimeSlot(order.pickupDate || order.date) || "—"}</p>
               </div>
             </div>
-            <div className="text-right">
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Pickup Slot</p>
-              <p className="font-bold text-slate-700">{formatTimeSlot(order.pickupDate || order.date) || "—"}</p>
-            </div>
+            {!isViewer && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/70 pt-2">
+                {assignNotice ? (
+                  <span className="text-[11px] font-bold text-emerald-700">{assignNotice}</span>
+                ) : (
+                  <span className="text-[10.5px] font-medium text-slate-500">
+                    Check rider area coverage &amp; daily cap ({effectiveCap}/day) before assigning.
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setAssignModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337]"
+                >
+                  <FiTruck size={11} /> {order.riderId || order.deliveryRiderId ? "Reassign Rider" : "Assign Rider"}
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Tracking: Customer Acquisition Source vs Order Channel */}
@@ -589,6 +685,18 @@ export default function AdminOrderModal({ isOpen, onClose, order }) {
           )}
         </div>
       </div>
+
+      <RiderAssignModal
+        open={assignModalOpen}
+        order={order}
+        riders={effectiveRiders}
+        riderLoads={effectiveLoads}
+        dailyCap={effectiveCap}
+        onAssigned={({ rider: target }) => {
+          setAssignNotice(`Assigned to ${target?.name || "rider"}`);
+        }}
+        onClose={() => setAssignModalOpen(false)}
+      />
     </div>
   );
 }

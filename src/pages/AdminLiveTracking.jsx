@@ -2,11 +2,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { collection, doc, onSnapshot, query, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, where } from "firebase/firestore";
 import {
   FiClock,
   FiCompass,
   FiExternalLink,
+  FiEye,
+  FiEyeOff,
+  FiKey,
   FiLayers,
   FiMapPin,
   FiMaximize2,
@@ -21,6 +24,8 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
+import { isTerminalOrderStatus } from "../utils/darkStore";
+import { loadGoogleMaps, resolveGoogleMapsApiKey } from "../utils/googleMapsLoader";
 import { STORE_HQ } from "../utils/puneAreas";
 
 const HQ_GEOFENCE_METERS = 200;
@@ -258,12 +263,23 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
 
-  const [flagConfig, setFlagConfig] = useState({ enabled: true, intervalSeconds: 300, transitIntervalSeconds: 120 });
+  const [flagConfig, setFlagConfig] = useState({ enabled: true, intervalSeconds: 300, transitIntervalSeconds: 120, googleMapsApiKey: "" });
   const [flagLoaded, setFlagLoaded] = useState(false);
   const [liveRows, setLiveRows] = useState([]);
   const [ridersMap, setRidersMap] = useState(() => new Map());
+  const [riderShiftsMap, setRiderShiftsMap] = useState(() => new Map());
+  const [openOrders, setOpenOrders] = useState([]);
+  const [dailyCap, setDailyCap] = useState(20);
   const [workersList, setWorkersList] = useState([]);
   const [todayShiftsMap, setTodayShiftsMap] = useState(() => new Map());
+
+  const [gmapsDraftKey, setGmapsDraftKey] = useState("");
+  const [showGmapsKey, setShowGmapsKey] = useState(false);
+  const [savingGmapsKey, setSavingGmapsKey] = useState(false);
+  const [gmapsSdk, setGmapsSdk] = useState(null);
+  const [gmapsError, setGmapsError] = useState("");
+  const [gmapsType, setGmapsType] = useState("roadmap"); // roadmap | satellite
+  const [gmapsTraffic, setGmapsTraffic] = useState(true);
 
   const [entityFilter, setEntityFilter] = useState(initialFilter); // all | riders | workers | live
   const [search, setSearch] = useState("");
@@ -279,9 +295,19 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
   const mapInstanceRef = useRef(null);
   const tileLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
+  const gmapsContainerRef = useRef(null);
+  const gmapsMapRef = useRef(null);
+  const gmapsTrafficRef = useRef(null);
+  const gmapsOverlaysRef = useRef([]);
+  const gmapsInfoWinRef = useRef(null);
   const lastCenteredKeyRef = useRef("");
 
   const canToggleFlag = Boolean(!isViewer && (hasAdminPermissions || client?.role === "admin" || client?.role === "developer"));
+  const effectiveGmapsKey = useMemo(
+    () => resolveGoogleMapsApiKey(flagConfig.googleMapsApiKey),
+    [flagConfig.googleMapsApiKey]
+  );
+  const usingGoogleMaps = Boolean(gmapsSdk && effectiveGmapsKey && !gmapsError);
 
   useEffect(() => {
     const id = window.setInterval(() => setNowMs(Date.now()), 10000);
@@ -293,18 +319,69 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       doc(db, "store_settings", "live_tracking"),
       (snap) => {
         const d = snap.data() || {};
+        const keyStr = String(d.googleMapsApiKey || "").trim();
         setFlagConfig({
           enabled: d.enabled !== false,
           intervalSeconds: Number(d.intervalSeconds) || 300,
           transitIntervalSeconds: Number(d.transitIntervalSeconds) || 120,
           trackAllLoggedInOnDuty: d.trackAllLoggedInOnDuty !== false,
+          googleMapsApiKey: keyStr,
           updatedBy: d.updatedBy || "",
           updatedAt: d.updatedAt || null,
         });
+        setGmapsDraftKey(keyStr);
         setFlagLoaded(true);
       },
       () => setFlagLoaded(true)
     );
+
+    const unsubConfig = onSnapshot(
+      doc(db, "store_settings", "config"),
+      (snap) => {
+        const rawCap = Number(snap.data()?.riderDailyOrderCap);
+        setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+      },
+      () => {}
+    );
+
+    const unsubRiderShifts = onSnapshot(
+      query(collection(db, "rider_shifts"), where("date", "==", todayIst())),
+      (snap) => {
+        const m = new Map();
+        for (const d of snap.docs) {
+          const data = { id: d.id, ...(d.data() || {}) };
+          const rid = String(data.rider_id || d.id.split("_")[0] || "").trim();
+          if (rid) m.set(rid, data);
+        }
+        setRiderShiftsMap(m);
+      },
+      () => {}
+    );
+
+    let unsubOrders = () => {};
+    let triedFallback = false;
+    const subOrders = (ordered) => {
+      const qOrders = ordered
+        ? query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(300))
+        : query(collection(db, "cartdetails"), limit(300));
+      return onSnapshot(
+        qOrders,
+        (snap) => {
+          setOpenOrders(
+            snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() || {}) }))
+              .filter((o) => !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus))
+          );
+        },
+        () => {
+          if (ordered && !triedFallback) {
+            triedFallback = true;
+            unsubOrders = subOrders(false);
+          }
+        }
+      );
+    };
+    unsubOrders = subOrders(true);
 
     const unsubLive = onSnapshot(
       collection(db, "rider_live_locations"),
@@ -344,12 +421,53 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
 
     return () => {
       unsubFlag();
+      unsubConfig();
+      unsubRiderShifts();
+      unsubOrders();
       unsubLive();
       unsubRiders();
       unsubWorkers();
       unsubShifts();
     };
   }, []);
+
+  // Dynamically load Google Maps JS API ONLY when a key is configured
+  useEffect(() => {
+    if (!effectiveGmapsKey) {
+      setGmapsSdk(null);
+      setGmapsError("");
+      gmapsMapRef.current = null;
+      return undefined;
+    }
+    let alive = true;
+    setGmapsError("");
+    loadGoogleMaps(effectiveGmapsKey)
+      .then((maps) => {
+        if (alive) setGmapsSdk(maps);
+      })
+      .catch((err) => {
+        if (alive) {
+          setGmapsSdk(null);
+          setGmapsError(err?.message || "Failed to load Google Maps. Falling back to Leaflet.");
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [effectiveGmapsKey]);
+
+  const riderLoadsMap = useMemo(() => {
+    const counts = new Map();
+    for (const o of openOrders || []) {
+      const assigned = new Set(
+        [o.riderId, o.pickupRiderId, o.deliveryRiderId].filter(Boolean).map((x) => String(x).trim())
+      );
+      for (const rid of assigned) {
+        counts.set(rid, (counts.get(rid) || 0) + 1);
+      }
+    }
+    return counts;
+  }, [openOrders]);
 
   const showToastMsg = (msg) => {
     setToast(msg);
@@ -385,6 +503,8 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
             .sort((a, b) => a.tsMs - b.tsMs)
         : [];
       const inTransit = trackingActive && (trackingMode === "transit" || Boolean(activeOrderId));
+      const rShift = riderShiftsMap.get(r.id) || null;
+      const checkInMs = Number(rShift?.check_in_at_ms || 0) || toMs(rShift?.check_in_at);
       list.push({
         key: `rider:${r.id}`,
         entityType: "rider",
@@ -392,6 +512,10 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         name: r.riderName || profile.name || "Rider",
         roleLabel: "Delivery Rider",
         phone: r.riderPhone || profile.phone || profile.mobile || "",
+        assignedAreas: Array.isArray(profile.assignedAreas) ? profile.assignedAreas : [],
+        dailyLoad: Number(riderLoadsMap.get(r.id) || 0),
+        dailyCap,
+        checkInMs,
         lat: validCoords ? lat : null,
         lng: validCoords ? lng : null,
         distFromHqM: validCoords ? haversineMeters(STORE_HQ.lat, STORE_HQ.lng, lat, lng) : null,
@@ -419,6 +543,8 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       const lng = profile.currentLongitude != null ? Number(profile.currentLongitude) : null;
       const validCoords = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
       const updatedMs = toMs(profile.locationUpdatedAt);
+      const rShift = riderShiftsMap.get(id) || null;
+      const checkInMs = Number(rShift?.check_in_at_ms || 0) || toMs(rShift?.check_in_at);
       list.push({
         key: `rider:${id}`,
         entityType: "rider",
@@ -426,6 +552,10 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         name: profile.name || "Rider",
         roleLabel: "Delivery Rider",
         phone: profile.phone || profile.mobile || "",
+        assignedAreas: Array.isArray(profile.assignedAreas) ? profile.assignedAreas : [],
+        dailyLoad: Number(riderLoadsMap.get(id) || 0),
+        dailyCap,
+        checkInMs,
         lat: validCoords ? lat : null,
         lng: validCoords ? lng : null,
         distFromHqM: validCoords ? haversineMeters(STORE_HQ.lat, STORE_HQ.lng, lat, lng) : null,
@@ -447,7 +577,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       });
     }
     return list;
-  }, [liveRows, ridersMap, nowMs]);
+  }, [liveRows, ridersMap, riderShiftsMap, riderLoadsMap, dailyCap, nowMs]);
 
   const mergedWorkers = useMemo(() => {
     return workersList
@@ -600,6 +730,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
   }, [focusedKey, allTeam, visibleList]);
 
   useEffect(() => {
+    if (usingGoogleMaps) return undefined;
     const container = mapContainerRef.current;
     if (!container || mapInstanceRef.current) return undefined;
     const map = L.map(container, {
@@ -628,7 +759,132 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       tileLayerRef.current = null;
       markersLayerRef.current = null;
     };
-  }, []);
+  }, [usingGoogleMaps]);
+
+  const buildPopupHtml = (item) => {
+    const safeName = String(item.name || "").replace(/[<>&"]/g, "");
+    const safeRole = String(item.roleLabel || "").replace(/[<>&"]/g, "");
+    const safeAreas = Array.isArray(item.assignedAreas) && item.assignedAreas.length
+      ? item.assignedAreas.map((a) => String(a).replace(/[<>&"]/g, "")).join(", ")
+      : "No assigned areas";
+    const lines = [
+      `<div style="font-family:DM Sans,sans-serif;font-size:12px;min-width:170px;line-height:1.45;">`,
+      `<strong style="font-size:13px;color:#0f172a;">${safeName}</strong>`,
+      `<div style="color:#475569;font-size:11px;">${safeRole} · <b>${item.statusLabel}</b></div>`,
+    ];
+    if (item.entityType === "rider") {
+      lines.push(`<div style="margin-top:4px;font-size:11px;"><b>Load:</b> ${item.dailyLoad ?? 0} / ${item.dailyCap ?? dailyCap}</div>`);
+      lines.push(`<div style="font-size:11px;"><b>Check-in:</b> ${item.checkInMs ? fmtIstTime(item.checkInMs) : "—"}</div>`);
+      lines.push(`<div style="font-size:11px;"><b>Areas:</b> ${safeAreas}</div>`);
+    }
+    if (item.distFromHqM != null) {
+      lines.push(`<div style="font-size:10.5px;color:#64748b;margin-top:3px;">${fmtDist(item.distFromHqM)} from HQ</div>`);
+    }
+    lines.push(`</div>`);
+    return lines.join("");
+  };
+
+  // Initialize & update Google Maps when configured
+  useEffect(() => {
+    if (!usingGoogleMaps || !gmapsSdk || !gmapsContainerRef.current) return undefined;
+    if (!gmapsMapRef.current) {
+      gmapsMapRef.current = new gmapsSdk.Map(gmapsContainerRef.current, {
+        center: { lat: focusedItem?.lat ?? STORE_HQ.lat, lng: focusedItem?.lng ?? STORE_HQ.lng },
+        zoom: focusedItem ? 14 : 13,
+        mapTypeId: gmapsType,
+        streetViewControl: false,
+        mapTypeControl: false,
+        fullscreenControl: true,
+      });
+      gmapsTrafficRef.current = new gmapsSdk.TrafficLayer();
+      gmapsInfoWinRef.current = new gmapsSdk.InfoWindow();
+    }
+    const map = gmapsMapRef.current;
+    map.setMapTypeId(gmapsType);
+    if (gmapsTrafficRef.current) {
+      gmapsTrafficRef.current.setMap(gmapsTraffic ? map : null);
+    }
+
+    // Clear previous overlays
+    for (const ov of gmapsOverlaysRef.current) ov.setMap(null);
+    gmapsOverlaysRef.current = [];
+
+    const hqCircle = new gmapsSdk.Circle({
+      map,
+      center: { lat: STORE_HQ.lat, lng: STORE_HQ.lng },
+      radius: HQ_GEOFENCE_METERS,
+      strokeColor: "#059669",
+      strokeOpacity: 0.65,
+      strokeWeight: 1.5,
+      fillColor: "#10b981",
+      fillOpacity: 0.08,
+    });
+    gmapsOverlaysRef.current.push(hqCircle);
+
+    const hqMarker = new gmapsSdk.Marker({
+      map,
+      position: { lat: STORE_HQ.lat, lng: STORE_HQ.lng },
+      title: "Andes Dark Store HQ",
+      label: { text: "HQ", color: "#bceb90", fontWeight: "bold", fontSize: "10px" },
+    });
+    gmapsOverlaysRef.current.push(hqMarker);
+
+    const colorForHex = (item) => {
+      if (item.statusBucket === "in_transit") return "#1d4ed8";
+      if (item.statusBucket === "rider_live") return "#059669";
+      if (item.statusBucket === "worker_b2b") return "#4338ca";
+      if (item.statusBucket === "worker_on_shift") return "#0f766e";
+      if (item.statusBucket === "on_break") return "#d97706";
+      return "#475569";
+    };
+
+    const plotList = visibleList.filter((r) => r.lat != null && r.lng != null);
+    const coordsByKey = spiderfyPoints(plotList);
+    for (const item of plotList) {
+      const [plotLat, plotLng] = coordsByKey.get(item.key) || [item.lat, item.lng];
+      const isFocused = focusedItem?.key === item.key;
+      const marker = new gmapsSdk.Marker({
+        map,
+        position: { lat: plotLat, lng: plotLng },
+        title: `${item.name} (${item.roleLabel})`,
+        icon: {
+          path: gmapsSdk.SymbolPath.CIRCLE,
+          scale: isFocused ? 11 : 9,
+          fillColor: colorForHex(item),
+          fillOpacity: 0.96,
+          strokeColor: isFocused ? "#bceb90" : "#ffffff",
+          strokeWeight: isFocused ? 3 : 2,
+        },
+        label: {
+          text: item.entityType === "worker" ? "W" : "R",
+          color: "#ffffff",
+          fontSize: "9px",
+          fontWeight: "bold",
+        },
+        zIndex: isFocused ? 500 : item.isLive ? 250 : 100,
+      });
+      marker.addListener("click", () => {
+        setFocusedKey(item.key);
+        if (gmapsInfoWinRef.current) {
+          gmapsInfoWinRef.current.setContent(buildPopupHtml(item));
+          gmapsInfoWinRef.current.open(map, marker);
+        }
+      });
+      gmapsOverlaysRef.current.push(marker);
+    }
+
+    if (focusedItem && Array.isArray(focusedItem.trail) && focusedItem.trail.length >= 2) {
+      const line = new gmapsSdk.Polyline({
+        map,
+        path: focusedItem.trail.map((p) => ({ lat: p.lat, lng: p.lng })),
+        strokeColor: focusedItem.entityType === "worker" ? "#0f766e" : "#1d4ed8",
+        strokeOpacity: 0.85,
+        strokeWeight: 3.5,
+      });
+      gmapsOverlaysRef.current.push(line);
+    }
+    return undefined;
+  }, [usingGoogleMaps, gmapsSdk, gmapsType, gmapsTraffic, visibleList, focusedItem, dailyCap]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -699,10 +955,11 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         zIndexOffset: isFocused ? 500 : item.isLive ? 250 : 100,
       }).addTo(layer);
       marker.on("click", () => setFocusedKey(item.key));
+      marker.bindPopup(buildPopupHtml(item));
       marker.bindTooltip(
         `${item.name} (${item.roleLabel}) · ${item.statusLabel}${
-          item.distFromHqM != null ? ` · ${fmtDist(item.distFromHqM)} from HQ` : ""
-        }`,
+          item.entityType === "rider" ? ` · ${item.dailyLoad ?? 0}/${item.dailyCap ?? dailyCap}` : ""
+        }${item.distFromHqM != null ? ` · ${fmtDist(item.distFromHqM)} from HQ` : ""}`,
         { direction: "top", offset: [0, -14] }
       );
     }
@@ -741,17 +998,50 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
   }, [focusedItem?.key]);
 
   const handleFitAll = () => {
-    const map = mapInstanceRef.current;
-    if (!map) return;
     const pts = [
       [STORE_HQ.lat, STORE_HQ.lng],
       ...visibleList.filter((r) => r.lat != null && r.lng != null).map((r) => [r.lat, r.lng]),
     ];
+    if (usingGoogleMaps && gmapsSdk && gmapsMapRef.current) {
+      if (pts.length <= 1) {
+        gmapsMapRef.current.setCenter({ lat: STORE_HQ.lat, lng: STORE_HQ.lng });
+        gmapsMapRef.current.setZoom(14);
+        return;
+      }
+      const bounds = new gmapsSdk.LatLngBounds();
+      pts.forEach(([lat, lng]) => bounds.extend({ lat, lng }));
+      gmapsMapRef.current.fitBounds(bounds, 44);
+      return;
+    }
+    const map = mapInstanceRef.current;
+    if (!map) return;
     if (pts.length <= 1) {
       map.setView([STORE_HQ.lat, STORE_HQ.lng], 14, { animate: true });
       return;
     }
     map.fitBounds(pts, { padding: [44, 44], maxZoom: 16 });
+  };
+
+  const handleSaveGoogleMapsKey = async () => {
+    if (!canToggleFlag || savingGmapsKey) return;
+    setSavingGmapsKey(true);
+    try {
+      const clean = gmapsDraftKey.trim();
+      await setDoc(
+        doc(db, "store_settings", "live_tracking"),
+        {
+          googleMapsApiKey: clean,
+          updatedAt: serverTimestamp(),
+          updatedBy: client?.email || "admin",
+        },
+        { merge: true }
+      );
+      showToastMsg(clean ? "Google Maps API key saved. Loading Google Maps…" : "Google Maps key cleared. Using Leaflet fallback.");
+    } catch (err) {
+      showToastMsg(err?.message || "Failed to save Google Maps API key.");
+    } finally {
+      setSavingGmapsKey(false);
+    }
   };
 
   const handleConfirmToggle = async () => {
@@ -942,6 +1232,62 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
           </div>
         </div>
 
+        {/* Admin-only Optional Google Maps API Key Config */}
+        {canToggleFlag && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm text-xs">
+            <div className="flex items-center gap-2">
+              <span className="rounded-lg bg-slate-100 p-1.5 text-slate-700">
+                <FiKey size={13} />
+              </span>
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-extrabold text-slate-900">Google Maps API Key (Optional)</span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                      usingGoogleMaps ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {usingGoogleMaps ? "Google Maps Active" : "Leaflet Fallback Active"}
+                  </span>
+                </div>
+                {gmapsError && (
+                  <p className="text-[10.5px] font-bold text-amber-700">
+                    Google Maps unavailable ({gmapsError}) — automatically using Leaflet (OSM / Esri).
+                  </p>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <div className="relative">
+                <input
+                  type={showGmapsKey ? "text" : "password"}
+                  autoComplete="off"
+                  value={gmapsDraftKey}
+                  onChange={(e) => setGmapsDraftKey(e.target.value)}
+                  placeholder="Paste key for Google Road / Satellite / Traffic"
+                  className="w-64 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-3 pr-8 font-mono text-[11px] outline-none focus:border-emerald-600"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowGmapsKey((v) => !v)}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                  title={showGmapsKey ? "Hide key" : "Show key"}
+                >
+                  {showGmapsKey ? <FiEyeOff size={13} /> : <FiEye size={13} />}
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={savingGmapsKey}
+                onClick={handleSaveGoogleMapsKey}
+                className="rounded-xl bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
+              >
+                {savingGmapsKey ? "Saving…" : "Save Key"}
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1041,6 +1387,28 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
                         <FiClock size={11} /> {fmtRelative(item.updatedMs, nowMs)}
                       </span>
                     </div>
+
+                    {item.entityType === "rider" && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
+                        <span
+                          className={`rounded-md px-2 py-0.5 font-mono font-black ${
+                            (item.dailyLoad ?? 0) >= (item.dailyCap ?? dailyCap)
+                              ? "bg-rose-100 text-rose-800"
+                              : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          Load {item.dailyLoad ?? 0}/{item.dailyCap ?? dailyCap}
+                        </span>
+                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
+                          In: {item.checkInMs ? fmtIstTime(item.checkInMs) : "—"}
+                        </span>
+                        {Array.isArray(item.assignedAreas) && item.assignedAreas.length > 0 && (
+                          <span className="truncate max-w-[220px] rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
+                            {item.assignedAreas.join(", ")}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {item.entityType === "rider" && item.activeOrderId && (
                       <div className="mt-2.5 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
@@ -1142,21 +1510,51 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
             </div>
 
             <div className="relative h-[500px] w-full bg-slate-100">
-              <div ref={mapContainerRef} className="z-0 h-full w-full" />
+              {usingGoogleMaps ? (
+                <div ref={gmapsContainerRef} className="z-0 h-full w-full" />
+              ) : (
+                <div ref={mapContainerRef} className="z-0 h-full w-full" />
+              )}
               <div className="absolute right-3 top-3 z-[400] flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-sm">
                 <FiLayers size={11} className="ml-1 text-slate-500" />
-                {Object.entries(TRACKING_TILE_LAYERS).map(([key, cfg]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setBasemap(key)}
-                    className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
-                      basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
-                    }`}
-                  >
-                    {cfg.label}
-                  </button>
-                ))}
+                {usingGoogleMaps ? (
+                  <>
+                    {["roadmap", "satellite"].map((mt) => (
+                      <button
+                        key={mt}
+                        type="button"
+                        onClick={() => setGmapsType(mt)}
+                        className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                          gmapsType === mt ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
+                        }`}
+                      >
+                        {mt === "roadmap" ? "Road" : "Satellite"}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => setGmapsTraffic((v) => !v)}
+                      className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                        gmapsTraffic ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      Traffic
+                    </button>
+                  </>
+                ) : (
+                  Object.entries(TRACKING_TILE_LAYERS).map(([key, cfg]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setBasemap(key)}
+                      className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
+                        basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {cfg.label}
+                    </button>
+                  ))
+                )}
               </div>
               <div className="absolute bottom-3 left-3 z-[400] flex flex-wrap gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-[10px] font-bold text-slate-700 shadow-md backdrop-blur-sm">
                 <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#1d4ed8]" />Rider Transit</span>

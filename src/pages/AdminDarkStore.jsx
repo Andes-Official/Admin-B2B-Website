@@ -44,6 +44,7 @@ import LiveActivityBoard from "../components/DarkStore/LiveActivityBoard";
 import WorkerBreakPolicyModal from "../components/DarkStore/WorkerBreakPolicyModal";
 import ManualBagOrderEditModal from "../components/DarkStore/ManualBagOrderEditModal";
 import CreateOrderLinkModal from "../components/DarkStore/CreateOrderLinkModal";
+import OpsAlertsSettingsPanel from "../components/DarkStore/OpsAlertsSettingsPanel";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
@@ -54,9 +55,14 @@ import {
   bagIsInCirculation,
   DEFAULT_B2C_10_RACK_LAYOUT,
   DEFAULT_QUEUE_POLICY,
+  evaluateOrderFullDelivery,
+  isTerminalOrderStatus,
   laneMeta,
   parseBagCode,
+  resolveOrderRouteDate,
+  scorePriorityBag,
   stageMeta,
+  todayIstStr,
 } from "../utils/darkStore";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
@@ -67,6 +73,7 @@ const SUB_TABS = [
   { id: "workers", label: "Workers, PINs & Shifts", icon: FiUsers },
   { id: "live_board", label: "Live Activity Board", icon: FiTrello },
   { id: "priority", label: "Live Priority Queue", icon: FiStar },
+  { id: "settings", label: "Ops & Alerts Settings", icon: FiShield },
 ];
 
 const todayIst = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 10);
@@ -122,11 +129,15 @@ export default function AdminDarkStore() {
   const [workerActivityLogs, setWorkerActivityLogs] = useState([]);
   const [boardDate, setBoardDate] = useState(() => todayIst());
   const [boardShifts, setBoardShifts] = useState([]);
+  const [boardRiderShifts, setBoardRiderShifts] = useState([]);
   const [boardLogs, setBoardLogs] = useState([]);
   const [boardBagHistory, setBoardBagHistory] = useState([]);
   const [boardRiders, setBoardRiders] = useState([]);
   const [boardOrders, setBoardOrders] = useState([]);
   const [boardLoading, setBoardLoading] = useState(false);
+  const [priorityOrders, setPriorityOrders] = useState([]);
+  const [pastDaysAlert, setPastDaysAlert] = useState(null);
+  const [riderDailyOrderCap, setRiderDailyOrderCap] = useState(20);
   const [breakPolicyWorker, setBreakPolicyWorker] = useState(null);
 
   const liveInspectingBag = useMemo(
@@ -228,9 +239,57 @@ export default function AdminDarkStore() {
         onSnapErr("workers")
       )
     );
+    unsubs.push(
+      onSnapshot(
+        doc(db, "store_settings", "config"),
+        (snap) => {
+          const rawCap = Number(snap.data()?.riderDailyOrderCap);
+          setRiderDailyOrderCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+        },
+        () => {}
+      )
+    );
+    unsubs.push(
+      onSnapshot(
+        doc(db, "alerts", `past_days_open_orders_${todayIst()}`),
+        (snap) => {
+          setPastDaysAlert(snap.exists() ? { id: snap.id, ...snap.data() } : null);
+        },
+        () => {}
+      )
+    );
 
     return () => unsubs.forEach((u) => u());
   }, [canViewDarkStore]);
+
+  // Load recent open orders when Priority Queue is open so SLA, AUTO-SLA, WA SENT,
+  // Full Delivery (X/Y READY), and fallback past-days overdue banner stay live.
+  useEffect(() => {
+    if (!canViewDarkStore || tab !== "priority") return undefined;
+    let triedFallback = false;
+    let unsubCart = () => {};
+    const subCart = (ordered) => {
+      const qCart = ordered
+        ? query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(350))
+        : query(collection(db, "cartdetails"), limit(350));
+      return onSnapshot(
+        qCart,
+        (snap) => {
+          setPriorityOrders(snap.docs.map((d) => ({ id: d.id, _collection: "cartdetails", ...d.data() })));
+        },
+        () => {
+          if (ordered && !triedFallback) {
+            triedFallback = true;
+            unsubCart = subCart(false);
+          }
+        }
+      );
+    };
+    unsubCart = subCart(true);
+    return () => {
+      unsubCart();
+    };
+  }, [canViewDarkStore, tab]);
 
   // Lazy-load `prices` & `lane_rules` only when opening the 5-Lane Mapping tab (faster page load)
   useEffect(() => {
@@ -309,6 +368,13 @@ export default function AdminDarkStore() {
     let unsubDayShifts = () => {};
     let unsubDayLogs = () => {};
     let unsubBagHist = () => {};
+    const unsubRiderShifts = onSnapshot(
+      query(collection(db, "rider_shifts"), where("date", "==", boardDate)),
+      (snap) => {
+        if (alive) setBoardRiderShifts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+      },
+      () => {}
+    );
 
     if (viewingToday) {
       unsubBagHist = onSnapshot(
@@ -358,6 +424,7 @@ export default function AdminDarkStore() {
       unsubDayShifts();
       unsubDayLogs();
       unsubBagHist();
+      unsubRiderShifts();
     };
   }, [canViewDarkStore, tab, boardDate]);
 
@@ -1562,37 +1629,57 @@ export default function AdminDarkStore() {
     }
   };
 
-  const { visiblePriorityQueue, stalePriorityBags, priorityLanes } = useMemo(() => {
+  const { visiblePriorityQueue, stalePriorityBags, priorityLanes, computedPastDays } = useMemo(() => {
     const now = Date.now();
+    const istToday = todayIstStr(now);
     const q = pqSearch.trim().toLowerCase();
     const laneSet = new Set();
+
+    const orderSource = priorityOrders.length > 0 ? priorityOrders : boardOrders;
+    const orderById = new Map();
+    let overduePickups = 0;
+    let overdueDeliveries = 0;
+    for (const o of orderSource || []) {
+      if (!o?.id) continue;
+      orderById.set(o.id, o);
+      if (isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus)) continue;
+      const rd = resolveOrderRouteDate(o);
+      if (rd && rd < istToday) {
+        const st = String(o.rawStatus || o.status || o.zoneStatus || "").toLowerCase();
+        if (st.includes("ready for delivery") || st.includes("out for delivery") || st.includes("delivery partner")) {
+          overdueDeliveries += 1;
+        } else {
+          overduePickups += 1;
+        }
+      }
+    }
+
+    const fullCheckByOrder = new Map();
+    const getFullCheck = (oid, orderDoc) => {
+      if (!oid) return null;
+      if (fullCheckByOrder.has(oid)) return fullCheckByOrder.get(oid);
+      const res = evaluateOrderFullDelivery({ orderDoc: orderDoc || { id: oid }, bags });
+      fullCheckByOrder.set(oid, res);
+      return res;
+    };
+
     const all = bags
       .filter(bagIsInCirculation)
       .map((b) => {
-        const rawTs = b.assigned_at || b.updated_at;
-        let assignedMs = now;
-        if (typeof rawTs?.toMillis === "function") {
-          assignedMs = rawTs.toMillis();
-        } else if (rawTs && typeof rawTs.seconds === "number") {
-          assignedMs = rawTs.seconds * 1000;
-        } else if (typeof rawTs === "number" && Number.isFinite(rawTs)) {
-          assignedMs = rawTs < 1e12 ? rawTs * 1000 : rawTs;
-        } else if (typeof rawTs === "string") {
-          const parsed = Date.parse(rawTs);
-          if (!Number.isNaN(parsed)) assignedMs = parsed;
-        }
-        const ageHours = Math.max(0, (now - assignedMs) / 3600e3);
+        const oid = String(b.current_order_id || "").trim();
+        const orderDoc = oid ? orderById.get(oid) || null : null;
         const laneKey = String(b.service_lane || "").trim();
         if (laneKey) laneSet.add(laneKey);
-        const sla = laneMeta(laneKey).slaHours || 24;
-        const isDelayed = ageHours > sla;
-        const isStale = maxStaleHours > 0 && ageHours > maxStaleHours;
-        const score =
-          (b.priority_pinned ? 10000 : 0) +
-          (isDelayed ? 5000 : 0) +
-          (b.is_express ? 3000 : 0) +
-          ageHours;
-        return { ...b, ageHours, isDelayed, isStale, score, assignedMs };
+        const scored = scorePriorityBag({ bag: b, order: orderDoc, nowMs: now, todayIst: istToday });
+        const fullCheck = oid ? getFullCheck(oid, orderDoc) : null;
+        const isStale = maxStaleHours > 0 && scored.ageHours > maxStaleHours;
+        return {
+          ...b,
+          ...scored,
+          isStale,
+          orderDoc,
+          fullCheck,
+        };
       });
 
     const dir = pqSortDir === "asc" ? 1 : -1;
@@ -1622,9 +1709,12 @@ export default function AdminDarkStore() {
     const baseList = showStaleOnly ? stale : maxStaleHours === 0 ? sorted : active;
     const filtered = baseList.filter((b) => {
       if (pqLaneFilter !== "all" && String(b.service_lane || "") !== pqLaneFilter) return false;
-      if (pqStatusFilter === "pinned" && !b.priority_pinned) return false;
+      if (pqStatusFilter === "pinned" && !b.priority_pinned && !b.orderPriorityHigh) return false;
+      if (pqStatusFilter === "start_today" && !b.needsSameDayStart) return false;
+      if (pqStatusFilter === "overdue_start" && !b.isOverdueStartInIntake) return false;
+      if (pqStatusFilter === "auto_sla" && !b.autoSla) return false;
       if (pqStatusFilter === "delayed" && !b.isDelayed) return false;
-      if (pqStatusFilter === "express" && !b.is_express) return false;
+      if (pqStatusFilter === "express" && !b.isExpress) return false;
       if (pqStatusFilter === "at_store" && b.status !== "at_store") return false;
       if (pqStatusFilter === "out_for_delivery" && b.status !== "out_for_delivery") return false;
       if (pqStatusFilter === "assigned" && b.status !== "assigned") return false;
@@ -1650,8 +1740,13 @@ export default function AdminDarkStore() {
       visiblePriorityQueue: filtered,
       stalePriorityBags: stale,
       priorityLanes: Array.from(laneSet).sort(),
+      computedPastDays: {
+        openPickups: overduePickups,
+        openDeliveries: overdueDeliveries,
+        total: overduePickups + overdueDeliveries,
+      },
     };
-  }, [bags, maxStaleHours, showStaleOnly, pqSearch, pqSortBy, pqSortDir, pqStatusFilter, pqLaneFilter]);
+  }, [bags, priorityOrders, boardOrders, maxStaleHours, showStaleOnly, pqSearch, pqSortBy, pqSortDir, pqStatusFilter, pqLaneFilter]);
 
   const handleBulkFreeStale = () => {
     if (!stalePriorityBags.length) return;
@@ -1850,7 +1945,49 @@ export default function AdminDarkStore() {
         </div>
       )}
 
-      <main className="mx-auto max-w-[1440px] p-4 lg:p-7">
+      <main className="mx-auto max-w-[1440px] p-4 lg:p-7 space-y-4">
+        {(() => {
+          const alertData =
+            pastDaysAlert && Number(pastDaysAlert.total) > 0
+              ? pastDaysAlert
+              : computedPastDays.total > 0
+                ? computedPastDays
+                : null;
+          if (!alertData) return null;
+          return (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-950 shadow-sm">
+              <div className="flex items-start gap-2.5">
+                <FiAlertTriangle size={16} className="mt-0.5 shrink-0 text-rose-600" />
+                <div>
+                  <div className="font-extrabold">
+                    Past-Days Overdue Orders: {alertData.total} open order{Number(alertData.total) === 1 ? "" : "s"} from before today ({todayIst()})
+                  </div>
+                  <div className="mt-0.5 text-[11px] font-semibold text-rose-800">
+                    {alertData.message ||
+                      `${alertData.openPickups || 0} open pickup(s) · ${alertData.openDeliveries || 0} open deliver${Number(alertData.openDeliveries || 0) === 1 ? "y" : "ies"}`}
+                  </div>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/riders")}
+                  className="rounded-xl bg-rose-700 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-800"
+                >
+                  Open Riders &amp; Reassign
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("settings")}
+                  className="rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                >
+                  Alert Settings
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+
         {tab === "floor" && (
           <FloorPlanCanvas
             layout={layout}
@@ -1904,6 +2041,8 @@ export default function AdminDarkStore() {
             workers={workers}
             todayShifts={todayShifts}
             activityLogs={workerActivityLogs}
+            bags={bags}
+            user={client}
             canEdit={canEditWorkerPolicies}
             canResetPins={canResetWorkerPins}
             canDelete={canDeleteRecords}
@@ -1912,6 +2051,7 @@ export default function AdminDarkStore() {
             onReopenShift={handleReopenWorkerShift}
             onDismissSignOutWarning={handleDismissSignOutWarning}
             onOpenLiveBoard={() => setTab("live_board")}
+            onInspectBag={(b) => setInspectingBag(b)}
           />
         )}
 
@@ -1919,6 +2059,8 @@ export default function AdminDarkStore() {
           <LiveActivityBoard
             workers={workers}
             shifts={boardDate === todayIst() ? todayShifts : boardShifts}
+            riderShifts={boardRiderShifts}
+            riderDailyOrderCap={riderDailyOrderCap}
             activityLogs={boardDate === todayIst() ? workerActivityLogs : boardLogs}
             bagHistory={boardBagHistory}
             riders={boardRiders}
@@ -1933,6 +2075,13 @@ export default function AdminDarkStore() {
             onReopenShift={handleReopenWorkerShift}
             onDismissSignOutWarning={handleDismissSignOutWarning}
             onInspectBag={(b) => setInspectingBag(b)}
+          />
+        )}
+
+        {tab === "settings" && (
+          <OpsAlertsSettingsPanel
+            canEdit={Boolean(canManageQueuePolicy || canManageDarkStore)}
+            onToast={showToast}
           />
         )}
 
@@ -2086,7 +2235,10 @@ export default function AdminDarkStore() {
                   className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
                 >
                   <option value="all">All flags</option>
-                  <option value="pinned">Pinned only</option>
+                  <option value="pinned">Pinned / High Priority</option>
+                  <option value="overdue_start">Overdue Start (Intake)</option>
+                  <option value="start_today">Start Today (Intake)</option>
+                  <option value="auto_sla">AUTO-SLA Escalated</option>
                   <option value="delayed">Delayed past SLA</option>
                   <option value="express">Express only</option>
                   <option value="at_store">At Store</option>
@@ -2214,9 +2366,40 @@ export default function AdminDarkStore() {
                                 {b.assigned_worker_name}
                               </span>
                             )}
+                            {b.isOverdueStartInIntake && (
+                              <span className="rounded bg-rose-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                OVERDUE START
+                              </span>
+                            )}
+                            {b.needsSameDayStart && (
+                              <span className="rounded bg-orange-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                START TODAY
+                              </span>
+                            )}
+                            {b.autoSla && (
+                              <span className="rounded bg-fuchsia-700 px-1.5 py-0.5 text-[10px] font-black text-white" title={b.priorityReason || "SLA Auto-Escalated"}>
+                                AUTO-SLA
+                              </span>
+                            )}
+                            {b.waSent && (
+                              <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                                WA SENT
+                              </span>
+                            )}
+                            {b.fullCheck && b.fullCheck.totalCount > 0 && (
+                              <span
+                                className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
+                                  b.fullCheck.allReady
+                                    ? "bg-emerald-600 text-white"
+                                    : "border border-amber-300 bg-amber-100 text-amber-900"
+                                }`}
+                              >
+                                FULL DELIVERY ({b.fullCheck.readyCount}/{b.fullCheck.totalCount} READY)
+                              </span>
+                            )}
                             {b.isDelayed && (
                               <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">
-                                DELAYED ({Math.round(b.ageHours)}h)
+                                DELAYED ({Math.round(b.ageHours)}h / {b.slaHours}h)
                               </span>
                             )}
                             {b.priority_pinned && (

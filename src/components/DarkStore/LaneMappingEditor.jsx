@@ -121,23 +121,19 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules, 
 
       {/* Global Operational Switches */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 shadow-sm">
           <div>
-            <div className="text-xs font-extrabold text-slate-900">
-              Partial Delivery on Mixed Orders (Clothes Day 1 · Shoes/Bags Day 2)
+            <div className="text-xs font-extrabold text-emerald-950">
+              Full Delivery ONLY (All Bags Together)
             </div>
-            <div className="mt-0.5 text-[11px] text-slate-500">
-              Pump out completed clothes bags immediately instead of holding racks for 2-day sun-dry shoes.
+            <div className="mt-0.5 text-[11px] text-emerald-900">
+              Orders move to Ready for Delivery only when ALL active linked bags (clothes, dry clean, and shoes/bags) are ready. Partial dispatch is disabled.
             </div>
           </div>
-          <input
-            type="checkbox"
-            disabled={!canEdit || saving}
-            checked={laneRules?.allowPartialDeliveryMixedOrders !== false}
-            onChange={(e) => toggleFlag("allowPartialDeliveryMixedOrders", e.target.checked)}
-            className="h-4 w-4 accent-emerald-700"
-          />
-        </label>
+          <span className="shrink-0 rounded-full bg-[#112d25] px-2.5 py-1 text-[10px] font-black uppercase text-[#bceb90]">
+            Enforced
+          </span>
+        </div>
 
         <label className="flex cursor-pointer items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div>

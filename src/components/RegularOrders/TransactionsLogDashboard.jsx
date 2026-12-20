@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
-import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
-import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock, FiDatabase } from "react-icons/fi";
+import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, where } from "firebase/firestore";
+import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { db } from "../../firebase";
 import EmptyState from "../Shared/EmptyState";
 import AdminOrderModal from "../Shared/AdminOrderModal";
+import RiderAssignModal, { canonicalAreaForOrder, computeRiderOpenOrderCounts, fullAddressForOrder } from "../Shared/RiderAssignModal";
 import FilterPills from "../Shared/FilterPills";
 import TabSectionCard from "../Shared/TabSectionCard";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
@@ -84,6 +85,32 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const [showZeroChannels, setShowZeroChannels] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [dbLookup, setDbLookup] = useState({ loading: false, query: "", results: [], error: "" });
+  const [riders, setRiders] = useState([]);
+  const [dailyCap, setDailyCap] = useState(20);
+  const [assignModalOrder, setAssignModalOrder] = useState(null);
+  const [assignToast, setAssignToast] = useState("");
+
+  useEffect(() => {
+    const unsubRiders = onSnapshot(
+      query(collection(db, "riders"), limit(300)),
+      (snap) => setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => {}
+    );
+    const unsubCfg = onSnapshot(
+      doc(db, "store_settings", "config"),
+      (snap) => {
+        const rawCap = Number(snap.data()?.riderDailyOrderCap);
+        setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+      },
+      () => {}
+    );
+    return () => {
+      unsubRiders();
+      unsubCfg();
+    };
+  }, []);
+
+  const riderLoads = useMemo(() => computeRiderOpenOrderCounts(currentOrders), [currentOrders]);
 
   const trimmedQuery = deferredSearch.trim();
   const canLookupDb = useMemo(() => {
@@ -199,6 +226,11 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
 
   return (
     <div className="animate-fade-in space-y-4">
+      {assignToast && (
+        <div className="fixed bottom-5 right-5 z-[95] rounded-xl bg-[#112d25] px-4 py-2.5 text-xs font-bold text-[#bceb90] shadow-xl">
+          {assignToast}
+        </div>
+      )}
       {/* ═══════════ Optimization #1: Consolidated Channel Chip Rendering ═══════════ */}
       <div className="flex flex-wrap items-center gap-2">
         {(showZeroChannels ? [...activeChannels, ...zeroChannels] : activeChannels).map(channel => {
@@ -411,12 +443,35 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                     }`}
                   >
                     {/* Customer */}
-                    <td className="px-2.5 py-3">
-                      <p className="text-[13px] font-black text-[#172c28] tracking-tight">{order.customerName || "Anonymous"}</p>
+                    <td className="px-2.5 py-3 max-w-[260px]">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-[13px] font-black text-[#172c28] tracking-tight">{order.customerName || "Anonymous"}</p>
+                        {order.priorityAutoEscalated && (
+                          <span className="rounded bg-fuchsia-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">AUTO-SLA</span>
+                        )}
+                        {order.slaApologyWhatsAppSent && (
+                          <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">WA SENT</span>
+                        )}
+                      </div>
                       <p className="text-[11px] font-medium text-slate-400">{order.customerNumber || "no contact"}</p>
-                      {order.address && (
-                        <p className="text-[10px] font-medium text-slate-400 mt-0.5 truncate max-w-[130px]">{order.address}</p>
-                      )}
+                      {(() => {
+                        const canonArea = canonicalAreaForOrder(order);
+                        const fullAddr = fullAddressForOrder(order);
+                        return (
+                          <div className="mt-1 space-y-0.5">
+                            {canonArea && (
+                              <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-800">
+                                <FiMapPin size={9} /> {canonArea}
+                              </span>
+                            )}
+                            {fullAddr && (
+                              <p className="text-[10.5px] font-medium leading-snug text-slate-500 break-words whitespace-normal">
+                                {fullAddr}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                     {/* Service — compact: title + "+N more" badge + channel badge */}
                     <td className="px-2.5 py-3">
@@ -505,6 +560,18 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                         <span>🚴</span>
                         <span>{order.pickupRiderName || order.riderName || "Not assigned"}</span>
                       </p>
+                      {!isViewer && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setAssignModalOrder(order);
+                          }}
+                          className="mt-1 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-blue-700 hover:bg-blue-100"
+                        >
+                          <FiTruck size={9} /> {order.riderId || order.deliveryRiderId ? "Reassign" : "Assign"}
+                        </button>
+                      )}
                     </td>
                     <td className="px-2 py-3 text-[12px] font-bold text-slate-500">{formatTimeSlot(order.deliveryDate) || "Pending"}</td>
                     {/* Status */}
@@ -640,11 +707,32 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
             >
               <div className="flex justify-between items-start mb-3">
                 <div>
-                  <h4 className="text-sm font-black text-[#172c28]">{order.customerName || "Anonymous"}</h4>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h4 className="text-sm font-black text-[#172c28]">{order.customerName || "Anonymous"}</h4>
+                    {order.priorityAutoEscalated && (
+                      <span className="rounded bg-fuchsia-700 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-white">AUTO-SLA</span>
+                    )}
+                    {order.slaApologyWhatsAppSent && (
+                      <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-white">WA SENT</span>
+                    )}
+                  </div>
                   <p className="text-[10px] font-bold text-slate-400 uppercase">{order.customerNumber || "NO CONTACT"}</p>
-                  {order.address && (
-                    <p className="text-[9px] text-slate-500 mt-1 truncate max-w-[180px]">{order.address}</p>
-                  )}
+                  {(() => {
+                    const canonArea = canonicalAreaForOrder(order);
+                    const fullAddr = fullAddressForOrder(order);
+                    return (
+                      <div className="mt-1 space-y-0.5">
+                        {canonArea && (
+                          <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-800">
+                            <FiMapPin size={8} /> {canonArea}
+                          </span>
+                        )}
+                        {fullAddr && (
+                          <p className="text-[10px] leading-snug text-slate-500 break-words whitespace-normal">{fullAddr}</p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
                 <div className="flex flex-col items-end">
                   <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border mb-1.5 ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
@@ -709,9 +797,23 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                         <span className="text-[9px] uppercase tracking-widest text-slate-400">Pickup:</span>
                         <span className="text-slate-700 font-bold">{formatTimeSlot(order.pickupDate || order.date) || "—"}</span>
                       </div>
-                      <div className="flex items-center gap-1 text-[10px] font-bold text-indigo-600" title="Pickup Rider">
-                        <span>🚴</span>
-                        <span>{order.pickupRiderName || order.riderName || "Not assigned"}</span>
+                      <div className="flex items-center gap-1.5">
+                        <div className="flex items-center gap-1 text-[10px] font-bold text-indigo-600" title="Pickup Rider">
+                          <span>🚴</span>
+                          <span>{order.pickupRiderName || order.riderName || "Not assigned"}</span>
+                        </div>
+                        {!isViewer && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setAssignModalOrder(order);
+                            }}
+                            className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9px] font-extrabold text-blue-700"
+                          >
+                            {order.riderId || order.deliveryRiderId ? "Reassign" : "Assign"}
+                          </button>
+                        )}
                       </div>
                     </div>
                     <div className="flex justify-between items-center">
@@ -753,6 +855,23 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         isOpen={isDrilldownOpen}
         onClose={() => setIsDrilldownOpen(false)}
         order={selectedDrilldownOrder}
+        riders={riders}
+        riderLoads={riderLoads}
+        dailyCap={dailyCap}
+      />
+
+      <RiderAssignModal
+        open={Boolean(assignModalOrder)}
+        order={assignModalOrder}
+        riders={riders}
+        riderLoads={riderLoads}
+        dailyCap={dailyCap}
+        onAssigned={({ order: o, rider: target }) => {
+          const msg = `Assigned Order #${o.globalOrderNumber || o.id} -> ${target?.name || "rider"}`;
+          setAssignToast(msg);
+          window.setTimeout(() => setAssignToast((cur) => (cur === msg ? "" : cur)), 4500);
+        }}
+        onClose={() => setAssignModalOrder(null)}
       />
     </div>
   );

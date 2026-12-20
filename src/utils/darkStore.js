@@ -916,3 +916,202 @@ function escapeHtml(str) {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+const IST_OFFSET_MS = 5.5 * 3600 * 1000;
+
+export function todayIstStr(nowMs = Date.now()) {
+  return new Date(nowMs + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function tsToMs(val) {
+  if (!val) return 0;
+  if (typeof val?.toMillis === "function") {
+    const ms = val.toMillis();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof val?.toDate === "function") {
+    const ms = val.toDate().getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (val instanceof Date) {
+    const ms = val.getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  }
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return val < 1e12 ? val * 1000 : val;
+  }
+  if (typeof val?.seconds === "number") return val.seconds * 1000;
+  if (typeof val?._seconds === "number") return val._seconds * 1000;
+  if (typeof val === "string") {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  return 0;
+}
+
+export function toIstDateStr(val) {
+  if (typeof val === "string") {
+    const trimmed = val.trim();
+    const ymd = trimmed.match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if (ymd && trimmed.length <= 10) return `${ymd[1]}-${ymd[2]}-${ymd[3]}`;
+    const dmy = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
+    if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+  }
+  const ms = tsToMs(val);
+  if (!ms) return "";
+  return new Date(ms + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function isBagReadyStage(stage) {
+  const s = String(stage || "").trim().toLowerCase();
+  return s === "ready_for_dispatch" || s === "rescheduled_return";
+}
+
+export function isTerminalOrderStatus(status) {
+  const s = String(status || "").trim().toLowerCase();
+  return [
+    "delivered",
+    "delivered_at_next_door",
+    "completed",
+    "cancelled",
+    "canceled",
+    "abandoned",
+  ].includes(s);
+}
+
+export function resolveOrderRouteDate(order) {
+  if (!order || typeof order !== "object") return "";
+  return (
+    toIstDateStr(order.routeDate) ||
+    toIstDateStr(order.scheduledDeliveryDate) ||
+    toIstDateStr(order.scheduledPickupDate) ||
+    toIstDateStr(order.pickupDate) ||
+    toIstDateStr(order.dropDate) ||
+    toIstDateStr(order.deliveryDate) ||
+    toIstDateStr(order.date) ||
+    toIstDateStr(order.createdAt || order.orderTimestamp) ||
+    ""
+  );
+}
+
+/**
+ * Evaluates Full Delivery readiness for an order across all its active linked bags.
+ * Optionally substitutes `overrideBagId` with `overrideStage` before Firestore write completes.
+ */
+export function evaluateOrderFullDelivery({
+  orderDoc = null,
+  bags = [],
+  overrideBagId = "",
+  overrideStage = undefined,
+} = {}) {
+  const orderId = String(orderDoc?.id || "").trim();
+  const seenIds = new Set();
+  const activeBags = [];
+
+  for (const b of bags || []) {
+    if (!b || b.retired_legacy_bag) continue;
+    const isLinked =
+      (orderId && String(b.current_order_id || "").trim() === orderId) ||
+      (Array.isArray(orderDoc?.juteBagIds) && orderDoc.juteBagIds.includes(b.id)) ||
+      (Array.isArray(orderDoc?.bags) && orderDoc.bags.some((e) => (e?.bagId || e?.bag_id) === b.id));
+    if (!isLinked) continue;
+    if (!bagIsInCirculation(b) && b.id !== overrideBagId) continue;
+    if (seenIds.has(b.id)) continue;
+    seenIds.add(b.id);
+    const effectiveStage = b.id === overrideBagId && overrideStage !== undefined ? overrideStage : b.bag_stage;
+    activeBags.push({ id: b.id, stage: effectiveStage, ready: isBagReadyStage(effectiveStage) });
+  }
+
+  // Also account for bag IDs referenced on the order doc that aren't in the loaded `bags` array
+  const readySet = new Set(Array.isArray(orderDoc?.readyBagIds) ? orderDoc.readyBagIds : []);
+  const orderBagIds = [
+    ...(Array.isArray(orderDoc?.juteBagIds) ? orderDoc.juteBagIds : []),
+    ...(Array.isArray(orderDoc?.bags) ? orderDoc.bags.map((e) => e?.bagId || e?.bag_id) : []),
+  ].filter(Boolean);
+  for (const rawId of orderBagIds) {
+    const id = String(rawId).trim();
+    if (!id || seenIds.has(id)) continue;
+    seenIds.add(id);
+    if (id === overrideBagId && overrideStage !== undefined) {
+      activeBags.push({ id, stage: overrideStage, ready: isBagReadyStage(overrideStage) });
+    } else {
+      activeBags.push({ id, stage: readySet.has(id) ? "ready_for_dispatch" : "unknown", ready: readySet.has(id) });
+    }
+  }
+
+  const totalCount = activeBags.length;
+  const readyCount = activeBags.filter((b) => b.ready).length;
+  return {
+    totalCount,
+    readyCount,
+    allReady: totalCount > 0 && readyCount === totalCount,
+    activeBags,
+  };
+}
+
+/**
+ * Upgraded Priority Queue ("Clarity Q") scoring:
+ * - Shoes keep 48h total SLA, clothes 24h (express 4h).
+ * - ANY `at_store_intake` bag arriving today IST (including shoes!) gets START TODAY (+2500).
+ * - ANY `at_store_intake` bag arriving before today IST (including shoes!) gets OVERDUE START (+6000).
+ * - `orderPriorityHigh` or `priority_pinned` gets +10000.
+ */
+export function scorePriorityBag({ bag, order = null, nowMs = Date.now(), todayIst = "" } = {}) {
+  const istToday = todayIst || todayIstStr(nowMs);
+  const assignedMs =
+    tsToMs(bag?.assigned_at) ||
+    tsToMs(bag?.received_at_store_at) ||
+    tsToMs(bag?.intake_at) ||
+    tsToMs(bag?.updated_at) ||
+    nowMs;
+  const ageHours = Math.max(0, (nowMs - assignedMs) / 3600e3);
+  const laneKey = String(bag?.service_lane || "").trim();
+  const isExpress = Boolean(bag?.is_express || order?.isExpress || String(order?.speed || "").toLowerCase() === "express");
+  const slaHours = isExpress ? 4 : laneMeta(laneKey).slaHours || 24;
+  const isDelayed = ageHours > slaHours;
+
+  const stage = String(bag?.bag_stage || "").trim().toLowerCase();
+  const isIntake = stage === "at_store_intake";
+  const arrivalVal = bag?.received_at_store_at || bag?.intake_at || bag?.at_store_at || bag?.assigned_at || bag?.updated_at;
+  const arrivedDateIst = toIstDateStr(arrivalVal);
+  const needsSameDayStart = isIntake && Boolean(arrivedDateIst) && arrivedDateIst === istToday;
+  const isOverdueStartInIntake = isIntake && Boolean(arrivedDateIst) && arrivedDateIst < istToday;
+
+  const orderPriorityHigh =
+    String(order?.priority || "").toLowerCase() === "high" ||
+    String(bag?.order_priority || "").toLowerCase() === "high" ||
+    Boolean(order?.priorityAutoEscalated) ||
+    Boolean(bag?.priority_auto_escalated);
+  const autoSla =
+    Boolean(order?.priorityAutoEscalated) ||
+    Boolean(bag?.priority_auto_escalated) ||
+    order?.priorityReason === "sla_warning" ||
+    order?.priorityReason === "sla_overdue";
+  const waSent = Boolean(order?.slaApologyWhatsAppSent || bag?.sla_apology_whatsapp_sent);
+  const waError = order?.slaApologyWhatsAppError || bag?.sla_apology_whatsapp_error || "";
+
+  const score =
+    (bag?.priority_pinned || orderPriorityHigh ? 10000 : 0) +
+    (isOverdueStartInIntake ? 6000 : 0) +
+    (isDelayed ? 5000 : 0) +
+    (isExpress ? 3000 : 0) +
+    (needsSameDayStart ? 2500 : 0) +
+    ageHours;
+
+  return {
+    assignedMs,
+    ageHours,
+    slaHours,
+    isExpress,
+    isDelayed,
+    needsSameDayStart,
+    isOverdueStartInIntake,
+    orderPriorityHigh,
+    autoSla,
+    waSent,
+    waError,
+    arrivedDateIst,
+    priorityReason: order?.priorityReason || bag?.priority_reason || "",
+    score,
+  };
+}

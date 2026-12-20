@@ -16,9 +16,9 @@ import {
   FiUserCheck,
   FiX,
 } from "react-icons/fi";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDocs, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { db } from "../../firebase";
-import { DEFAULT_WORKER_PERMISSIONS, workerInternalEmail } from "../../utils/darkStore";
+import { bagDisplayCode, bagIsInCirculation, DEFAULT_WORKER_PERMISSIONS, laneMeta, stageMeta, todayIstStr, tsToMs, workerInternalEmail } from "../../utils/darkStore";
 import {
   formatBreakPolicySummary,
   formatHhmm12,
@@ -91,6 +91,8 @@ export default function WorkerPinManager({
   workers,
   todayShifts,
   activityLogs = [],
+  bags = [],
+  user = null,
   canEdit = true,
   canResetPins = true,
   canDelete = true,
@@ -99,6 +101,7 @@ export default function WorkerPinManager({
   onReopenShift,
   onDismissSignOutWarning,
   onOpenLiveBoard,
+  onInspectBag,
 }) {
   const canChangePin = canEdit || canResetPins;
   const [revealedPins, setRevealedPins] = useState(() => new Set());
@@ -127,6 +130,7 @@ export default function WorkerPinManager({
   const [editingWorker, setEditingWorker] = useState(null);
   const [breakModalWorker, setBreakModalWorker] = useState(null);
   const [historyWorker, setHistoryWorker] = useState(null);
+  const [queueWorker, setQueueWorker] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [pinResetTarget, setPinResetTarget] = useState(null); // { worker, nextPin, isCheckedIn }
@@ -146,6 +150,42 @@ export default function WorkerPinManager({
     }
     return m;
   }, [todayShifts]);
+
+  const activeBagsByWorker = useMemo(() => {
+    const active = (bags || []).filter(bagIsInCirculation);
+    const map = new Map();
+    const matchRole = (w, bag) => {
+      const roles = new Set([
+        String(w?.store_role || "").toLowerCase(),
+        ...(Array.isArray(w?.roles) ? w.roles.map((r) => String(r || "").toLowerCase()) : []),
+      ]);
+      if (roles.has("manager")) return true;
+      const lane = String(bag?.service_lane || "wash_fold");
+      const stage = String(bag?.bag_stage || "at_store_intake");
+      if (roles.has("washer")) {
+        if (lane === "iron_only") return false;
+        if (lane === "shoes") return ["at_store_intake", "in_wash_dry", "sun_drying"].includes(stage);
+        return ["at_store_intake", "pre_treating", "in_wash_dry"].includes(stage);
+      }
+      if (roles.has("ironing_folding")) {
+        if (lane === "iron_only" && stage === "at_store_intake") return true;
+        return ["ready_for_finishing", "in_finishing"].includes(stage);
+      }
+      if (roles.has("shoe_tech")) {
+        return lane === "shoes" && ["at_store_intake", "in_wash_dry", "sun_drying"].includes(stage);
+      }
+      if (roles.has("tagging")) return stage === "at_store_intake";
+      return false;
+    };
+    for (const w of workers || []) {
+      const assigned = active.filter((b) => String(b.assigned_worker_id || "") === w.id);
+      const roleQueue = active.filter(
+        (b) => String(b.assigned_worker_id || "") !== w.id && matchRole(w, b)
+      );
+      map.set(w.id, { assigned, roleQueue, total: assigned.length + roleQueue.length });
+    }
+    return map;
+  }, [bags, workers]);
 
   const toggleReveal = (id) => {
     setRevealedPins((prev) => {
@@ -329,7 +369,11 @@ export default function WorkerPinManager({
               : Number(shift?.worked_minutes || 0);
 
           return (
-            <div key={w.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+            <div
+              key={w.id}
+              onClick={() => setQueueWorker(w)}
+              className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-400"
+            >
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -395,7 +439,15 @@ export default function WorkerPinManager({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  <button
+                    type="button"
+                    onClick={() => setQueueWorker(w)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                    title="View assigned & queued bags/orders"
+                  >
+                    Queue ({(activeBagsByWorker.get(w.id)?.assigned?.length || 0)})
+                  </button>
                   <button
                     type="button"
                     onClick={() => setHistoryWorker(w)}
@@ -942,7 +994,22 @@ export default function WorkerPinManager({
       {historyWorker && (
         <WorkerHistoryModal
           worker={historyWorker}
+          canEdit={canEdit}
+          user={user}
           onClose={() => setHistoryWorker(null)}
+        />
+      )}
+
+      {queueWorker && (
+        <WorkerActiveQueueModal
+          worker={queueWorker}
+          assignedBags={activeBagsByWorker.get(queueWorker.id)?.assigned || []}
+          roleQueueBags={activeBagsByWorker.get(queueWorker.id)?.roleQueue || []}
+          onInspectBag={(bag) => {
+            setQueueWorker(null);
+            onInspectBag?.(bag);
+          }}
+          onClose={() => setQueueWorker(null)}
         />
       )}
 
@@ -1584,11 +1651,193 @@ function liveWorkedForHistoryRow(s) {
   return recorded + Math.max(0, elapsed - curBreak);
 }
 
-function WorkerHistoryModal({ worker, onClose }) {
+function msToDatetimeLocalIst(ms) {
+  if (!ms) return "";
+  return new Date(ms + 5.5 * 3600 * 1000).toISOString().slice(0, 16);
+}
+
+function datetimeLocalIstToDate(str) {
+  if (!str) return null;
+  const ms = Date.parse(`${str}:00.000+05:30`);
+  return Number.isNaN(ms) ? null : new Date(ms);
+}
+
+function WorkerActiveQueueModal({ worker, assignedBags = [], roleQueueBags = [], onInspectBag, onClose }) {
+  const renderBagRow = (b, badge) => {
+    const lm = laneMeta(b.service_lane);
+    const sm = stageMeta(b.bag_stage);
+    return (
+      <button
+        key={b.id}
+        type="button"
+        onClick={() => onInspectBag?.(b)}
+        className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-3 text-left transition hover:border-emerald-400 hover:bg-emerald-50/40"
+      >
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-mono text-xs font-black text-slate-900">{bagDisplayCode(b)}</span>
+            {b.slot_id && (
+              <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#bceb90]">
+                {b.slot_id}
+              </span>
+            )}
+            <span className="rounded px-1.5 py-0.5 text-[10px] font-bold text-white" style={{ backgroundColor: lm.color }}>
+              {lm.label}
+            </span>
+            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+              {sm.label}
+            </span>
+            <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase ${badge === "Assigned" ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-800"}`}>
+              {badge}
+            </span>
+          </div>
+          <div className="mt-1 text-[11px] text-slate-600">
+            <strong>{b.current_customer_name || "Customer"}</strong>
+            {b.current_order_id ? ` · Order #${b.order_global_number || b.current_order_id}` : ""}
+            {b.cloth_count != null ? ` · ${b.cloth_count} pcs` : ""}
+          </div>
+        </div>
+        <span className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[10.5px] font-bold text-emerald-800">
+          Open Bag
+        </span>
+      </button>
+    );
+  };
+
+  return (
+    <div className="fixed inset-0 z-[82] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={onClose}>
+      <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div>
+            <h3 className="text-base font-extrabold text-slate-900">
+              {worker.name} · Active Assigned &amp; Queue Bags
+            </h3>
+            <p className="text-xs text-slate-500">
+              {worker.role || worker.store_role || "Floor"} · Click any bag to open &amp; edit in Manual Bag/Order Modal.
+            </p>
+          </div>
+          <button type="button" onClick={onClose} className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
+            <FiX size={18} />
+          </button>
+        </div>
+
+        <div className="space-y-3">
+          <div>
+            <h4 className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-blue-800">
+              Directly Assigned to {worker.name} ({assignedBags.length})
+            </h4>
+            {assignedBags.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                No bags explicitly assigned to this worker right now.
+              </p>
+            ) : (
+              <div className="space-y-2">{assignedBags.map((b) => renderBagRow(b, "Assigned"))}</div>
+            )}
+          </div>
+
+          <div>
+            <h4 className="mb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-amber-800">
+              Role-Eligible Queue Waiting ({roleQueueBags.length})
+            </h4>
+            {roleQueueBags.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 p-4 text-center text-xs text-slate-400">
+                No additional queued bags matching this worker&apos;s role.
+              </p>
+            ) : (
+              <div className="max-h-64 space-y-2 overflow-y-auto pr-1">
+                {roleQueueBags.map((b) => renderBagRow(b, "Queue"))}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function WorkerHistoryModal({ worker, canEdit = false, user = null, onClose }) {
   const [loading, setLoading] = useState(true);
   const [shifts, setShifts] = useState([]);
   const [logs, setLogs] = useState([]);
   const [expandedDate, setExpandedDate] = useState("");
+  const [editingShift, setEditingShift] = useState(null);
+  const [shiftForm, setShiftForm] = useState({ checkInLocal: "", checkOutLocal: "", breakMins: 0, note: "" });
+  const [savingShift, setSavingShift] = useState(false);
+  const [shiftErr, setShiftErr] = useState("");
+
+  const startEditShift = (s) => {
+    const ciMs = tsToMs(s.first_check_in_at || s.check_in_at);
+    const coMs = tsToMs(s.check_out_at);
+    setShiftErr("");
+    setEditingShift(s);
+    setShiftForm({
+      checkInLocal: msToDatetimeLocalIst(ciMs),
+      checkOutLocal: msToDatetimeLocalIst(coMs),
+      breakMins: Number(s.break_minutes || 0),
+      note: s.admin_note || s.note || "",
+    });
+  };
+
+  const handleSaveWorkerShift = async (e) => {
+    e.preventDefault();
+    if (!editingShift || savingShift) return;
+    setShiftErr("");
+    const ciDate = datetimeLocalIstToDate(shiftForm.checkInLocal);
+    const coDate = datetimeLocalIstToDate(shiftForm.checkOutLocal);
+    if (!ciDate) {
+      setShiftErr("Please enter a valid Check-In date/time.");
+      return;
+    }
+    if (coDate && coDate.getTime() < ciDate.getTime()) {
+      setShiftErr("Check-Out must be after Check-In.");
+      return;
+    }
+    setSavingShift(true);
+    try {
+      const breakMins = Math.max(0, Math.round(Number(shiftForm.breakMins) || 0));
+      const workedMins = coDate
+        ? Math.max(0, Math.round((coDate.getTime() - ciDate.getTime()) / 60000) - breakMins)
+        : Number(editingShift.worked_minutes || 0);
+      const nextStatus = coDate ? "checked_out" : "working";
+      const actor = user?.email || user?.name || "admin";
+      const patch = {
+        first_check_in_at: ciDate,
+        check_in_at: ciDate,
+        check_out_at: coDate || null,
+        break_minutes: breakMins,
+        worked_minutes: workedMins,
+        status: nextStatus,
+        note: shiftForm.note.trim(),
+        edited_by: actor,
+        edited_at: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await updateDoc(doc(db, "worker_shifts", editingShift.id), patch);
+      await addDoc(collection(db, "worker_activity_logs"), {
+        workerId: worker.id,
+        workerName: worker.name,
+        storeRole: worker.store_role || worker.role || "",
+        date: editingShift.date || todayIstStr(),
+        action: "shift_edited_admin",
+        timestamp: serverTimestamp(),
+        timestampMs: Date.now(),
+        actor,
+        note: `Admin edited shift (${fmtTime(ciDate)} - ${coDate ? fmtTime(coDate) : "Active"})${shiftForm.note.trim() ? ` · ${shiftForm.note.trim()}` : ""}`,
+      }).catch(() => {});
+      setShifts((prev) =>
+        prev.map((row) =>
+          row.id === editingShift.id
+            ? { ...row, ...patch, edited_at: new Date().toISOString() }
+            : row
+        )
+      );
+      setEditingShift(null);
+    } catch (err) {
+      setShiftErr(err?.message || "Failed to update shift timestamps.");
+    } finally {
+      setSavingShift(false);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -1687,6 +1936,7 @@ function WorkerHistoryModal({ worker, onClose }) {
                         <th className="px-3 py-2">Worked</th>
                         <th className="px-3 py-2">Bags / Role</th>
                         <th className="px-3 py-2">GPS</th>
+                        {canEdit && <th className="px-3 py-2 text-right">Edit</th>}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
@@ -1733,6 +1983,17 @@ function WorkerHistoryModal({ worker, onClose }) {
                               <span className="text-[10px] text-slate-400">0</span>
                             )}
                           </td>
+                          {canEdit && (
+                            <td className="px-3 py-2 text-right">
+                              <button
+                                type="button"
+                                onClick={() => startEditShift(s)}
+                                className="rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-800 hover:bg-indigo-100"
+                              >
+                                Edit
+                              </button>
+                            </td>
+                          )}
                         </tr>
                         );
                       })}
@@ -1741,6 +2002,82 @@ function WorkerHistoryModal({ worker, onClose }) {
                 </div>
               )}
             </div>
+
+            {editingShift && (
+              <form
+                onSubmit={handleSaveWorkerShift}
+                className="space-y-3 rounded-xl border-2 border-indigo-200 bg-indigo-50/60 p-3.5 text-xs"
+              >
+                <div className="flex items-center justify-between">
+                  <h4 className="font-extrabold text-indigo-950">
+                    Edit Shift Timestamps · <span className="font-mono">{editingShift.date}</span>
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => setEditingShift(null)}
+                    className="text-slate-500 hover:text-slate-800"
+                  >
+                    <FiX size={14} />
+                  </button>
+                </div>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-600">Check-In (IST)</label>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={shiftForm.checkInLocal}
+                      onChange={(e) => setShiftForm((p) => ({ ...p, checkInLocal: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-600">Check-Out (IST)</label>
+                    <input
+                      type="datetime-local"
+                      value={shiftForm.checkOutLocal}
+                      onChange={(e) => setShiftForm((p) => ({ ...p, checkOutLocal: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-bold uppercase text-slate-600">Break (mins)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={600}
+                      value={shiftForm.breakMins}
+                      onChange={(e) => setShiftForm((p) => ({ ...p, breakMins: e.target.value }))}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-[11px] font-bold"
+                    />
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  value={shiftForm.note}
+                  onChange={(e) => setShiftForm((p) => ({ ...p, note: e.target.value }))}
+                  placeholder="Optional admin reason / note"
+                  className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                />
+                {shiftErr && <p className="rounded bg-rose-50 px-2.5 py-1.5 font-bold text-rose-700">{shiftErr}</p>}
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setEditingShift(null)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-bold text-slate-600"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={savingShift}
+                    className="rounded-lg bg-indigo-700 px-3.5 py-1.5 font-extrabold text-white disabled:opacity-50"
+                  >
+                    {savingShift ? "Saving..." : "Save Shift Times"}
+                  </button>
+                </div>
+              </form>
+            )}
 
             {logs.length > 0 && (
               <div>

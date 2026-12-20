@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { collection, doc, limit, onSnapshot, query, serverTimestamp, updateDoc } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { httpsCallable } from "firebase/functions";
 import AdminSidebar from "../components/Layout/AdminSidebar";
@@ -8,10 +8,12 @@ import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import RiderAreaMap from "../components/Riders/RiderAreaMap";
+import AdminRiderOrdersDrawer from "../components/Riders/AdminRiderOrdersDrawer";
+import { computeRiderOpenOrderCounts } from "../components/Shared/RiderAssignModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
-import { DEFAULT_RIDER_PERMISSIONS } from "../utils/darkStore";
+import { DEFAULT_RIDER_PERMISSIONS, isTerminalOrderStatus, todayIstStr, tsToMs } from "../utils/darkStore";
 import { ALL_AREA_NAMES, directActivatedMatch, normalizeAreaKey } from "../utils/puneAreas";
 import AdminLiveTracking from "./AdminLiveTracking";
 
@@ -202,10 +204,23 @@ function DocPicker({ label, file, onFile, existing, onView }) {
   );
 }
 
-const viewDoc = async (d) => {
+const viewDoc = async (d, onErr) => {
   try { window.open(await getDownloadURL(ref(storage, d.path)), "_blank", "noopener"); }
-  catch (e) { alert("Could not open the document."); }
+  catch (e) {
+    if (typeof onErr === "function") onErr("Could not open the document.");
+  }
 };
+
+function fmtShiftShort(val) {
+  const ms = tsToMs(val);
+  if (!ms) return "—";
+  return new Date(ms).toLocaleTimeString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+}
 
 function Modal({ title, subtitle, onClose, children }) {
   return (
@@ -309,13 +324,15 @@ function AddRiderModal({ allRiders, onClose, onDone }) {
   );
 }
 
-function EditRiderModal({ rider, allRiders, canEditProfile = false, onClose, onDone }) {
+function EditRiderModal({ rider, allRiders, workers = [], canEditProfile = false, onClose, onDone }) {
   const initialAreas = useMemo(() => canonicalizeRiderAreas(rider.assignedAreas), [rider.assignedAreas]);
   const [name, setName] = useState(rider.name || "");
   const [email, setEmail] = useState(rider.email || "");
   const [phone, setPhone] = useState(rider.phone || "");
   const [vehicleNumber, setVehicleNumber] = useState(rider.vehicleNumber || "");
   const [notes, setNotes] = useState(rider.notes || "");
+  const [riderType, setRiderType] = useState(String(rider.riderType || "b2c").toLowerCase());
+  const [linkedWorkerId, setLinkedWorkerId] = useState(rider.linkedWorkerId || "");
   const [showPasswordReset, setShowPasswordReset] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [selectedAreas, setSelectedAreas] = useState(initialAreas);
@@ -341,6 +358,10 @@ function EditRiderModal({ rider, allRiders, canEditProfile = false, onClose, onD
       const cleanVehicle = vehicleNumber.trim().replace(/\s+/g, " ").toUpperCase();
       const cleanNotes = notes.trim();
       const cleanPassword = showPasswordReset ? newPassword : "";
+      const cleanRiderType = ["b2c", "b2b", "both"].includes(riderType) ? riderType : "b2c";
+      const cleanLinkedWorkerId = linkedWorkerId.trim() || null;
+      const riderTypeChanged = cleanRiderType !== String(rider.riderType || "b2c").toLowerCase();
+      const linkedWorkerChanged = (cleanLinkedWorkerId || "") !== String(rider.linkedWorkerId || "");
 
       if (cleanPhone && !/^[6-9]\d{9}$/.test(cleanPhone)) throw new Error("Enter a valid 10 digit mobile number.");
       if (cleanPhone && cleanPhone !== (rider.phone || "") && allRiders.some((r) => r.id !== rider.id && r.phone === cleanPhone)) {
@@ -348,23 +369,27 @@ function EditRiderModal({ rider, allRiders, canEditProfile = false, onClose, onD
       }
 
       let passwordChanged = false;
+      const profilePayload = { riderId: rider.id };
+      if (riderTypeChanged) profilePayload.riderType = cleanRiderType;
+      if (linkedWorkerChanged) profilePayload.linkedWorkerId = cleanLinkedWorkerId;
+
       if (canEditProfile) {
         if (cleanName.length < 2 || cleanName.length > 60) throw new Error("Enter the rider's name (2 to 60 characters).");
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) throw new Error("Enter a valid email address.");
         if (cleanPassword && (cleanPassword.length < 8 || cleanPassword.length > 64)) {
           throw new Error("The new password must be 8 to 64 characters.");
         }
-        const profilePayload = { riderId: rider.id };
         if (cleanName !== (rider.name || "")) profilePayload.name = cleanName;
         if (cleanEmail !== (rider.email || "").toLowerCase()) profilePayload.email = cleanEmail;
         if (cleanPhone !== (rider.phone || "")) profilePayload.phone = cleanPhone;
         if (cleanVehicle !== (rider.vehicleNumber || "")) profilePayload.vehicleNumber = cleanVehicle;
         if (cleanNotes !== (rider.notes || "")) profilePayload.notes = cleanNotes;
         if (cleanPassword) profilePayload.password = cleanPassword;
-        if (Object.keys(profilePayload).length > 1) {
-          const res = await call("adminUpdateRider", profilePayload);
-          passwordChanged = Boolean(res?.passwordChanged);
-        }
+      }
+
+      if (Object.keys(profilePayload).length > 1) {
+        const res = await call("adminUpdateRider", profilePayload);
+        passwordChanged = Boolean(res?.passwordChanged);
       }
 
       const docPatch = { rider_permissions: riderPerms, updatedAt: serverTimestamp() };
@@ -459,6 +484,38 @@ function EditRiderModal({ rider, allRiders, canEditProfile = false, onClose, onD
         )}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
+            <label className={labelCls}>Rider Type</label>
+            <select
+              className={inputCls}
+              value={riderType}
+              onChange={(e) => setRiderType(e.target.value)}
+            >
+              <option value="b2c">B2C (Customer App)</option>
+              <option value="b2b">B2B (Hostels / Hotels)</option>
+              <option value="both">Both (B2C &amp; B2B)</option>
+            </select>
+          </div>
+          <div>
+            <label className={labelCls}>Linked Dark Store Worker</label>
+            <select
+              className={inputCls}
+              value={linkedWorkerId}
+              onChange={(e) => setLinkedWorkerId(e.target.value)}
+            >
+              <option value="">None (Standalone Rider)</option>
+              {(workers || [])
+                .filter((w) => w && String(w.status || "active").toLowerCase() !== "inactive")
+                .sort((a, b) => String(a.name || "").localeCompare(String(b.name || "")))
+                .map((w) => (
+                  <option key={w.id} value={w.id}>
+                    {w.name} ({w.store_role || w.role || "floor"})
+                  </option>
+                ))}
+            </select>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
             <label className={labelCls}>Mobile number</label>
             <input className={inputCls} inputMode="numeric" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="10 digits" />
           </div>
@@ -516,7 +573,7 @@ function EditRiderModal({ rider, allRiders, canEditProfile = false, onClose, onD
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {DOC_TYPES.map((t) => (
             <DocPicker key={t.key} label={t.label} file={files[t.key]} onFile={(file) => setFiles((x) => ({ ...x, [t.key]: file }))}
-              existing={rider.documents && rider.documents[t.key]} onView={() => viewDoc(rider.documents[t.key])} />
+              existing={rider.documents && rider.documents[t.key]} onView={() => viewDoc(rider.documents[t.key], setError)} />
           ))}
         </div>
         <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 py-2.5 font-black text-white hover:bg-blue-700 disabled:opacity-60">
@@ -527,25 +584,244 @@ function EditRiderModal({ rider, allRiders, canEditProfile = false, onClose, onD
   );
 }
 
-function RidersPanel({ riders, error, setError, toast, say, canManageRiders, canEditRiderProfile, canDeleteRiders, autoAssignmentEnabled }) {
+function MassReassignModal({ sourceRider, initialOrders = [], allRiders = [], riderLoads = new Map(), dailyCap = 20, onDone, onClose }) {
+  const [fromRiderId, setFromRiderId] = useState(sourceRider?.id || "");
+  const [mode, setMode] = useState("auto_by_area"); // auto_by_area | to_rider
+  const [toRiderId, setToRiderId] = useState("");
+  const [markUnavailable, setMarkUnavailable] = useState(false);
+  const [selectedOrderIds, setSelectedOrderIds] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const activeRiders = useMemo(
+    () => (allRiders || []).filter((r) => !r.removedAt && r.isActive !== false && r.role !== "admin" && r.role !== "riderManager"),
+    [allRiders]
+  );
+
+  const toggleOrder = (oid) => {
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(oid)) next.delete(oid);
+      else next.add(oid);
+      return next;
+    });
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!fromRiderId) return setError("Select a source rider.");
+    if (mode === "to_rider" && !toRiderId) return setError("Select a target rider.");
+    if (mode === "to_rider" && toRiderId === fromRiderId) return setError("Target rider must be different from source rider.");
+    setBusy(true);
+    setError("");
+    try {
+      const payload = {
+        fromRiderId,
+        mode,
+        markUnavailable: Boolean(markUnavailable),
+      };
+      if (mode === "to_rider") payload.toRiderId = toRiderId;
+      if (selectedOrderIds.size > 0) payload.orderIds = Array.from(selectedOrderIds);
+      const res = await call("adminMassReassignRider", payload);
+      const fromName = activeRiders.find((r) => r.id === fromRiderId)?.name || "rider";
+      onDone?.(
+        `Mass reassign from ${fromName}: ${res?.moved ?? 0} moved, ${res?.queuedAtCap ?? 0} queued at cap (${res?.cap ?? dailyCap}).${res?.markUnavailable ? " Rider marked unavailable." : ""}`
+      );
+      onClose?.();
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title="Mass Reassign Rider Orders"
+      subtitle={sourceRider ? `Moving orders off ${sourceRider.name}` : "Reassign all or selected open orders from a rider"}
+      onClose={() => !busy && onClose?.()}
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-bold text-rose-700">{error}</div>}
+        <div>
+          <label className={labelCls}>From Rider *</label>
+          <select className={inputCls} value={fromRiderId} onChange={(e) => setFromRiderId(e.target.value)}>
+            <option value="">Choose rider…</option>
+            {activeRiders.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.name} ({riderLoads.get(r.id) || 0}/{dailyCap} load)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => setMode("auto_by_area")}
+            className={`rounded-xl border p-3 text-left transition ${
+              mode === "auto_by_area" ? "border-[#112d25] bg-[#112d25] text-white" : "border-slate-200 bg-slate-50 text-slate-700"
+            }`}
+          >
+            <div className="text-xs font-extrabold">Auto by Area</div>
+            <div className={`mt-0.5 text-[10px] ${mode === "auto_by_area" ? "text-[#bceb90]" : "text-slate-500"}`}>
+              Spread orders by area &amp; cap
+            </div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("to_rider")}
+            className={`rounded-xl border p-3 text-left transition ${
+              mode === "to_rider" ? "border-[#112d25] bg-[#112d25] text-white" : "border-slate-200 bg-slate-50 text-slate-700"
+            }`}
+          >
+            <div className="text-xs font-extrabold">To Specific Rider</div>
+            <div className={`mt-0.5 text-[10px] ${mode === "to_rider" ? "text-[#bceb90]" : "text-slate-500"}`}>
+              Hand orders to one rider
+            </div>
+          </button>
+        </div>
+
+        {mode === "to_rider" && (
+          <div>
+            <label className={labelCls}>Target Rider *</label>
+            <select className={inputCls} value={toRiderId} onChange={(e) => setToRiderId(e.target.value)}>
+              <option value="">Choose target rider…</option>
+              {activeRiders
+                .filter((r) => r.id !== fromRiderId)
+                .map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} ({riderLoads.get(r.id) || 0}/{dailyCap}) — {canonicalizeRiderAreas(r.assignedAreas).join(", ") || "No areas"}
+                  </option>
+                ))}
+            </select>
+          </div>
+        )}
+
+        {initialOrders.length > 0 && (
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>
+                Orders Scope ({selectedOrderIds.size === 0 ? `All ${initialOrders.length}` : `${selectedOrderIds.size} selected`})
+              </label>
+              {selectedOrderIds.size > 0 && (
+                <button type="button" onClick={() => setSelectedOrderIds(new Set())} className="text-[11px] font-bold text-blue-600 hover:underline">
+                  Select All
+                </button>
+              )}
+            </div>
+            <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+              {initialOrders.map((o) => (
+                <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px]">
+                  <input
+                    type="checkbox"
+                    checked={selectedOrderIds.has(o.id)}
+                    onChange={() => toggleOrder(o.id)}
+                  />
+                  <span className="font-mono font-black">#{o.globalOrderNumber || o.id}</span>
+                  <span className="truncate text-slate-600">{o.userName || o.customerName || "Customer"}</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-950">
+          <input
+            type="checkbox"
+            checked={markUnavailable}
+            onChange={(e) => setMarkUnavailable(e.target.checked)}
+          />
+          <span>Also mark source rider as unavailable (off duty / pause auto-assign)</span>
+        </label>
+
+        <div className="flex justify-end gap-2">
+          <button type="button" disabled={busy} onClick={onClose} className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100">
+            Cancel
+          </button>
+          <button type="submit" disabled={busy} className="rounded-xl bg-[#112d25] px-4 py-2 font-black text-[#bceb90] disabled:opacity-50">
+            {busy ? "Reassigning…" : "Confirm Mass Reassign"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function RidersPanel({
+  riders,
+  workers = [],
+  todayRiderShifts = [],
+  openOrders = [],
+  bagsByOrder = new Map(),
+  dailyCap = 20,
+  error,
+  setError,
+  toast,
+  say,
+  canManageRiders,
+  canEditRiderProfile,
+  canDeleteRiders,
+  autoAssignmentEnabled,
+}) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [drawerRider, setDrawerRider] = useState(null);
+  const [massReassignState, setMassReassignState] = useState(null); // { rider, orders }
+  const [reAutoConfirmOpen, setReAutoConfirmOpen] = useState(false);
+  const [resetManualLocks, setResetManualLocks] = useState(false);
+  const [reAutoResult, setReAutoResult] = useState(null);
   const [showRemoved, setShowRemoved] = useUrlState("removed", false);
   const [search, setSearch] = useState("");
+  const [areaFilter, setAreaFilter] = useState("all");
+  const [viewMode, setViewMode] = useState("table"); // table | rider_wise
   const [busyId, setBusyId] = useState("");
   const [globalBusy, setGlobalBusy] = useState(false);
+
+  const riderLoads = useMemo(() => computeRiderOpenOrderCounts(openOrders), [openOrders]);
+  const shiftByRider = useMemo(() => {
+    const m = new Map();
+    for (const s of todayRiderShifts || []) {
+      const rid = String(s.rider_id || s.riderId || "").trim();
+      if (rid) m.set(rid, s);
+    }
+    return m;
+  }, [todayRiderShifts]);
+  const workerById = useMemo(() => new Map((workers || []).map((w) => [w.id, w])), [workers]);
 
   const list = useMemo(() => (riders || [])
     .filter((r) => showRemoved ? !!r.removedAt : !r.removedAt)
     .filter((r) => {
+      const areas = canonicalizeRiderAreas(r.assignedAreas);
+      if (areaFilter === "none" && areas.length > 0) return false;
+      if (areaFilter !== "all" && areaFilter !== "none") {
+        if (!areas.some((a) => a.toLowerCase() === areaFilter.toLowerCase())) return false;
+      }
       const q = search.trim().toLowerCase();
-      return !q || [r.name, r.phone, r.email, ...canonicalizeRiderAreas(r.assignedAreas), ...(r.assignedAreas || [])].some((v) => String(v || "").toLowerCase().includes(q));
+      return !q || [r.name, r.phone, r.email, ...areas, ...(r.assignedAreas || [])].some((v) => String(v || "").toLowerCase().includes(q));
     })
-    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))), [riders, showRemoved, search]);
+    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))), [riders, showRemoved, search, areaFilter]);
 
   const [removing, setRemoving] = useState(null);
   const [confirmNoOrderRemove, setConfirmNoOrderRemove] = useState(null);
   const [pendingConfirm, setPendingConfirm] = useState(null);
+
+  const handleRunReAutoAssignAll = async () => {
+    setGlobalBusy(true);
+    setError("");
+    try {
+      const res = await call("adminReAutoAssignAll", { resetManualLocks: Boolean(resetManualLocks) });
+      setReAutoResult(res || {});
+      setReAutoConfirmOpen(false);
+      say(
+        `Re-Auto Assign All complete: ${res?.reassigned ?? 0} reassigned, ${res?.unchanged ?? 0} unchanged, ${res?.queuedAtCap ?? 0} queued at cap (${res?.cap ?? dailyCap}).`
+      );
+    } catch (err) {
+      setError(errText(err));
+    } finally {
+      setGlobalBusy(false);
+    }
+  };
 
   const toggleGlobalAutoAssign = () => {
     if (!canManageRiders || globalBusy) return;
@@ -674,6 +950,25 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
             <button
               type="button"
               disabled={globalBusy}
+              onClick={() => {
+                setResetManualLocks(false);
+                setReAutoConfirmOpen(true);
+              }}
+              className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
+            >
+              Re-Auto Assign All
+            </button>
+            <button
+              type="button"
+              disabled={globalBusy}
+              onClick={() => setMassReassignState({ rider: null, orders: [] })}
+              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+            >
+              Mass Reassign
+            </button>
+            <button
+              type="button"
+              disabled={globalBusy}
               onClick={runAutoAssignNow}
               className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
             >
@@ -693,9 +988,55 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
         )}
       </div>
 
+      {reAutoResult && (
+        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs text-indigo-950 space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-extrabold">
+              Last Re-Auto Assign All Summary (Cap: {reAutoResult.cap ?? dailyCap})
+            </div>
+            <button type="button" onClick={() => setReAutoResult(null)} className="text-indigo-700 hover:underline font-bold">
+              Dismiss
+            </button>
+          </div>
+          <div className="flex flex-wrap gap-2 font-bold">
+            <span className="rounded-lg bg-white px-2.5 py-1 border border-indigo-200">Reassigned: {reAutoResult.reassigned ?? 0}</span>
+            <span className="rounded-lg bg-white px-2.5 py-1 border border-indigo-200">Unchanged: {reAutoResult.unchanged ?? 0}</span>
+            <span className="rounded-lg bg-amber-100 px-2.5 py-1 border border-amber-300 text-amber-900">Queued at Cap: {reAutoResult.queuedAtCap ?? 0}</span>
+            <span className="rounded-lg bg-rose-100 px-2.5 py-1 border border-rose-300 text-rose-900">Past-Day Overdue: {reAutoResult.pastDayOverdueCount ?? 0}</span>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, mobile, area…"
           className="w-full max-w-xs rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold outline-none focus:ring-1 focus:ring-blue-500" />
+        <select
+          value={areaFilter}
+          onChange={(e) => setAreaFilter(e.target.value)}
+          className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+        >
+          <option value="all">All Areas</option>
+          <option value="none">No Region</option>
+          {ALL_AREA_NAMES.map((a) => (
+            <option key={a} value={a}>{a}</option>
+          ))}
+        </select>
+        <div className="flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => setViewMode("table")}
+            className={`rounded-md px-2.5 py-1 ${viewMode === "table" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+          >
+            Table
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("rider_wise")}
+            className={`rounded-md px-2.5 py-1 ${viewMode === "rider_wise" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+          >
+            Rider-Wise
+          </button>
+        </div>
         <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
           <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} /> Show removed
         </label>
@@ -708,12 +1049,65 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
         <div className="rounded-xl border border-slate-100 p-8 text-center text-sm font-semibold text-slate-400">Loading riders…</div>
       ) : list.length === 0 ? (
         <div className="rounded-xl border border-slate-100 p-8 text-center text-sm font-semibold text-slate-400">{showRemoved ? "No removed riders." : "No riders yet."}</div>
+      ) : viewMode === "rider_wise" ? (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+          {list.map((r) => {
+            const areas = canonicalizeRiderAreas(r.assignedAreas);
+            const load = Number(riderLoads.get(r.id) || 0);
+            const sh = shiftByRider.get(r.id);
+            const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
+            const loadPct = Math.min(100, Math.round((load / Math.max(1, dailyCap)) * 100));
+            return (
+              <div
+                key={r.id}
+                onClick={() => setDrawerRider(r)}
+                className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-400 space-y-2.5"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-sm font-extrabold text-slate-900">{r.name || "—"}</span>
+                      <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-800">
+                        {String(r.riderType || "b2c").toUpperCase()}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-slate-500">{r.phone || "No mobile"}</div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                      load >= dailyCap ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"
+                    }`}
+                  >
+                    {load} / {dailyCap}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className={`h-full rounded-full ${load >= dailyCap ? "bg-rose-600" : load >= Math.ceil(dailyCap * 0.8) ? "bg-amber-500" : "bg-emerald-600"}`}
+                    style={{ width: `${loadPct}%` }}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {areas.length ? areas.map((a) => (
+                    <span key={a} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{a}</span>
+                  )) : <span className="text-[10px] font-bold text-amber-700">No region</span>}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[10.5px] text-slate-500">
+                  <span>
+                    {sh ? `In ${fmtShiftShort(sh.check_in_at_ms || sh.check_in_at)} · Out ${fmtShiftShort(sh.check_out_at_ms || sh.check_out_at)}` : "No shift today"}
+                  </span>
+                  {linkedW && <span className="rounded bg-sky-50 px-1.5 py-0.5 font-bold text-sky-800">Worker: {linkedW.name}</span>}
+                </div>
+              </div>
+            );
+          })}
+        </div>
       ) : (
         <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
           <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                <th className="px-4 py-3">Rider</th><th className="px-4 py-3">Mobile</th><th className="px-4 py-3">System Areas</th>
+                <th className="px-4 py-3">Rider</th><th className="px-4 py-3">Load / Shift</th><th className="px-4 py-3">System Areas</th>
                 <th className="px-4 py-3">Auto-Assign</th><th className="px-4 py-3">Documents</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
@@ -725,10 +1119,49 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
                 const areas = canonicalizeRiderAreas(r.assignedAreas);
                 const autoAssignOn = r.autoAssignEnabled !== false && areas.length > 0;
                 const rawToggleOn = r.autoAssignEnabled !== false;
+                const load = Number(riderLoads.get(r.id) || 0);
+                const sh = shiftByRider.get(r.id);
+                const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
                 return (
-                  <tr key={r.id} className={removed ? "opacity-60" : ""}>
-                    <td className="px-4 py-3"><div className="font-extrabold text-slate-900">{r.name || "—"}</div><div className="text-[11px] text-slate-400">{r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div></td>
-                    <td className="px-4 py-3 whitespace-nowrap">{r.phone || "—"}</td>
+                  <tr
+                    key={r.id}
+                    onClick={() => setDrawerRider(r)}
+                    className={`cursor-pointer hover:bg-emerald-50/40 transition ${removed ? "opacity-60" : ""}`}
+                  >
+                    <td className="px-4 py-3">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="font-extrabold text-slate-900">{r.name || "—"}</span>
+                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-700 border border-indigo-100">
+                          {String(r.riderType || "b2c").toUpperCase()}
+                        </span>
+                        {linkedW && (
+                          <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-sky-800 border border-sky-200">
+                            Worker: {linkedW.name}
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[11px] text-slate-400">{r.phone || "—"} · {r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div>
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                            load >= dailyCap
+                              ? "bg-rose-100 text-rose-800"
+                              : load >= Math.ceil(dailyCap * 0.8)
+                                ? "bg-amber-100 text-amber-800"
+                                : "bg-emerald-100 text-emerald-800"
+                          }`}
+                        >
+                          {load} / {dailyCap}
+                        </span>
+                      </div>
+                      {sh && (
+                        <div className="mt-1 text-[10px] text-slate-500">
+                          In {fmtShiftShort(sh.check_in_at_ms || sh.check_in_at)} · Out {fmtShiftShort(sh.check_out_at_ms || sh.check_out_at)}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3">
                       {areas.length ? (
                         <div className="flex flex-wrap gap-1">
@@ -742,7 +1175,7 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
                         <span className="text-amber-700 font-bold">No region</span>
                       )}
                     </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
+                    <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                       {removed || !isRider ? (
                         <span className="text-slate-300">—</span>
                       ) : (
@@ -799,9 +1232,28 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
                         );
                       })()}
                     </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
+                    <td className="px-4 py-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        onClick={() => setDrawerRider(r)}
+                        className="mr-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-bold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        Orders ({riderLoads.get(r.id) || 0})
+                      </button>
                       {!removed && canManageRiders && (
                         <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const rOrders = openOrders.filter((o) =>
+                                [o.riderId, o.pickupRiderId, o.deliveryRiderId].includes(r.id)
+                              );
+                              setMassReassignState({ rider: r, orders: rOrders });
+                            }}
+                            className="mr-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900 hover:bg-amber-100"
+                          >
+                            Reassign
+                          </button>
                           <button onClick={() => setEditing(r)} className="mr-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-600 hover:bg-blue-100">Edit</button>
                           {isRider && canDeleteRiders && (
                             <button disabled={busyId === r.id} onClick={() => remove(r)} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 font-bold text-rose-600 hover:bg-rose-100 disabled:opacity-60">
@@ -844,7 +1296,76 @@ function RidersPanel({ riders, error, setError, toast, say, canManageRiders, can
         </Modal>
       )}
       {adding && <AddRiderModal allRiders={riders || []} onClose={() => setAdding(false)} onDone={say} />}
-      {editing && <EditRiderModal rider={editing} allRiders={riders || []} canEditProfile={canEditRiderProfile} onClose={() => setEditing(null)} onDone={say} />}
+      {editing && <EditRiderModal rider={editing} allRiders={riders || []} workers={workers} canEditProfile={canEditRiderProfile} onClose={() => setEditing(null)} onDone={say} />}
+      {drawerRider && (
+        <AdminRiderOrdersDrawer
+          rider={drawerRider}
+          allRiders={riders || []}
+          orders={openOrders}
+          bagsByOrder={bagsByOrder}
+          riderLoads={riderLoads}
+          dailyCap={dailyCap}
+          linkedWorker={drawerRider.linkedWorkerId ? workerById.get(drawerRider.linkedWorkerId) : null}
+          canManage={canManageRiders}
+          onOpenMassReassign={(r, rOrders) => {
+            setDrawerRider(null);
+            setMassReassignState({ rider: r, orders: rOrders });
+          }}
+          onToast={say}
+          onError={setError}
+          onClose={() => setDrawerRider(null)}
+        />
+      )}
+      {massReassignState && (
+        <MassReassignModal
+          sourceRider={massReassignState.rider}
+          initialOrders={massReassignState.orders}
+          allRiders={riders || []}
+          riderLoads={riderLoads}
+          dailyCap={dailyCap}
+          onDone={say}
+          onClose={() => setMassReassignState(null)}
+        />
+      )}
+      {reAutoConfirmOpen && (
+        <Modal
+          title="Re-Auto Assign All Open Orders?"
+          subtitle={`Applies area/proximity rules & enforces daily cap (${dailyCap}/rider)`}
+          onClose={() => !globalBusy && setReAutoConfirmOpen(false)}
+        >
+          <div className="space-y-4 text-xs">
+            <p className="font-medium leading-relaxed text-slate-600">
+              Scans all open orders across active collections and reassigns them to eligible on-duty riders based on canonical area coverage and the {dailyCap}-order daily cap.
+            </p>
+            <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 font-bold text-amber-950">
+              <input
+                type="checkbox"
+                checked={resetManualLocks}
+                onChange={(e) => setResetManualLocks(e.target.checked)}
+              />
+              <span>Reset manual assignment locks (re-evaluate manually assigned orders too)</span>
+            </label>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={globalBusy}
+                onClick={() => setReAutoConfirmOpen(false)}
+                className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={globalBusy}
+                onClick={handleRunReAutoAssignAll}
+                className="rounded-xl bg-indigo-700 px-4 py-2 font-black text-white hover:bg-indigo-800 disabled:opacity-50"
+              >
+                {globalBusy ? "Running…" : "Confirm Re-Auto Assign All"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
       <DestructiveConfirmModal
         open={Boolean(confirmNoOrderRemove)}
         tone="danger"
@@ -904,7 +1425,13 @@ export default function AdminRiders() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [tab, setTab] = useUrlState("tab", "directory");
   const [riders, setRiders] = useState(null);
+  const [workers, setWorkers] = useState([]);
+  const [todayRiderShifts, setTodayRiderShifts] = useState([]);
+  const [cartOrders, setCartOrders] = useState([]);
+  const [hostelOrders, setHostelOrders] = useState([]);
+  const [bags, setBags] = useState([]);
   const [autoAssignmentEnabled, setAutoAssignmentEnabled] = useState(false);
+  const [dailyCap, setDailyCap] = useState(20);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
 
@@ -927,11 +1454,84 @@ export default function AdminRiders() {
     () =>
       onSnapshot(
         doc(db, "store_settings", "config"),
-        (snap) => setAutoAssignmentEnabled(snap.data()?.autoAssignmentEnabled === true),
+        (snap) => {
+          const d = snap.data() || {};
+          setAutoAssignmentEnabled(d.autoAssignmentEnabled === true);
+          const rawCap = Number(d.riderDailyOrderCap);
+          setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+        },
         () => {}
       ),
     []
   );
+
+  useEffect(() => {
+    const unsubWorkers = onSnapshot(
+      collection(db, "salary_workers"),
+      (snap) => setWorkers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => {}
+    );
+    const unsubShifts = onSnapshot(
+      query(collection(db, "rider_shifts"), where("date", "==", todayIstStr())),
+      (snap) => setTodayRiderShifts(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => {}
+    );
+    const unsubBags = onSnapshot(
+      collection(db, "jute_bags"),
+      (snap) => setBags(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => {}
+    );
+    let unsubCart = () => {};
+    let triedFallback = false;
+    const subCart = (ordered) => {
+      const qCart = ordered
+        ? query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(400))
+        : query(collection(db, "cartdetails"), limit(400));
+      return onSnapshot(
+        qCart,
+        (snap) => setCartOrders(snap.docs.map((d) => ({ id: d.id, _collection: "cartdetails", ...d.data() }))),
+        () => {
+          if (ordered && !triedFallback) {
+            triedFallback = true;
+            unsubCart = subCart(false);
+          }
+        }
+      );
+    };
+    unsubCart = subCart(true);
+    const unsubHostels = onSnapshot(
+      query(collection(db, "hostels_orders"), limit(200)),
+      (snap) => setHostelOrders(snap.docs.map((d) => ({ id: d.id, _collection: "hostels_orders", ...d.data() }))),
+      () => {}
+    );
+    return () => {
+      unsubWorkers();
+      unsubShifts();
+      unsubBags();
+      unsubCart();
+      unsubHostels();
+    };
+  }, []);
+
+  const openOrders = useMemo(
+    () =>
+      [...cartOrders, ...hostelOrders].filter(
+        (o) => !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus)
+      ),
+    [cartOrders, hostelOrders]
+  );
+
+  const bagsByOrder = useMemo(() => {
+    const m = new Map();
+    for (const b of bags) {
+      if (b?.retired_legacy_bag) continue;
+      const oid = String(b?.current_order_id || "").trim();
+      if (!oid) continue;
+      if (!m.has(oid)) m.set(oid, []);
+      m.get(oid).push(b);
+    }
+    return m;
+  }, [bags]);
 
   useEffect(() => {
     const onResize = () => {
@@ -996,6 +1596,11 @@ export default function AdminRiders() {
             <SectionErrorBoundary section="riders" title="Riders could not be displayed">
               <RidersPanel
                 riders={riders}
+                workers={workers}
+                todayRiderShifts={todayRiderShifts}
+                openOrders={openOrders}
+                bagsByOrder={bagsByOrder}
+                dailyCap={dailyCap}
                 error={error}
                 setError={setError}
                 toast={toast}

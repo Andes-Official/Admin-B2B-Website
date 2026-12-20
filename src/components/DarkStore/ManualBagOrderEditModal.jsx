@@ -25,7 +25,8 @@ import {
   FiX,
 } from "react-icons/fi";
 import { db } from "../../firebase";
-import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
+import BagTimelinePanel from "./BagTimelinePanel";
+import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, evaluateOrderFullDelivery, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildBagSyncFieldsFromOrder,
   buildOrderLookupFormPatch,
@@ -834,6 +835,10 @@ export default function ManualBagOrderEditModal({
         bag_code: newCode,
         order_id: freshOrder?.id || savedOrderId,
         slot_id: curSlot || null,
+        previous_slot_id: activeBag.slot_id || null,
+        from_stage: activeBag.bag_stage || null,
+        to_stage: newBagPayload.bag_stage || activeBag.bag_stage || null,
+        actor_name: user?.name || user?.email || "Admin",
         by: user?.email || "admin",
         actor_id: user?.email || "admin",
         portal: "b2b",
@@ -988,6 +993,10 @@ export default function ManualBagOrderEditModal({
         order_id: freshOrder?.id || savedOrderId,
         service: newBagPayload.current_service,
         slot_id: cleanSlot || null,
+        previous_slot_id: null,
+        from_stage: null,
+        to_stage: newBagPayload.bag_stage || "at_store_intake",
+        actor_name: user?.name || user?.email || "Admin",
         by: user?.email || "admin",
         actor_id: user?.email || "admin",
         portal: "b2b",
@@ -1184,7 +1193,12 @@ export default function ManualBagOrderEditModal({
         bag_code: bagDisplayCode(activeBag),
         previous_order_id: effectivePrevOrderId || null,
         order_id: freshTarget.id,
+        previous_slot_id: activeBag.slot_id || null,
+        slot_id: moveBase.slot_id !== undefined ? moveBase.slot_id : (activeBag.slot_id || null),
+        from_stage: activeBag.bag_stage || null,
+        to_stage: moveBase.bag_stage || null,
         previous_order_marked_delivered: isConflictReassign && Boolean(freshPrev?.id),
+        actor_name: user?.name || user?.email || "Admin",
         by: actor,
         actor_id: actor,
         portal: "b2b",
@@ -1552,23 +1566,48 @@ export default function ManualBagOrderEditModal({
       const bagStageChanged = bagPatch.bag_stage !== (activeBag.bag_stage || null);
       const nextBagIsReady = bagPatch.bag_stage === "ready_for_dispatch" || bagPatch.bag_stage === "rescheduled_return";
       if (orderDoc && orderDoc.id) {
+        const fullCheck = evaluateOrderFullDelivery({
+          orderDoc,
+          bags,
+          overrideBagId: activeBag.id,
+          overrideStage: bagPatch.bag_stage,
+        });
+        // Full Delivery ONLY: always enforce partialDeliveryReady = false
+        orderChanges.partialDeliveryReady = false;
+
+        const curOrderSt = String(orderDoc.zoneStatus || orderDoc.status || "").toLowerCase().trim();
+        const isTerminal = ["cancelled", "canceled", "delivered", "delivered_at_next_door", "completed"].includes(curOrderSt);
+        const requestedReady =
+          String(form.orderStatus || "").toLowerCase().trim() === "ready for delivery" ||
+          String(form.orderZoneStatus || "").toLowerCase().trim() === "ready_for_delivery" ||
+          String(form.orderZoneStatus || "").toLowerCase().trim() === "ready for delivery";
+
         if (form.orderStatus && form.orderStatus !== orderDoc.status) {
+          // Block manual promotion to "Ready for Delivery" unless ALL active linked bags are ready
+          if (requestedReady && fullCheck.totalCount > 0 && !fullCheck.allReady) {
+            setError(`Full Delivery ONLY: Only ${fullCheck.readyCount}/${fullCheck.totalCount} active bags are ready. Move remaining bags to Ready on Delivery Rack first.`);
+            setSaving(false);
+            return;
+          }
           orderChanges.status = form.orderStatus;
         } else if (bagStageChanged && nextOrderId === orderDoc.id) {
-          const curOrderSt = String(orderDoc.zoneStatus || orderDoc.status || "").toLowerCase().trim();
-          const isTerminal = ["cancelled", "canceled", "delivered", "delivered_at_next_door", "completed"].includes(curOrderSt);
           if (!isTerminal) {
-            if (nextBagIsReady && curOrderSt !== "ready for delivery") {
+            if (nextBagIsReady && fullCheck.allReady && curOrderSt !== "ready for delivery") {
               orderChanges.status = "ready for delivery";
               orderChanges.zoneStatus = "ready for delivery";
               orderChanges.readyForDeliveryAt = serverTimestamp();
-            } else if (!nextBagIsReady && bagPatch.bag_stage && bagPatch.bag_stage !== "out_for_delivery" && curOrderSt === "ready for delivery") {
+            } else if ((!nextBagIsReady || !fullCheck.allReady) && bagPatch.bag_stage && bagPatch.bag_stage !== "out_for_delivery" && curOrderSt === "ready for delivery") {
               orderChanges.status = "reached laundry facility";
               orderChanges.zoneStatus = "reached laundry facility";
             }
           }
         }
         if ((form.orderZoneStatus || "") !== (orderDoc.zoneStatus || "") && !orderChanges.zoneStatus) {
+          if (requestedReady && fullCheck.totalCount > 0 && !fullCheck.allReady) {
+            setError(`Full Delivery ONLY: Only ${fullCheck.readyCount}/${fullCheck.totalCount} active bags are ready.`);
+            setSaving(false);
+            return;
+          }
           orderChanges.zoneStatus = form.orderZoneStatus || null;
         }
         if (form.orderNote.trim() !== String(orderDoc.dark_store_note || "").trim()) {
@@ -1697,6 +1736,11 @@ export default function ManualBagOrderEditModal({
         bag_id: activeBag.id,
         bag_code: bagDisplayCode(activeBag),
         order_id: nextOrderId || displayOrderId || null,
+        from_stage: activeBag.bag_stage || null,
+        to_stage: bagPatch.bag_stage || null,
+        previous_slot_id: activeBag.slot_id || null,
+        slot_id: bagPatch.slot_id || null,
+        actor_name: user?.name || user?.email || "Admin",
         before: {
           status: activeBag.status || null,
           bag_stage: activeBag.bag_stage || null,
@@ -1721,6 +1765,7 @@ export default function ManualBagOrderEditModal({
         },
         reason,
         by: user?.email || "admin",
+        actor_id: user?.email || "admin",
         portal: "b2b",
         at: serverTimestamp(),
         timestamp: serverTimestamp(),
@@ -2916,6 +2961,26 @@ export default function ManualBagOrderEditModal({
                     <FiLayers size={10} /> {linkedBags.length} Linked Bag{linkedBags.length === 1 ? "" : "s"}
                   </span>
                 )}
+                {orderDoc && (() => {
+                  const fc = evaluateOrderFullDelivery({
+                    orderDoc,
+                    bags,
+                    overrideBagId: activeBag.id,
+                    overrideStage: form.bag_stage,
+                  });
+                  if (!fc.totalCount) return null;
+                  return (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                        fc.allReady
+                          ? "bg-emerald-600 text-white"
+                          : "bg-amber-100 text-amber-900 border border-amber-300"
+                      }`}
+                    >
+                      FULL DELIVERY ({fc.readyCount}/{fc.totalCount} READY)
+                    </span>
+                  );
+                })()}
                 {parsedContents.totalPieces > 0 && (
                   <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-700">
                     {parsedContents.totalPieces} pcs{parsedContents.weightKg > 0 ? ` · ${parsedContents.weightKg} kg` : ""}
@@ -3229,6 +3294,15 @@ export default function ManualBagOrderEditModal({
             )}
           </div>
         )}
+
+        {/* Full Chronological Timeline, Milestones, Notes, Sibling & Co-Occupant Bags */}
+        <BagTimelinePanel
+          bag={activeBag}
+          bags={bags}
+          orderDoc={orderDoc}
+          parsedContents={parsedContents}
+          onSelectBag={onSelectBag}
+        />
 
         {canEdit && (
           <div>
