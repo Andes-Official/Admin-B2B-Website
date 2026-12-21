@@ -3,12 +3,18 @@ import { collection, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
   FiAlertTriangle,
+  FiChevronDown,
+  FiChevronUp,
   FiClock,
   FiEdit3,
+  FiEye,
   FiMapPin,
   FiPackage,
+  FiPhone,
   FiRepeat,
+  FiSlash,
   FiTruck,
+  FiUserMinus,
   FiX,
 } from "react-icons/fi";
 import { db, functions } from "../../firebase";
@@ -17,7 +23,62 @@ import RiderAssignModal, {
   canonicalAreaForOrder,
   canonicalRiderAreas,
   fullAddressForOrder,
+  getActiveRiderIdForOrder,
+  getOrderActiveLeg,
+  resolveOrderCollection,
 } from "../Shared/RiderAssignModal";
+
+const ADMIN_ORDER_STATUSES = [
+  "pending",
+  "pickup partner on the way",
+  "order picked up",
+  "reached laundry facility",
+  "processing",
+  "ready for delivery",
+  "delivery partner on the way",
+  "out for delivery",
+  "delivered",
+];
+
+const CANCEL_REASON_PRESETS = [
+  "Customer requested cancellation",
+  "Duplicate order",
+  "Customer unreachable",
+  "Outside serviceable area",
+  "Wrong address / details",
+];
+
+function formatOrderServices(o) {
+  const list = [];
+  if (Array.isArray(o?.services) && o.services.length > 0) {
+    for (const s of o.services) {
+      if (typeof s === "string") list.push(s);
+      else if (s && typeof s === "object") {
+        const name = s.name || s.serviceName || s.title || s.service || "Service";
+        const qty = s.quantity ?? s.count ?? s.weight;
+        list.push(qty ? `${name} (${qty})` : name);
+      }
+    }
+  } else if (Array.isArray(o?.items) && o.items.length > 0) {
+    for (const it of o.items) {
+      if (typeof it === "string") list.push(it);
+      else if (it && typeof it === "object") {
+        const name = it.name || it.itemName || it.service || "Item";
+        const qty = it.quantity ?? it.count ?? it.weight;
+        list.push(qty ? `${name} × ${qty}` : name);
+      }
+    }
+  } else if (o?.serviceType || o?.service) {
+    list.push(String(o.serviceType || o.service));
+  }
+  return list;
+}
+
+function formatOrderTotal(o) {
+  const raw = o?.totalAmount ?? o?.totalCost ?? o?.finalAmount ?? o?.amount ?? o?.price ?? o?.total;
+  const n = Number(raw);
+  return Number.isFinite(n) ? `₹${Math.round(n)}` : "—";
+}
 
 function fmtIstTime(val) {
   const ms = tsToMs(val);
@@ -84,6 +145,14 @@ export default function AdminRiderOrdersDrawer({
   });
   const [savingShift, setSavingShift] = useState(false);
   const [assigningOrder, setAssigningOrder] = useState(null);
+  const [expandedOrderId, setExpandedOrderId] = useState("");
+  const [unassignTarget, setUnassignTarget] = useState(null);
+  const [unassignReason, setUnassignReason] = useState("");
+  const [unassignBusy, setUnassignBusy] = useState(false);
+  const [statusTarget, setStatusTarget] = useState(null); // { order, nextStatus, reason }
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState(null); // { order, step: 1 | 2, reason }
+  const [cancelBusy, setCancelBusy] = useState(false);
   const [sectionFilter, setSectionFilter] = useState("all"); // all | pickups | deliveries
 
   const todayIst = todayIstStr();
@@ -121,11 +190,12 @@ export default function AdminRiderOrdersDrawer({
     const pick = [];
     const del = [];
     for (const o of orders || []) {
-      const assignedIds = [o.riderId, o.pickupRiderId, o.deliveryRiderId].filter(Boolean);
-      if (!assignedIds.includes(riderId)) continue;
-      if (isDeliveryPhase(o) || (o.deliveryRiderId === riderId && o.pickupRiderId !== riderId)) {
+      const ownerId = getActiveRiderIdForOrder(o);
+      if (!ownerId || ownerId !== riderId) continue;
+      const leg = getOrderActiveLeg(o);
+      if (leg === "delivery") {
         del.push(o);
-      } else {
+      } else if (leg === "pickup") {
         pick.push(o);
       }
     }
@@ -135,6 +205,74 @@ export default function AdminRiderOrdersDrawer({
     del.sort(sortByRoute);
     return { pickups: pick, deliveries: del, allOpen: [...pick, ...del] };
   }, [orders, riderId]);
+
+  const handleConfirmUnassign = async () => {
+    if (!unassignTarget || unassignBusy) return;
+    setUnassignBusy(true);
+    try {
+      const colName = resolveOrderCollection(unassignTarget);
+      await httpsCallable(functions, "adminUnassignOrder")({
+        orderId: String(unassignTarget.id),
+        collection: colName,
+        reason: unassignReason.trim() || `Unassigned from ${rider?.name || "rider"} by admin`,
+      });
+      onToast?.(`Unassigned Order #${unassignTarget.globalOrderNumber || unassignTarget.id} — moved back to unassigned queue.`);
+      setUnassignTarget(null);
+      setUnassignReason("");
+    } catch (err) {
+      onError?.(String(err?.message || "Failed to unassign order.").replace(/^.*?:\s(?=[A-Z])/, ""));
+    } finally {
+      setUnassignBusy(false);
+    }
+  };
+
+  const handleConfirmStatusChange = async () => {
+    if (!statusTarget?.order || !statusTarget?.nextStatus || statusBusy) return;
+    setStatusBusy(true);
+    try {
+      const colName = resolveOrderCollection(statusTarget.order);
+      await httpsCallable(functions, "adminUpdateOrderStatus")({
+        orderId: String(statusTarget.order.id),
+        collection: colName,
+        status: statusTarget.nextStatus,
+        reason: statusTarget.reason?.trim() || "Updated from rider orders drawer",
+      });
+      onToast?.(
+        `Order #${statusTarget.order.globalOrderNumber || statusTarget.order.id} status set to "${statusTarget.nextStatus}".`
+      );
+      setStatusTarget(null);
+    } catch (err) {
+      onError?.(String(err?.message || "Failed to update order status.").replace(/^.*?:\s(?=[A-Z])/, ""));
+    } finally {
+      setStatusBusy(false);
+    }
+  };
+
+  const handleConfirmCancelOrder = async () => {
+    if (!cancelTarget?.order || cancelBusy) return;
+    const reason = (cancelTarget.reason || "").trim();
+    if (reason.length < 3) {
+      onError?.("Enter a cancellation reason (at least 3 characters).");
+      return;
+    }
+    setCancelBusy(true);
+    try {
+      const colName = resolveOrderCollection(cancelTarget.order);
+      await httpsCallable(functions, "adminCancelOrder")({
+        orderId: String(cancelTarget.order.id),
+        collection: colName,
+        reason,
+      });
+      onToast?.(
+        `Cancelled Order #${cancelTarget.order.globalOrderNumber || cancelTarget.order.id} and released any linked rider & bags.`
+      );
+      setCancelTarget(null);
+    } catch (err) {
+      onError?.(String(err?.message || "Failed to cancel order.").replace(/^.*?:\s(?=[A-Z])/, ""));
+    } finally {
+      setCancelBusy(false);
+    }
+  };
 
   if (!rider) return null;
 
@@ -403,16 +541,23 @@ export default function AdminRiderOrdersDrawer({
                     : Array.isArray(o.juteBagIds)
                       ? o.juteBagIds
                       : [];
-                  const isDel = isDeliveryPhase(o);
+                  const isDel = getOrderActiveLeg(o) === "delivery";
+                  const isExpanded = expandedOrderId === o.id;
+                  const services = formatOrderServices(o);
+                  const totalLabel = formatOrderTotal(o);
+                  const phone = o.userMobile || o.customerNumber || o.phoneNumber || "";
                   return (
                     <div
                       key={`${o._collection || o.source || "ord"}-${o.id}`}
-                      className={`rounded-xl border p-3.5 space-y-2 ${
-                        isOverdue ? "border-rose-300 bg-rose-50/40" : "border-slate-200 bg-white"
+                      className={`rounded-xl border p-3.5 space-y-2 transition ${
+                        isOverdue ? "border-rose-300 bg-rose-50/40" : "border-slate-200 bg-white hover:border-slate-300"
                       }`}
                     >
-                      <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div className="min-w-0">
+                      <div
+                        className="flex flex-wrap items-start justify-between gap-2 cursor-pointer"
+                        onClick={() => setExpandedOrderId(isExpanded ? "" : o.id)}
+                      >
+                        <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono text-xs font-black text-slate-900">
                               #{o.globalOrderNumber || o.id}
@@ -445,24 +590,30 @@ export default function AdminRiderOrdersDrawer({
                               </span>
                             )}
                           </div>
-                          <div className="mt-1 text-xs font-bold text-slate-900">
-                            {o.userName || o.customerName || "Customer"}
-                            {o.userMobile || o.customerNumber ? (
-                              <span className="ml-2 font-mono text-[10.5px] font-normal text-slate-500">
-                                {o.userMobile || o.customerNumber}
-                              </span>
-                            ) : null}
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900">
+                            <span>{o.userName || o.customerName || "Customer"}</span>
+                            {phone && (
+                              <a
+                                href={`tel:${phone}`}
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-blue-700 hover:underline"
+                              >
+                                <FiPhone size={10} /> {phone}
+                              </a>
+                            )}
                           </div>
                         </div>
-                        {canManage && (
-                          <button
-                            type="button"
-                            onClick={() => setAssigningOrder(o)}
-                            className="shrink-0 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10.5px] font-extrabold text-blue-700 hover:bg-blue-100"
-                          >
-                            Reassign
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setExpandedOrderId(isExpanded ? "" : o.id);
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-bold text-slate-600 hover:bg-slate-100"
+                        >
+                          <FiEye size={11} /> {isExpanded ? "Hide" : "Details"}
+                          {isExpanded ? <FiChevronUp size={11} /> : <FiChevronDown size={11} />}
+                        </button>
                       </div>
 
                       {/* Full Address — NO truncation */}
@@ -478,6 +629,9 @@ export default function AdminRiderOrdersDrawer({
                             {o.rawStatus || o.status || "Pending"}
                           </span>
                           {routeDate && <span>Date: <strong>{routeDate}</strong></span>}
+                          {totalLabel !== "—" && (
+                            <span className="font-mono font-bold text-slate-800">{totalLabel}</span>
+                          )}
                         </div>
                         {bagCodes.length > 0 && (
                           <div className="flex flex-wrap gap-1">
@@ -492,6 +646,134 @@ export default function AdminRiderOrdersDrawer({
                           </div>
                         )}
                       </div>
+
+                      {/* Expanded Order Details */}
+                      {isExpanded && (
+                        <div className="mt-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-[11px] text-slate-700">
+                          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Order ID</span>
+                              <span className="font-mono font-bold text-slate-900 break-all">{o.id}</span>
+                            </div>
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Bill / Payment</span>
+                              <span className="font-bold text-slate-900">
+                                {totalLabel} · {o.paymentStatus || (o.paymentDone ? "Paid" : "Unpaid")}
+                                {o.paymentMethod ? ` (${o.paymentMethod})` : ""}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Assignment</span>
+                              <span className="font-bold text-slate-900 capitalize">
+                                {o.assignmentMethod || "auto"} · {o._collection || "cartdetails"}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Pickup Slot</span>
+                              <span className="font-semibold">
+                                {o.pickupDate || "—"} {o.pickupSlot || o.pickupTime || ""}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Drop Slot</span>
+                              <span className="font-semibold">
+                                {o.dropDate || "—"} {o.dropSlot || o.dropTime || ""}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Clothes / Weight</span>
+                              <span className="font-semibold">
+                                {o.clothesCount ?? o.totalClothes ?? "—"} pcs · {o.weight ?? o.totalWeight ?? "—"} kg
+                              </span>
+                            </div>
+                          </div>
+                          {services.length > 0 && (
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Services / Items</span>
+                              <div className="mt-1 flex flex-wrap gap-1">
+                                {services.map((svc, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-800"
+                                  >
+                                    {svc}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {linkedBags.length > 0 && (
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Linked Bags &amp; Racks</span>
+                              <div className="mt-1 flex flex-wrap gap-1.5">
+                                {linkedBags.map((b) => (
+                                  <span
+                                    key={b.id}
+                                    className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-[#bceb90]"
+                                  >
+                                    {bagDisplayCode(b)}{b.slot_id ? ` · Slot ${b.slot_id}` : ""}{b.bag_stage ? ` (${b.bag_stage})` : ""}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          {(o.instructions || o.notes || o.specialInstructions) && (
+                            <div>
+                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Notes</span>
+                              <p className="font-medium text-slate-700">{o.instructions || o.notes || o.specialInstructions}</p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Action Bar */}
+                      {canManage && (
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                          <button
+                            type="button"
+                            onClick={() => setAssigningOrder(o)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10.5px] font-extrabold text-blue-700 hover:bg-blue-100"
+                          >
+                            <FiRepeat size={11} /> Reassign
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUnassignReason("");
+                              setUnassignTarget(o);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10.5px] font-extrabold text-amber-800 hover:bg-amber-100"
+                          >
+                            <FiUserMinus size={11} /> Unassign
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setStatusTarget({
+                                order: o,
+                                nextStatus: String(o.rawStatus || o.status || "pending").toLowerCase(),
+                                reason: "",
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-700 hover:bg-slate-100"
+                          >
+                            <FiEdit3 size={11} /> Change Status
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setCancelTarget({
+                                order: o,
+                                step: 1,
+                                reason: "",
+                              })
+                            }
+                            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10.5px] font-extrabold text-rose-700 hover:bg-rose-100"
+                          >
+                            <FiSlash size={11} /> Cancel Order
+                          </button>
+                        </div>
+                      )}
                     </div>
                   );
                 })}
@@ -611,6 +893,251 @@ export default function AdminRiderOrdersDrawer({
         }}
         onClose={() => setAssigningOrder(null)}
       />
+
+      {/* Unassign Confirmation Modal */}
+      {unassignTarget && (
+        <div
+          className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={() => !unassignBusy && setUnassignTarget(null)}
+        >
+          <div
+            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Unassign Order #{unassignTarget.globalOrderNumber || unassignTarget.id}?
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  Removes this order from {rider.name || "this rider"} and puts it back in the Unassigned queue.
+                </p>
+              </div>
+              <button type="button" onClick={() => !unassignBusy && setUnassignTarget(null)} className="text-slate-400 hover:text-slate-700">
+                <FiX size={16} />
+              </button>
+            </div>
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+              Auto-assignment will skip this order until a manager manually assigns a rider (or runs Re-Auto Assign).
+            </div>
+            <div>
+              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">Reason (optional)</label>
+              <input
+                type="text"
+                value={unassignReason}
+                onChange={(e) => setUnassignReason(e.target.value)}
+                placeholder="e.g., Rider overloaded / route change"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold outline-none focus:border-amber-500"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={unassignBusy}
+                onClick={() => setUnassignTarget(null)}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+              >
+                Keep Assigned
+              </button>
+              <button
+                type="button"
+                disabled={unassignBusy}
+                onClick={handleConfirmUnassign}
+                className="rounded-xl bg-amber-600 px-4 py-2 font-extrabold text-white hover:bg-amber-700 disabled:opacity-50"
+              >
+                {unassignBusy ? "Unassigning..." : "Confirm Unassign"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Change Order Status Modal */}
+      {statusTarget && (
+        <div
+          className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          onClick={() => !statusBusy && setStatusTarget(null)}
+        >
+          <div
+            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Change Status · #{statusTarget.order.globalOrderNumber || statusTarget.order.id}
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  Current: {statusTarget.order.rawStatus || statusTarget.order.status || "pending"}
+                </p>
+              </div>
+              <button type="button" onClick={() => !statusBusy && setStatusTarget(null)} className="text-slate-400 hover:text-slate-700">
+                <FiX size={16} />
+              </button>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">New Status</label>
+              <select
+                value={statusTarget.nextStatus}
+                onChange={(e) => setStatusTarget((p) => ({ ...p, nextStatus: e.target.value }))}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold capitalize"
+              >
+                {ADMIN_ORDER_STATUSES.map((st) => (
+                  <option key={st} value={st}>
+                    {st}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">Note (optional)</label>
+              <input
+                type="text"
+                value={statusTarget.reason}
+                onChange={(e) => setStatusTarget((p) => ({ ...p, reason: e.target.value }))}
+                placeholder="Reason for manual status update"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={statusBusy}
+                onClick={() => setStatusTarget(null)}
+                className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={statusBusy}
+                onClick={handleConfirmStatusChange}
+                className="rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] disabled:opacity-50"
+              >
+                {statusBusy ? "Updating..." : "Update Status"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Restricted 2-Step Cancel Order Modal */}
+      {cancelTarget && (
+        <div
+          className="fixed inset-0 z-[97] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+          onClick={() => !cancelBusy && setCancelTarget(null)}
+        >
+          <div
+            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-rose-100 pb-3">
+              <div>
+                <span className="inline-block rounded bg-rose-100 px-2 py-0.5 text-[10px] font-black uppercase text-rose-700">
+                  Step {cancelTarget.step} of 2 · Destructive Action
+                </span>
+                <h3 className="mt-1 text-sm font-extrabold text-rose-900">
+                  Cancel Order #{cancelTarget.order.globalOrderNumber || cancelTarget.order.id}?
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {cancelTarget.order.userName || cancelTarget.order.customerName || "Customer"} · {formatOrderTotal(cancelTarget.order)}
+                </p>
+              </div>
+              <button type="button" onClick={() => !cancelBusy && setCancelTarget(null)} className="text-slate-400 hover:text-slate-700">
+                <FiX size={16} />
+              </button>
+            </div>
+
+            {cancelTarget.step === 1 ? (
+              <>
+                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-900 space-y-1">
+                  <div className="font-black">Warning: Cancelling this order will:</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    <li>Mark the order as <strong>cancelled</strong> across Admin, Manager, Store &amp; User apps</li>
+                    <li>Remove it from {rider.name || "the rider"}&apos;s active load immediately</li>
+                    <li>Release any linked jute bags and free their dark store rack slots</li>
+                  </ul>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+                    Cancellation Reason *
+                  </label>
+                  <div className="mb-2 flex flex-wrap gap-1">
+                    {CANCEL_REASON_PRESETS.map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => setCancelTarget((p) => ({ ...p, reason: preset }))}
+                        className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold ${
+                          cancelTarget.reason === preset
+                            ? "border-rose-600 bg-rose-600 text-white"
+                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        }`}
+                      >
+                        {preset}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    type="text"
+                    value={cancelTarget.reason}
+                    onChange={(e) => setCancelTarget((p) => ({ ...p, reason: e.target.value }))}
+                    placeholder="Type reason (min 3 characters)..."
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold outline-none focus:border-rose-500"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setCancelTarget(null)}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                  >
+                    Go Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancelTarget.reason.trim().length < 3}
+                    onClick={() => setCancelTarget((p) => ({ ...p, step: 2 }))}
+                    className="rounded-xl bg-rose-600 px-4 py-2 font-extrabold text-white hover:bg-rose-700 disabled:opacity-40"
+                  >
+                    Continue to Final Warning
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border-2 border-rose-400 bg-rose-50 p-3.5 text-[11.5px] font-bold text-rose-950 space-y-1.5">
+                  <div>
+                    Final confirmation: Cancel Order{" "}
+                    <span className="font-mono font-black">#{cancelTarget.order.globalOrderNumber || cancelTarget.order.id}</span>?
+                  </div>
+                  <div className="text-[11px] font-semibold text-rose-800">
+                    Reason: &ldquo;{cancelTarget.reason.trim()}&rdquo;
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={cancelBusy}
+                    onClick={() => setCancelTarget((p) => ({ ...p, step: 1 }))}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={cancelBusy}
+                    onClick={handleConfirmCancelOrder}
+                    className="rounded-xl bg-rose-700 px-4 py-2 font-black text-white hover:bg-rose-800 disabled:opacity-50"
+                  >
+                    {cancelBusy ? "Cancelling..." : "Yes, Cancel Order Permanently"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

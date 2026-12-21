@@ -65,17 +65,67 @@ export function resolveOrderCollection(order) {
   return "cartdetails";
 }
 
+const TERMINAL_RIDER_STATUSES = new Set([
+  "delivered",
+  "delivered_at_next_door",
+  "completed",
+  "cancelled",
+  "canceled",
+  "archived",
+  "abandoned",
+  "rejected",
+  "refunded",
+]);
+
+const IN_STORE_STATUSES = new Set([
+  "order picked up",
+  "picked up",
+  "picked_up",
+  "reached laundry facility",
+  "reached_laundry",
+  "at_store",
+  "in_store",
+  "washing",
+  "ironing",
+  "folding",
+  "processing",
+]);
+
+export function getOrderActiveLeg(order) {
+  if (!order || order.deleted === true || order.isDeleted === true || order.archived === true) {
+    return null;
+  }
+  const st = String(order.rawStatus || order.status || order.zoneStatus || "")
+    .toLowerCase()
+    .trim();
+  if (TERMINAL_RIDER_STATUSES.has(st) || isTerminalOrderStatus(st)) return null;
+  if (IN_STORE_STATUSES.has(st)) return null;
+  if (
+    st.includes("ready for delivery") ||
+    st.includes("out for delivery") ||
+    st.includes("delivery partner")
+  ) {
+    return "delivery";
+  }
+  return "pickup";
+}
+
+export function getActiveRiderIdForOrder(order) {
+  const leg = getOrderActiveLeg(order);
+  if (!leg) return "";
+  if (leg === "delivery") {
+    return String(order.deliveryRiderId || order.riderId || "").trim();
+  }
+  return String(order.riderId || order.pickupRiderId || "").trim();
+}
+
 export function computeRiderOpenOrderCounts(orders = []) {
   const counts = new Map();
   for (const o of orders || []) {
     if (!o) continue;
-    if (isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus)) continue;
-    const assigned = new Set(
-      [o.riderId, o.pickupRiderId, o.deliveryRiderId].filter(Boolean).map((x) => String(x).trim())
-    );
-    for (const rid of assigned) {
-      counts.set(rid, (counts.get(rid) || 0) + 1);
-    }
+    const rid = getActiveRiderIdForOrder(o);
+    if (!rid) continue;
+    counts.set(rid, (counts.get(rid) || 0) + 1);
   }
   return counts;
 }

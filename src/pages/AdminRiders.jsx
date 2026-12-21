@@ -9,7 +9,7 @@ import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import RiderAreaMap from "../components/Riders/RiderAreaMap";
 import AdminRiderOrdersDrawer from "../components/Riders/AdminRiderOrdersDrawer";
-import { computeRiderOpenOrderCounts } from "../components/Shared/RiderAssignModal";
+import { computeRiderOpenOrderCounts, getOrderActiveLeg } from "../components/Shared/RiderAssignModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
@@ -1481,17 +1481,28 @@ export default function AdminRiders() {
       (snap) => setBags(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
       () => {}
     );
+    const CLOSED_QUERY_STATUSES = [
+      "delivered",
+      "Delivered",
+      "completed",
+      "Completed",
+      "cancelled",
+      "Cancelled",
+      "canceled",
+      "delivered_at_next_door",
+      "archived",
+    ];
     let unsubCart = () => {};
     let triedFallback = false;
-    const subCart = (ordered) => {
-      const qCart = ordered
-        ? query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(400))
-        : query(collection(db, "cartdetails"), limit(400));
+    const subCart = (filtered) => {
+      const qCart = filtered
+        ? query(collection(db, "cartdetails"), where("status", "not-in", CLOSED_QUERY_STATUSES))
+        : query(collection(db, "cartdetails"), limit(500));
       return onSnapshot(
         qCart,
         (snap) => setCartOrders(snap.docs.map((d) => ({ id: d.id, _collection: "cartdetails", ...d.data() }))),
         () => {
-          if (ordered && !triedFallback) {
+          if (filtered && !triedFallback) {
             triedFallback = true;
             unsubCart = subCart(false);
           }
@@ -1500,7 +1511,7 @@ export default function AdminRiders() {
     };
     unsubCart = subCart(true);
     const unsubHostels = onSnapshot(
-      query(collection(db, "hostels_orders"), limit(200)),
+      query(collection(db, "hostels_orders"), where("status", "not-in", CLOSED_QUERY_STATUSES)),
       (snap) => setHostelOrders(snap.docs.map((d) => ({ id: d.id, _collection: "hostels_orders", ...d.data() }))),
       () => {}
     );
@@ -1514,10 +1525,7 @@ export default function AdminRiders() {
   }, []);
 
   const openOrders = useMemo(
-    () =>
-      [...cartOrders, ...hostelOrders].filter(
-        (o) => !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus)
-      ),
+    () => [...cartOrders, ...hostelOrders].filter((o) => getOrderActiveLeg(o) !== null),
     [cartOrders, hostelOrders]
   );
 
