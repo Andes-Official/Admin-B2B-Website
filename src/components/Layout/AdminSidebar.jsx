@@ -1,9 +1,9 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiKey, FiLogOut, FiSliders } from "react-icons/fi";
+import { FiKey, FiLogOut, FiSettings } from "react-icons/fi";
 import { ADMIN_TAB_ROUTES, getNavGroupsForUser } from "../../config/adminTabs";
 import ChangePasswordModal from "../Shared/ChangePasswordModal";
-import PrintSettingsModal from "../Shared/PrintSettingsModal";
+import AdminSettingsModal from "../Shared/AdminSettingsModal";
 
 // Keep sidebar scroll position steady across page navigations so clicking a tab never jumps the menu.
 let savedSidebarScrollTop = 0;
@@ -12,7 +12,7 @@ export default function AdminSidebar({ activeTab, setActiveTab, user, onLogout, 
   const navigate = useNavigate();
   const navRef = useRef(null);
   const [showPwModal, setShowPwModal] = useState(false);
-  const [showPrintModal, setShowPrintModal] = useState(false);
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
 
   useLayoutEffect(() => {
     if (navRef.current && savedSidebarScrollTop > 0) {
@@ -111,11 +111,11 @@ export default function AdminSidebar({ activeTab, setActiveTab, user, onLogout, 
             type="button"
             onClick={() => {
               setIsMobileOpen?.(false);
-              setShowPrintModal(true);
+              setShowSettingsModal(true);
             }}
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] font-medium text-[#e4eee9] hover:bg-[#285143] hover:text-white"
           >
-            <FiSliders size={15} /> Print settings
+            <FiSettings size={15} /> Settings
           </button>
           <button
             type="button"
@@ -136,7 +136,7 @@ export default function AdminSidebar({ activeTab, setActiveTab, user, onLogout, 
           </button>
         </div>
       </aside>
-      <PrintSettingsModal open={showPrintModal} onClose={() => setShowPrintModal(false)} />
+      <AdminSettingsModal open={showSettingsModal} onClose={() => setShowSettingsModal(false)} />
       <ChangePasswordModal open={showPwModal} onClose={() => setShowPwModal(false)} />
     </>
   );

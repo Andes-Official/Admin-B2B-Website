@@ -1307,6 +1307,7 @@ function RidersPanel({
           dailyCap={dailyCap}
           linkedWorker={drawerRider.linkedWorkerId ? workerById.get(drawerRider.linkedWorkerId) : null}
           canManage={canManageRiders}
+          canDelete={canDeleteRiders}
           onOpenMassReassign={(r, rOrders) => {
             setDrawerRider(null);
             setMassReassignState({ rider: r, orders: rOrders });

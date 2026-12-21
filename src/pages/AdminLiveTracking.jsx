@@ -24,6 +24,7 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
+import { computeRiderOpenOrderCounts, getOrderActiveLeg } from "../components/Shared/RiderAssignModal";
 import { isTerminalOrderStatus } from "../utils/darkStore";
 import { loadGoogleMaps, resolveGoogleMapsApiKey } from "../utils/googleMapsLoader";
 import { STORE_HQ } from "../utils/puneAreas";
@@ -358,30 +359,38 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       () => {}
     );
 
-    let unsubOrders = () => {};
-    let triedFallback = false;
-    const subOrders = (ordered) => {
-      const qOrders = ordered
-        ? query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(300))
-        : query(collection(db, "cartdetails"), limit(300));
-      return onSnapshot(
-        qOrders,
-        (snap) => {
-          setOpenOrders(
-            snap.docs
-              .map((d) => ({ id: d.id, ...(d.data() || {}) }))
-              .filter((o) => !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus))
-          );
-        },
-        () => {
-          if (ordered && !triedFallback) {
-            triedFallback = true;
-            unsubOrders = subOrders(false);
-          }
-        }
-      );
+    const CLOSED_QUERY_STATUSES = [
+      "delivered",
+      "Delivered",
+      "completed",
+      "Completed",
+      "cancelled",
+      "Cancelled",
+      "canceled",
+      "delivered_at_next_door",
+      "archived",
+    ];
+    let cartOrders = [];
+    let hostelOrders = [];
+    const syncOpen = () => {
+      setOpenOrders([...cartOrders, ...hostelOrders].filter((o) => getOrderActiveLeg(o) !== null));
     };
-    unsubOrders = subOrders(true);
+    const unsubOrders = onSnapshot(
+      query(collection(db, "cartdetails"), where("status", "not-in", CLOSED_QUERY_STATUSES)),
+      (snap) => {
+        cartOrders = snap.docs.map((d) => ({ id: d.id, _collection: "cartdetails", ...(d.data() || {}) }));
+        syncOpen();
+      },
+      () => {}
+    );
+    const unsubHostelOrders = onSnapshot(
+      query(collection(db, "hostels_orders"), where("status", "not-in", CLOSED_QUERY_STATUSES)),
+      (snap) => {
+        hostelOrders = snap.docs.map((d) => ({ id: d.id, _collection: "hostels_orders", ...(d.data() || {}) }));
+        syncOpen();
+      },
+      () => {}
+    );
 
     const unsubLive = onSnapshot(
       collection(db, "rider_live_locations"),
@@ -424,6 +433,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       unsubConfig();
       unsubRiderShifts();
       unsubOrders();
+      unsubHostelOrders();
       unsubLive();
       unsubRiders();
       unsubWorkers();
@@ -456,18 +466,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
     };
   }, [effectiveGmapsKey]);
 
-  const riderLoadsMap = useMemo(() => {
-    const counts = new Map();
-    for (const o of openOrders || []) {
-      const assigned = new Set(
-        [o.riderId, o.pickupRiderId, o.deliveryRiderId].filter(Boolean).map((x) => String(x).trim())
-      );
-      for (const rid of assigned) {
-        counts.set(rid, (counts.get(rid) || 0) + 1);
-      }
-    }
-    return counts;
-  }, [openOrders]);
+  const riderLoadsMap = useMemo(() => computeRiderOpenOrderCounts(openOrders), [openOrders]);
 
   const showToastMsg = (msg) => {
     setToast(msg);
@@ -1231,62 +1230,6 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
             <div className="text-[11px] text-slate-400">Riders + workers with GPS</div>
           </div>
         </div>
-
-        {/* Admin-only Optional Google Maps API Key Config */}
-        {canToggleFlag && (
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm text-xs">
-            <div className="flex items-center gap-2">
-              <span className="rounded-lg bg-slate-100 p-1.5 text-slate-700">
-                <FiKey size={13} />
-              </span>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-extrabold text-slate-900">Google Maps API Key (Optional)</span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                      usingGoogleMaps ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {usingGoogleMaps ? "Google Maps Active" : "Leaflet Fallback Active"}
-                  </span>
-                </div>
-                {gmapsError && (
-                  <p className="text-[10.5px] font-bold text-amber-700">
-                    Google Maps unavailable ({gmapsError}) — automatically using Leaflet (OSM / Esri).
-                  </p>
-                )}
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <div className="relative">
-                <input
-                  type={showGmapsKey ? "text" : "password"}
-                  autoComplete="off"
-                  value={gmapsDraftKey}
-                  onChange={(e) => setGmapsDraftKey(e.target.value)}
-                  placeholder="Paste key for Google Road / Satellite / Traffic"
-                  className="w-64 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-3 pr-8 font-mono text-[11px] outline-none focus:border-emerald-600"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowGmapsKey((v) => !v)}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                  title={showGmapsKey ? "Hide key" : "Show key"}
-                >
-                  {showGmapsKey ? <FiEyeOff size={13} /> : <FiEye size={13} />}
-                </button>
-              </div>
-              <button
-                type="button"
-                disabled={savingGmapsKey}
-                onClick={handleSaveGoogleMapsKey}
-                className="rounded-xl bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
-              >
-                {savingGmapsKey ? "Saving…" : "Save Key"}
-              </button>
-            </div>
-          </div>
-        )}
 
         {/* Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">

@@ -104,6 +104,30 @@ function containsAreaWords(words, locality) {
   return false;
 }
 
+const PUNE_TILE_THEMES = {
+  dark: {
+    label: "Dark",
+    baseUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+    refUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+    attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap",
+    maxZoom: 16,
+  },
+  street: {
+    label: "Street",
+    baseUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+    refUrl: null,
+    attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap",
+    maxZoom: 19,
+  },
+  satellite: {
+    label: "Satellite",
+    baseUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    refUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
+    attribution: "&copy; Esri, Maxar, Earthstar Geographics",
+    maxZoom: 19,
+  },
+};
+
 export default function AdminServiceCoverage() {
   const { client, logout } = useHostelAuth();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -123,6 +147,7 @@ export default function AdminServiceCoverage() {
 
   // UI State
   const [viewMode, setViewMode] = useState("split"); // 'split' | 'india' | 'pune'
+  const [mapTheme, setMapTheme] = useState("dark"); // 'dark' | 'street' | 'satellite'
   const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'active' | 'high_demand' | 'inactive'
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedAreaName, setSelectedAreaName] = useState(null);
@@ -149,6 +174,7 @@ export default function AdminServiceCoverage() {
   // Leaflet Map Refs
   const mapContainerRef = useRef(null);
   const leafletMapRef = useRef(null);
+  const tileLayersRef = useRef([]);
   const layerGroupRef = useRef(null);
 
   const showToast = (msg) => {
@@ -325,15 +351,36 @@ export default function AdminServiceCoverage() {
         zoom: 12,
         zoomControl: true,
       });
-      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
-        attribution: "&copy; OpenStreetMap &copy; CARTO",
-        maxZoom: 19,
-      }).addTo(map);
       leafletMapRef.current = map;
       layerGroupRef.current = L.layerGroup().addTo(map);
     }
 
     const map = leafletMapRef.current;
+
+    // Apply selected zero-API-key basemap (Esri Dark Gray Canvas / Street / Satellite)
+    tileLayersRef.current.forEach((tl) => {
+      try {
+        map.removeLayer(tl);
+      } catch {}
+    });
+    const theme = PUNE_TILE_THEMES[mapTheme] || PUNE_TILE_THEMES.dark;
+    const nextTiles = [
+      L.tileLayer(theme.baseUrl, {
+        attribution: theme.attribution,
+        maxZoom: theme.maxZoom,
+      }).addTo(map),
+    ];
+    if (theme.refUrl) {
+      nextTiles.push(
+        L.tileLayer(theme.refUrl, {
+          maxZoom: theme.maxZoom,
+          opacity: 0.9,
+        }).addTo(map)
+      );
+    }
+    nextTiles.forEach((tl) => tl.bringToBack());
+    tileLayersRef.current = nextTiles;
+
     const group = layerGroupRef.current;
     group.clearLayers();
 
@@ -397,13 +444,14 @@ export default function AdminServiceCoverage() {
     setTimeout(() => {
       map.invalidateSize();
     }, 80);
-  }, [hasStrictAdminAccess, viewMode, unifiedAreas, serviceRadiusKm, selectedAreaName, storeConfig]);
+  }, [hasStrictAdminAccess, viewMode, mapTheme, unifiedAreas, serviceRadiusKm, selectedAreaName, storeConfig]);
 
   useEffect(() => {
     return () => {
       if (leafletMapRef.current) {
         leafletMapRef.current.remove();
         leafletMapRef.current = null;
+        tileLayersRef.current = [];
         layerGroupRef.current = null;
       }
     };
@@ -854,7 +902,7 @@ export default function AdminServiceCoverage() {
                     </span>
                     <span className="text-[11px] text-slate-500">Click any dot to manage zone</span>
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] font-bold">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
                     <span className="inline-flex items-center gap-1.5 text-emerald-700">
                       <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" /> Active
                     </span>
@@ -864,6 +912,22 @@ export default function AdminServiceCoverage() {
                     <span className="inline-flex items-center gap-1.5 text-slate-500">
                       <span className="h-2.5 w-2.5 rounded-full bg-slate-400" /> Inactive
                     </span>
+                    <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-[10.5px]">
+                      {Object.entries(PUNE_TILE_THEMES).map(([k, cfg]) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() => setMapTheme(k)}
+                          className={`rounded-md px-2 py-0.5 font-extrabold transition ${
+                            mapTheme === k
+                              ? "bg-[#112d25] text-[#bceb90]"
+                              : "text-slate-600 hover:text-slate-900"
+                          }`}
+                        >
+                          {cfg.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
                 <div className="relative flex-1 min-h-[430px]">

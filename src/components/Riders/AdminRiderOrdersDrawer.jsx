@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, query, runTransaction, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
   FiAlertTriangle,
@@ -13,11 +13,13 @@ import {
   FiPhone,
   FiRepeat,
   FiSlash,
+  FiTrash2,
   FiTruck,
   FiUserMinus,
   FiX,
 } from "react-icons/fi";
-import { db, functions } from "../../firebase";
+import { auth, db, functions } from "../../firebase";
+import { recordDeletionReport } from "../../utils/deletionReports";
 import { bagDisplayCode, resolveOrderRouteDate, todayIstStr, tsToMs } from "../../utils/darkStore";
 import RiderAssignModal, {
   canonicalAreaForOrder,
@@ -128,6 +130,7 @@ export default function AdminRiderOrdersDrawer({
   dailyCap = 20,
   linkedWorker = null,
   canManage = false,
+  canDelete = false,
   onOpenMassReassign,
   onToast,
   onError,
@@ -153,6 +156,8 @@ export default function AdminRiderOrdersDrawer({
   const [statusBusy, setStatusBusy] = useState(false);
   const [cancelTarget, setCancelTarget] = useState(null); // { order, step: 1 | 2, reason }
   const [cancelBusy, setCancelBusy] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null); // { order, step: 1 | 2, reason, confirmWord }
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [sectionFilter, setSectionFilter] = useState("all"); // all | pickups | deliveries
 
   const todayIst = todayIstStr();
@@ -271,6 +276,85 @@ export default function AdminRiderOrdersDrawer({
       onError?.(String(err?.message || "Failed to cancel order.").replace(/^.*?:\s(?=[A-Z])/, ""));
     } finally {
       setCancelBusy(false);
+    }
+  };
+
+  const handleConfirmDeleteOrder = async () => {
+    if (!canDelete || !deleteTarget?.order || deleteBusy) return;
+    const reason = (deleteTarget.reason || "").trim();
+    if (reason.length < 3) {
+      onError?.("Enter a deletion reason (at least 3 characters).");
+      return;
+    }
+    if (String(deleteTarget.confirmWord || "").trim().toUpperCase() !== "DELETE") {
+      onError?.('Type "DELETE" to confirm permanent deletion.');
+      return;
+    }
+    setDeleteBusy(true);
+    try {
+      const o = deleteTarget.order;
+      const colName = resolveOrderCollection(o);
+      // Release any linked jute bags and dark store slots first
+      const linked = bagsByOrder.get(o.id) || [];
+      for (const b of linked) {
+        try {
+          await setDoc(
+            doc(db, "jute_bags", b.id),
+            {
+              status: "unassigned",
+              bag_stage: null,
+              slot_id: null,
+              current_order_id: null,
+              current_customer_name: null,
+              current_service: null,
+              priority_pinned: false,
+              priority_pin_note: "",
+              updated_at: serverTimestamp(),
+            },
+            { merge: true }
+          );
+          if (b.slot_id) {
+            const slotRef = doc(db, "dark_store_slots", b.slot_id);
+            await runTransaction(db, async (tx) => {
+              const sSnap = await tx.get(slotRef);
+              if (!sSnap.exists()) return;
+              const prevIds = Array.isArray(sSnap.data()?.bagIds) ? sSnap.data().bagIds : [];
+              const nextIds = prevIds.filter((id) => String(id).trim() !== b.id);
+              tx.set(slotRef, { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() }, { merge: true });
+            }).catch(() => {});
+          }
+        } catch {}
+      }
+      await deleteDoc(doc(db, colName, String(o.id)));
+      await recordDeletionReport({
+        category: "b2c_orders",
+        actionLabel: `Deleted Order #${o.globalOrderNumber || o.id} from Rider Drawer`,
+        reason,
+        actor: {
+          uid: auth.currentUser?.uid || "",
+          email: auth.currentUser?.email || "",
+        },
+        records: [
+          {
+            id: o.id,
+            collection: colName,
+            orderNumber: o.globalOrderNumber || o.id,
+            customerName: o.userName || o.customerName || "",
+            customerMobile: o.userMobile || o.customerNumber || o.phoneNumber || "",
+            status: o.rawStatus || o.status || "",
+            riderId: rider?.id || "",
+            riderName: rider?.name || "",
+          },
+        ],
+      }).catch(() => {});
+      onToast?.(
+        `Permanently deleted Order #${o.globalOrderNumber || o.id} and logged it in Deletion Reports.`
+      );
+      setDeleteTarget(null);
+    } catch (err) {
+      onError?.(String(err?.message || "Failed to delete order.").replace(/^.*?:\s(?=[A-Z])/, ""));
+    } finally {
+      setDeleteBusy(false);
     }
   };
 
@@ -772,6 +856,22 @@ export default function AdminRiderOrdersDrawer({
                           >
                             <FiSlash size={11} /> Cancel Order
                           </button>
+                          {canDelete && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDeleteTarget({
+                                  order: o,
+                                  step: 1,
+                                  reason: "",
+                                  confirmWord: "",
+                                })
+                              }
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-600 px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-red-700"
+                            >
+                              <FiTrash2 size={11} /> Delete
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1131,6 +1231,116 @@ export default function AdminRiderOrdersDrawer({
                     className="rounded-xl bg-rose-700 px-4 py-2 font-black text-white hover:bg-rose-800 disabled:opacity-50"
                   >
                     {cancelBusy ? "Cancelling..." : "Yes, Cancel Order Permanently"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Restricted 2-Step Permanent Delete Order Modal */}
+      {deleteTarget && (
+        <div
+          className="fixed inset-0 z-[98] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+          onClick={() => !deleteBusy && setDeleteTarget(null)}
+        >
+          <div
+            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-red-100 pb-3">
+              <div>
+                <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-[10px] font-black uppercase text-red-700">
+                  Step {deleteTarget.step} of 2 · Permanent Deletion
+                </span>
+                <h3 className="mt-1 text-sm font-extrabold text-red-900">
+                  Delete Order #{deleteTarget.order.globalOrderNumber || deleteTarget.order.id}?
+                </h3>
+                <p className="text-[11px] font-semibold text-slate-500">
+                  {deleteTarget.order.userName || deleteTarget.order.customerName || "Customer"} · {formatOrderTotal(deleteTarget.order)}
+                </p>
+              </div>
+              <button type="button" onClick={() => !deleteBusy && setDeleteTarget(null)} className="text-slate-400 hover:text-slate-700">
+                <FiX size={16} />
+              </button>
+            </div>
+
+            {deleteTarget.step === 1 ? (
+              <>
+                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-[11px] font-semibold text-red-900 space-y-1">
+                  <div className="font-black">Danger: Deleting this order cannot be undone.</div>
+                  <ul className="list-disc pl-4 space-y-0.5">
+                    <li>Permanently removes the order from Firestore across all apps</li>
+                    <li>Updates rider open load counts immediately</li>
+                    <li>Releases any linked jute bags and dark store rack slots</li>
+                    <li>Logs the full record in <strong>Deletion Reports</strong></li>
+                  </ul>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+                    Deletion Reason *
+                  </label>
+                  <input
+                    type="text"
+                    value={deleteTarget.reason}
+                    onChange={(e) => setDeleteTarget((p) => ({ ...p, reason: e.target.value }))}
+                    placeholder="e.g., Test order / duplicate entry (min 3 chars)"
+                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold outline-none focus:border-red-500"
+                  />
+                </div>
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(null)}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleteTarget.reason.trim().length < 3}
+                    onClick={() => setDeleteTarget((p) => ({ ...p, step: 2 }))}
+                    className="rounded-xl bg-red-600 px-4 py-2 font-extrabold text-white hover:bg-red-700 disabled:opacity-40"
+                  >
+                    Continue to Final Warning
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-[11.5px] font-bold text-red-950 space-y-1">
+                  <div>
+                    Type <span className="rounded bg-red-200 px-1.5 py-0.5 font-mono font-black">DELETE</span> below to permanently erase Order #{deleteTarget.order.globalOrderNumber || deleteTarget.order.id}.
+                  </div>
+                  <div className="text-[11px] font-semibold text-red-800">
+                    Reason: &ldquo;{deleteTarget.reason.trim()}&rdquo;
+                  </div>
+                </div>
+                <input
+                  type="text"
+                  autoFocus
+                  value={deleteTarget.confirmWord}
+                  onChange={(e) => setDeleteTarget((p) => ({ ...p, confirmWord: e.target.value }))}
+                  placeholder="Type DELETE to confirm"
+                  className="w-full rounded-xl border border-red-300 bg-white px-3 py-2 font-mono font-black uppercase tracking-wider text-red-800 outline-none focus:border-red-600"
+                />
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={deleteBusy}
+                    onClick={() => setDeleteTarget((p) => ({ ...p, step: 1 }))}
+                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deleteBusy || deleteTarget.confirmWord.trim().toUpperCase() !== "DELETE"}
+                    onClick={handleConfirmDeleteOrder}
+                    className="rounded-xl bg-red-700 px-4 py-2 font-black text-white hover:bg-red-800 disabled:opacity-40"
+                  >
+                    {deleteBusy ? "Deleting..." : "Permanently Delete Order"}
                   </button>
                 </div>
               </>
