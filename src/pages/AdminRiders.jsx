@@ -1599,24 +1599,35 @@ export default function AdminRiders() {
 
   const canViewRiderPasswords = !isViewer && isFullStaff;
 
-  const refreshRiderPasswords = useCallback(async () => {
-    if (!canViewRiderPasswords) return;
-    setPasswordsLoading(true);
-    try {
-      const res = await call("adminGetRiderPasswords", {});
-      if (res && typeof res.credentials === "object" && res.credentials !== null) {
-        setRiderPasswords(res.credentials);
-      }
-    } catch {
-      // Non-fatal: table still works; admins can reset password to populate.
-    } finally {
-      setPasswordsLoading(false);
-    }
-  }, [canViewRiderPasswords]);
-
   useEffect(() => {
-    refreshRiderPasswords();
-  }, [refreshRiderPasswords]);
+    if (!canViewRiderPasswords) {
+      setRiderPasswords({});
+      setPasswordsLoading(false);
+      return;
+    }
+    setPasswordsLoading(true);
+    const unsub = onSnapshot(
+      collection(db, "rider_credentials"),
+      (snap) => {
+        const next = {};
+        for (const d of snap.docs) {
+          const data = d.data() || {};
+          if (typeof data.password === "string" && data.password.length > 0) {
+            next[d.id] = {
+              password: data.password,
+              updatedAtMs: tsToMs(data.updatedAt) || null,
+            };
+          }
+        }
+        setRiderPasswords(next);
+        setPasswordsLoading(false);
+      },
+      () => {
+        setPasswordsLoading(false);
+      }
+    );
+    return () => unsub();
+  }, [canViewRiderPasswords]);
 
   const handlePasswordSaved = useCallback((riderId, password) => {
     setRiderPasswords((prev) => ({
@@ -1810,7 +1821,6 @@ export default function AdminRiders() {
                 riderPasswords={riderPasswords}
                 passwordsLoading={passwordsLoading}
                 onPasswordSaved={handlePasswordSaved}
-                onRefreshPasswords={refreshRiderPasswords}
               />
             </SectionErrorBoundary>
           )}
