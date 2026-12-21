@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
+import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
-import { FiCheckCircle, FiEye, FiEyeOff, FiKey, FiMap, FiRotateCcw, FiSettings, FiSliders, FiX } from "react-icons/fi";
+import { httpsCallable } from "firebase/functions";
+import { useNavigate } from "react-router-dom";
+import { FiAlertTriangle, FiCheckCircle, FiEye, FiEyeOff, FiKey, FiLock, FiMap, FiRotateCcw, FiSettings, FiSliders, FiX } from "react-icons/fi";
 import { isSuperAdminEmail } from "../../config/adminTabs";
 import { useHostelAuth } from "../../context/HostelAuthContext";
-import { auth, db } from "../../firebase";
+import { auth, db, functions } from "../../firebase";
 import { computeQrLabelMetrics, DEFAULT_QR_PRINT_DIMS, generateQrDataUrl, normalizeQrPrintDims } from "../../utils/darkStore";
 import {
   loadProfileQrPrintDims,
@@ -12,15 +15,18 @@ import {
   saveProfileQrPrintDims,
 } from "../../utils/qrPrintSettings";
 
+const changeOwnPasswordFn = httpsCallable(functions, "changeOwnPassword", { timeout: 60000 });
+
 export default function AdminSettingsModal({ open, onClose }) {
-  const { client } = useHostelAuth();
+  const { client, clearAuthAckForUid, forceSignOutWithNotice } = useHostelAuth();
+  const navigate = useNavigate();
   const uid = client?.uid || auth.currentUser?.uid || null;
   const profileEmail = client?.email || auth.currentUser?.email || "";
   const isStrictAdmin = Boolean(
     client && (isSuperAdminEmail(client) || client.role === "admin" || client.adminPermissions === true)
   );
 
-  const [tab, setTab] = useState("print"); // 'print' | 'maps'
+  const [tab, setTab] = useState("print"); // 'print' | 'password' | 'maps'
 
   // Print Settings state
   const [widthMm, setWidthMm] = useState(DEFAULT_QR_PRINT_DIMS.widthMm);
@@ -39,6 +45,15 @@ export default function AdminSettingsModal({ open, onClose }) {
   const [mapNotice, setMapNotice] = useState("");
   const [mapError, setMapError] = useState("");
 
+  // Change Password state
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [showCurrentPw, setShowCurrentPw] = useState(false);
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [pwBusy, setPwBusy] = useState(false);
+  const [pwError, setPwError] = useState("");
+
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;
@@ -46,6 +61,13 @@ export default function AdminSettingsModal({ open, onClose }) {
     setPrintNotice("");
     setMapError("");
     setMapNotice("");
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setShowCurrentPw(false);
+    setShowNewPw(false);
+    setPwBusy(false);
+    setPwError("");
 
     const cached = readCachedQrPrintDims(uid);
     setWidthMm(cached.widthMm);
@@ -149,10 +171,50 @@ export default function AdminSettingsModal({ open, onClose }) {
     }
   };
 
+  const handleChangePassword = async (e) => {
+    e.preventDefault();
+    setPwError("");
+    if (!currentPassword) return setPwError("Enter your current password.");
+    if (newPassword.length < 6) return setPwError("New password must be at least 6 characters.");
+    if (newPassword === currentPassword) return setPwError("New password must be different from your current password.");
+    if (newPassword !== confirmPassword) return setPwError("New password and confirmation do not match.");
+
+    const user = auth.currentUser;
+    const email = user?.email || client?.email || "";
+    if (!user || !email) return setPwError("Your session is not signed in with an email/password account.");
+
+    setPwBusy(true);
+    try {
+      const cred = EmailAuthProvider.credential(email, currentPassword);
+      await reauthenticateWithCredential(user, cred);
+      await user.getIdToken(true);
+      await changeOwnPasswordFn({ newPassword, portal: "b2b" });
+      clearAuthAckForUid?.(user.uid);
+      onClose?.();
+      await forceSignOutWithNotice?.(
+        "Your password was changed. For security, all active sessions were signed out. Please sign in with your new password.",
+        user.uid
+      );
+      navigate("/login", { replace: true });
+    } catch (err) {
+      const code = err?.code || "";
+      if (code === "auth/wrong-password" || code === "auth/invalid-credential") {
+        setPwError("Current password is incorrect.");
+      } else if (code === "auth/too-many-requests") {
+        setPwError("Too many attempts. Wait a moment and try again.");
+      } else if (code === "auth/requires-recent-login") {
+        setPwError("Please sign out and sign back in before changing your password.");
+      } else {
+        setPwError(err?.message || "Could not update password. Please try again.");
+      }
+      setPwBusy(false);
+    }
+  };
+
   return (
     <div
       className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
-      onClick={() => !printBusy && !mapBusy && onClose?.()}
+      onClick={() => !printBusy && !mapBusy && !pwBusy && onClose?.()}
     >
       <div
         className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
@@ -193,6 +255,17 @@ export default function AdminSettingsModal({ open, onClose }) {
             }`}
           >
             <FiSliders size={13} /> Print Settings
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("password")}
+            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-extrabold transition ${
+              tab === "password"
+                ? "border-[#112d25] text-[#112d25]"
+                : "border-transparent text-slate-500 hover:text-slate-800"
+            }`}
+          >
+            <FiKey size={13} /> Security &amp; Password
           </button>
           {isStrictAdmin && (
             <button
@@ -319,6 +392,84 @@ export default function AdminSettingsModal({ open, onClose }) {
                 className="rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
               >
                 {printBusy ? "Saving..." : "Save Print Settings"}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {/* Security & Password Tab */}
+        {tab === "password" && (
+          <form onSubmit={handleChangePassword} className="space-y-3.5 p-5 text-xs">
+            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+              <FiAlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-600" />
+              <span>
+                Changing your password immediately signs out <strong>all active sessions</strong> across Admin and Manager portals. You will need to sign back in with the new password.
+              </span>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">Current Password</label>
+              <div className="relative">
+                <input
+                  type={showCurrentPw ? "text" : "password"}
+                  autoComplete="current-password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-9 font-semibold text-slate-900 outline-none focus:border-emerald-600"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowCurrentPw((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showCurrentPw ? <FiEyeOff size={14} /> : <FiEye size={14} />}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">New Password</label>
+              <div className="relative">
+                <input
+                  type={showNewPw ? "text" : "password"}
+                  autoComplete="new-password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="At least 6 characters"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-9 font-semibold text-slate-900 outline-none focus:border-emerald-600"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowNewPw((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                >
+                  {showNewPw ? <FiEyeOff size={14} /> : <FiEye size={14} />}
+                </button>
+              </div>
+            </div>
+            <div>
+              <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">Confirm New Password</label>
+              <input
+                type={showNewPw ? "text" : "password"}
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-900 outline-none focus:border-emerald-600"
+                required
+              />
+            </div>
+            {pwError && (
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700">
+                {pwError}
+              </div>
+            )}
+            <div className="flex justify-end pt-1">
+              <button
+                type="submit"
+                disabled={pwBusy}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
+              >
+                <FiLock size={13} /> {pwBusy ? "Updating..." : "Update Password & Sign Out"}
               </button>
             </div>
           </form>
