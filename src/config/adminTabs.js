@@ -1,4 +1,4 @@
-import { FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiInbox, FiLayout, FiNavigation, FiPieChart, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -175,6 +175,17 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  serviceCoverage: {
+    key: "serviceCoverage",
+    title: "Service Coverage (India / Pune)",
+    navLabel: "Service Coverage",
+    navIcon: FiGlobe,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+    adminOnly: true,
+  },
   dataExport: {
     key: "dataExport",
     title: "Data Export",
@@ -243,7 +254,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 export const ADMIN_NAV_GROUPS = [
   { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
-  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
+  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
 ];
@@ -262,6 +273,7 @@ export const ADMIN_TAB_ROUTES = {
   staff: "/admin/staff",
   darkStore: "/admin/dark-store",
   liveTracking: "/admin/live-tracking",
+  serviceCoverage: "/admin/service-coverage",
   botRequests: "/admin/bot-requests",
   riders: "/admin/riders",
   analytics: "/admin/analytics",
@@ -511,8 +523,17 @@ export function getEffectiveAllowedTabs(user) {
   return tabs;
 }
 
+export function isStrictAdminUser(user) {
+  if (!user) return false;
+  const role = String(user.role || "").trim();
+  return isSuperAdminEmail(user) || role === "admin" || user.adminPermissions === true;
+}
+
 export function canAccessTab(user, tabKey) {
   if (!tabKey) return true;
+  if (ADMIN_TAB_CONFIG[tabKey]?.adminOnly) {
+    return isStrictAdminUser(user);
+  }
   if (isSuperAdminEmail(user)) return true;
   return getEffectiveAllowedTabs(user).includes(tabKey);
 }
@@ -549,10 +570,13 @@ export function getNavGroupsForUser(user) {
     return ADMIN_NAV_GROUPS;
   }
   const allowed = new Set(getEffectiveAllowedTabs(user));
+  const strictAdmin = isStrictAdminUser(user);
   return ADMIN_NAV_GROUPS
     .map((group) => ({
       ...group,
-      items: group.items.filter(([key]) => allowed.has(key)),
+      items: group.items.filter(([key]) =>
+        ADMIN_TAB_CONFIG[key]?.adminOnly ? strictAdmin : allowed.has(key)
+      ),
     }))
     .filter((group) => group.items.length > 0);
 }
