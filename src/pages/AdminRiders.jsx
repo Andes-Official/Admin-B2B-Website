@@ -324,7 +324,17 @@ function AddRiderModal({ allRiders, onClose, onDone }) {
   );
 }
 
-function EditRiderModal({ rider, allRiders, workers = [], canEditProfile = false, onClose, onDone }) {
+function EditRiderModal({
+  rider,
+  allRiders,
+  workers = [],
+  canEditProfile = false,
+  savedPassword = null,
+  initialOpenPasswordReset = false,
+  onPasswordSaved,
+  onClose,
+  onDone,
+}) {
   const initialAreas = useMemo(() => canonicalizeRiderAreas(rider.assignedAreas), [rider.assignedAreas]);
   const [name, setName] = useState(rider.name || "");
   const [email, setEmail] = useState(rider.email || "");
@@ -333,7 +343,9 @@ function EditRiderModal({ rider, allRiders, workers = [], canEditProfile = false
   const [notes, setNotes] = useState(rider.notes || "");
   const [riderType, setRiderType] = useState(String(rider.riderType || "b2c").toLowerCase());
   const [linkedWorkerId, setLinkedWorkerId] = useState(rider.linkedWorkerId || "");
-  const [showPasswordReset, setShowPasswordReset] = useState(false);
+  const [showPasswordReset, setShowPasswordReset] = useState(Boolean(initialOpenPasswordReset));
+  const [revealCurrentPassword, setRevealCurrentPassword] = useState(false);
+  const [copiedCurrentPassword, setCopiedCurrentPassword] = useState(false);
   const [newPassword, setNewPassword] = useState("");
   const [selectedAreas, setSelectedAreas] = useState(initialAreas);
   const [autoAssignEnabled, setAutoAssignEnabled] = useState(
@@ -411,6 +423,9 @@ function EditRiderModal({ rider, allRiders, workers = [], canEditProfile = false
         });
       }
       for (const t of DOC_TYPES) if (files[t.key]) await uploadDoc(rider.id, t.key, files[t.key]);
+      if (passwordChanged && cleanPassword) {
+        onPasswordSaved?.(rider.id, cleanPassword);
+      }
       onDone(
         passwordChanged
           ? `${cleanName} updated. Password changed and all active Rider App sessions were signed out.`
@@ -459,6 +474,45 @@ function EditRiderModal({ rider, allRiders, workers = [], canEditProfile = false
               <div>
                 <label className={labelCls}>Notes</label>
                 <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional admin note" maxLength={300} />
+              </div>
+            </div>
+            <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">Saved Login Password (Admin Only)</div>
+                  {savedPassword ? (
+                    <div className="mt-0.5 font-mono text-xs font-extrabold text-slate-800">
+                      {revealCurrentPassword ? savedPassword : "••••••••••••"}
+                    </div>
+                  ) : (
+                    <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                      Not saved yet (created before password vault). Use Reset Password to set &amp; save one.
+                    </div>
+                  )}
+                </div>
+                {savedPassword && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setRevealCurrentPassword((v) => !v)}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                    >
+                      {revealCurrentPassword ? "Hide" : "Show"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(savedPassword).then(() => {
+                          setCopiedCurrentPassword(true);
+                          window.setTimeout(() => setCopiedCurrentPassword(false), 1800);
+                        }).catch(() => {});
+                      }}
+                      className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100"
+                    >
+                      {copiedCurrentPassword ? "Copied" : "Copy"}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
             {showPasswordReset && (
@@ -763,10 +817,89 @@ function RidersPanel({
   canEditRiderProfile,
   canDeleteRiders,
   autoAssignmentEnabled,
+  riderPasswords = {},
+  passwordsLoading = false,
+  onPasswordSaved,
+  onRefreshPasswords,
 }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
+  const [editingResetOpen, setEditingResetOpen] = useState(false);
+  const [revealedIds, setRevealedIds] = useState(() => new Set());
+  const [copiedId, setCopiedId] = useState("");
   const [drawerRider, setDrawerRider] = useState(null);
+
+  const toggleRevealPassword = (rid) => {
+    setRevealedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(rid)) next.delete(rid);
+      else next.add(rid);
+      return next;
+    });
+  };
+
+  const copyRiderPassword = (rid, pw) => {
+    if (!pw) return;
+    navigator.clipboard?.writeText(pw).then(() => {
+      setCopiedId(rid);
+      window.setTimeout(() => setCopiedId((cur) => (cur === rid ? "" : cur)), 1800);
+    }).catch(() => {});
+  };
+
+  const renderAdminPasswordStrip = (r) => {
+    if (!canEditRiderProfile) return null;
+    const entry = riderPasswords?.[r.id];
+    const pw = entry?.password || "";
+    const revealed = revealedIds.has(r.id);
+    if (pw) {
+      return (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px]"
+        >
+          <span className="font-bold uppercase tracking-wider text-slate-400">PW</span>
+          <span className="font-mono font-extrabold text-slate-800 select-all">
+            {revealed ? pw : "••••••••"}
+          </span>
+          <button
+            type="button"
+            onClick={() => toggleRevealPassword(r.id)}
+            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+          >
+            {revealed ? "Hide" : "Show"}
+          </button>
+          <button
+            type="button"
+            onClick={() => copyRiderPassword(r.id, pw)}
+            className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+          >
+            {copiedId === r.id ? "Copied" : "Copy"}
+          </button>
+        </div>
+      );
+    }
+    if (passwordsLoading) {
+      return <div className="mt-1 text-[10px] font-semibold text-slate-400">Loading password…</div>;
+    }
+    return (
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400"
+      >
+        <span className="font-semibold">PW not saved</span>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingResetOpen(true);
+            setEditing(r);
+          }}
+          className="font-bold text-blue-600 hover:underline"
+        >
+          Set / Reset
+        </button>
+      </div>
+    );
+  };
   const [massReassignState, setMassReassignState] = useState(null); // { rider, orders }
   const [reAutoConfirmOpen, setReAutoConfirmOpen] = useState(false);
   const [resetManualLocks, setResetManualLocks] = useState(false);
@@ -1071,7 +1204,8 @@ function RidersPanel({
                         {String(r.riderType || "b2c").toUpperCase()}
                       </span>
                     </div>
-                    <div className="text-[11px] text-slate-500">{r.phone || "No mobile"}</div>
+                    <div className="text-[11px] text-slate-500">{r.phone || "No mobile"} · {r.email || "—"}</div>
+                    {renderAdminPasswordStrip(r)}
                   </div>
                   <span
                     className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
@@ -1141,6 +1275,7 @@ function RidersPanel({
                         )}
                       </div>
                       <div className="text-[11px] text-slate-400">{r.phone || "—"} · {r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div>
+                      {renderAdminPasswordStrip(r)}
                     </td>
                     <td className="px-4 py-3 whitespace-nowrap">
                       <div className="flex items-center gap-1.5">
@@ -1254,7 +1389,7 @@ function RidersPanel({
                           >
                             Reassign
                           </button>
-                          <button onClick={() => setEditing(r)} className="mr-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-600 hover:bg-blue-100">Edit</button>
+                          <button onClick={() => { setEditingResetOpen(false); setEditing(r); }} className="mr-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-600 hover:bg-blue-100">Edit</button>
                           {isRider && canDeleteRiders && (
                             <button disabled={busyId === r.id} onClick={() => remove(r)} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 font-bold text-rose-600 hover:bg-rose-100 disabled:opacity-60">
                               {busyId === r.id ? "Removing…" : "Remove"}
@@ -1295,8 +1430,32 @@ function RidersPanel({
           </div>
         </Modal>
       )}
-      {adding && <AddRiderModal allRiders={riders || []} onClose={() => setAdding(false)} onDone={say} />}
-      {editing && <EditRiderModal rider={editing} allRiders={riders || []} workers={workers} canEditProfile={canEditRiderProfile} onClose={() => setEditing(null)} onDone={say} />}
+      {adding && (
+        <AddRiderModal
+          allRiders={riders || []}
+          onClose={() => setAdding(false)}
+          onDone={(msg) => {
+            say(msg);
+            onRefreshPasswords?.();
+          }}
+        />
+      )}
+      {editing && (
+        <EditRiderModal
+          rider={editing}
+          allRiders={riders || []}
+          workers={workers}
+          canEditProfile={canEditRiderProfile}
+          savedPassword={riderPasswords?.[editing.id]?.password || null}
+          initialOpenPasswordReset={editingResetOpen}
+          onPasswordSaved={onPasswordSaved}
+          onClose={() => {
+            setEditing(null);
+            setEditingResetOpen(false);
+          }}
+          onDone={say}
+        />
+      )}
       {drawerRider && (
         <AdminRiderOrdersDrawer
           rider={drawerRider}
@@ -1435,6 +1594,36 @@ export default function AdminRiders() {
   const [dailyCap, setDailyCap] = useState(20);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const [riderPasswords, setRiderPasswords] = useState({});
+  const [passwordsLoading, setPasswordsLoading] = useState(false);
+
+  const canViewRiderPasswords = !isViewer && isFullStaff;
+
+  const refreshRiderPasswords = useCallback(async () => {
+    if (!canViewRiderPasswords) return;
+    setPasswordsLoading(true);
+    try {
+      const res = await call("adminGetRiderPasswords", {});
+      if (res && typeof res.credentials === "object" && res.credentials !== null) {
+        setRiderPasswords(res.credentials);
+      }
+    } catch {
+      // Non-fatal: table still works; admins can reset password to populate.
+    } finally {
+      setPasswordsLoading(false);
+    }
+  }, [canViewRiderPasswords]);
+
+  useEffect(() => {
+    refreshRiderPasswords();
+  }, [refreshRiderPasswords]);
+
+  const handlePasswordSaved = useCallback((riderId, password) => {
+    setRiderPasswords((prev) => ({
+      ...prev,
+      [riderId]: { password, updatedAtMs: Date.now() },
+    }));
+  }, []);
 
   const say = useCallback((m) => {
     setToast(m);
@@ -1615,9 +1804,13 @@ export default function AdminRiders() {
                 toast={toast}
                 say={say}
                 canManageRiders={canManageRiders}
-                canEditRiderProfile={!isViewer && isFullStaff}
+                canEditRiderProfile={canViewRiderPasswords}
                 canDeleteRiders={canDeleteRiders}
                 autoAssignmentEnabled={autoAssignmentEnabled}
+                riderPasswords={riderPasswords}
+                passwordsLoading={passwordsLoading}
+                onPasswordSaved={handlePasswordSaved}
+                onRefreshPasswords={refreshRiderPasswords}
               />
             </SectionErrorBoundary>
           )}
