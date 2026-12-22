@@ -44,8 +44,10 @@ import LiveActivityBoard from "../components/DarkStore/LiveActivityBoard";
 import WorkerBreakPolicyModal from "../components/DarkStore/WorkerBreakPolicyModal";
 import ManualBagOrderEditModal from "../components/DarkStore/ManualBagOrderEditModal";
 import CreateOrderLinkModal from "../components/DarkStore/CreateOrderLinkModal";
+import DelayedOnHoldPanel from "../components/DarkStore/DelayedOnHoldPanel";
 import OpsAlertsSettingsPanel from "../components/DarkStore/OpsAlertsSettingsPanel";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import { formatActionableError } from "../utils/errorGuidance";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { useUrlState } from "../hooks/useUrlState";
@@ -73,6 +75,7 @@ const SUB_TABS = [
   { id: "workers", label: "Workers, PINs & Shifts", icon: FiUsers },
   { id: "live_board", label: "Live Activity Board", icon: FiTrello },
   { id: "priority", label: "Live Priority Queue", icon: FiStar },
+  { id: "delayed_hold", label: "Delayed & On Hold", icon: FiAlertTriangle },
   { id: "settings", label: "Ops & Alerts Settings", icon: FiShield },
 ];
 
@@ -298,7 +301,7 @@ export default function AdminDarkStore() {
     const unsubRules = onSnapshot(
       doc(db, "dark_store_config", "lane_rules"),
       (snap) => { if (snap.exists()) setLaneRules(snap.data()); },
-      (err) => showToast(err?.message || "Failed to load lane rules")
+      (err) => showToast(formatActionableError(err, "Load lane rules"))
     );
     if (prices.length === 0) {
       getDocs(collection(db, "prices")).then((snap) => {
@@ -451,7 +454,7 @@ export default function AdminDarkStore() {
     try {
       await deleteDoc(doc(db, "salary_workers", worker.id));
     } catch (err) {
-      showToast(err?.message || `Failed to delete worker ${worker.name}`);
+      showToast(formatActionableError(err, `Delete worker ${worker.name}`));
       throw err;
     }
     try {
@@ -528,7 +531,7 @@ export default function AdminDarkStore() {
       );
       showToast(`Dismissed sign-out warning for ${worker.name}`);
     } catch (err) {
-      showToast(err?.message || "Could not dismiss warning");
+      showToast(formatActionableError(err, "Dismiss warning"));
     }
   };
 
@@ -653,7 +656,7 @@ export default function AdminDarkStore() {
 
       showToast("Floor layout saved");
     } catch (err) {
-      showToast(err?.message || "Failed to save floor layout");
+      showToast(formatActionableError(err, "Save floor layout"));
     }
   };
 
@@ -733,7 +736,7 @@ export default function AdminDarkStore() {
       await batch.commit();
       showToast("Applied 10-rack B2C blueprint (A–J · 150 racks)");
     } catch (err) {
-      showToast(err?.message || "Failed to apply 10-rack blueprint");
+      showToast(formatActionableError(err, "Apply 10-rack blueprint"));
     }
   };
 
@@ -759,7 +762,7 @@ export default function AdminDarkStore() {
       });
       showToast(logLabel || "Queue & transition policy saved");
     } catch (err) {
-      showToast(err?.message || "Failed to update queue policy");
+      showToast(formatActionableError(err, "Update queue policy"));
     } finally {
       setSavingQueuePolicy(false);
     }
@@ -774,7 +777,7 @@ export default function AdminDarkStore() {
       );
       showToast(`Updated rack ${slotId}`);
     } catch (err) {
-      showToast(err?.message || `Failed to update rack ${slotId}`);
+      showToast(formatActionableError(err, `Update rack ${slotId}`));
     }
   };
 
@@ -824,7 +827,7 @@ export default function AdminDarkStore() {
       await batch.commit();
       showToast(`Moved ${bagDisplayCode(bag)} -> ${cleanTarget}`);
     } catch (err) {
-      showToast(err?.message || "Failed to move bag");
+      showToast(formatActionableError(err, "Move bag"));
     }
   };
 
@@ -843,7 +846,7 @@ export default function AdminDarkStore() {
       );
       showToast(pinned ? `Pinned ${bagDisplayCode(bag)} to top of queue` : `Unpinned ${bagDisplayCode(bag)}`);
     } catch (err) {
-      showToast(err?.message || "Failed to update pin");
+      showToast(formatActionableError(err, "Update pin"));
     }
   };
 
@@ -860,7 +863,7 @@ export default function AdminDarkStore() {
       );
       showToast(`Generated 4-char QR ${code} for ${bag.id}`);
     } catch (err) {
-      showToast(err?.message || "Failed to generate QR");
+      showToast(formatActionableError(err, "Generate QR"));
     }
   };
 
@@ -893,7 +896,7 @@ export default function AdminDarkStore() {
       }).catch(() => {});
       if (!opts?.silent) showToast(`Activated ${code} as primary QR for ${bag.id}`);
     } catch (err) {
-      showToast(err?.message || "Failed to confirm QR");
+      showToast(formatActionableError(err, "Confirm QR"));
     }
   };
 
@@ -920,7 +923,7 @@ export default function AdminDarkStore() {
       }).catch(() => {});
       showToast(`Undid paste confirmation for ${code}`);
     } catch (err) {
-      showToast(err?.message || "Could not undo paste");
+      showToast(formatActionableError(err, "Undo paste"));
     }
   };
 
@@ -940,7 +943,7 @@ export default function AdminDarkStore() {
       );
       showToast(`Reassigned QR ${code} to ${bag.id} (confirm paste when ready)`);
     } catch (err) {
-      showToast(err?.message || "Failed to reassign QR");
+      showToast(formatActionableError(err, "Reassign QR"));
     }
   };
 
@@ -1110,7 +1113,7 @@ export default function AdminDarkStore() {
       showToast(`Linked old ${oldBag.id} -> new ${newCode}`);
       return canonicalId;
     } catch (err) {
-      showToast(err?.message || "Failed to replace old bag code");
+      showToast(formatActionableError(err, "Replace old bag code"));
       return null;
     }
   };
@@ -1138,7 +1141,7 @@ export default function AdminDarkStore() {
       showToast(`Added ${codes.length} new 4-char bag${codes.length === 1 ? "" : "s"}`);
       return created;
     } catch (err) {
-      showToast(err?.message || "Failed to create bags");
+      showToast(formatActionableError(err, "Create bags"));
       return [];
     }
   };
@@ -1348,7 +1351,7 @@ export default function AdminDarkStore() {
       });
       showToast(`Order #${orderLabel || "—"} marked delivered · Put ${bagCode} in Crate 1 (CR1) or Crate 2 (CR2)`);
     } catch (err) {
-      showToast(err?.message || "Failed to mark order as delivered");
+      showToast(formatActionableError(err, "Mark order as delivered"));
     }
   };
 
@@ -1445,7 +1448,7 @@ export default function AdminDarkStore() {
       });
       showToast(`Marked bag ${bagCode} as CONFLICT`);
     } catch (err) {
-      showToast(err?.message || "Failed to mark conflict");
+      showToast(formatActionableError(err, "Mark conflict"));
     }
   };
 
@@ -1521,7 +1524,7 @@ export default function AdminDarkStore() {
       });
       showToast(`Cleared conflict on bag ${bagCode}`);
     } catch (err) {
-      showToast(err?.message || "Failed to clear conflict");
+      showToast(formatActionableError(err, "Clear conflict"));
     }
   };
 
@@ -1585,7 +1588,7 @@ export default function AdminDarkStore() {
       });
       showToast(`Freed bag ${bagDisplayCode(bag)} — place in Crate 1 (CR1) or Crate 2 (CR2)`);
     } catch (err) {
-      showToast(err?.message || "Failed to unassign bag");
+      showToast(formatActionableError(err, "Unassign bag"));
     }
   };
 
@@ -1612,7 +1615,7 @@ export default function AdminDarkStore() {
       });
       showToast(`Deleted bag ${bag.id} (logged in Deletion Reports)`);
     } catch (err) {
-      showToast(err?.message || "Failed to delete bag");
+      showToast(formatActionableError(err, "Delete bag"));
     }
   };
 
@@ -1625,7 +1628,7 @@ export default function AdminDarkStore() {
       );
       showToast("5-Lane mapping rules updated");
     } catch (err) {
-      showToast(err?.message || "Failed to save lane rules");
+      showToast(formatActionableError(err, "Save lane rules"));
     }
   };
 
@@ -2075,6 +2078,15 @@ export default function AdminDarkStore() {
             onReopenShift={handleReopenWorkerShift}
             onDismissSignOutWarning={handleDismissSignOutWarning}
             onInspectBag={(b) => setInspectingBag(b)}
+          />
+        )}
+
+        {tab === "delayed_hold" && (
+          <DelayedOnHoldPanel
+            bags={bags}
+            staffUser={client}
+            canEdit={Boolean(canEditDarkStoreOrders || canManageDarkStore)}
+            onToast={showToast}
           />
         )}
 
