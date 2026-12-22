@@ -685,7 +685,7 @@ export default function AdminStaffs() {
   };
 
   const whatsappShareText = (name, code, phone) =>
-    `Hi ${name}, your Andes Employee Benefit code is ${code}.\n\nOpen the Andes app or https://andes.co.in/dashboard/subscriptions, sign in with ${phone}, and apply ${code} once to activate unlimited ₹0 laundry & dry cleaning orders.`;
+    `Hi ${name}, your Andes Employee Benefit code is ${code}.\n\nOpen https://andes.co.in/dashboard/subscriptions, sign in with ${phone}, and enter ${code} in "Have an Employee Benefit code?" to activate unlimited ₹0 laundry & dry cleaning orders.\n\n(If using the Andes mobile app, tapping Apply activates it right away, no need to tap Pay, just reopen the screen.)`;
 
   const availableRiders = useMemo(() => {
     const list = riders.filter((r) => {
