@@ -145,6 +145,16 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  staffs: {
+    key: "staffs",
+    title: "Staffs & Employee Benefits",
+    navLabel: "Staffs",
+    navIcon: FiUsers,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
   staff: {
     key: "staff",
     title: "Staff Accounts",
@@ -254,7 +264,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 export const ADMIN_NAV_GROUPS = [
   { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
-  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staff", "Staff Accounts"]] },
+  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
 ];
@@ -270,6 +280,7 @@ export const ADMIN_TAB_ROUTES = {
   subscriptions: "/admin/subscriptions",
   wallets: "/admin/wallets",
   deletionReports: "/admin/deletion-reports",
+  staffs: "/admin/staffs",
   staff: "/admin/staff",
   darkStore: "/admin/dark-store",
   liveTracking: "/admin/live-tracking",
@@ -288,27 +299,27 @@ const ROLE_ALLOWED_TABS = {
   developer: new Set([
     "overview", "analytics", "kpis",
     "b2b", "regular",
-    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staff",
+    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs", "staff",
     "salaries", "investors",
     "services", "coupons", "subscriptions", "wallets",
   ]),
   finance: new Set([
     "overview", "analytics", "kpis",
     "b2b", "regular",
-    "deletionReports",
+    "deletionReports", "staffs",
     "salaries", "investors",
     "subscriptions", "wallets",
   ]),
   ops: new Set([
     "overview",
     "b2b", "regular",
-    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports",
+    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions",
   ]),
   manager: new Set([
     "overview",
     "b2b", "regular",
-    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports",
+    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions",
   ]),
   admin_viewer: new Set([
@@ -519,6 +530,9 @@ export function getEffectiveAllowedTabs(user) {
   }
   if (isSuperAdminEmail(user) && !tabs.includes("staff")) {
     tabs.push("staff");
+  }
+  if (isSuperAdminEmail(user) && !tabs.includes("staffs")) {
+    tabs.push("staffs");
   }
   return tabs;
 }
