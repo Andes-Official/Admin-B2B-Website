@@ -531,10 +531,18 @@ export function getEffectiveAllowedTabs(user) {
   if (isSuperAdminEmail(user) && !tabs.includes("staff")) {
     tabs.push("staff");
   }
-  if (isSuperAdminEmail(user) && !tabs.includes("staffs")) {
+  // Saved allowedTabs lists predate the Staffs page. Developers and every
+  // other role that is supposed to have it still get the tab.
+  if ((isSuperAdminEmail(user) || roleGetsStaffsTab(role)) && !tabs.includes("staffs")) {
     tabs.push("staffs");
   }
   return tabs;
+}
+
+function roleGetsStaffsTab(role) {
+  if (role === "admin" || role === "developer") return true;
+  const set = ROLE_ALLOWED_TABS[role];
+  return Boolean(set && set.has("staffs"));
 }
 
 export function isStrictAdminUser(user) {
