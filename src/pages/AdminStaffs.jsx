@@ -563,10 +563,17 @@ export default function AdminStaffs() {
     setCustLookupResult(null);
     try {
       const res = await call("adminLookupSubscriptionCustomer", { query: raw });
-      const hits = res?.matches || [];
+      const hits = Array.isArray(res?.customers)
+        ? res.customers
+        : Array.isArray(res?.matches)
+          ? res.matches
+          : [];
       if (hits.length > 0) {
-        const hit = hits[0];
-        setCustLookupResult({ found: true, customer: hit });
+        const hit =
+          hits.find((c) => c.hasAuthAccount && c.subscription?.active) ||
+          hits.find((c) => c.hasAuthAccount) ||
+          hits[0];
+        setCustLookupResult({ found: true, customer: hit, matches: hits });
         setForm((prev) => ({
           ...prev,
           customerUid: hit.uid || "",
@@ -575,7 +582,7 @@ export default function AdminStaffs() {
           customerPhone: hit.phone || prev.customerPhone,
         }));
       } else {
-        setCustLookupResult({ found: false });
+        setCustLookupResult({ found: false, matches: [] });
         setForm((prev) => ({ ...prev, customerUid: "" }));
       }
     } catch (err) {
@@ -1339,6 +1346,12 @@ export default function AdminStaffs() {
                       onChange={(e) => {
                         setForm((p) => ({ ...p, customerPhone: e.target.value, customerUid: "" }));
                         setCustLookupResult(null);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          handleLookupCustomer();
+                        }
                       }}
                       placeholder="+91 98765 43210"
                     />
