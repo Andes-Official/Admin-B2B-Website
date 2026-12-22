@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, deleteField, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { FiClock, FiEdit2, FiMenu, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
+import { FiCheckCircle, FiClock, FiEdit2, FiMenu, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import ManualSubscriptionActivationPanel from "../components/Services/ManualSubscriptionActivationPanel";
 import StallCodesPanel from "../components/Services/StallCodesPanel";
 import SubscriptionCouponsPanel from "../components/Services/SubscriptionCouponsPanel";
 import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage";
@@ -731,7 +732,7 @@ function DeleteModal({ plan, defaultName, onClose }) {
   );
 }
 
-export default function AdminSubscriptions() {
+export default function AdminSubscriptions({ defaultSection = "regular" }) {
   const { client, logout, isViewer, permissions } = useHostelAuth();
   const canDeletePlans = !isViewer && Boolean(permissions?.canDelete);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -753,7 +754,7 @@ export default function AdminSubscriptions() {
   const [plans, setPlans] = useState(null);
   const [societyPlans, setSocietyPlans] = useState(null);
   const [studentPlans, setStudentPlans] = useState(null);
-  const [section, setSection] = useUrlState("section", "regular"); // regular | society | student | subscribers
+  const [section, setSection] = useUrlState("section", defaultSection); // regular | society | student | subscribers | manual
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [editing, setEditing] = useState(undefined); // undefined: closed, null: new
@@ -926,11 +927,17 @@ export default function AdminSubscriptions() {
                 </h1>
               </div>
             </div>
-            {!isViewer && section !== "subscribers" && (
-              <button type="button" onClick={() => setEditing(null)}
-                className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow hover:bg-blue-700">
-                <FiPlus size={16} /> {isSocietySection ? "New society plan" : isStudentSection ? "New student plan" : "New plan"}
-              </button>
+            {!isViewer && section !== "subscribers" && section !== "manual" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button type="button" onClick={() => setSection("manual")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-bold text-white shadow hover:bg-emerald-700">
+                  <FiCheckCircle size={15} /> Manual Activate
+                </button>
+                <button type="button" onClick={() => setEditing(null)}
+                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow hover:bg-blue-700">
+                  <FiPlus size={16} /> {isSocietySection ? "New society plan" : isStudentSection ? "New student plan" : "New plan"}
+                </button>
+              </div>
             )}
           </div>
         </header>
@@ -944,14 +951,22 @@ export default function AdminSubscriptions() {
               ["society", "Society plans"],
               ["student", "Student plans"],
               ["subscribers", "Subscribers (Live)"],
+              ["manual", "Manual Activation"],
             ].map(([k, label]) => (
               <button key={k} type="button" onClick={() => setSection(k)}
-                className={`rounded-lg px-4 py-2 text-sm font-bold ${section === k ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-50"}`}>
+                className={`rounded-lg px-4 py-2 text-sm font-bold ${section === k ? (k === "manual" ? "bg-emerald-600 text-white" : "bg-blue-600 text-white") : "text-slate-600 hover:bg-slate-50"}`}>
                 {label}
               </button>
             ))}
           </div>
-          {section === "subscribers" ? (
+          {section === "manual" ? (
+            <ManualSubscriptionActivationPanel
+              isViewer={isViewer}
+              plans={plans || []}
+              societyPlans={societyPlans || []}
+              studentPlans={studentPlans || []}
+            />
+          ) : section === "subscribers" ? (
             <SubscribersLivePanel />
           ) : (
             <>

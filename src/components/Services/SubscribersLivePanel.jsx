@@ -42,9 +42,21 @@ function writeSubsCache(subscribers) {
 
 function planLabelOf(s) {
   if (s.planLabel) return s.planLabel;
+  if (s.planId) {
+    const cleaned = String(s.planId)
+      .replace(/^(plan_|soc_|stu_)/i, "")
+      .replace(/_m[a-z0-9]{7,}$/i, "")
+      .replace(/_/g, " ")
+      .trim();
+    if (cleaned) return cleaned.replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+  if (s.planKind === "piece" && s.planPieces && typeof s.planPieces === "object") {
+    const total = Object.values(s.planPieces).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    if (total > 0) return `${total} pieces plan`;
+  }
   if (s.planKind === "pieces" && s.planPieces) return `${s.planPieces} pieces plan`;
   if (s.planKg) return `${s.planKg} kg plan`;
-  return s.planId || "Plan";
+  return "Plan";
 }
 
 function daysLeftOf(expiryMs) {
@@ -418,6 +430,11 @@ export default function SubscribersLivePanel() {
                     <td className="px-4 py-3">
                       <span className="inline-block rounded-lg bg-indigo-50 px-2 py-0.5 font-bold text-indigo-700">{planLabelOf(s)}</span>
                       <div className="mt-0.5 text-[11px] font-bold text-slate-700">{inr(s.amount)}</div>
+                      {s.note && (
+                        <div className="mt-0.5 max-w-[200px] truncate text-[10px] text-slate-400" title={s.note}>
+                          {s.note}
+                        </div>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${

@@ -66,6 +66,7 @@ export default function App() {
             <Route path="/admin/daily-report" element={<Navigate to="/admin" replace />} />
             <Route path="/admin/services" element={<AdminRoute tabKey="services"><AdminServices /></AdminRoute>} />
             <Route path="/admin/subscriptions" element={<AdminRoute tabKey="subscriptions"><AdminSubscriptions /></AdminRoute>} />
+            <Route path="/admin/subscriptions/manual" element={<AdminRoute tabKey="subscriptions"><AdminSubscriptions defaultSection="manual" /></AdminRoute>} />
             <Route path="/admin/coupons" element={<AdminRoute tabKey="coupons"><AdminCouponsOffers /></AdminRoute>} />
             <Route path="/admin/wallets" element={<AdminRoute tabKey="wallets"><AdminWallets /></AdminRoute>} />
             <Route path="/admin/deletion-reports" element={<AdminRoute tabKey="deletionReports"><AdminDeletionReports /></AdminRoute>} />
