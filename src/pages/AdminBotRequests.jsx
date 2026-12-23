@@ -7,6 +7,7 @@ import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db } from "../firebase";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
 // Requests created by the WhatsApp bot / AI-calling vendor through the Bot API:
 // complaints, enquiries, support requests, and cancel / reschedule requests.
@@ -93,6 +94,11 @@ function BotRequestsList({ adminEmail, isViewer }) {
     try {
       await updateDoc(doc(db, "bot_requests", r.id), {
         status, handledAt: serverTimestamp(), handledBy: adminEmail || "admin",
+      });
+      logStaffActivity({
+        action: "bot_request_updated",
+        details: `Marked bot request ${r.id} (${TYPES[r.type] || r.type}) as ${status}`,
+        metadata: { requestId: r.id, type: r.type, status },
       });
     } catch (e) {
       window.alert("Could not update the request.");

@@ -199,11 +199,24 @@ export async function recordDeletionReport({
     console.warn("Could not sync deletion report to cloud (saved locally):", err?.message || err);
   }
 
+  const actionMap = {
+    wallet_clear: "wallet_clear",
+    wallet_deduct: "wallet_deduct",
+    order_delete: "order_deleted",
+    issue_delete: "issue_deleted",
+    coupon_delete: "coupon_deleted",
+    manager_delete: "manager_deleted",
+    b2b_entry_delete: "b2b_entry_deleted",
+    inventory_delete: "inventory_deleted",
+    jute_bag_delete: "jute_bag_deleted",
+    manager_issue_delete: "issue_deleted",
+  };
   logStaffActivity({
-    action: category === "wallet_clear" || category === "wallet_deduct" ? category : "deletion_report",
-    portal: app === "manager_dashboard" ? "manager" : "b2b",
+    action: actionMap[category] || "deletion_report",
+    category: "cancellations_deletions",
+    portal: app === "manager_dashboard" ? "manager" : app === "store_app" ? "store_app" : "b2b",
     details: `${actionLabel}${reason ? ` · Reason: ${reason}` : ""}`,
-    metadata: { reportId: id, recordCount: fullRecords.length, totalAmount: report.totalAmount },
+    metadata: { reportId: id, recordCount: fullRecords.length, totalAmount: report.totalAmount, category },
   });
 
   // Return full (untruncated) records in-memory for immediate post-deletion viewing/exporting

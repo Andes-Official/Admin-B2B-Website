@@ -14,6 +14,7 @@ import SubscribersLivePanel from "../components/Services/SubscribersLivePanel";
 import { serviceStatusOf, uploadServiceImage } from "../utils/serviceCatalog";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
 // Plans the user app offers (`subscription_plans`). The app reads active plans;
 // the activateSubscription function checks the amount paid against `price`.
@@ -24,7 +25,17 @@ import { useUrlState } from "../hooks/useUrlState";
 // in-flight payments still activate) and subscription_plan_deletions keeps
 // who, why, who told them, who approved and the full plan.
 
-const callFn = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
+const READ_ONLY_SUB_CALLS = new Set(["adminLookupSubscriptionCustomer", "adminListSubscribers"]);
+const callFn = (name, data) => httpsCallable(functions, name)(data).then((r) => {
+  if (!READ_ONLY_SUB_CALLS.has(name)) {
+    logStaffActivity({
+      action: `subscription_${name.replace(/^admin/, "").replace(/([A-Z])/g, "_$1").toLowerCase().replace(/^_/, "")}`,
+      details: `${name}${data?.planId ? ` · Plan ${data.planId}` : ""}${data?.phone ? ` · ${data.phone}` : ""}`,
+      metadata: { fn: name, planId: data?.planId || "", uid: data?.uid || "" },
+    });
+  }
+  return r.data;
+});
 const tsText = (t) => {
   const d = t?.toDate ? t.toDate() : null;
   return d ? d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";

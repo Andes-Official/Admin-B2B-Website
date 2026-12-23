@@ -8,7 +8,7 @@ import { normalizeOrder, normalizePropertyName, CANONICAL_PROPERTY_NAMES } from 
 import { cleanFirestoreData } from "../utils/cleanFirestoreData";
 import { isHostel99Client, calculateBatchRevenue } from "../config/orderRateCard";
 import { B2C_OCTOBER_2026_ORDERS } from "../data/b2cVerifiedLedger";
-import { logStaffActivity } from "../utils/staffActivityLog";
+import { logStaffActivity, setActivityActorContext } from "../utils/staffActivityLog";
 import {
   canAccessTab as checkCanAccessTab,
   getEffectiveAllowedTabs,
@@ -986,6 +986,11 @@ export function HostelAuthProvider({ children }) {
       setClient(clientData);
       setIsAdmin(ADMIN_PORTAL_ROLES.has(userData.role));
       sessionStorage.setItem("hostelClient", JSON.stringify(clientData));
+      setActivityActorContext({
+        role: clientData.role,
+        name: clientData.name || userCredential.user.displayName || "",
+        email: clientData.email || userCredential.user.email || email,
+      });
 
       logStaffActivity({
         action: "login",
@@ -1025,6 +1030,7 @@ export function HostelAuthProvider({ children }) {
     if (!clientData) {
       setClient(null);
       setIsAdmin(false);
+      setActivityActorContext({});
       sessionStorage.removeItem("hostelClient");
       return;
     }
@@ -1037,6 +1043,11 @@ export function HostelAuthProvider({ children }) {
     };
     setClient(normalizedClient);
     setIsAdmin(ADMIN_PORTAL_ROLES.has(normalizedClient.role));
+    setActivityActorContext({
+      role: normalizedClient.role,
+      name: normalizedClient.name || "",
+      email: normalizedClient.email || "",
+    });
     sessionStorage.setItem("hostelClient", JSON.stringify(normalizedClient));
   }, []);
 
@@ -1060,6 +1071,7 @@ export function HostelAuthProvider({ children }) {
     clearForcedLogoutNotice();
     setClient(null);
     setIsAdmin(false);
+    setActivityActorContext({});
     clearPortalCaches();
     try {
       await firebaseSignOut(auth);

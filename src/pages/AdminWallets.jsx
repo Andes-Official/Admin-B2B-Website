@@ -31,6 +31,7 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";
 import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "../utils/walletExport";
 import { recordDeletionReport } from "../utils/deletionReports";
+import { logStaffActivity } from "../utils/staffActivityLog";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
 
 // Customer wallets: look up, filter, sort, analyze money sources (own money vs cashback vs schemes/coupons),
@@ -481,6 +482,13 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
     setError("");
     try {
       const r = await call("adminWalletAdjust", { uid: wallet.uid, type: mode, amount: value, note });
+      if (credit) {
+        logStaffActivity({
+          action: "wallet_credit",
+          details: `Credited ${inr(value)} to ${wallet.name || wallet.uid}${note ? ` · ${note}` : ""}`,
+          metadata: { uid: wallet.uid, amount: value, mode, newBalance: Number(r.balance) || 0, note },
+        });
+      }
       let savedReport = null;
       if (!credit) {
         const b = wallet.breakdown || {};

@@ -1,4 +1,4 @@
-import { FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -145,6 +145,16 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  activityLog: {
+    key: "activityLog",
+    title: "Activity & Audit Log",
+    navLabel: "Activity Log",
+    navIcon: FiActivity,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
   staffs: {
     key: "staffs",
     title: "Staffs & Employee Benefits",
@@ -264,7 +274,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 export const ADMIN_NAV_GROUPS = [
   { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
-  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
+  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
 ];
@@ -280,6 +290,7 @@ export const ADMIN_TAB_ROUTES = {
   subscriptions: "/admin/subscriptions",
   wallets: "/admin/wallets",
   deletionReports: "/admin/deletion-reports",
+  activityLog: "/admin/activity-log",
   staffs: "/admin/staffs",
   staff: "/admin/staff",
   darkStore: "/admin/dark-store",
@@ -299,7 +310,7 @@ const ROLE_ALLOWED_TABS = {
   developer: new Set([
     "overview", "analytics", "kpis",
     "b2b", "regular",
-    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs", "staff",
+    "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "activityLog", "staffs", "staff",
     "salaries", "investors",
     "services", "coupons", "subscriptions", "wallets",
   ]),
@@ -535,6 +546,9 @@ export function getEffectiveAllowedTabs(user) {
   // other role that is supposed to have it still get the tab.
   if ((isSuperAdminEmail(user) || roleGetsStaffsTab(role)) && !tabs.includes("staffs")) {
     tabs.push("staffs");
+  }
+  if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("activityLog")) {
+    tabs.push("activityLog");
   }
   return tabs;
 }

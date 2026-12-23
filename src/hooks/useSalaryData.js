@@ -10,6 +10,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../firebase";
 import { getPeriodKey } from "../utils/salaryEngine";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
 export const INITIAL_WORKERS = [
   {
@@ -334,6 +335,11 @@ export function useSalaryData() {
     await setDoc(doc(db, "salary_workers", id), payload, { merge: true }).catch((err) => {
       console.warn("Firestore worker save error:", err.message);
     });
+    logStaffActivity({
+      action: "salary_worker_saved",
+      details: `Saved worker salary profile: ${payload.name || id} (₹${payload.currentMonthlySalary || 0}/mo)`,
+      metadata: { workerId: id, salary: payload.currentMonthlySalary || 0 },
+    });
 
     return id;
   }, []);
@@ -374,6 +380,11 @@ export function useSalaryData() {
       await setDoc(doc(db, "salary_workers", workerId), updatedPayload, { merge: true }).catch((err) => {
         console.warn("Firestore salary change save error:", err.message);
       });
+      logStaffActivity({
+        action: "salary_rate_changed",
+        details: `Changed salary rate for ${updatedPayload.name || workerId} to ₹${newRate} (effective ${effectiveDate})`,
+        metadata: { workerId, newRate, effectiveDate, note },
+      });
     }
   }, []);
 
@@ -398,6 +409,11 @@ export function useSalaryData() {
     // Sync to Firestore in background
     await setDoc(doc(db, "salary_attendance", docId), payload).catch((err) => {
       console.warn("Firestore attendance save error:", err.message);
+    });
+    logStaffActivity({
+      action: "salary_attendance_updated",
+      details: `Marked ${workerId} attendance on ${dateStr} as ${status}`,
+      metadata: { workerId, date: dateStr, status, note },
     });
   }, []);
 
@@ -454,6 +470,11 @@ export function useSalaryData() {
     await setDoc(doc(db, "salary_adjustments", id), payload).catch((err) => {
       console.warn("Firestore adjustment save error:", err.message);
     });
+    logStaffActivity({
+      action: "salary_adjustment_added",
+      details: `Added ${payload.type} of ₹${payload.amount} for ${payload.workerName || payload.workerId}`,
+      metadata: { id, workerId: payload.workerId, type: payload.type, amount: payload.amount },
+    });
 
     return id;
   }, []);
@@ -463,6 +484,11 @@ export function useSalaryData() {
     setAdjustments((prev) => prev.filter((a) => a.id !== id));
     await deleteDoc(doc(db, "salary_adjustments", id)).catch((err) => {
       console.warn("Firestore adjustment delete error:", err.message);
+    });
+    logStaffActivity({
+      action: "salary_adjustment_deleted",
+      details: `Deleted salary adjustment ${id}`,
+      metadata: { id },
     });
   }, []);
 
@@ -489,6 +515,11 @@ export function useSalaryData() {
     await setDoc(doc(db, "salary_payments", id), payload).catch((err) => {
       console.warn("Firestore payment save error:", err.message);
     });
+    logStaffActivity({
+      action: "salary_payment_recorded",
+      details: `Recorded salary payout of ₹${payload.amount} to ${payload.workerName || payload.workerId} (${payload.paymentMode})`,
+      metadata: { id, workerId: payload.workerId, amount: payload.amount, month: payload.month },
+    });
 
     return id;
   }, []);
@@ -498,6 +529,11 @@ export function useSalaryData() {
     setPayments((prev) => prev.filter((p) => p.id !== id));
     await deleteDoc(doc(db, "salary_payments", id)).catch((err) => {
       console.warn("Firestore payment delete error:", err.message);
+    });
+    logStaffActivity({
+      action: "salary_payment_deleted",
+      details: `Deleted salary payout ${id}`,
+      metadata: { id },
     });
   }, []);
 

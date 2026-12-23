@@ -35,9 +35,25 @@ import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModa
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, functions } from "../firebase";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
+const LOGGED_STAFF_CALLS = new Set([
+  "adminUpsertStaffDirectory",
+  "adminGenerateStaffBenefitCoupon",
+  "adminManageStaffBenefit",
+  "adminRemoveStaffDirectory",
+]);
 const call = (name, data) =>
-  httpsCallable(functions, name, { timeout: 60000 })(data).then((r) => r.data);
+  httpsCallable(functions, name, { timeout: 60000 })(data).then((r) => {
+    if (LOGGED_STAFF_CALLS.has(name)) {
+      logStaffActivity({
+        action: name.replace(/^admin/, "").replace(/([A-Z])/g, "_$1").toLowerCase().replace(/^_/, ""),
+        details: `${name}: ${data?.name || data?.staffId || data?.customerPhone || ""} ${data?.action ? `(${data.action})` : ""}`.trim(),
+        metadata: { fn: name, staffId: data?.staffId || r.data?.staffId || "", action: data?.action || "", code: r.data?.code || "" },
+      });
+    }
+    return r.data;
+  });
 
 const fieldCls =
   "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";

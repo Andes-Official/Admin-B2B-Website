@@ -11,6 +11,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../../firebase";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { logStaffActivity } from "../../utils/staffActivityLog";
 import { FiCheck, FiAlertCircle, FiClock, FiCalendar } from "react-icons/fi";
 
 function getStartOfTodayIST() {
@@ -147,6 +148,11 @@ export default function OrderAcceptanceToggle() {
       await updateDoc(configDocRef, {
         is_accepting_orders: newState,
       });
+      logStaffActivity({
+        action: "store_accepting_toggled",
+        details: `${newState ? "Opened" : "Paused"} online order acceptance`,
+        metadata: { is_accepting_orders: newState },
+      });
     } catch (error) {
       console.error("Error updating store status:", error);
       setIsAccepting(!newState);
@@ -165,6 +171,11 @@ export default function OrderAcceptanceToggle() {
       await updateDoc(configDocRef, {
         daily_order_limit_enabled: newState,
         is_daily_limit_reached: newState && todayOrderCount >= maxOrders,
+      });
+      logStaffActivity({
+        action: "daily_limit_toggled",
+        details: `${newState ? "Enabled" : "Disabled"} daily order limit`,
+        metadata: { enabled: newState },
       });
     } catch (error) {
       console.error("Error updating daily limit status:", error);
@@ -187,6 +198,11 @@ export default function OrderAcceptanceToggle() {
         is_daily_limit_reached: limitEnabled && todayOrderCount >= val,
       });
       setMaxOrders(val);
+      logStaffActivity({
+        action: "daily_limit_updated",
+        details: `Set max daily orders to ${val}`,
+        metadata: { max_daily_orders: val },
+      });
     } catch (error) {
       console.error("Error updating max daily orders:", error);
       alert("Failed to save max orders limit.");

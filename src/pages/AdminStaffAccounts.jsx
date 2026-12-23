@@ -766,6 +766,13 @@ export default function AdminStaffAccounts() {
                 <button type="button" disabled={auditLoading} onClick={() => loadAudit(true)} className={`${btn} bg-slate-900 text-white hover:bg-slate-800`}>
                   <FiRefreshCw className={auditLoading ? "animate-spin" : ""} size={13} /> Refresh
                 </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/activity-log")}
+                  className={`${btn} border border-[#112d25] bg-[#112d25] text-[#bceb90] hover:bg-[#1a3e34]`}
+                >
+                  Open Full Activity Log &rarr;
+                </button>
               </div>
 
               <div className="overflow-x-auto rounded-2xl border border-slate-200/80 bg-white">

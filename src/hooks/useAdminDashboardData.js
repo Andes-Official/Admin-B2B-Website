@@ -3,6 +3,7 @@ import { collection, deleteDoc, doc, getCountFromServer, limit, onSnapshot, orde
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "../firebase";
 import { recordDeletionReport } from "../utils/deletionReports";
+import { logStaffActivity } from "../utils/staffActivityLog";
 import { ORDER_CATEGORIES, ORDER_TYPES } from "../constants/orders";
 import { getTodayString, getMonthStartString } from "../utils/dateUtils";
 
@@ -291,6 +292,11 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       const payload = cleanObject({ ...manager });
       delete payload.uid;
       await setDoc(doc(db, "b2b_managers", uid), payload, { merge: true });
+      logStaffActivity({
+        action: "client_profile_saved",
+        details: `Saved client/manager profile ${manager?.name || manager?.email || uid} (${uid})`,
+        metadata: { uid, role: manager?.role || "" },
+      });
     } catch (error) {
       console.error("Failed to save manager profile", error);
       throw error;
@@ -328,6 +334,11 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       }
 
       await setDoc(doc(db, targetCollection, order.id), cleanObject(order), { merge: true });
+      logStaffActivity({
+        action: "order_created",
+        details: `Created order ${order.orderNumber ? `#${order.orderNumber}` : order.id} in ${targetCollection} (${order.customerName || order.hostelName || order.name || ""})`,
+        metadata: { orderId: order.id, collection: targetCollection, category: order.category || "" },
+      });
     } catch (error) {
       console.error("Failed to add order", error);
     }
@@ -366,6 +377,11 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       const targetCollection = getTargetCollection(updatedOrder);
 
       await setDoc(doc(db, targetCollection, id), cleanObject(updatedOrder), { merge: true });
+      logStaffActivity({
+        action: "order_edited",
+        details: `Edited order ${updatedOrder.orderNumber ? `#${updatedOrder.orderNumber}` : id} in ${targetCollection}`,
+        metadata: { orderId: id, collection: targetCollection, status: updatedOrder.status || "" },
+      });
     } catch (error) {
       console.error("Failed to edit order", error);
       throw error;
@@ -375,6 +391,11 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
   const handleAddIssue = useCallback(async (issue) => {
     try {
       await setDoc(doc(db, "b2b_admin_edits", issue.id), cleanObject(issue));
+      logStaffActivity({
+        action: "issue_created",
+        details: `Created issue "${issue.title || issue.subject || issue.id}"`,
+        metadata: { issueId: issue.id, severity: issue.severity || "" },
+      });
     } catch (error) {
       console.error("Failed to add issue", error);
       throw error;
@@ -420,6 +441,11 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       }
 
       await batch.commit();
+      logStaffActivity({
+        action: "issue_updated",
+        details: `Updated issue "${updatedIssue.title || updatedIssue.subject || updatedIssue.id}" → ${updatedIssue.resolveStatus || "updated"}`,
+        metadata: { issueId: updatedIssue.id, source: updatedIssue.source || "", resolveStatus: updatedIssue.resolveStatus || "" },
+      });
     } catch (error) {
       console.error("Failed to edit issue", error);
       throw error;

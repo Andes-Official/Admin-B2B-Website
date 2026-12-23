@@ -6,6 +6,7 @@ import {
 } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { auth, db, storage } from "../firebase";
+import { logStaffActivity } from "./staffActivityLog";
 import { compressImage } from "./compressImage";
 import { unitOf } from "../constants/serviceCatalog";
 
@@ -199,6 +200,11 @@ export async function saveService(before, form) {
     by,
   });
   await batch.commit();
+  logStaffActivity({
+    action: action === "create" ? "service_created" : action === "status" ? "service_status_changed" : "service_updated",
+    details: `${action === "create" ? "Created" : action === "status" ? `Set status (${data.status}) on` : "Updated"} service "${data.serviceName || ref.id}"`,
+    metadata: { serviceDocId: ref.id, serviceName: data.serviceName || "", status: data.status },
+  });
   return ref.id;
 }
 
@@ -220,9 +226,12 @@ export async function setServiceStatus(service, status) {
     by,
   });
   await batch.commit();
+  logStaffActivity({
+    action: "service_status_changed",
+    details: `Set service "${service.serviceName || service.id}" status to ${status}`,
+    metadata: { serviceDocId: service.id, status },
+  });
 }
-
-/** Writes `displayOrder` 1..n for the services in the given order. */
 export async function reorderServices(orderedServices) {
   const by = actor();
   const batch = writeBatch(db);
@@ -240,9 +249,12 @@ export async function reorderServices(orderedServices) {
   if (changes.length === 0) return;
   auditDoc(batch, { serviceDocId: "(reorder)", action: "reorder", before: null, after: { changes }, by });
   await batch.commit();
+  logStaffActivity({
+    action: "services_reordered",
+    details: `Reordered ${changes.length} services`,
+    metadata: { count: changes.length },
+  });
 }
-
-/** Uploads a service image and returns its public download URL. */
 export async function uploadServiceImage(original, serviceKey) {
   const file = await compressImage(original);
   const ext = (file.name.split(".").pop() || "jpg").toLowerCase();

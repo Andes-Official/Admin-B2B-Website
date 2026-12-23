@@ -16,12 +16,23 @@ import { db, storage, functions } from "../firebase";
 import { DEFAULT_RIDER_PERMISSIONS, isTerminalOrderStatus, todayIstStr, tsToMs } from "../utils/darkStore";
 import { ALL_AREA_NAMES, directActivatedMatch, normalizeAreaKey } from "../utils/puneAreas";
 import AdminLiveTracking from "./AdminLiveTracking";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
 // Riders: everyone with a rider login. Admin adds a rider (name, mobile, email
 // and a temporary password are required; areas and documents can come later),
 // edits areas, duty and per-rider auto-assignment, and removes a rider.
 
-const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
+const READ_ONLY_RIDER_CALLS = new Set(["adminRiderOpenOrders"]);
+const call = (name, data) => httpsCallable(functions, name)(data).then((r) => {
+  if (!READ_ONLY_RIDER_CALLS.has(name)) {
+    logStaffActivity({
+      action: name === "setRiderRole" ? "rider_config_updated" : name.replace(/^admin/, "rider_").replace(/([A-Z])/g, "_$1").toLowerCase().replace(/__+/g, "_"),
+      details: `${name}${data?.name ? ` · ${data.name}` : ""}${data?.riderId ? ` (${data.riderId})` : ""}${data?.fromRiderId ? ` from ${data.fromRiderId}` : ""}`,
+      metadata: { fn: name, ...data, password: data?.password ? "[redacted]" : undefined },
+    });
+  }
+  return r.data;
+});
 
 const DOC_TYPES = [
   { key: "aadhaar", label: "Aadhaar card" },

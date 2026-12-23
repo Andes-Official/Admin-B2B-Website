@@ -24,6 +24,7 @@ import IndiaMaharashtraMap from "../components/ServiceCoverage/IndiaMaharashtraM
 import { isSuperAdminEmail } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
+import { logStaffActivity } from "../utils/staffActivityLog";
 import { ALL_PUNE_AREAS, STORE_HQ } from "../utils/puneAreas";
 
 // Additional Pune localities (High-Demand South/East + Upcoming North/West/East zones)
@@ -544,6 +545,11 @@ export default function AdminServiceCoverage() {
         high_demand: "High Demand (blocked)",
         inactive: "Inactive",
       };
+      logStaffActivity({
+        action: "service_coverage_updated",
+        details: `Set area "${area.name}" to ${nextStatus}`,
+        metadata: { area: area.name, status: nextStatus },
+      });
       showToast(`${area.name} set to ${labelMap[nextStatus]}`);
     } catch (err) {
       setErrorMsg(err?.message || "Failed to update area status.");
@@ -585,6 +591,11 @@ export default function AdminServiceCoverage() {
           ),
         ]);
         showToast(`Added "${cleanName}" to Active Pune Areas`);
+        logStaffActivity({
+          action: "service_coverage_added",
+          details: `Added active Pune area "${cleanName}"`,
+          metadata: { area: cleanName, target: "active" },
+        });
       } else {
         const nextLocs =
           cleanName && !rawHdLocalities.some((l) => compactKey(l) === compactKey(cleanName))
@@ -610,6 +621,11 @@ export default function AdminServiceCoverage() {
           },
           { merge: true }
         );
+        logStaffActivity({
+          action: "high_demand_zone_added",
+          details: `Added ${[cleanName, cleanPin].filter(Boolean).join(" / ")} to High Demand blocklist`,
+          metadata: { name: cleanName, pincode: cleanPin },
+        });
         showToast(`Added ${[cleanName, cleanPin].filter(Boolean).join(" / ")} to High Demand blocklist`);
       }
       setCustomInput("");
@@ -639,6 +655,11 @@ export default function AdminServiceCoverage() {
         { merge: true }
       );
       showToast(`Removed pincode ${pin} from High Demand blocklist`);
+      logStaffActivity({
+        action: "high_demand_zone_removed",
+        details: `Removed pincode ${pin} from High Demand blocklist`,
+        metadata: { pincode: pin },
+      });
     } catch (err) {
       setErrorMsg(err?.message || "Failed to remove pincode.");
     } finally {
@@ -676,6 +697,11 @@ export default function AdminServiceCoverage() {
         { merge: true }
       );
       showToast("Saved global availability & high-demand settings live across app & website");
+      logStaffActivity({
+        action: "global_settings_updated",
+        details: `Saved global coverage settings (accepting: ${isAcceptingOrders}, instant: ${instantEnabled}, subs: ${subscriptionsEnabled}, radius: ${cleanRadius}km)`,
+        metadata: { isAcceptingOrders, instantEnabled, subscriptionsEnabled, radiusKm: cleanRadius, hdEnabled },
+      });
     } catch (err) {
       setErrorMsg(err?.message || "Failed to save global settings.");
     } finally {

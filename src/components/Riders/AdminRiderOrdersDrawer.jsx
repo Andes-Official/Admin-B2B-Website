@@ -20,6 +20,7 @@ import {
 } from "react-icons/fi";
 import { auth, db, functions } from "../../firebase";
 import { recordDeletionReport } from "../../utils/deletionReports";
+import { logStaffActivity } from "../../utils/staffActivityLog";
 import { bagDisplayCode, resolveOrderRouteDate, todayIstStr, tsToMs } from "../../utils/darkStore";
 import {
   classifyOrderDelay,
@@ -250,6 +251,11 @@ export default function AdminRiderOrdersDrawer({
         collection: colName,
         reason: unassignReason.trim() || `Unassigned from ${rider?.name || "rider"} by admin`,
       });
+      logStaffActivity({
+        action: "rider_unassigned",
+        details: `Unassigned Order #${unassignTarget.globalOrderNumber || unassignTarget.id} from ${rider?.name || riderId}`,
+        metadata: { orderId: String(unassignTarget.id), riderId, collection: colName, reason: unassignReason.trim() },
+      });
       onToast?.(`Unassigned Order #${unassignTarget.globalOrderNumber || unassignTarget.id} — moved back to unassigned queue.`);
       setUnassignTarget(null);
       setUnassignReason("");
@@ -270,6 +276,11 @@ export default function AdminRiderOrdersDrawer({
         collection: colName,
         status: statusTarget.nextStatus,
         reason: statusTarget.reason?.trim() || "Updated from rider orders drawer",
+      });
+      logStaffActivity({
+        action: "order_status_changed",
+        details: `Set Order #${statusTarget.order.globalOrderNumber || statusTarget.order.id} status to "${statusTarget.nextStatus}"`,
+        metadata: { orderId: String(statusTarget.order.id), status: statusTarget.nextStatus, collection: colName, reason: statusTarget.reason?.trim() || "" },
       });
       onToast?.(
         `Order #${statusTarget.order.globalOrderNumber || statusTarget.order.id} status set to "${statusTarget.nextStatus}".`
@@ -296,6 +307,11 @@ export default function AdminRiderOrdersDrawer({
         orderId: String(cancelTarget.order.id),
         collection: colName,
         reason,
+      });
+      logStaffActivity({
+        action: "order_cancelled",
+        details: `Cancelled Order #${cancelTarget.order.globalOrderNumber || cancelTarget.order.id} · Reason: ${reason}`,
+        metadata: { orderId: String(cancelTarget.order.id), collection: colName, reason, riderId },
       });
       onToast?.(
         `Cancelled Order #${cancelTarget.order.globalOrderNumber || cancelTarget.order.id} and released any linked rider & bags.`
@@ -423,6 +439,11 @@ export default function AdminRiderOrdersDrawer({
         ...(checkOutAtMs != null ? { checkOutAtMs } : {}),
         note: shiftForm.note.trim(),
         syncOnDuty: Boolean(shiftForm.syncOnDuty),
+      });
+      logStaffActivity({
+        action: "rider_shift_updated",
+        details: `Updated shift for ${rider?.name || riderId} on ${editingShift.date} → ${shiftForm.status}`,
+        metadata: { riderId, date: editingShift.date, status: shiftForm.status, note: shiftForm.note.trim() },
       });
       const updated = {
         ...editingShift,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useUrlState } from "../hooks/useUrlState";
+import { logStaffActivity } from "../utils/staffActivityLog";
 import {
   collection,
   doc,
@@ -277,6 +278,11 @@ export default function AdminCouponsOffers() {
         },
         { merge: true }
       );
+      logStaffActivity({
+        action: "coupon_toggled",
+        details: `${newStatus ? "Activated" : "Paused"} coupon "${coupon.code}"`,
+        metadata: { couponId: coupon.id, code: coupon.code, isActive: newStatus },
+      });
       showToast("success", `Coupon "${coupon.code}" is now ${newStatus ? "Active" : "Inactive"}.`);
     } catch (err) {
       console.error("Error toggling coupon status:", err);
@@ -330,6 +336,10 @@ export default function AdminCouponsOffers() {
         },
         { merge: true }
       );
+      logStaffActivity({
+        action: "promotion_config_updated",
+        details: "Updated category promotional offers",
+      });
       showToast("success", "Category promotional offers updated successfully!");
     } catch (err) {
       console.error("Error saving promotion config:", err);
@@ -1497,6 +1507,11 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
 
       const targetDocId = isNew ? code : (coupon.id || code);
       await setDoc(doc(db, "available_coupons", targetDocId), docData, { merge: true });
+      logStaffActivity({
+        action: isNew ? "coupon_created" : "coupon_updated",
+        details: `${isNew ? "Created" : "Updated"} coupon "${targetDocId}"`,
+        metadata: { couponId: targetDocId, discountType: docData.discountType || "", discountValue: docData.discountValue ?? "" },
+      });
 
       onSuccess({ id: targetDocId, ...docData });
     } catch (err) {

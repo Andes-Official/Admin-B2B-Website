@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { FiAlertTriangle, FiCheck, FiMapPin, FiTruck, FiX } from "react-icons/fi";
 import { functions } from "../../firebase";
+import { logStaffActivity } from "../../utils/staffActivityLog";
 import { directActivatedMatch, resolveActivatedArea } from "../../utils/puneAreas";
 import { isTerminalOrderStatus } from "../../utils/darkStore";
 
@@ -196,6 +197,11 @@ export default function RiderAssignModal({
         orderId: String(order.id),
         riderId: String(selectedRiderId),
         collection: colName,
+      });
+      logStaffActivity({
+        action: "rider_assigned",
+        details: `Assigned Order #${order.globalOrderNumber || order.id} to ${selectedRider?.name || selectedRiderId}`,
+        metadata: { orderId: String(order.id), riderId: String(selectedRiderId), riderName: selectedRider?.name || "", collection: colName },
       });
       onAssigned?.({ order, rider: selectedRider });
       onClose?.();

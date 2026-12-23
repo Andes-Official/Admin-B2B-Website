@@ -10,6 +10,7 @@ import {
   FiSliders,
 } from "react-icons/fi";
 import { db, functions } from "../../firebase";
+import { logStaffActivity } from "../../utils/staffActivityLog";
 
 const DEFAULT_SLA_CONFIG = {
   enabled: true,
@@ -90,6 +91,11 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
         { merge: true }
       );
       setCap(cleanCap);
+      logStaffActivity({
+        action: "ops_settings_updated",
+        details: `Saved Rider Daily Cap (${cleanCap}) & SLA Apology settings`,
+        metadata: { riderDailyOrderCap: cleanCap, slaEnabled: Boolean(slaCfg.enabled) },
+      });
       onToast?.(`Saved Rider Daily Cap (${cleanCap}) & SLA Apology settings`);
     } catch (err) {
       setErrMsg(err?.message || "Failed to save Operations & SLA settings.");
@@ -119,6 +125,11 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
       }
       await httpsCallable(functions, "adminSaveTelegramBotConfig")(payload);
       setTgBotTokenInput("");
+      logStaffActivity({
+        action: "telegram_config_updated",
+        details: `Updated Telegram conflict alerts (${payload.enabled ? "enabled" : "disabled"})`,
+        metadata: { enabled: payload.enabled, chatCount: chatIds.length },
+      });
       onToast?.("Saved Telegram conflict alert configuration securely.");
     } catch (err) {
       setErrMsg(err?.message || "Failed to save Telegram alert settings.");
