@@ -275,7 +275,8 @@ export async function fetchUnifiedActivityFeed({
       getDocs(query(collection(db, "bag_assignment_history"), orderBy("timestamp", "desc"), limit(200)))
         .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
         .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
-      getDocs(query(collection(db, "worker_activity_logs"), orderBy("at", "desc"), limit(200)))
+      getDocs(query(collection(db, "worker_activity_logs"), orderBy("timestampMs", "desc"), limit(200)))
+        .catch(() => getDocs(query(collection(db, "worker_activity_logs"), orderBy("timestamp", "desc"), limit(200))))
         .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
         .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
     );
@@ -307,12 +308,13 @@ export async function fetchUnifiedActivityFeed({
 
   for (const d of settingsAuditRes.docs) {
     const atMs = toMs(d.at || d.atMs || d.createdAt);
-    const details = d.details || d.summary || `${String(d.action || d.type || "settings_update").replace(/_/g, " ")}${d.target || d.docId ? ` · ${d.target || d.docId}` : ""}`;
+    const composedAction = d.kind ? `${d.kind}_${d.action || "updated"}` : String(d.action || d.type || "settings_updated");
+    const details = d.details || d.summary || `${composedAction.replace(/_/g, " ")}${d.target || d.docId ? ` · ${d.target || d.docId}` : ""}`;
     entries.push({
       id: `set:${d.id}`,
       atMs,
-      action: String(d.action || d.type || "settings_updated"),
-      category: inferActivityCategory(d.action || d.type || "settings", "admin_settings_audit"),
+      action: composedAction,
+      category: inferActivityCategory(composedAction, "admin_settings_audit"),
       portal: "admin_functions",
       by: String(d.byEmail || d.by || d.byUid || "System"),
       byName: String(d.byName || ""),
@@ -320,6 +322,7 @@ export async function fetchUnifiedActivityFeed({
       details: String(details).slice(0, 320),
       device: "Cloud Function / Admin",
       metadata: {
+        kind: d.kind || null,
         before: d.before ?? null,
         after: d.after ?? null,
         target: d.target || d.docId || null,
@@ -408,7 +411,7 @@ export async function fetchUnifiedActivityFeed({
       });
     }
     for (const d of workerLogsRes?.docs || []) {
-      const atMs = toMs(d.at || d.timestamp || d.atMs);
+      const atMs = toMs(d.timestampMs || d.timestamp || d.at || d.atMs);
       entries.push({
         id: `wrk:${d.id}`,
         atMs,
