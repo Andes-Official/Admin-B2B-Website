@@ -1,4 +1,4 @@
-import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -266,6 +266,16 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  websiteEnhancements: {
+    key: "websiteEnhancements",
+    title: "Website Enhancements",
+    navLabel: "Website Enhancements",
+    navIcon: FiStar,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
 };
 
 export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) => tab.showSidebar);
@@ -277,6 +287,7 @@ export const ADMIN_NAV_GROUPS = [
   { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
+  { label: "Website", items: [["websiteEnhancements", "Website Enhancements"]] },
 ];
 
 // Pages with their own address. Everything else is a tab inside /admin.
@@ -299,6 +310,7 @@ export const ADMIN_TAB_ROUTES = {
   botRequests: "/admin/bot-requests",
   riders: "/admin/riders",
   analytics: "/admin/analytics",
+  websiteEnhancements: "/admin/website-enhancements",
 };
 
 export function getAdminTabConfig(tabKey) {
@@ -313,6 +325,7 @@ const ROLE_ALLOWED_TABS = {
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "activityLog", "staffs", "staff",
     "salaries", "investors",
     "services", "coupons", "subscriptions", "wallets",
+    "websiteEnhancements",
   ]),
   finance: new Set([
     "overview", "analytics", "kpis",
@@ -549,6 +562,9 @@ export function getEffectiveAllowedTabs(user) {
   }
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("activityLog")) {
     tabs.push("activityLog");
+  }
+  if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("websiteEnhancements")) {
+    tabs.push("websiteEnhancements");
   }
   return tabs;
 }
