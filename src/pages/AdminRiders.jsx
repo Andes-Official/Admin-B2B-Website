@@ -7,6 +7,7 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import DeletionReportModal from "../components/Shared/DeletionReportModal";
 import RiderAreaMap from "../components/Riders/RiderAreaMap";
 import AdminRiderOrdersDrawer from "../components/Riders/AdminRiderOrdersDrawer";
 import { computeRiderOpenOrderCounts, getOrderActiveLeg } from "../components/Shared/RiderAssignModal";
@@ -14,21 +15,34 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, storage, functions } from "../firebase";
 import { DEFAULT_RIDER_PERMISSIONS, isTerminalOrderStatus, todayIstStr, tsToMs } from "../utils/darkStore";
+import { fmtIstDateTime, recordDeletionReport } from "../utils/deletionReports";
 import { ALL_AREA_NAMES, directActivatedMatch, normalizeAreaKey } from "../utils/puneAreas";
 import AdminLiveTracking from "./AdminLiveTracking";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
 // Riders: everyone with a rider login. Admin adds a rider (name, mobile, email
 // and a temporary password are required; areas and documents can come later),
-// edits areas, duty and per-rider auto-assignment, and removes a rider.
+// edits areas, duty and per-rider auto-assignment, disables/re-enables, and
+// permanently deletes rider accounts.
 
-const READ_ONLY_RIDER_CALLS = new Set(["adminRiderOpenOrders"]);
+const isRiderDisabled = (r) =>
+  Boolean(r?.removedAt || r?.isActive === false || (r?.isActive === undefined && r?.active === false));
+
+const SKIP_AUTO_LOG_CALLS = new Set(["adminRiderOpenOrders", "adminDeleteRider"]);
+const ACTION_NAME_MAP = {
+  setRiderRole: "rider_config_updated",
+  adminReenableRider: "rider_reenabled",
+  adminRemoveRider: "rider_disabled",
+};
 const call = (name, data) => httpsCallable(functions, name)(data).then((r) => {
-  if (!READ_ONLY_RIDER_CALLS.has(name)) {
+  if (!SKIP_AUTO_LOG_CALLS.has(name)) {
+    const safeMeta = { fn: name, ...(data || {}) };
+    if (safeMeta.password) safeMeta.password = "[redacted]";
+    if (safeMeta.newPassword) safeMeta.newPassword = "[redacted]";
     logStaffActivity({
-      action: name === "setRiderRole" ? "rider_config_updated" : name.replace(/^admin/, "rider_").replace(/([A-Z])/g, "_$1").toLowerCase().replace(/__+/g, "_"),
+      action: ACTION_NAME_MAP[name] || name.replace(/^admin/, "rider_").replace(/([A-Z])/g, "_$1").toLowerCase().replace(/__+/g, "_"),
       details: `${name}${data?.name ? ` · ${data.name}` : ""}${data?.riderId ? ` (${data.riderId})` : ""}${data?.fromRiderId ? ` from ${data.fromRiderId}` : ""}`,
-      metadata: { fn: name, ...data, password: data?.password ? "[redacted]" : undefined },
+      metadata: safeMeta,
     });
   }
   return r.data;
@@ -76,7 +90,7 @@ function SystemAreasPicker({ selectedAreas, onChange, allRiders = [], currentRid
   const ownerMap = useMemo(() => {
     const m = new Map();
     for (const r of allRiders || []) {
-      if (!r || r.id === currentRiderId || r.removedAt || r.isActive === false) continue;
+      if (!r || r.id === currentRiderId || isRiderDisabled(r)) continue;
       if (r.role === "admin" || r.role === "riderManager") continue;
       for (const canon of canonicalizeRiderAreas(r.assignedAreas)) {
         if (!m.has(canon)) m.set(canon, r.name || "Another rider");
@@ -659,7 +673,7 @@ function MassReassignModal({ sourceRider, initialOrders = [], allRiders = [], ri
   const [error, setError] = useState("");
 
   const activeRiders = useMemo(
-    () => (allRiders || []).filter((r) => !r.removedAt && r.isActive !== false && r.role !== "admin" && r.role !== "riderManager"),
+    () => (allRiders || []).filter((r) => !isRiderDisabled(r) && r.role !== "admin" && r.role !== "riderManager"),
     [allRiders]
   );
 
@@ -813,6 +827,118 @@ function MassReassignModal({ sourceRider, initialOrders = [], allRiders = [], ri
   );
 }
 
+function ReenableRiderModal({ rider, onPasswordSaved, onClose, onDone }) {
+  const [setPassword, setSetPassword] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const removedMs = tsToMs(rider?.removedAt);
+
+  const submit = async (e) => {
+    e.preventDefault();
+    setError("");
+    if (setPassword && (newPassword.length < 8 || newPassword.length > 64)) {
+      return setError("The new temporary password must be 8 to 64 characters.");
+    }
+    setBusy(true);
+    try {
+      const payload = { riderId: rider.id };
+      if (setPassword && newPassword) payload.newPassword = newPassword;
+      const res = await call("adminReenableRider", payload);
+      if (res?.passwordReset && newPassword) {
+        onPasswordSaved?.(rider.id, newPassword);
+      }
+      const extras = [];
+      if (res?.authRecreated) extras.push("Login account recreated.");
+      if (res?.passwordReset) extras.push("Password changed and all active Rider App sessions were signed out.");
+      onDone?.(
+        `${rider.name || rider.email || "Rider"} re-enabled (starts Off Duty with Auto-Assign OFF).${extras.length ? ` ${extras.join(" ")}` : ""}`
+      );
+      onClose?.();
+    } catch (err) {
+      const msg = errText(err);
+      setError(msg);
+      if (/Auth login no longer exists/i.test(msg)) {
+        setSetPassword(true);
+      }
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Modal
+      title={`Re-enable ${rider.name || rider.email || "Rider"}?`}
+      subtitle={`${rider.phone || "No mobile"} · ${rider.email || "—"}${removedMs ? ` · Disabled ${fmtIstDateTime(removedMs)}` : ""}`}
+      onClose={() => !busy && onClose?.()}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-bold text-rose-700">{error}</div>}
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-emerald-950 space-y-1">
+          <div className="text-[11px] font-black uppercase tracking-wider text-emerald-800">What re-enabling does</div>
+          <ul className="list-disc space-y-1 pl-4 text-[11.5px] font-medium leading-relaxed">
+            <li>Re-enables this rider&apos;s login and restores the <span className="font-bold">rider</span> role.</li>
+            <li>Clears disabled flags and restores their active profile and public mirror.</li>
+            <li>Starts <span className="font-bold">Off Duty</span> with <span className="font-bold">Auto-Assign OFF</span> until you assign areas and turn duty on.</li>
+          </ul>
+        </div>
+
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-bold text-slate-800">
+          <input
+            type="checkbox"
+            checked={setPassword}
+            onChange={(e) => {
+              setSetPassword(e.target.checked);
+              if (!e.target.checked) setNewPassword("");
+            }}
+          />
+          <span>Set a new temporary password</span>
+        </label>
+
+        {setPassword && (
+          <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
+            <div className="text-[11px] font-bold text-amber-900">
+              Warning: Changing this rider&apos;s password signs out any active Rider App sessions immediately. They must sign in again with the new password.
+            </div>
+            <div>
+              <label className={labelCls}>New Temporary Password *</label>
+              <input
+                type="text"
+                autoComplete="off"
+                className={inputCls}
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+                placeholder="At least 8 characters"
+                minLength={8}
+                maxLength={64}
+                required={setPassword}
+              />
+            </div>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-xl bg-emerald-600 px-4 py-2 font-black text-white hover:bg-emerald-700 disabled:opacity-60"
+          >
+            {busy ? "Re-enabling…" : "Re-enable Rider"}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function RidersPanel({
   riders,
   workers = [],
@@ -832,6 +958,7 @@ function RidersPanel({
   passwordsLoading = false,
   onPasswordSaved,
   onRefreshPasswords,
+  onOpenDeletionReports,
 }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -915,7 +1042,15 @@ function RidersPanel({
   const [reAutoConfirmOpen, setReAutoConfirmOpen] = useState(false);
   const [resetManualLocks, setResetManualLocks] = useState(false);
   const [reAutoResult, setReAutoResult] = useState(null);
-  const [showRemoved, setShowRemoved] = useUrlState("removed", false);
+  const [statusFilter, setStatusFilter] = useUrlState("status", () => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      if (sp.get("removed") === "1" || sp.get("removed") === "true") return "disabled";
+    } catch {
+      // ignore
+    }
+    return "active";
+  });
   const [search, setSearch] = useState("");
   const [areaFilter, setAreaFilter] = useState("all");
   const [viewMode, setViewMode] = useState("table"); // table | rider_wise
@@ -933,8 +1068,23 @@ function RidersPanel({
   }, [todayRiderShifts]);
   const workerById = useMemo(() => new Map((workers || []).map((w) => [w.id, w])), [workers]);
 
+  const { activeCount, disabledCount } = useMemo(() => {
+    let active = 0;
+    let disabled = 0;
+    for (const r of riders || []) {
+      if (isRiderDisabled(r)) disabled += 1;
+      else active += 1;
+    }
+    return { activeCount: active, disabledCount: disabled };
+  }, [riders]);
+
   const list = useMemo(() => (riders || [])
-    .filter((r) => showRemoved ? !!r.removedAt : !r.removedAt)
+    .filter((r) => {
+      const dis = isRiderDisabled(r);
+      if (statusFilter === "active") return !dis;
+      if (statusFilter === "disabled") return dis;
+      return true;
+    })
     .filter((r) => {
       const areas = canonicalizeRiderAreas(r.assignedAreas);
       if (areaFilter === "none" && areas.length > 0) return false;
@@ -944,10 +1094,13 @@ function RidersPanel({
       const q = search.trim().toLowerCase();
       return !q || [r.name, r.phone, r.email, ...areas, ...(r.assignedAreas || [])].some((v) => String(v || "").toLowerCase().includes(q));
     })
-    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))), [riders, showRemoved, search, areaFilter]);
+    .sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""))), [riders, statusFilter, search, areaFilter]);
 
   const [removing, setRemoving] = useState(null);
   const [confirmNoOrderRemove, setConfirmNoOrderRemove] = useState(null);
+  const [reenabling, setReenabling] = useState(null);
+  const [deletingTarget, setDeletingTarget] = useState(null); // { rider, openOrders }
+  const [activeDeletionReport, setActiveDeletionReport] = useState(null);
   const [pendingConfirm, setPendingConfirm] = useState(null);
 
   const handleRunReAutoAssignAll = async () => {
@@ -1046,7 +1199,7 @@ function RidersPanel({
     setBusyId(r.id);
     try {
       await call("adminRemoveRider", { riderId: r.id, unassignOrders });
-      say(`${r.name} removed.${unassignOrders ? " Their orders are now under Needs a rider in the rider app." : ""}`);
+      say(`${r.name} disabled.${unassignOrders ? " Their orders are now under Needs a rider in the rider app." : ""} You can re-enable them from the Disabled tab.`);
       setRemoving(null);
     } catch (err) { setError(errText(err)); }
     setBusyId("");
@@ -1063,6 +1216,91 @@ function RidersPanel({
       return;
     }
     setRemoving({ rider: r, orders });
+  };
+
+  const startPermanentDelete = async (r) => {
+    setBusyId(r.id);
+    setError("");
+    const mergedMap = new Map();
+    try {
+      const res = await call("adminRiderOpenOrders", { riderId: r.id });
+      for (const o of res?.orders || []) {
+        const col = o.collection || "cartdetails";
+        mergedMap.set(`${col}/${o.id}`, {
+          id: o.id,
+          collection: col,
+          number: o.number || o.id,
+          status: o.status || "",
+        });
+      }
+    } catch {
+      // Fallback to local openOrders if callable fails on a legacy disabled rider.
+    }
+    for (const o of openOrders || []) {
+      if ([o.riderId, o.pickupRiderId, o.deliveryRiderId].includes(r.id)) {
+        const col = o._collection || "cartdetails";
+        const key = `${col}/${o.id}`;
+        if (!mergedMap.has(key)) {
+          mergedMap.set(key, {
+            id: o.id,
+            collection: col,
+            number: o.globalOrderNumber != null ? String(o.globalOrderNumber) : o.id,
+            status: o.status || "",
+          });
+        }
+      }
+    }
+    setBusyId("");
+    setDeletingTarget({ rider: r, openOrders: Array.from(mergedMap.values()) });
+  };
+
+  const executePermanentDelete = async (reason) => {
+    const target = deletingTarget?.rider;
+    if (!target) return;
+    setBusyId(target.id);
+    try {
+      const res = await call("adminDeleteRider", {
+        riderId: target.id,
+        reason,
+        unassignOrders: true,
+      });
+      const unassignedCount = Array.isArray(res?.unassignedOrders) ? res.unassignedOrders.length : 0;
+      const summaryParts = [];
+      if (res?.authPreservedForStaff) summaryParts.push("Auth preserved (staff portal account)");
+      else if (res?.authDeleted) summaryParts.push("Auth deleted");
+      else if (res?.authAlreadyMissing) summaryParts.push("Auth already missing");
+      if (unassignedCount > 0) summaryParts.push(`${unassignedCount} open order(s) unassigned`);
+      if (res?.deletedShiftsCount > 0) summaryParts.push(`${res.deletedShiftsCount} shift(s)`);
+      if (res?.deletedDeviceTokensCount > 0) summaryParts.push(`${res.deletedDeviceTokensCount} push token(s)`);
+      if (res?.deletedStorageFilesCount > 0) summaryParts.push(`${res.deletedStorageFilesCount} doc file(s)`);
+      if (res?.unlinkedWorkersCount > 0) summaryParts.push(`${res.unlinkedWorkersCount} worker link(s) cleared`);
+      if (res?.unlinkedStaffDirectoryCount > 0) summaryParts.push(`${res.unlinkedStaffDirectoryCount} staff link(s) cleared`);
+
+      const report = await recordDeletionReport({
+        category: "rider_delete",
+        actionLabel: `Deleted Rider: ${target.name || target.email || target.id}`,
+        reason,
+        app: "b2b_portal",
+        records: [
+          {
+            id: target.id,
+            name: target.name || "",
+            phone: target.phone || "",
+            email: target.email || "",
+            collection: "riders",
+            status: "deleted",
+            details: summaryParts.join(" · ") || "Rider profile & linked data deleted",
+          },
+        ],
+      });
+      setDrawerRider((cur) => (cur?.id === target.id ? null : cur));
+      setActiveDeletionReport(report);
+      say(
+        `${target.name || target.email || "Rider"} permanently deleted.${unassignedCount > 0 ? ` ${unassignedCount} open order(s) moved to Needs a rider.` : ""} Audit report saved.`
+      );
+    } finally {
+      setBusyId("");
+    }
   };
 
   const roleLabel = (r) => (r.role === "admin" ? "Admin" : r.role === "riderManager" ? "Manager" : "Rider");
@@ -1151,7 +1389,41 @@ function RidersPanel({
         </div>
       )}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-extrabold">
+          {[
+            { id: "active", label: "Active", count: activeCount },
+            { id: "disabled", label: "Disabled", count: disabledCount, highlight: disabledCount > 0 },
+            { id: "all", label: "All", count: activeCount + disabledCount },
+          ].map((item) => {
+            const active = statusFilter === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setStatusFilter(item.id)}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
+                  active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                <span>{item.label}</span>
+                <span
+                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black leading-none ${
+                    item.highlight
+                      ? active
+                        ? "bg-rose-600 text-white"
+                        : "bg-rose-100 text-rose-700"
+                      : active
+                        ? "bg-slate-200 text-slate-800"
+                        : "bg-slate-200/70 text-slate-600"
+                  }`}
+                >
+                  {item.count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
         <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, mobile, area…"
           className="w-full max-w-xs rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold outline-none focus:ring-1 focus:ring-blue-500" />
         <select
@@ -1181,9 +1453,6 @@ function RidersPanel({
             Rider-Wise
           </button>
         </div>
-        <label className="flex items-center gap-2 text-xs font-bold text-slate-600">
-          <input type="checkbox" checked={showRemoved} onChange={(e) => setShowRemoved(e.target.checked)} /> Show removed
-        </label>
         {canManageRiders && (
           <button onClick={() => setAdding(true)} className="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700">+ Add rider</button>
         )}
@@ -1192,11 +1461,16 @@ function RidersPanel({
       {riders === null && !error ? (
         <div className="rounded-xl border border-slate-100 p-8 text-center text-sm font-semibold text-slate-400">Loading riders…</div>
       ) : list.length === 0 ? (
-        <div className="rounded-xl border border-slate-100 p-8 text-center text-sm font-semibold text-slate-400">{showRemoved ? "No removed riders." : "No riders yet."}</div>
+        <div className="rounded-xl border border-slate-100 p-8 text-center text-sm font-semibold text-slate-400">
+          {statusFilter === "disabled" ? "No disabled riders." : statusFilter === "all" ? "No riders match your filters." : "No active riders yet."}
+        </div>
       ) : viewMode === "rider_wise" ? (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
           {list.map((r) => {
             const areas = canonicalizeRiderAreas(r.assignedAreas);
+            const removed = isRiderDisabled(r);
+            const removedMs = tsToMs(r.removedAt);
+            const isRider = !r.role || r.role === "rider";
             const load = Number(riderLoads.get(r.id) || 0);
             const sh = shiftByRider.get(r.id);
             const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
@@ -1205,21 +1479,31 @@ function RidersPanel({
               <div
                 key={r.id}
                 onClick={() => setDrawerRider(r)}
-                className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-400 space-y-2.5"
+                className={`cursor-pointer rounded-2xl border bg-white p-4 shadow-sm transition space-y-2.5 ${
+                  removed ? "border-rose-200 bg-rose-50/20 hover:border-rose-300" : "border-slate-200 hover:border-emerald-400"
+                }`}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-sm font-extrabold text-slate-900">{r.name || "—"}</span>
+                      <span className="truncate text-sm font-extrabold text-slate-900">{r.name || "—"}</span>
                       <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-800">
                         {String(r.riderType || "b2c").toUpperCase()}
                       </span>
+                      {removed && (
+                        <span className="rounded-full border border-rose-200 bg-rose-100 px-2 py-0.5 text-[9.5px] font-black uppercase text-rose-700">
+                          Disabled
+                        </span>
+                      )}
                     </div>
-                    <div className="text-[11px] text-slate-500">{r.phone || "No mobile"} · {r.email || "—"}</div>
+                    <div className="truncate text-[11px] text-slate-500">{r.phone || "No mobile"} · {r.email || "—"}</div>
+                    {removed && removedMs > 0 && (
+                      <div className="mt-0.5 text-[10px] font-semibold text-rose-600/80">Disabled {fmtIstDateTime(removedMs)}</div>
+                    )}
                     {renderAdminPasswordStrip(r)}
                   </div>
                   <span
-                    className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                    className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
                       load >= dailyCap ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"
                     }`}
                   >
@@ -1243,39 +1527,115 @@ function RidersPanel({
                   </span>
                   {linkedW && <span className="rounded bg-sky-50 px-1.5 py-0.5 font-bold text-sky-800">Worker: {linkedW.name}</span>}
                 </div>
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5" onClick={(e) => e.stopPropagation()}>
+                  {(!removed || load > 0) && (
+                    <button
+                      type="button"
+                      onClick={() => setDrawerRider(r)}
+                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                    >
+                      Orders ({load})
+                    </button>
+                  )}
+                  {removed ? (
+                    <>
+                      {isRider && canManageRiders && (
+                        <button
+                          type="button"
+                          disabled={busyId === r.id}
+                          onClick={() => setReenabling(r)}
+                          className="rounded-lg border border-emerald-300 bg-emerald-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60"
+                        >
+                          Re-enable
+                        </button>
+                      )}
+                      {isRider && canDeleteRiders && (
+                        <button
+                          type="button"
+                          disabled={busyId === r.id}
+                          onClick={() => startPermanentDelete(r)}
+                          className="rounded-lg border border-rose-300 bg-rose-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700 disabled:opacity-60"
+                        >
+                          {busyId === r.id ? "Checking…" : "Delete"}
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    canManageRiders && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const rOrders = openOrders.filter((o) =>
+                              [o.riderId, o.pickupRiderId, o.deliveryRiderId].includes(r.id)
+                            );
+                            setMassReassignState({ rider: r, orders: rOrders });
+                          }}
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                        >
+                          Reassign
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => { setEditingResetOpen(false); setEditing(r); }}
+                          className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 hover:bg-blue-100"
+                        >
+                          Edit
+                        </button>
+                        {isRider && canDeleteRiders && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() => remove(r)}
+                              className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                            >
+                              Disable
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() => startPermanentDelete(r)}
+                              className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                            >
+                              Delete
+                            </button>
+                          </>
+                        )}
+                      </>
+                    )
+                  )}
+                </div>
               </div>
             );
           })}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm">
-          <table className="w-full border-collapse text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                <th className="px-4 py-3">Rider</th><th className="px-4 py-3">Load / Shift</th><th className="px-4 py-3">System Areas</th>
-                <th className="px-4 py-3">Auto-Assign</th><th className="px-4 py-3">Documents</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
-              {list.map((r) => {
-                const docs = r.documents || {};
-                const removed = !!r.removedAt;
-                const isRider = !r.role || r.role === "rider";
-                const areas = canonicalizeRiderAreas(r.assignedAreas);
-                const autoAssignOn = r.autoAssignEnabled !== false && areas.length > 0;
-                const rawToggleOn = r.autoAssignEnabled !== false;
-                const load = Number(riderLoads.get(r.id) || 0);
-                const sh = shiftByRider.get(r.id);
-                const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
-                return (
-                  <tr
-                    key={r.id}
-                    onClick={() => setDrawerRider(r)}
-                    className={`cursor-pointer hover:bg-emerald-50/40 transition ${removed ? "opacity-60" : ""}`}
-                  >
-                    <td className="px-4 py-3">
+        <>
+          {/* Mobile / Tablet Card List */}
+          <div className="space-y-3 lg:hidden">
+            {list.map((r) => {
+              const docs = r.documents || {};
+              const removed = isRiderDisabled(r);
+              const removedMs = tsToMs(r.removedAt);
+              const isRider = !r.role || r.role === "rider";
+              const areas = canonicalizeRiderAreas(r.assignedAreas);
+              const rawToggleOn = r.autoAssignEnabled !== false;
+              const load = Number(riderLoads.get(r.id) || 0);
+              const sh = shiftByRider.get(r.id);
+              const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
+              return (
+                <div
+                  key={r.id}
+                  onClick={() => setDrawerRider(r)}
+                  className={`cursor-pointer rounded-2xl border bg-white p-4 shadow-sm space-y-3 ${
+                    removed ? "border-rose-200 bg-rose-50/20" : "border-slate-200"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-extrabold text-slate-900">{r.name || "—"}</span>
+                        <span className="truncate text-sm font-extrabold text-slate-900">{r.name || "—"}</span>
                         <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-700 border border-indigo-100">
                           {String(r.riderType || "b2c").toUpperCase()}
                         </span>
@@ -1285,108 +1645,107 @@ function RidersPanel({
                           </span>
                         )}
                       </div>
-                      <div className="text-[11px] text-slate-400">{r.phone || "—"} · {r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div>
-                      {renderAdminPasswordStrip(r)}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1.5">
-                        <span
-                          className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
-                            load >= dailyCap
-                              ? "bg-rose-100 text-rose-800"
-                              : load >= Math.ceil(dailyCap * 0.8)
-                                ? "bg-amber-100 text-amber-800"
-                                : "bg-emerald-100 text-emerald-800"
-                          }`}
-                        >
-                          {load} / {dailyCap}
-                        </span>
+                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                        {r.phone || "—"} · {r.email || "—"}{!isRider ? ` · ${roleLabel(r)}` : ""}
                       </div>
-                      {sh && (
-                        <div className="mt-1 text-[10px] text-slate-500">
-                          In {fmtShiftShort(sh.check_in_at_ms || sh.check_in_at)} · Out {fmtShiftShort(sh.check_out_at_ms || sh.check_out_at)}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
-                      {areas.length ? (
-                        <div className="flex flex-wrap gap-1">
-                          {areas.map((a) => (
-                            <span key={a} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-bold text-slate-700">
-                              {a}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <span className="text-amber-700 font-bold">No region</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
-                      {removed || !isRider ? (
-                        <span className="text-slate-300">—</span>
-                      ) : (
-                        <div className="flex flex-col items-start gap-1">
-                          {canManageRiders ? (
-                            <button
-                              type="button"
-                              disabled={busyId === r.id}
-                              onClick={() => toggleRiderAutoAssign(r)}
-                              title="Toggle per-rider auto-assignment (Yes / No)"
-                              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition disabled:opacity-50 ${
-                                rawToggleOn
-                                  ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                                  : "border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
-                              }`}
-                            >
-                              {rawToggleOn ? "Yes" : "No"}
-                            </button>
-                          ) : (
-                            <span className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold ${rawToggleOn ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}>
-                              {rawToggleOn ? "Yes" : "No"}
-                            </span>
-                          )}
-                          {areas.length === 0 && (
-                            <span className="text-[10px] font-semibold text-amber-700">
-                              Skipped (no region)
-                            </span>
-                          )}
-                          {areas.length > 0 && !autoAssignOn && (
-                            <span className="text-[10px] font-semibold text-slate-400">Manual only</span>
-                          )}
-                        </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      {DOC_TYPES.map((t) => (
-                        <span key={t.key} className={`mr-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${docs[t.key] ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-400"}`}>
-                          {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "—"}
-                        </span>
-                      ))}
-                    </td>
-                    <td className="px-4 py-3 whitespace-nowrap">
-                      <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${removed ? "border-rose-200 bg-rose-50 text-rose-700" : r.onDuty ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
-                        {removed ? "Removed" : r.onDuty ? "On duty" : "Off duty"}
+                      {renderAdminPasswordStrip(r)}
+                    </div>
+                    <span
+                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                        removed
+                          ? "border-rose-200 bg-rose-100 text-rose-700"
+                          : r.onDuty
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                            : "border-slate-200 bg-slate-50 text-slate-500"
+                      }`}
+                    >
+                      {removed ? "Disabled" : r.onDuty ? "On duty" : "Off duty"}
+                    </span>
+                  </div>
+
+                  {removed && removedMs > 0 && (
+                    <div className="text-[10.5px] font-semibold text-rose-700/80">
+                      Disabled {fmtIstDateTime(removedMs)}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                    <span
+                      className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                        load >= dailyCap
+                          ? "bg-rose-100 text-rose-800"
+                          : load >= Math.ceil(dailyCap * 0.8)
+                            ? "bg-amber-100 text-amber-800"
+                            : "bg-emerald-100 text-emerald-800"
+                      }`}
+                    >
+                      {load} / {dailyCap} load
+                    </span>
+                    {sh && (
+                      <span className="text-slate-500">
+                        In {fmtShiftShort(sh.check_in_at_ms || sh.check_in_at)} · Out {fmtShiftShort(sh.check_out_at_ms || sh.check_out_at)}
                       </span>
-                      {!removed && (() => {
-                        const rp = { ...DEFAULT_RIDER_PERMISSIONS, ...(r.rider_permissions || {}) };
-                        return (
-                          <div className="mt-1 flex flex-wrap gap-1">
-                            {!rp.canUseRackHub && <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[9.5px] font-bold text-rose-700">Hub Locked</span>}
-                            {!rp.canOverrideRackSlot && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">Slot Override Off</span>}
-                            {rp.canForceUnassignBag && <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-700">Can Free Bag</span>}
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                    )}
+                    {!removed && isRider && canManageRiders && (
+                      <button
+                        type="button"
+                        disabled={busyId === r.id}
+                        onClick={(e) => { e.stopPropagation(); toggleRiderAutoAssign(r); }}
+                        className={`ml-auto rounded-lg border px-2 py-0.5 text-[10.5px] font-extrabold ${
+                          rawToggleOn ? "border-blue-200 bg-blue-50 text-blue-700" : "border-slate-200 bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        Auto: {rawToggleOn ? "Yes" : "No"}
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1">
+                    {areas.length ? areas.map((a) => (
+                      <span key={a} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{a}</span>
+                    )) : <span className="text-[10.5px] font-bold text-amber-700">No region</span>}
+                    {DOC_TYPES.map((t) => (
+                      <span key={t.key} className={`rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${docs[t.key] ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-400"}`}>
+                        {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "—"}
+                      </span>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5" onClick={(e) => e.stopPropagation()}>
+                    {(!removed || load > 0) && (
                       <button
                         type="button"
                         onClick={() => setDrawerRider(r)}
-                        className="mr-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-bold text-emerald-800 hover:bg-emerald-100"
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
                       >
-                        Orders ({riderLoads.get(r.id) || 0})
+                        Orders ({load})
                       </button>
-                      {!removed && canManageRiders && (
+                    )}
+                    {removed ? (
+                      <>
+                        {isRider && canManageRiders && (
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() => setReenabling(r)}
+                            className="rounded-lg border border-emerald-300 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60"
+                          >
+                            Re-enable
+                          </button>
+                        )}
+                        {isRider && canDeleteRiders && (
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() => startPermanentDelete(r)}
+                            className="rounded-lg border border-rose-300 bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700 disabled:opacity-60"
+                          >
+                            {busyId === r.id ? "Checking…" : "Delete"}
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      canManageRiders && (
                         <>
                           <button
                             type="button"
@@ -1396,29 +1755,275 @@ function RidersPanel({
                               );
                               setMassReassignState({ rider: r, orders: rOrders });
                             }}
-                            className="mr-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900 hover:bg-amber-100"
+                            className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
                           >
                             Reassign
                           </button>
-                          <button onClick={() => { setEditingResetOpen(false); setEditing(r); }} className="mr-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-600 hover:bg-blue-100">Edit</button>
+                          <button
+                            type="button"
+                            onClick={() => { setEditingResetOpen(false); setEditing(r); }}
+                            className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 hover:bg-blue-100"
+                          >
+                            Edit
+                          </button>
                           {isRider && canDeleteRiders && (
-                            <button disabled={busyId === r.id} onClick={() => remove(r)} className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 font-bold text-rose-600 hover:bg-rose-100 disabled:opacity-60">
-                              {busyId === r.id ? "Removing…" : "Remove"}
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={busyId === r.id}
+                                onClick={() => remove(r)}
+                                className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                              >
+                                {busyId === r.id ? "Working…" : "Disable"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busyId === r.id}
+                                onClick={() => startPermanentDelete(r)}
+                                className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                              >
+                                Delete
+                              </button>
+                            </>
                           )}
                         </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                      )
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop Table */}
+          <div className="hidden overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm lg:block">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  <th className="px-4 py-3">Rider</th><th className="px-4 py-3">Load / Shift</th><th className="px-4 py-3">System Areas</th>
+                  <th className="px-4 py-3">Auto-Assign</th><th className="px-4 py-3">Documents</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+                {list.map((r) => {
+                  const docs = r.documents || {};
+                  const removed = isRiderDisabled(r);
+                  const removedMs = tsToMs(r.removedAt);
+                  const isRider = !r.role || r.role === "rider";
+                  const areas = canonicalizeRiderAreas(r.assignedAreas);
+                  const autoAssignOn = r.autoAssignEnabled !== false && areas.length > 0;
+                  const rawToggleOn = r.autoAssignEnabled !== false;
+                  const load = Number(riderLoads.get(r.id) || 0);
+                  const sh = shiftByRider.get(r.id);
+                  const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
+                  return (
+                    <tr
+                      key={r.id}
+                      onClick={() => setDrawerRider(r)}
+                      className={`cursor-pointer transition ${removed ? "bg-rose-50/20 hover:bg-rose-50/40" : "hover:bg-emerald-50/40"}`}
+                    >
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-extrabold text-slate-900">{r.name || "—"}</span>
+                          <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-700 border border-indigo-100">
+                            {String(r.riderType || "b2c").toUpperCase()}
+                          </span>
+                          {linkedW && (
+                            <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-sky-800 border border-sky-200">
+                              Worker: {linkedW.name}
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-slate-400">{r.phone || "—"} · {r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div>
+                        {renderAdminPasswordStrip(r)}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <div className="flex items-center gap-1.5">
+                          <span
+                            className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                              load >= dailyCap
+                                ? "bg-rose-100 text-rose-800"
+                                : load >= Math.ceil(dailyCap * 0.8)
+                                  ? "bg-amber-100 text-amber-800"
+                                  : "bg-emerald-100 text-emerald-800"
+                            }`}
+                          >
+                            {load} / {dailyCap}
+                          </span>
+                        </div>
+                        {sh && (
+                          <div className="mt-1 text-[10px] text-slate-500">
+                            In {fmtShiftShort(sh.check_in_at_ms || sh.check_in_at)} · Out {fmtShiftShort(sh.check_out_at_ms || sh.check_out_at)}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {areas.length ? (
+                          <div className="flex flex-wrap gap-1">
+                            {areas.map((a) => (
+                              <span key={a} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-bold text-slate-700">
+                                {a}
+                              </span>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-amber-700 font-bold">No region</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        {removed || !isRider ? (
+                          <span className="text-slate-300">—</span>
+                        ) : (
+                          <div className="flex flex-col items-start gap-1">
+                            {canManageRiders ? (
+                              <button
+                                type="button"
+                                disabled={busyId === r.id}
+                                onClick={() => toggleRiderAutoAssign(r)}
+                                title="Toggle per-rider auto-assignment (Yes / No)"
+                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition disabled:opacity-50 ${
+                                  rawToggleOn
+                                    ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
+                                    : "border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
+                                }`}
+                              >
+                                {rawToggleOn ? "Yes" : "No"}
+                              </button>
+                            ) : (
+                              <span className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold ${rawToggleOn ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}>
+                                {rawToggleOn ? "Yes" : "No"}
+                              </span>
+                            )}
+                            {areas.length === 0 && (
+                              <span className="text-[10px] font-semibold text-amber-700">
+                                Skipped (no region)
+                              </span>
+                            )}
+                            {areas.length > 0 && !autoAssignOn && (
+                              <span className="text-[10px] font-semibold text-slate-400">Manual only</span>
+                            )}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {DOC_TYPES.map((t) => (
+                          <span key={t.key} className={`mr-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${docs[t.key] ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-400"}`}>
+                            {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "—"}
+                          </span>
+                        ))}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${removed ? "border-rose-200 bg-rose-100 text-rose-700" : r.onDuty ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
+                          {removed ? "Disabled" : r.onDuty ? "On duty" : "Off duty"}
+                        </span>
+                        {removed && removedMs > 0 && (
+                          <div className="mt-1 text-[10px] font-semibold text-rose-600/80">
+                            Removed {fmtIstDateTime(removedMs)}
+                          </div>
+                        )}
+                        {!removed && (() => {
+                          const rp = { ...DEFAULT_RIDER_PERMISSIONS, ...(r.rider_permissions || {}) };
+                          return (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {!rp.canUseRackHub && <span className="rounded bg-rose-50 px-1.5 py-0.5 text-[9.5px] font-bold text-rose-700">Hub Locked</span>}
+                              {!rp.canOverrideRackSlot && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">Slot Override Off</span>}
+                              {rp.canForceUnassignBag && <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-700">Can Free Bag</span>}
+                            </div>
+                          );
+                        })()}
+                      </td>
+                      <td className="px-4 py-3 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                          {(!removed || load > 0) && (
+                            <button
+                              type="button"
+                              onClick={() => setDrawerRider(r)}
+                              className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 font-bold text-emerald-800 hover:bg-emerald-100"
+                            >
+                              Orders ({load})
+                            </button>
+                          )}
+                          {removed ? (
+                            <>
+                              {isRider && canManageRiders && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === r.id}
+                                  onClick={() => setReenabling(r)}
+                                  className="rounded-lg border border-emerald-300 bg-emerald-600 px-3 py-1.5 font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60"
+                                >
+                                  Re-enable
+                                </button>
+                              )}
+                              {isRider && canDeleteRiders && (
+                                <button
+                                  type="button"
+                                  disabled={busyId === r.id}
+                                  onClick={() => startPermanentDelete(r)}
+                                  className="rounded-lg border border-rose-300 bg-rose-600 px-3 py-1.5 font-extrabold text-white hover:bg-rose-700 disabled:opacity-60"
+                                >
+                                  {busyId === r.id ? "Checking…" : "Delete"}
+                                </button>
+                              )}
+                            </>
+                          ) : (
+                            canManageRiders && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const rOrders = openOrders.filter((o) =>
+                                      [o.riderId, o.pickupRiderId, o.deliveryRiderId].includes(r.id)
+                                    );
+                                    setMassReassignState({ rider: r, orders: rOrders });
+                                  }}
+                                  className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900 hover:bg-amber-100"
+                                >
+                                  Reassign
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setEditingResetOpen(false); setEditing(r); }}
+                                  className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 font-bold text-blue-600 hover:bg-blue-100"
+                                >
+                                  Edit
+                                </button>
+                                {isRider && canDeleteRiders && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      disabled={busyId === r.id}
+                                      onClick={() => remove(r)}
+                                      className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                                    >
+                                      {busyId === r.id ? "Working…" : "Disable"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={busyId === r.id}
+                                      onClick={() => startPermanentDelete(r)}
+                                      className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                                    >
+                                      Delete
+                                    </button>
+                                  </>
+                                )}
+                              </>
+                            )
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
       )}
 
       {removing && (
-        <Modal title={`Remove ${removing.rider.name}?`} subtitle={`${removing.orders.length} order${removing.orders.length === 1 ? " is" : "s are"} still assigned to this rider`} onClose={() => setRemoving(null)}>
+        <Modal title={`Disable ${removing.rider.name}?`} subtitle={`${removing.orders.length} order${removing.orders.length === 1 ? " is" : "s are"} still assigned to this rider`} onClose={() => setRemoving(null)}>
           <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-100">
             {removing.orders.map((o) => (
               <div key={`${o.collection}-${o.id}`} className="flex items-center justify-between gap-3 p-3">
@@ -1431,11 +2036,11 @@ function RidersPanel({
             ))}
           </div>
           <p className="font-semibold text-slate-600">
-            If you remove them, these orders are taken off {removing.rider.name} and appear under “Needs a rider” in the rider app until a manager assigns someone. The rider’s login is switched off.
+            If you disable them, these orders are taken off {removing.rider.name} and appear under “Needs a rider” in the rider app until a manager assigns someone. Their login is switched off and you can re-enable them later from the Disabled tab.
           </p>
           <div className="flex gap-2">
-            <button disabled={busyId === removing.rider.id} onClick={() => doRemove(removing.rider, true)} className="flex-1 rounded-xl bg-rose-600 py-2.5 font-black text-white hover:bg-rose-700 disabled:opacity-60">
-              {busyId === removing.rider.id ? "Removing…" : "Unassign orders and remove"}
+            <button disabled={busyId === removing.rider.id} onClick={() => doRemove(removing.rider, true)} className="flex-1 rounded-xl bg-amber-600 py-2.5 font-black text-white hover:bg-amber-700 disabled:opacity-60">
+              {busyId === removing.rider.id ? "Disabling…" : "Unassign orders and disable"}
             </button>
             <button onClick={() => setRemoving(null)} className="rounded-xl px-4 py-2.5 font-bold text-slate-500 hover:bg-slate-100">Cancel</button>
           </div>
@@ -1482,9 +2087,34 @@ function RidersPanel({
             setDrawerRider(null);
             setMassReassignState({ rider: r, orders: rOrders });
           }}
+          onEditRider={(r) => {
+            setDrawerRider(null);
+            setEditingResetOpen(false);
+            setEditing(r);
+          }}
+          onDisableRider={(r) => {
+            setDrawerRider(null);
+            remove(r);
+          }}
+          onReenableRider={(r) => {
+            setDrawerRider(null);
+            setReenabling(r);
+          }}
+          onDeleteRider={(r) => {
+            setDrawerRider(null);
+            startPermanentDelete(r);
+          }}
           onToast={say}
           onError={setError}
           onClose={() => setDrawerRider(null)}
+        />
+      )}
+      {reenabling && (
+        <ReenableRiderModal
+          rider={reenabling}
+          onPasswordSaved={onPasswordSaved}
+          onClose={() => setReenabling(null)}
+          onDone={say}
         />
       )}
       {massReassignState && (
@@ -1539,19 +2169,52 @@ function RidersPanel({
       )}
       <DestructiveConfirmModal
         open={Boolean(confirmNoOrderRemove)}
-        tone="danger"
-        confirmKeyword="REMOVE"
-        title="Remove Delivery Rider?"
-        subtitle="Disables rider app access"
+        tone="warning"
+        confirmKeyword="DISABLE"
+        title="Disable Delivery Rider?"
+        subtitle="Reversible: can be re-enabled anytime"
         targetLabel={confirmNoOrderRemove ? `${confirmNoOrderRemove.name || confirmNoOrderRemove.email} (${confirmNoOrderRemove.phone || ""})` : ""}
         consequences={[
           "Switches off this rider's login immediately in Firebase Auth.",
-          "Removes the rider from active area assignments.",
-          "Historical completed orders remain linked for billing and audit.",
+          "Removes the rider from active area assignments and pauses auto-assign.",
+          "Historical completed orders remain linked; you can re-enable them anytime from the Disabled tab.",
         ]}
-        confirmLabel="Remove Rider"
+        confirmLabel="Disable Rider"
         onConfirm={() => doRemove(confirmNoOrderRemove, false)}
         onClose={() => setConfirmNoOrderRemove(null)}
+      />
+      <DestructiveConfirmModal
+        open={Boolean(deletingTarget)}
+        tone="danger"
+        confirmKeyword="DELETE"
+        requireReason={true}
+        reasonLabel="Deletion Reason"
+        reasonPlaceholder="e.g. Left team, duplicate account, test rider"
+        title="Permanently Delete Rider Account?"
+        subtitle="Irreversible wipe across Auth, Firestore & Storage"
+        targetLabel={
+          deletingTarget?.rider
+            ? `${deletingTarget.rider.name || deletingTarget.rider.email || deletingTarget.rider.id} (${deletingTarget.rider.phone || "No mobile"} · ${deletingTarget.rider.email || deletingTarget.rider.id})`
+            : ""
+        }
+        consequences={[
+          ...(deletingTarget?.openOrders?.length
+            ? [`Unassigns ${deletingTarget.openOrders.length} open order${deletingTarget.openOrders.length === 1 ? "" : "s"} back to the "Needs a rider" queue immediately.`]
+            : []),
+          "Deletes the Firebase Auth login account permanently (preserved only if the UID also owns a Staff Portal account).",
+          "Deletes rider profile, public mirror, saved password vault, live GPS location, push tokens, shift logs, and uploaded Aadhaar/License documents.",
+          "Unlinks this rider from Dark Store Workers and Staff Directory records.",
+          "Historical completed and cancelled orders remain untouched for billing and audit.",
+          "Saves a permanent Deletion Audit Report (CSV/Excel/PDF) and logs to Activity Log.",
+        ]}
+        confirmLabel="Delete Permanently"
+        onConfirm={executePermanentDelete}
+        onClose={() => setDeletingTarget(null)}
+      />
+      <DeletionReportModal
+        report={activeDeletionReport}
+        onClose={() => setActiveDeletionReport(null)}
+        onOpenAllReports={onOpenDeletionReports}
       />
       {pendingConfirm && (
         <Modal title={pendingConfirm.title} onClose={() => setPendingConfirm(null)}>
@@ -1832,6 +2495,7 @@ export default function AdminRiders() {
                 riderPasswords={riderPasswords}
                 passwordsLoading={passwordsLoading}
                 onPasswordSaved={handlePasswordSaved}
+                onOpenDeletionReports={() => navigate("/admin/deletion-reports")}
               />
             </SectionErrorBoundary>
           )}

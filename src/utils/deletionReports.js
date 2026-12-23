@@ -19,6 +19,7 @@ export const DELETION_CATEGORIES = {
   inventory_delete: { label: "Inventory Deleted", color: "bg-cyan-50 text-cyan-800 border-cyan-200" },
   jute_bag_delete: { label: "Jute Bag Deleted", color: "bg-teal-50 text-teal-800 border-teal-200" },
   manager_issue_delete: { label: "Ops Issue Deleted", color: "bg-pink-50 text-pink-700 border-pink-200" },
+  rider_delete: { label: "Rider Deleted", color: "bg-red-50 text-red-700 border-red-200" },
 };
 
 export function getCategoryMeta(category) {
@@ -210,6 +211,7 @@ export async function recordDeletionReport({
     inventory_delete: "inventory_deleted",
     jute_bag_delete: "jute_bag_deleted",
     manager_issue_delete: "issue_deleted",
+    rider_delete: "rider_deleted",
   };
   logStaffActivity({
     action: actionMap[category] || "deletion_report",

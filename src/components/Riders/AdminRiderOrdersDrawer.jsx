@@ -139,6 +139,10 @@ export default function AdminRiderOrdersDrawer({
   canManage = false,
   canDelete = false,
   onOpenMassReassign,
+  onEditRider,
+  onDisableRider,
+  onReenableRider,
+  onDeleteRider,
   onToast,
   onError,
   onClose,
@@ -406,6 +410,12 @@ export default function AdminRiderOrdersDrawer({
   if (!rider) return null;
 
   const areas = canonicalRiderAreas(rider.assignedAreas);
+  const isDisabled = Boolean(
+    rider.removedAt ||
+    rider.isActive === false ||
+    (rider.isActive === undefined && rider.active === false)
+  );
+  const isRiderAccount = !rider.role || rider.role === "rider";
   const load = Number(riderLoads.get(riderId) ?? allOpen.length);
   const loadPct = Math.min(100, Math.round((load / Math.max(1, dailyCap)) * 100));
   const riderType = String(rider.riderType || "b2c").toUpperCase();
@@ -503,10 +513,14 @@ export default function AdminRiderOrdersDrawer({
                 </span>
                 <span
                   className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                    rider.onDuty ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
+                    isDisabled
+                      ? "bg-rose-100 text-rose-800"
+                      : rider.onDuty
+                        ? "bg-emerald-100 text-emerald-800"
+                        : "bg-slate-200 text-slate-600"
                   }`}
                 >
-                  {rider.onDuty ? "On Duty" : "Off Duty"}
+                  {isDisabled ? "Disabled" : rider.onDuty ? "On Duty" : "Off Duty"}
                 </span>
                 {linkedWorker && (
                   <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-800">
@@ -531,6 +545,62 @@ export default function AdminRiderOrdersDrawer({
                   <span className="text-[11px] font-bold text-amber-700">No assigned areas</span>
                 )}
               </div>
+              {isRiderAccount && (canManage || canDelete) && (onEditRider || onDisableRider || onReenableRider || onDeleteRider) && (
+                <div className="mt-3 flex flex-wrap items-center gap-1.5">
+                  {isDisabled ? (
+                    <>
+                      {canManage && onReenableRider && (
+                        <button
+                          type="button"
+                          onClick={() => onReenableRider(rider)}
+                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                        >
+                          Re-enable Account
+                        </button>
+                      )}
+                      {canDelete && onDeleteRider && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRider(rider)}
+                          className="rounded-lg border border-rose-300 bg-rose-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-rose-700"
+                        >
+                          Delete Permanently
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      {canManage && onEditRider && (
+                        <button
+                          type="button"
+                          onClick={() => onEditRider(rider)}
+                          className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700 hover:bg-blue-100"
+                        >
+                          Edit
+                        </button>
+                      )}
+                      {canDelete && onDisableRider && (
+                        <button
+                          type="button"
+                          onClick={() => onDisableRider(rider)}
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-900 hover:bg-amber-100"
+                        >
+                          Disable
+                        </button>
+                      )}
+                      {canDelete && onDeleteRider && (
+                        <button
+                          type="button"
+                          onClick={() => onDeleteRider(rider)}
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-700 hover:bg-rose-100"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
             <button
               type="button"
