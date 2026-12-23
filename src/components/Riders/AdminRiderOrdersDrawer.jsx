@@ -21,6 +21,12 @@ import {
 import { auth, db, functions } from "../../firebase";
 import { recordDeletionReport } from "../../utils/deletionReports";
 import { bagDisplayCode, resolveOrderRouteDate, todayIstStr, tsToMs } from "../../utils/darkStore";
+import {
+  classifyOrderDelay,
+  compareDelayedOrders,
+  formatShortIstDate,
+  formatShortIstDateTime,
+} from "../../utils/delayClassification";
 import RiderAssignModal, {
   canonicalAreaForOrder,
   canonicalRiderAreas,
@@ -158,7 +164,8 @@ export default function AdminRiderOrdersDrawer({
   const [cancelBusy, setCancelBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null); // { order, step: 1 | 2, reason, confirmWord }
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const [sectionFilter, setSectionFilter] = useState("all"); // all | pickups | deliveries
+  const [sectionFilter, setSectionFilter] = useState("all"); // all | pickups | deliveries | upcoming
+  const [upcomingOpen, setUpcomingOpen] = useState(false);
 
   const todayIst = todayIstStr();
   const riderId = rider?.id || "";
@@ -191,25 +198,47 @@ export default function AdminRiderOrdersDrawer({
     };
   }, [riderId]);
 
-  const { pickups, deliveries, allOpen } = useMemo(() => {
+  const { pickups, deliveries, upcoming, allOpen, delayedCount } = useMemo(() => {
     const pick = [];
     const del = [];
+    const fut = [];
+    let dCount = 0;
     for (const o of orders || []) {
       const ownerId = getActiveRiderIdForOrder(o);
       if (!ownerId || ownerId !== riderId) continue;
       const leg = getOrderActiveLeg(o);
-      if (leg === "delivery") {
-        del.push(o);
-      } else if (leg === "pickup") {
-        pick.push(o);
+      if (!leg) continue;
+      const linked = bagsByOrder.get(o.id) || [];
+      const delayInfo = classifyOrderDelay(o, { bags: linked, todayDay: todayIst });
+      const isFuture =
+        !delayInfo.isOperationalDelay &&
+        !delayInfo.isCustomerHold &&
+        ((leg === "pickup" && delayInfo.pickupDay && delayInfo.pickupDay > todayIst) ||
+          (leg === "delivery" && delayInfo.dropDay && delayInfo.dropDay > todayIst));
+      const enriched = { ...o, _leg: leg, _delay: delayInfo, _isFuture: isFuture };
+      if (delayInfo.isOperationalDelay) dCount += 1;
+      if (isFuture) {
+        fut.push(enriched);
+      } else if (leg === "delivery") {
+        del.push(enriched);
+      } else {
+        pick.push(enriched);
       }
     }
-    const sortByRoute = (a, b) =>
-      String(resolveOrderRouteDate(a) || "9999").localeCompare(String(resolveOrderRouteDate(b) || "9999"));
-    pick.sort(sortByRoute);
-    del.sort(sortByRoute);
-    return { pickups: pick, deliveries: del, allOpen: [...pick, ...del] };
-  }, [orders, riderId]);
+    const sortActive = (a, b) => {
+      const cmp = compareDelayedOrders(a, b);
+      if (cmp !== 0) return cmp;
+      return String(resolveOrderRouteDate(a) || "9999").localeCompare(String(resolveOrderRouteDate(b) || "9999"));
+    };
+    pick.sort(sortActive);
+    del.sort(sortActive);
+    fut.sort((a, b) =>
+      String(a._leg === "delivery" ? a._delay.dropDay : a._delay.pickupDay || "9999").localeCompare(
+        String(b._leg === "delivery" ? b._delay.dropDay : b._delay.pickupDay || "9999")
+      )
+    );
+    return { pickups: pick, deliveries: del, upcoming: fut, allOpen: [...pick, ...del, ...fut], delayedCount: dCount };
+  }, [orders, riderId, bagsByOrder, todayIst]);
 
   const handleConfirmUnassign = async () => {
     if (!unassignTarget || unassignBusy) return;
@@ -420,8 +449,15 @@ export default function AdminRiderOrdersDrawer({
     }
   };
 
+  const activeOrders = useMemo(() => [...pickups, ...deliveries], [pickups, deliveries]);
   const shownOrders =
-    sectionFilter === "pickups" ? pickups : sectionFilter === "deliveries" ? deliveries : allOpen;
+    sectionFilter === "pickups"
+      ? pickups
+      : sectionFilter === "deliveries"
+        ? deliveries
+        : sectionFilter === "upcoming"
+          ? upcoming
+          : activeOrders;
 
   return (
     <div
@@ -588,11 +624,12 @@ export default function AdminRiderOrdersDrawer({
                 <FiPackage size={13} className="text-emerald-700" />
                 Assigned Open Orders ({allOpen.length})
               </h3>
-              <div className="flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+              <div className="flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
                 {[
-                  ["all", `All (${allOpen.length})`],
+                  ["all", `Due Now (${activeOrders.length})`],
                   ["pickups", `Pickups (${pickups.length})`],
                   ["deliveries", `Deliveries (${deliveries.length})`],
+                  ...(upcoming.length > 0 ? [["upcoming", `Upcoming (${upcoming.length})`]] : []),
                 ].map(([id, label]) => (
                   <button
                     key={id}
@@ -606,35 +643,43 @@ export default function AdminRiderOrdersDrawer({
                   </button>
                 ))}
               </div>
+              {delayedCount > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10.5px] font-black text-rose-800">
+                  <FiAlertTriangle size={11} /> {delayedCount} Delayed (Pickup P0 first)
+                </span>
+              )}
             </div>
 
             {shownOrders.length === 0 ? (
               <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">
-                No open orders in this section.
+                {sectionFilter === "all" && upcoming.length > 0
+                  ? `No orders due today or overdue. ${upcoming.length} scheduled future order(s) are tucked under Upcoming below.`
+                  : "No open orders in this section."}
               </div>
             ) : (
               <div className="space-y-2">
                 {shownOrders.map((o) => {
                   const orderArea = canonicalAreaForOrder(o);
                   const fullAddr = fullAddressForOrder(o);
-                  const routeDate = resolveOrderRouteDate(o);
-                  const isOverdue = Boolean(routeDate && routeDate < todayIst);
                   const linkedBags = bagsByOrder.get(o.id) || [];
+                  const delayInfo = o._delay || classifyOrderDelay(o, { bags: linkedBags, todayDay: todayIst });
+                  const isOverdue = delayInfo.isOperationalDelay;
                   const bagCodes = linkedBags.length
                     ? linkedBags.map((b) => bagDisplayCode(b))
                     : Array.isArray(o.juteBagIds)
                       ? o.juteBagIds
                       : [];
-                  const isDel = getOrderActiveLeg(o) === "delivery";
+                  const isDel = (o._leg || getOrderActiveLeg(o)) === "delivery";
                   const isExpanded = expandedOrderId === o.id;
                   const services = formatOrderServices(o);
                   const totalLabel = formatOrderTotal(o);
                   const phone = o.userMobile || o.customerNumber || o.phoneNumber || "";
+                  const routeDate = resolveOrderRouteDate(o);
                   return (
                     <div
                       key={`${o._collection || o.source || "ord"}-${o.id}`}
                       className={`rounded-xl border p-3.5 space-y-2 transition ${
-                        isOverdue ? "border-rose-300 bg-rose-50/40" : "border-slate-200 bg-white hover:border-slate-300"
+                        isOverdue ? "border-rose-300 bg-rose-50/40" : delayInfo.isCustomerHold ? "border-indigo-200 bg-indigo-50/30" : o._isFuture ? "border-sky-200 bg-sky-50/20" : "border-slate-200 bg-white hover:border-slate-300"
                       }`}
                     >
                       <div
@@ -659,8 +704,22 @@ export default function AdminRiderOrdersDrawer({
                               </span>
                             )}
                             {isOverdue && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-rose-600 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
-                                <FiAlertTriangle size={9} /> Overdue ({routeDate})
+                              <span
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white ${
+                                  delayInfo.category === "pickup_delay" ? "bg-rose-700" : "bg-amber-600"
+                                }`}
+                              >
+                                <FiAlertTriangle size={9} /> {delayInfo.delayText}
+                              </span>
+                            )}
+                            {delayInfo.isCustomerHold && (
+                              <span className="inline-flex items-center gap-0.5 rounded bg-indigo-700 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
+                                {delayInfo.delayText}
+                              </span>
+                            )}
+                            {o._isFuture && (
+                              <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
+                                Upcoming
                               </span>
                             )}
                             {o.priorityAutoEscalated && (
@@ -698,6 +757,28 @@ export default function AdminRiderOrdersDrawer({
                           <FiEye size={11} /> {isExpanded ? "Hide" : "Details"}
                           {isExpanded ? <FiChevronUp size={11} /> : <FiChevronDown size={11} />}
                         </button>
+                      </div>
+
+                      {/* Upfront Booked | Pickup | Delivery dates bar */}
+                      <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-[10px]">
+                        <div>
+                          <span className="block text-[9px] font-black uppercase text-slate-400">Booked</span>
+                          <span className="font-bold text-slate-800">{formatShortIstDateTime(delayInfo.bookedMs)}</span>
+                        </div>
+                        <div>
+                          <span className="block text-[9px] font-black uppercase text-slate-400">Pickup</span>
+                          <span className={`font-bold ${delayInfo.category === "pickup_delay" ? "text-rose-700" : "text-slate-800"}`}>
+                            {formatShortIstDate(delayInfo.pickupDay)}
+                            {o.pickupSlot || o.pickupTime ? ` · ${String(o.pickupSlot || o.pickupTime).slice(0, 11)}` : ""}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-[9px] font-black uppercase text-slate-400">Delivery</span>
+                          <span className={`font-bold ${delayInfo.category === "delivery_delay" ? "text-amber-700" : "text-slate-800"}`}>
+                            {formatShortIstDate(delayInfo.dropDay)}
+                            {o.dropSlot || o.dropTime ? ` · ${String(o.dropSlot || o.dropTime).slice(0, 11)}` : ""}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Full Address — NO truncation */}
@@ -877,6 +958,41 @@ export default function AdminRiderOrdersDrawer({
                     </div>
                   );
                 })}
+              </div>
+            )}
+
+            {/* Collapsible Upcoming / Future Scheduled Section */}
+            {sectionFilter !== "upcoming" && upcoming.length > 0 && (
+              <div className="rounded-xl border border-sky-200 bg-sky-50/40 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setUpcomingOpen((v) => !v)}
+                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-extrabold text-sky-900 hover:bg-sky-50"
+                >
+                  <span>Upcoming / Scheduled Future ({upcoming.length}) — not due today</span>
+                  {upcomingOpen ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
+                </button>
+                {upcomingOpen && (
+                  <div className="space-y-1.5 border-t border-sky-200/80 p-2.5">
+                    {upcoming.map((o) => (
+                      <div
+                        key={`fut-${o.id}`}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <span className="font-mono font-black text-slate-900">#{o.globalOrderNumber || o.id}</span>{" "}
+                          <span className="font-bold text-slate-700">{o.userName || o.customerName || "Customer"}</span>
+                          <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-sky-800">
+                            {o._leg === "delivery" ? "Delivery" : "Pickup"}
+                          </span>
+                        </div>
+                        <div className="text-[10.5px] font-semibold text-slate-600">
+                          Booked {formatShortIstDate(o._delay.bookedMs)} · Pickup {formatShortIstDate(o._delay.pickupDay)} · Drop {formatShortIstDate(o._delay.dropDay)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

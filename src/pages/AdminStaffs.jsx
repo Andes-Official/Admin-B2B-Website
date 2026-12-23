@@ -509,27 +509,60 @@ export default function AdminStaffs() {
     let saved = 0;
     try {
       const activeRidersList = riders.filter((r) => !r.removedAt && r.isActive !== false);
+      // Track already-claimed workers & riders so auto-linking never collides or double-links
+      const claimedWorkerIds = new Set(
+        directoryDocs.filter((d) => !d.removed && d.linkedWorkerId).map((d) => d.linkedWorkerId)
+      );
+      const claimedRiderIds = new Set(
+        directoryDocs.flatMap((d) => (!d.removed && Array.isArray(d.linkedRiderIds) ? d.linkedRiderIds : []))
+      );
+      for (const row of unlinked) {
+        if (row.linkedWorkerId) claimedWorkerIds.add(row.linkedWorkerId);
+        (row.linkedRiderIds || []).forEach((id) => claimedRiderIds.add(id));
+      }
+
+      const normFull = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+      const workerFirstWordCounts = new Map();
+      workers.forEach((w) => {
+        const wf = normFirstWord(w.name);
+        if (wf && wf.length >= 4) workerFirstWordCounts.set(wf, (workerFirstWordCounts.get(wf) || 0) + 1);
+      });
+      const riderFirstWordCounts = new Map();
+      activeRidersList.forEach((r) => {
+        const rf = normFirstWord(r.name);
+        if (rf && rf.length >= 4) riderFirstWordCounts.set(rf, (riderFirstWordCounts.get(rf) || 0) + 1);
+      });
+
       for (const row of unlinked) {
         let matchedWorkerId = row.linkedWorkerId || "";
         let matchedRiderIds = [...(row.linkedRiderIds || [])];
+        const full = normFull(row.name);
         const first = normFirstWord(row.name);
         const rPhone = phone10(row.staffPhone);
 
-        if (!matchedWorkerId && first) {
-          const wHit = workers.find((w) => {
-            if (rPhone && phone10(w.phone) === rPhone) return true;
-            const wf = normFirstWord(w.name);
-            return wf && wf === first;
-          });
-          if (wHit) matchedWorkerId = wHit.id;
+        if (!matchedWorkerId && (rPhone || full)) {
+          const wHit =
+            (rPhone && workers.find((w) => !claimedWorkerIds.has(w.id) && phone10(w.phone) === rPhone)) ||
+            (full && workers.find((w) => !claimedWorkerIds.has(w.id) && normFull(w.name) === full)) ||
+            (first && first.length >= 4 && workerFirstWordCounts.get(first) === 1
+              ? workers.find((w) => !claimedWorkerIds.has(w.id) && normFirstWord(w.name) === first)
+              : null);
+          if (wHit) {
+            matchedWorkerId = wHit.id;
+            claimedWorkerIds.add(wHit.id);
+          }
         }
-        if (matchedRiderIds.length === 0 && (first || rPhone)) {
-          const rHit = activeRidersList.find((r) => {
-            if (rPhone && phone10(r.phone || r.mobile) === rPhone) return true;
-            const rf = normFirstWord(r.name);
-            return rf && rf === first && rf.length >= 4;
-          });
-          if (rHit && !matchedRiderIds.includes(rHit.id)) matchedRiderIds.push(rHit.id);
+        if (matchedRiderIds.length === 0 && (rPhone || full)) {
+          const rHit =
+            (rPhone && activeRidersList.find((r) => !claimedRiderIds.has(r.id) && phone10(r.phone || r.mobile) === rPhone)) ||
+            (full && activeRidersList.find((r) => !claimedRiderIds.has(r.id) && normFull(r.name) === full)) ||
+            (first && first.length >= 4 && riderFirstWordCounts.get(first) === 1
+              ? activeRidersList.find((r) => !claimedRiderIds.has(r.id) && normFirstWord(r.name) === first)
+              : null);
+          if (rHit && !matchedRiderIds.includes(rHit.id)) {
+            matchedRiderIds.push(rHit.id);
+            claimedRiderIds.add(rHit.id);
+          }
         }
 
         await call("adminUpsertStaffDirectory", {
@@ -630,17 +663,18 @@ export default function AdminStaffs() {
     }
   };
 
-  const handleBenefitAction = async (staffId, action, reason = "") => {
+  const handleBenefitAction = async (staffId, action, reason = "", explicitCustomer = null) => {
     setBenefitBusy(true);
     setFormErr("");
     try {
-      await call("adminManageStaffBenefit", {
-        staffId,
-        action,
-        customerPhone: form.customerPhone || undefined,
-        customerUid: form.customerUid || undefined,
-        reason,
-      });
+      const payload = { staffId, action, reason };
+      // Only send customer phone/uid when explicitly provided (e.g. direct_activate from modal)
+      // so quick Pause/Resume/Revoke from table/mobile rows never send stale modal form values.
+      if (explicitCustomer) {
+        if (explicitCustomer.phone) payload.customerPhone = explicitCustomer.phone;
+        if (explicitCustomer.uid) payload.customerUid = explicitCustomer.uid;
+      }
+      await call("adminManageStaffBenefit", payload);
       const labels = {
         pause: "Employee Benefit paused.",
         resume: "Employee Benefit resumed.",
@@ -940,6 +974,16 @@ export default function AdminStaffs() {
                                 {row.benefitCouponCode}
                                 {copiedKey === row.benefitCouponCode ? <FiCheck size={10} className="text-emerald-600" /> : <FiCopy size={10} />}
                               </button>
+                            )}
+                            {row.benefitStatus === "paused" && (row.benefitPausedReason || row.benefitPausedAt) && (
+                              <div className="text-[10px] text-amber-800">
+                                Paused{row.benefitPausedAt ? ` ${fmtDate(row.benefitPausedAt)}` : ""}{row.benefitPausedReason ? ` · ${row.benefitPausedReason}` : ""}
+                              </div>
+                            )}
+                            {row.benefitStatus === "revoked" && (row.benefitRevokedReason || row.benefitRevokedAt) && (
+                              <div className="text-[10px] text-rose-700">
+                                Revoked{row.benefitRevokedAt ? ` ${fmtDate(row.benefitRevokedAt)}` : ""}{row.benefitRevokedReason ? ` · ${row.benefitRevokedReason}` : ""}
+                              </div>
                             )}
                           </div>
                         </td>
@@ -1561,7 +1605,10 @@ export default function AdminStaffs() {
         showReasonInput={false}
         onConfirm={async () => {
           const sid = await ensurePersistedStaffId();
-          await handleBenefitAction(sid, "direct_activate");
+          await handleBenefitAction(sid, "direct_activate", "", {
+            phone: form.customerPhone.trim(),
+            uid: form.customerUid || undefined,
+          });
           setDirectActivateTarget(null);
         }}
         onClose={() => setDirectActivateTarget(null)}

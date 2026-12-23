@@ -22,6 +22,7 @@ import {
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import TrackingStatusLegend from "../components/Shared/TrackingStatusLegend";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { computeRiderOpenOrderCounts, getOrderActiveLeg } from "../components/Shared/RiderAssignModal";
@@ -1230,6 +1231,8 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
             <div className="text-[11px] text-slate-400">Riders + workers with GPS</div>
           </div>
         </div>
+
+        <TrackingStatusLegend compact />
 
         {/* Filters */}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">

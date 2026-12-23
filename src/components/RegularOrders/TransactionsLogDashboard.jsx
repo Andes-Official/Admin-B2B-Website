@@ -5,7 +5,8 @@ import { BiRupee } from "react-icons/bi";
 import { db } from "../../firebase";
 import EmptyState from "../Shared/EmptyState";
 import AdminOrderModal from "../Shared/AdminOrderModal";
-import RiderAssignModal, { canonicalAreaForOrder, computeRiderOpenOrderCounts, fullAddressForOrder } from "../Shared/RiderAssignModal";
+import RiderAssignModal, { canonicalAreaForOrder, computeRiderOpenOrderCounts, fullAddressForOrder, getActiveRiderIdForOrder } from "../Shared/RiderAssignModal";
+import { classifyOrderDelay } from "../../utils/delayClassification";
 import FilterPills from "../Shared/FilterPills";
 import TabSectionCard from "../Shared/TabSectionCard";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
@@ -65,6 +66,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const { isViewer } = useHostelAuth();
   const [channelFilter, setChannelFilter] = useState("All");
   const [conflictsOnly, setConflictsOnly] = useState(false);
+  const [statusFilter, setStatusFilter] = useState("all"); // all | active | completed | cancelled
+  const [hideCancelled, setHideCancelled] = useState(true);
+  const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [selectedDrilldownOrder, setSelectedDrilldownOrder] = useState(null);
   const [isDrilldownOpen, setIsDrilldownOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -162,18 +166,70 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   };
 
   const { channelStats, searchedOrders } = useRegularOrders(currentOrders, channelFilter, deferredSearch);
+  const isOrderCancelled = (o) => {
+    const st = String(o?.status || o?.rawStatus || "").toLowerCase();
+    return st.includes("cancel") || st === "abandoned" || o?.type === "abandoned";
+  };
+  const isOrderCompleted = (o) => {
+    const st = String(o?.status || o?.rawStatus || "").toLowerCase();
+    return st.includes("delivered") || st.includes("completed") || st === "resolved";
+  };
+  const regularPool = useMemo(
+    () => (currentOrders || []).filter((o) => o.type === "regular"),
+    [currentOrders]
+  );
+  const hiddenCancelledCount = useMemo(
+    () => regularPool.filter(isOrderCancelled).length,
+    [regularPool]
+  );
+  const unassignedActiveCount = useMemo(
+    () =>
+      regularPool.filter(
+        (o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !getActiveRiderIdForOrder(o)
+      ).length,
+    [regularPool]
+  );
   const conflictCount = useMemo(
     () => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag)).length,
     [currentOrders]
   );
-  const displayedOrders = useMemo(
-    () => (conflictsOnly ? searchedOrders.filter((o) => Boolean(o?.conflictFlag)) : searchedOrders),
-    [conflictsOnly, searchedOrders]
-  );
+  const displayedOrders = useMemo(() => {
+    let base =
+      statusFilter === "cancelled" || (!hideCancelled && channelFilter === "All")
+        ? regularPool
+            .filter((o) => (statusFilter === "cancelled" ? isOrderCancelled(o) : true))
+            .filter((o) => {
+              const q = deferredSearch.trim().toLowerCase();
+              if (!q) return true;
+              const hay = `${o.customerName || ""}\0${o.customerNumber || ""}\0${o.address || ""}\0${o.riderName || ""}\0${o.pickupRiderName || ""}\0${o.id || ""}\0${o.globalOrderNumber || ""}\0${o.paymentId || ""}\0${o.paymentMethodLabel || ""}\0${o.userId || ""}`.toLowerCase();
+              return q.split(/\s+/).filter(Boolean).every((t) => hay.includes(t));
+            })
+            .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+        : searchedOrders;
+
+    if (conflictsOnly) base = base.filter((o) => Boolean(o?.conflictFlag));
+    if (statusFilter === "active") {
+      base = base.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o));
+    } else if (statusFilter === "completed") {
+      base = base.filter((o) => isOrderCompleted(o));
+    } else if (statusFilter === "cancelled") {
+      base = base.filter((o) => isOrderCancelled(o));
+    } else if (hideCancelled && channelFilter !== "Cancelled") {
+      base = base.filter((o) => !isOrderCancelled(o));
+    }
+    if (unassignedOnly) {
+      base = base.filter((o) => {
+        if (statusFilter !== "cancelled" && isOrderCancelled(o)) return false;
+        if (statusFilter !== "completed" && isOrderCompleted(o)) return false;
+        return !getActiveRiderIdForOrder(o);
+      });
+    }
+    return base;
+  }, [conflictsOnly, searchedOrders, regularPool, statusFilter, hideCancelled, unassignedOnly, channelFilter, deferredSearch]);
   const isSearchStale = searchQuery !== deferredSearch;
 
   // Reset page when filters change
-  useEffect(() => { setCurrentPage(1); }, [channelFilter, deferredSearch, conflictsOnly]);
+  useEffect(() => { setCurrentPage(1); }, [channelFilter, deferredSearch, conflictsOnly, statusFilter, hideCancelled, unassignedOnly]);
 
   // ─── Pagination ───
   const totalPages = Math.max(1, Math.ceil(displayedOrders.length / ITEMS_PER_PAGE));
@@ -270,6 +326,59 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
             <span>{conflictCount}</span>
           </button>
         )}
+
+        <div className="flex flex-wrap items-center gap-1.5 pl-1 border-l border-slate-200">
+          {[
+            ["all", "All Status"],
+            ["active", "Active"],
+            ["completed", "Completed"],
+            ["cancelled", "Cancelled"],
+          ].map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => {
+                setStatusFilter(id);
+                if (id === "cancelled") setHideCancelled(false);
+              }}
+              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
+                statusFilter === id
+                  ? "bg-[#112d25] border-[#112d25] text-[#bceb90]"
+                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={() => setUnassignedOnly((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
+              unassignedOnly
+                ? "bg-amber-600 border-amber-600 text-white"
+                : "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
+            }`}
+          >
+            Unassigned Only ({unassignedActiveCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setHideCancelled((v) => {
+                const next = !v;
+                if (next && statusFilter === "cancelled") setStatusFilter("all");
+                return next;
+              });
+            }}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
+              hideCancelled
+                ? "bg-slate-800 border-slate-800 text-white"
+                : "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
+            }`}
+          >
+            {hideCancelled ? `Cancelled: Hidden (${hiddenCancelledCount})` : "Cancelled: Shown"}
+          </button>
+        </div>
 
         {zeroChannels.length > 0 && (
           <button
@@ -580,6 +689,19 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                         <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border whitespace-nowrap ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
                           {order.status}
                         </span>
+                        {(() => {
+                          const d = classifyOrderDelay(order);
+                          if (!d.isOperationalDelay && !d.isCustomerHold) return null;
+                          return (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white whitespace-nowrap ${
+                                d.isCustomerHold ? "bg-indigo-600" : d.category === "pickup_delay" ? "bg-rose-700" : "bg-amber-600"
+                              }`}
+                            >
+                              {d.delayText}
+                            </span>
+                          );
+                        })()}
                         {order.conflictFlag && (
                           <span
                             className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white whitespace-nowrap"
@@ -738,6 +860,19 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                   <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border mb-1.5 ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
                     {order.status}
                   </span>
+                  {(() => {
+                    const d = classifyOrderDelay(order);
+                    if (!d.isOperationalDelay && !d.isCustomerHold) return null;
+                    return (
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white mb-1 ${
+                          d.isCustomerHold ? "bg-indigo-600" : d.category === "pickup_delay" ? "bg-rose-700" : "bg-amber-600"
+                        }`}
+                      >
+                        {d.delayText}
+                      </span>
+                    );
+                  })()}
                   {order.conflictFlag && (
                     <span
                       className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white mb-1"

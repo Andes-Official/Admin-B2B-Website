@@ -28,6 +28,25 @@ class ErrorBoundary extends Component {
 
   render() {
     if (this.state.hasError) {
+      const updating = isChunkLoadError(this.state.error);
+      if (updating) {
+        return (
+          <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f3f6f2", padding: "20px", fontFamily: "system-ui, sans-serif" }}>
+            <div style={{ maxWidth: "460px", width: "100%", background: "#fff", padding: "32px", borderRadius: "16px", boxShadow: "0 10px 25px rgba(0,0,0,0.06)", border: "1px solid #d1fae5", textAlign: "center" }}>
+              <h2 style={{ margin: "0 0 8px 0", color: "#112d25", fontSize: "20px", fontWeight: "800" }}>Updating to latest version...</h2>
+              <p style={{ margin: "0 0 20px 0", color: "#58706a", fontSize: "13.5px", lineHeight: 1.5 }}>
+                A new version of the Andes Admin Portal just went live. Your login session is safe.
+              </p>
+              <button
+                onClick={() => window.location.reload()}
+                style={{ padding: "10px 22px", background: "#112d25", color: "#bceb90", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "800", cursor: "pointer" }}
+              >
+                Refresh Now
+              </button>
+            </div>
+          </div>
+        );
+      }
       return (
         <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f3f6f2", padding: "20px", fontFamily: "system-ui, sans-serif" }}>
           <div style={{ maxWidth: "550px", width: "100%", background: "#fff", padding: "32px", borderRadius: "16px", boxShadow: "0 10px 25px rgba(0,0,0,0.05)", border: "1px solid #dfe8e2" }}>

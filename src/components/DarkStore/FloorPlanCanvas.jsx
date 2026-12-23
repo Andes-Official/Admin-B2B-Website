@@ -22,6 +22,8 @@ import {
 } from "../../utils/darkStore";
 import { normalizeAreaKey } from "../../utils/puneAreas";
 import AreaPickerPopover from "./AreaPickerPopover";
+import BagHoverPopover from "./BagHoverPopover";
+import { evaluateStaleRackBag } from "../../utils/delayClassification";
 
 const SHELF_ORDER = ["U", "1", "2", "3", "4"];
 const isCrateRack = (r) =>
@@ -65,6 +67,7 @@ export default function FloorPlanCanvas({
   layout,
   slots,
   bags,
+  orders = [],
   canEditLayout,
   canEditOrders = true,
   selectedRackCode: controlledRackCode,
@@ -117,6 +120,43 @@ export default function FloorPlanCanvas({
     return out;
   }, [slots, bags, archivedSlotSet]);
   const [areaPickerState, setAreaPickerState] = useState(null);
+  const [bagHover, setBagHover] = useState(null);
+
+  const ordersByIdMap = useMemo(() => {
+    const m = new Map();
+    for (const o of orders || []) {
+      if (o?.id) m.set(String(o.id).trim(), o);
+    }
+    return m;
+  }, [orders]);
+
+  const bagsByOrderIdMap = useMemo(() => {
+    const m = new Map();
+    for (const b of bags || []) {
+      if (!bagIsInCirculation(b)) continue;
+      const oid = String(b?.current_order_id || "").trim();
+      if (!oid) continue;
+      if (!m.has(oid)) m.set(oid, []);
+      m.get(oid).push(b);
+    }
+    return m;
+  }, [bags]);
+
+  const bindBagHover = (b) => {
+    if (!b) return {};
+    const updateHover = (e) => {
+      if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) return;
+      const oid = String(b?.current_order_id || "").trim();
+      const order = oid ? ordersByIdMap.get(oid) || null : null;
+      const siblingBags = oid ? bagsByOrderIdMap.get(oid) || [b] : [b];
+      setBagHover({ bag: b, order, siblingBags, x: e.clientX, y: e.clientY });
+    };
+    return {
+      onMouseEnter: updateHover,
+      onMouseMove: updateHover,
+      onMouseLeave: () => setBagHover(null),
+    };
+  };
 
   const orderBagCounts = useMemo(() => {
     const m = new Map();
@@ -890,6 +930,7 @@ export default function FloorPlanCanvas({
                               key={b.id}
                               type="button"
                               onClick={() => onInspectBag && onInspectBag(b)}
+                              {...bindBagHover(b)}
                               className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-black text-slate-800 hover:border-slate-400"
                             >
                               {bagDisplayCode(b)}
@@ -1058,24 +1099,37 @@ export default function FloorPlanCanvas({
                                   {isBlocked ? slot.excludeReason || "Excluded" : "Empty"}
                                 </span>
                               ) : (
-                                slotBags.map((b) => (
-                                  <span
-                                    key={b.id}
-                                    className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
-                                      b.conflict_flag
-                                        ? "bg-fuchsia-700 text-white"
-                                        : b.priority_pinned
-                                          ? "bg-rose-600 text-white"
-                                          : isSelected
-                                            ? "bg-white/20 text-white"
-                                            : "bg-slate-900 text-white"
-                                    }`}
-                                  >
-                                    {b.conflict_flag && <FiAlertTriangle size={9} />}
-                                    {!b.conflict_flag && b.priority_pinned && <FiStar size={9} />}
-                                    {bagDisplayCode(b)}
-                                  </span>
-                                ))
+                                slotBags.map((b) => {
+                                  const oid = String(b?.current_order_id || "").trim();
+                                  const linkedOrd = oid ? ordersByIdMap.get(oid) || null : null;
+                                  const staleInfo = evaluateStaleRackBag(b, linkedOrd);
+                                  return (
+                                    <span
+                                      key={b.id}
+                                      {...bindBagHover(b)}
+                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
+                                        b.conflict_flag
+                                          ? "bg-fuchsia-700 text-white"
+                                          : staleInfo.isStale
+                                            ? "bg-amber-600 text-white"
+                                            : b.priority_pinned
+                                              ? "bg-rose-600 text-white"
+                                              : isSelected
+                                                ? "bg-white/20 text-white"
+                                                : "bg-slate-900 text-white"
+                                      }`}
+                                    >
+                                      {b.conflict_flag && <FiAlertTriangle size={9} />}
+                                      {!b.conflict_flag && b.priority_pinned && <FiStar size={9} />}
+                                      {bagDisplayCode(b)}
+                                      {staleInfo.isStale && (
+                                        <span className="ml-0.5 rounded bg-amber-950/70 px-1 text-[8px] font-black text-amber-100">
+                                          24h+
+                                        </span>
+                                      )}
+                                    </span>
+                                  );
+                                })
                               )}
                             </div>
                           </button>
@@ -1170,20 +1224,31 @@ export default function FloorPlanCanvas({
                 {selectedSlotBags.map((b) => {
                   const lm = laneMeta(b.service_lane);
                   const sm = stageMeta(b.bag_stage);
+                  const oid = String(b?.current_order_id || "").trim();
+                  const linkedOrd = oid ? ordersByIdMap.get(oid) || null : null;
+                  const staleInfo = evaluateStaleRackBag(b, linkedOrd);
                   return (
                     <div
                       key={b.id}
                       onClick={() => onInspectBag?.(b)}
+                      {...bindBagHover(b)}
                       style={b.conflict_flag ? { backgroundColor: "#fdf4ff", borderColor: "#e879f9" } : undefined}
                       className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
                         b.conflict_flag
                           ? "border-2"
-                          : "border-slate-200 bg-slate-50 hover:border-emerald-300"
+                          : staleInfo.isStale
+                            ? "border-amber-400 bg-amber-50/70 hover:border-amber-500"
+                            : "border-slate-200 bg-slate-50 hover:border-emerald-300"
                       }`}
                     >
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="font-mono text-sm font-black text-slate-900">{bagDisplayCode(b)}</span>
+                          {staleInfo.isStale && (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                              24h+ ({staleInfo.dwellLabel})
+                            </span>
+                          )}
                           {b.conflict_flag && (
                             <span
                               className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black uppercase text-white"
@@ -1461,6 +1526,8 @@ export default function FloorPlanCanvas({
         }}
         onClose={() => setAreaPickerState(null)}
       />
+
+      <BagHoverPopover data={bagHover} />
     </div>
     </div>
   );

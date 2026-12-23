@@ -2,6 +2,16 @@ import { lazy } from "react";
 
 const RELOAD_KEY = "andes_b2b_chunk_reload_at";
 const RELOAD_COOLDOWN_MS = 15000;
+export const DEPLOY_UPDATE_EVENT = "andes:deploy-update";
+
+export function emitDeployUpdateEvent(detail = {}) {
+  if (typeof window === "undefined") return;
+  try {
+    window.dispatchEvent(new CustomEvent(DEPLOY_UPDATE_EVENT, { detail }));
+  } catch {
+    // ignore
+  }
+}
 
 export function isChunkLoadError(err) {
   const msg = String(err?.message || err || "");
@@ -15,6 +25,7 @@ export function isChunkLoadError(err) {
 }
 
 export function triggerSafeReload() {
+  emitDeployUpdateEvent({ reason: "chunk_error" });
   try {
     const now = Date.now();
     const last = Number(window.sessionStorage.getItem(RELOAD_KEY) || 0);
@@ -24,7 +35,6 @@ export function triggerSafeReload() {
       return true;
     }
   } catch {
-    // Ignore storage restriction and attempt reload anyway.
     window.location.reload();
     return true;
   }
@@ -36,8 +46,17 @@ export function lazyWithRetry(importer) {
     try {
       return await importer();
     } catch (err) {
-      if (isChunkLoadError(err) && triggerSafeReload()) {
-        return new Promise(() => {});
+      if (isChunkLoadError(err)) {
+        // One quick retry before reloading to absorb transient CDN/deploy blips
+        await new Promise((r) => window.setTimeout(r, 400));
+        try {
+          return await importer();
+        } catch (retryErr) {
+          if (isChunkLoadError(retryErr) && triggerSafeReload()) {
+            return new Promise(() => {});
+          }
+          throw retryErr;
+        }
       }
       throw err;
     }

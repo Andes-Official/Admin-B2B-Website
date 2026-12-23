@@ -242,6 +242,17 @@ export function HostelAuthProvider({ children }) {
         setProfileNeedsSetup(!ADMIN_PORTAL_ROLES.has(resolvedRole) && allowed.length === 0);
       };
 
+      const isRealAuthRevocationError = (err) => {
+        const code = String(err?.code || "").toLowerCase();
+        return (
+          code.includes("auth/user-token-expired") ||
+          code.includes("auth/id-token-revoked") ||
+          code.includes("auth/user-disabled") ||
+          code.includes("auth/user-not-found") ||
+          code.includes("auth/invalid-user-token")
+        );
+      };
+
       const checkRevocation = async (userData) => {
         const revokedAt = Number(userData.session_revoked_at || 0);
         if (signingInRef.current) {
@@ -254,9 +265,13 @@ export function HostelAuthProvider({ children }) {
             try {
               await firebaseUser.getIdTokenResult(true);
               writeAuthAck(currentUid, revokedAt);
-            } catch {
-              await forceSignOutWithNotice(revokeReasonMessage(userData.session_revoke_reason), currentUid);
-              return true;
+            } catch (err) {
+              if (isRealAuthRevocationError(err)) {
+                await forceSignOutWithNotice(revokeReasonMessage(userData.session_revoke_reason), currentUid);
+                return true;
+              }
+              // Transient network/deploy hiccup: keep session alive without screaming auth error
+              return false;
             }
           } else if (revokedAt > ack) {
             await forceSignOutWithNotice(revokeReasonMessage(userData.session_revoke_reason), currentUid);
@@ -270,7 +285,18 @@ export function HostelAuthProvider({ children }) {
 
       try {
         const userDocRef = doc(db, "b2b_managers", currentUid);
-        const userDoc = await getDoc(userDocRef);
+        let userDoc;
+        try {
+          userDoc = await getDoc(userDocRef);
+        } catch (firstErr) {
+          const code = String(firstErr?.code || "").toLowerCase();
+          if (code.includes("permission-denied") || code.includes("unauthenticated")) {
+            await firebaseUser.getIdToken(true).catch(() => {});
+            userDoc = await getDoc(userDocRef);
+          } else {
+            throw firstErr;
+          }
+        }
         if (myGen !== authGeneration) return;
 
         if (userDoc.exists()) {
@@ -332,8 +358,17 @@ export function HostelAuthProvider({ children }) {
           setCartOrders([]);
         }
       } catch (error) {
-        console.error("Auth initialization error:", error.message);
-        setProfileNeedsSetup(true);
+        console.error("Auth initialization error:", error?.message || error);
+        const cached = readSavedClient();
+        if (cached && cached.uid === currentUid) {
+          resolvedRole = cached.role || "client";
+          allowedProperties = cached.partnernames || cached.properties || [];
+          setClient(cached);
+          setIsAdmin(ADMIN_PORTAL_ROLES.has(resolvedRole));
+          setProfileNeedsSetup(false);
+        } else {
+          setProfileNeedsSetup(true);
+        }
       }
 
       if (myGen !== authGeneration) return;

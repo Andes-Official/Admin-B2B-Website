@@ -49,7 +49,7 @@ import OpsAlertsSettingsPanel from "../components/DarkStore/OpsAlertsSettingsPan
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import { formatActionableError } from "../utils/errorGuidance";
 import { useHostelAuth } from "../context/HostelAuthContext";
-import { db } from "../firebase";
+import { auth, db } from "../firebase";
 import { useUrlState } from "../hooks/useUrlState";
 import { recordDeletionReport } from "../utils/deletionReports";
 import {
@@ -184,9 +184,16 @@ export default function AdminDarkStore() {
     if (!canViewDarkStore) return undefined;
     const unsubs = [];
 
+    let tokenRetried = false;
     const onSnapErr = (label) => (err) => {
+      const code = String(err?.code || "").toLowerCase();
+      if (!tokenRetried && (code.includes("permission-denied") || code.includes("unauthenticated")) && auth.currentUser) {
+        tokenRetried = true;
+        auth.currentUser.getIdToken(true).catch(() => {});
+        return;
+      }
       console.error(`AdminDarkStore ${label} sync error:`, err);
-      showToast(`${label}: ${err?.message || "sync error"}`);
+      showToast(formatActionableError(err, label));
     };
 
     unsubs.push(
@@ -265,10 +272,10 @@ export default function AdminDarkStore() {
     return () => unsubs.forEach((u) => u());
   }, [canViewDarkStore]);
 
-  // Load recent open orders when Priority Queue is open so SLA, AUTO-SLA, WA SENT,
-  // Full Delivery (X/Y READY), and fallback past-days overdue banner stay live.
+  // Load recent open orders when Floor Map or Priority Queue is open so hover popovers,
+  // SLA, AUTO-SLA, WA SENT, Full Delivery (X/Y READY), and overdue banners stay live.
   useEffect(() => {
-    if (!canViewDarkStore || tab !== "priority") return undefined;
+    if (!canViewDarkStore || (tab !== "priority" && tab !== "floor")) return undefined;
     let triedFallback = false;
     let unsubCart = () => {};
     const subCart = (ordered) => {
@@ -804,7 +811,7 @@ export default function AdminDarkStore() {
       const batch = writeBatch(db);
       batch.set(
         doc(db, "jute_bags", bag.id),
-        { slot_id: cleanTarget, updated_at: serverTimestamp() },
+        { slot_id: cleanTarget, slot_placed_at: serverTimestamp(), updated_at: serverTimestamp() },
         { merge: true }
       );
       if (oldSlotId && oldSlotId !== cleanTarget) {
@@ -983,6 +990,7 @@ export default function AdminDarkStore() {
             bag_stage: oldBag.bag_stage || null,
             service_lane: oldBag.service_lane || targetBag.service_lane || null,
             slot_id: oldBag.slot_id || null,
+            slot_placed_at: oldBag.slot_id ? (oldBag.slot_placed_at || serverTimestamp()) : null,
             current_order_id: oldBag.current_order_id || null,
             current_collection: oldBag.current_collection || null,
             current_customer_name: oldBag.current_customer_name || null,
@@ -1010,6 +1018,7 @@ export default function AdminDarkStore() {
             status: "unassigned",
             bag_stage: null,
             slot_id: null,
+            slot_placed_at: null,
             current_order_id: null,
             current_collection: null,
             current_customer_name: null,
@@ -1268,6 +1277,7 @@ export default function AdminDarkStore() {
         current_service: null,
         bag_stage: null,
         slot_id: null,
+        slot_placed_at: null,
         delivery_rack_override: null,
         assigned_worker_id: null,
         assigned_worker_name: null,
@@ -1538,6 +1548,7 @@ export default function AdminDarkStore() {
         current_service: null,
         bag_stage: null,
         slot_id: null,
+        slot_placed_at: null,
         assigned_worker_id: null,
         assigned_worker_name: null,
         assigned_worker_at: null,
@@ -1778,6 +1789,7 @@ export default function AdminDarkStore() {
             current_service: null,
             bag_stage: null,
             slot_id: null,
+            slot_placed_at: null,
             assigned_worker_id: null,
             assigned_worker_name: null,
             assigned_worker_at: null,
@@ -1996,6 +2008,7 @@ export default function AdminDarkStore() {
             layout={layout}
             slots={slots}
             bags={bags}
+            orders={priorityOrders.length > 0 ? priorityOrders : boardOrders}
             canEditLayout={canEditFloorLayout}
             canEditOrders={canEditDarkStoreOrders}
             selectedRackCode={selectedRack}

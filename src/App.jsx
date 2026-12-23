@@ -4,6 +4,7 @@ import { HostelAuthProvider } from "./context/HostelAuthContext";
 import AdminRoute from "./components/Auth/AdminRoute";
 import ClientProtectedRoute from "./components/Auth/ClientProtectedRoute";
 import Login from "./pages/Login";
+import DeployUpdateBanner from "./components/Shared/DeployUpdateBanner";
 import { lazyWithRetry } from "./utils/lazyWithRetry";
 
 // Code-split every admin & client page so initial load stays fast and switching tabs stays snappy.
@@ -91,6 +92,7 @@ export default function App() {
             <Route path="*" element={<NotFound />} />
           </Routes>
         </Suspense>
+        <DeployUpdateBanner />
       </HostelAuthProvider>
     </BrowserRouter>
   );
