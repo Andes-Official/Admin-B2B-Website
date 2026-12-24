@@ -1681,6 +1681,8 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
       const r = await callFn("adminCutoverDec2026Plans", { dryRun: false });
       try {
         window.sessionStorage.removeItem("andes_b2b_subscribers_cache_v1");
+        window.sessionStorage.removeItem("andes_b2b_subscribers_cache_v2");
+        window.sessionStorage.removeItem("andes_b2b_subscribers_cache_v3");
       } catch {
         // ignore
       }
@@ -1773,7 +1775,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
           "Creates/activates Plus Subscription (₹499: 2 DC, 15 iron, 3 pickups, 5% cashback >₹300) and Premium Subscription (₹999: 5 DC, 30 iron, 5 pickups, 20% cashback >₹300).",
           "Turns OFF Starter and older subscription plans for NEW signups ONLY without changing any fields on those old docs.",
           "Existing subscribers keep every benefit untouched until their expiry date. Legacy Andes Pass bridge stays ON for production/mobile.",
-          "Updates global cashback min order default to ₹300 and standard turnaround to 48 hours.",
+          "Keeps global cashback min order at ₹149 and sets standard turnaround to 48 hours.",
         ]}
         confirmLabel={cutoverBusy ? "Switching…" : "Switch to Dec 2026 Plans"}
         onConfirm={executeCutover}

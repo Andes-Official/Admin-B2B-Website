@@ -8,7 +8,7 @@ import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useUrlState } from "../../hooks/useUrlState";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
 
-const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v2";
+const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v3";
 const SUBS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const inr = (n) => `₹${(Math.round(Number(n || 0) * 100) / 100).toLocaleString("en-IN")}`;
@@ -68,6 +68,25 @@ function generationOf(s) {
   return "legacy";
 }
 
+function isInternalRow(s) {
+  if (!s) return false;
+  if (typeof s.isInternal === "boolean") return s.isInternal;
+  if (generationOf(s) === "employee") return true;
+  if (/\[Dev Tier Test\]/i.test(String(s.note || ""))) return true;
+  const email = String(s.email || "").trim().toLowerCase();
+  if (email.endsWith("@andes.co.in") || email.startsWith("andesrider")) return true;
+  const name = String(s.name || "").trim();
+  if (/^(andes\s*test|testing|test\b|koii)$/i.test(name)) return true;
+  return Number(s.amount) === 1;
+}
+
+function internalTagOf(s) {
+  if (s?.internalTag) return s.internalTag;
+  if (generationOf(s) === "employee") return "Employee Benefit";
+  if (/\[Dev Tier Test\]/i.test(String(s?.note || ""))) return "Dev Sandbox";
+  return "Internal / Test";
+}
+
 function generationBadge(gen) {
   if (gen === "employee") {
     return { label: "Employee", cls: "bg-[#0d0f13] text-[#e7d4aa] border-[#d6be8a]/50" };
@@ -118,6 +137,7 @@ export default function SubscribersLivePanel() {
   const searchWrapRef = useRef(null);
   const { history, addHistory, removeHistory, clearHistory } = useSearchHistory("andes_b2b_subs_search_history_v1", search);
 
+  const [scopeFilter, setScopeFilter] = useUrlState("subScope", "customers"); // customers | internal | all
   const [statusFilter, setStatusFilter] = useUrlState("subStatus", "all"); // all | active | expired
   const [genFilter, setGenFilter] = useUrlState("subGen", "all"); // all | legacy | dec2026 | employee
   const [planFilter, setPlanFilter] = useUrlState("subPlan", "all");
@@ -198,38 +218,61 @@ export default function SubscribersLivePanel() {
 
   const stats = useMemo(() => {
     const all = subs || [];
-    const active = all.filter((s) => s.active).length;
-    const revenue = all.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const orders = all.reduce((sum, s) => sum + (Number(s.ordersCount) || 0), 0);
-    const legacyAll = all.filter((s) => {
+    const realSubs = all.filter((s) => !isInternalRow(s));
+    const internalSubs = all.filter((s) => isInternalRow(s));
+    const active = realSubs.filter((s) => s.active).length;
+    const revenue = realSubs.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const orders = realSubs.reduce((sum, s) => sum + (Number(s.ordersCount) || 0), 0);
+    const legacyAll = realSubs.filter((s) => {
       const g = generationOf(s);
       return g === "legacy" || g === "legacy_pass";
     });
     const activeLegacy = legacyAll.filter((s) => s.active);
-    const decAll = all.filter((s) => generationOf(s) === "dec2026");
+    const decAll = realSubs.filter((s) => generationOf(s) === "dec2026");
     const empAll = all.filter((s) => generationOf(s) === "employee");
     const legacyExpiries = activeLegacy
       .map((s) => s.expiryMs)
       .filter((x) => typeof x === "number" && x > 0);
+    const useServerStats = Boolean(serverStats && typeof serverStats.internalExcludedCount === "number");
     return {
-      total: all.length,
+      allTotal: all.length,
+      internalTotal: useServerStats ? serverStats.internalExcludedCount : internalSubs.length,
+      internalActive: useServerStats ? (serverStats.internalActiveCount ?? internalSubs.filter((s) => s.active).length) : internalSubs.filter((s) => s.active).length,
+      total: realSubs.length,
       active,
-      expired: all.length - active,
+      expired: realSubs.length - active,
       revenue,
       orders,
       legacyTotal: legacyAll.length,
-      activeLegacyCount: serverStats?.activeLegacyCount ?? activeLegacy.length,
+      activeLegacyCount: useServerStats ? (serverStats.activeLegacyCount ?? activeLegacy.length) : activeLegacy.length,
       dec2026Count: decAll.length,
-      activeNewCount: serverStats?.activeNewCount ?? decAll.filter((s) => s.active).length,
+      activeNewCount: useServerStats ? (serverStats.activeNewCount ?? decAll.filter((s) => s.active).length) : decAll.filter((s) => s.active).length,
       employeeCount: empAll.length,
-      earliestLegacyExpiryMs: serverStats?.earliestLegacyExpiryMs ?? (legacyExpiries.length ? Math.min(...legacyExpiries) : null),
-      latestLegacyExpiryMs: serverStats?.latestLegacyExpiryMs ?? (legacyExpiries.length ? Math.max(...legacyExpiries) : null),
+      earliestLegacyExpiryMs: useServerStats ? (serverStats.earliestLegacyExpiryMs ?? (legacyExpiries.length ? Math.min(...legacyExpiries) : null)) : (legacyExpiries.length ? Math.min(...legacyExpiries) : null),
+      latestLegacyExpiryMs: useServerStats ? (serverStats.latestLegacyExpiryMs ?? (legacyExpiries.length ? Math.max(...legacyExpiries) : null)) : (legacyExpiries.length ? Math.max(...legacyExpiries) : null),
     };
   }, [subs, serverStats]);
 
+  const scopedSubs = useMemo(() => {
+    const all = subs || [];
+    if (scopeFilter === "customers") return all.filter((s) => !isInternalRow(s));
+    if (scopeFilter === "internal") return all.filter((s) => isInternalRow(s));
+    return all;
+  }, [subs, scopeFilter]);
+
+  const scopedCounts = useMemo(() => {
+    const active = scopedSubs.filter((s) => s.active).length;
+    const legacy = scopedSubs.filter((s) => {
+      const g = generationOf(s);
+      return g === "legacy" || g === "legacy_pass";
+    }).length;
+    const dec = scopedSubs.filter((s) => generationOf(s) === "dec2026").length;
+    return { total: scopedSubs.length, active, expired: scopedSubs.length - active, legacy, dec };
+  }, [scopedSubs]);
+
   const planBuckets = useMemo(() => {
     const map = new Map();
-    for (const s of subs || []) {
+    for (const s of scopedSubs) {
       const label = planLabelOf(s);
       const cur = map.get(label) || { label, total: 0, active: 0, revenue: 0 };
       cur.total += 1;
@@ -238,12 +281,12 @@ export default function SubscribersLivePanel() {
       map.set(label, cur);
     }
     return [...map.values()].sort((a, b) => b.active - a.active || b.total - a.total);
-  }, [subs]);
+  }, [scopedSubs]);
 
   const filtered = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
-    const list = (subs || []).filter((s) => {
+    const list = scopedSubs.filter((s) => {
       if (statusFilter === "active" && !s.active) return false;
       if (statusFilter === "expired" && s.active) return false;
       const g = generationOf(s);
@@ -266,7 +309,7 @@ export default function SubscribersLivePanel() {
       const hay = [
         s.name, s.phone, String(s.phone || "").replace(/\D/g, ""),
         s.email, s.studentEmail, s.uid, planLabelOf(s), s.planId,
-        s.society, s.room, s.area, s.address, s.note,
+        s.society, s.room, s.area, s.address, s.note, s.internalTag,
       ].filter(Boolean).join("\0").toLowerCase();
       return tokens.every((t) => hay.includes(t));
     });
@@ -291,11 +334,11 @@ export default function SubscribersLivePanel() {
       }
     });
     return sorted;
-  }, [subs, deferredSearch, statusFilter, genFilter, planFilter, profileFilter, sortBy]);
+  }, [scopedSubs, deferredSearch, statusFilter, genFilter, planFilter, profileFilter, sortBy]);
 
   const exportRows = () => {
     const head = [
-      "Customer ID", "Name", "Phone", "Email", "Plan Generation", "Plan", "Status",
+      "Customer ID", "Account Type", "Name", "Phone", "Email", "Plan Generation", "Plan", "Status",
       "Amount (INR)", "Orders", "Used KG", "Start Date", "End Date", "Days Remaining", "Society / Room",
     ];
     const body = filtered.map((s) => {
@@ -303,6 +346,7 @@ export default function SubscribersLivePanel() {
       const dLeft = daysLeftOf(s.expiryMs);
       return [
         s.uid || "",
+        isInternalRow(s) ? internalTagOf(s) : "Customer",
         s.name || "",
         s.phone || "",
         s.email || s.studentEmail || "",
@@ -367,6 +411,7 @@ export default function SubscribersLivePanel() {
           <button
             type="button"
             onClick={() => {
+              setScopeFilter("customers");
               setGenFilter("legacy");
               setStatusFilter("active");
               setSortBy("expiry_asc");
@@ -378,18 +423,58 @@ export default function SubscribersLivePanel() {
         </div>
       )}
 
+      {/* Customer Scope Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            ["customers", `Real Customers Only (${stats.total})`],
+            ["internal", `Staff / Dev / Test (${stats.internalTotal} · ${stats.internalActive} active)`],
+            ["all", `All (${stats.allTotal})`],
+          ].map(([k, lbl]) => (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                setScopeFilter(k);
+                setPlanFilter("all");
+                if (k === "customers" && genFilter === "employee") setGenFilter("all");
+              }}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
+                scopeFilter === k
+                  ? k === "internal"
+                    ? "bg-slate-900 text-[#e7d4aa]"
+                    : k === "customers"
+                      ? "bg-emerald-700 text-white"
+                      : "bg-slate-800 text-white"
+                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+        </div>
+        {scopeFilter === "customers" && stats.internalTotal > 0 && (
+          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+            Excluded {stats.internalTotal} staff/dev/test account{stats.internalTotal === 1 ? "" : "s"} from customer totals
+          </span>
+        )}
+      </div>
+
       {/* Generation Filter Pills */}
       <div className="flex flex-wrap items-center gap-2">
         {[
-          ["all", `All (${stats.total})`],
-          ["legacy", `Previous / Legacy Plans (${stats.legacyTotal})`],
-          ["dec2026", `Dec 2026 Plans (${stats.dec2026Count})`],
+          ["all", `All (${scopedCounts.total})`],
+          ["legacy", `Previous / Legacy Plans (${scopedCounts.legacy})`],
+          ["dec2026", `Dec 2026 Plans (${scopedCounts.dec})`],
           ["employee", `Employee Benefit (${stats.employeeCount})`],
         ].map(([k, lbl]) => (
           <button
             key={k}
             type="button"
-            onClick={() => setGenFilter(k)}
+            onClick={() => {
+              setGenFilter(k);
+              if (k === "employee" && scopeFilter === "customers") setScopeFilter("all");
+            }}
             className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
               genFilter === k
                 ? k === "legacy"
@@ -479,9 +564,9 @@ export default function SubscribersLivePanel() {
         </div>
 
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
-          <option value="all">All ({stats.total})</option>
-          <option value="active">Active ({stats.active})</option>
-          <option value="expired">Expired ({stats.expired})</option>
+          <option value="all">All ({scopedCounts.total})</option>
+          <option value="active">Active ({scopedCounts.active})</option>
+          <option value="expired">Expired ({scopedCounts.expired})</option>
         </select>
 
         <select
@@ -576,6 +661,11 @@ export default function SubscribersLivePanel() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
+                    {isInternalRow(s) && (
+                      <span className="rounded-full border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-[#e7d4aa]">
+                        {internalTagOf(s)}
+                      </span>
+                    )}
                     <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
                       {badge.label}
                     </span>
@@ -634,6 +724,11 @@ export default function SubscribersLivePanel() {
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {isInternalRow(s) && (
+                            <span className="inline-block rounded-full border border-slate-800 bg-slate-900 px-2 py-0.5 text-[9.5px] font-bold text-[#e7d4aa]">
+                              {internalTagOf(s)}
+                            </span>
+                          )}
                           <span className={`inline-block rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>
                             {badge.label}
                           </span>
