@@ -171,9 +171,9 @@ function getFreeDeliveryText(form) {
 }
 
 function PassCardPreview({ form, mobile = false }) {
-  const heroStart = safeHex(form.heroBgStart, "#0A3A82");
-  const heroEnd = safeHex(form.heroBgEnd, "#061D42");
-  const accent = safeHex(form.accentColor, "#F5C542");
+  const heroStart = safeHex(form.heroBgStart, mobile ? "#0A3A82" : "#14253D");
+  const heroEnd = safeHex(form.heroBgEnd, mobile ? "#061D42" : "#0B1626");
+  const accent = safeHex(form.accentColor, mobile ? "#F5C542" : "#C5B089");
   const accentInk = contrastText(accent);
 
   const price = Number(form.price) || 0;
@@ -196,6 +196,247 @@ function PassCardPreview({ form, mobile = false }) {
   const ctaLabel = String(form.ctaLabel || "").trim() || "Unlock Pass Now";
   const label = String(form.label || "").trim() || "Andes Pass";
   const subtitle = String(form.subtitle || "").trim();
+  const sizeRaw = String(form.webCardSize || "standard").toLowerCase();
+  const webSize = sizeRaw === "compact" || sizeRaw === "expanded" ? sizeRaw : "standard";
+
+  // Website live preview matches the editorial AndesPassCard sizes (compact / standard / expanded)
+  if (!mobile) {
+    const bgStyle = { background: `linear-gradient(155deg, ${heroStart} 0%, ${heroEnd} 100%)` };
+
+    if (webSize === "compact") {
+      return (
+        <div className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
+          <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 z-10 w-1" style={{ backgroundColor: accent }} />
+          <div className="relative flex flex-wrap items-center justify-between gap-3 py-3 pl-4 pr-3.5 text-white" style={bgStyle}>
+            <div className="pointer-events-none absolute inset-0 bg-[#061529]/28" />
+            <div className="relative min-w-0 flex-1 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {eyebrow && <span className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.18em] text-white/75">{eyebrow}</span>}
+                {promoTag && (
+                  <span className="rounded-full px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider" style={{ backgroundColor: accent, color: accentInk }}>
+                    {promoTag}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <img src="/andes-logo.png" alt="Andes" className="h-6 w-6 rounded-md bg-white object-contain p-0.5" />
+                <span className="text-base font-bold tracking-tight">{label}</span>
+                {passPill && (
+                  <span className="rounded px-1.5 py-0.5 text-[10px] font-bold leading-none" style={{ backgroundColor: accent, color: accentInk }}>
+                    {passPill}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {featured.slice(0, 2).map((b, i) => (
+                  <span key={`wc-${i}`} className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/10 px-2 py-0.5 text-[9.5px] text-white/95">
+                    <FiCheck size={8} style={{ color: accent }} />
+                    <span className="max-w-[140px] truncate">{b.title}</span>
+                  </span>
+                ))}
+                {(vipPerks.length > 0 || featured.length > 2) && (
+                  <span className="rounded-full bg-white/15 px-2 py-0.5 text-[9.5px] font-semibold text-white">
+                    +{Math.max(vipPerks.length, featured.length - 2)} perks
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="relative flex shrink-0 items-center gap-2.5">
+              <div className="text-right">
+                <div className="flex items-baseline justify-end gap-1">
+                  <span className="text-lg font-bold tabular-nums">₹{price || 0}</span>
+                  {original > price && <span className="text-[10px] text-slate-300 line-through">₹{original}</span>}
+                </div>
+                {offerLabel && <p className="text-[9px] text-slate-200/80">{offerLabel}</p>}
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-lg bg-[#F7F5F0] px-2.5 py-1.5 text-[10.5px] font-bold text-[#102038]">
+                <span>{ctaLabel}</span>
+                <FiArrowRight size={10} />
+              </span>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (webSize === "standard") {
+      return (
+        <div className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
+          <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 z-10 w-1" style={{ backgroundColor: accent }} />
+          <div className="grid grid-cols-1 sm:grid-cols-12">
+            <div className="relative flex flex-col justify-between gap-3 py-4 pl-4 pr-3.5 text-white sm:col-span-5" style={bgStyle}>
+              <div className="pointer-events-none absolute inset-0 bg-[#061529]/28" />
+              <div className="relative space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  {eyebrow && <span className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.18em] text-white/75">{eyebrow}</span>}
+                  {promoTag && (
+                    <span className="rounded-full px-1.5 py-0.5 text-[8.5px] font-bold uppercase tracking-wider" style={{ backgroundColor: accent, color: accentInk }}>
+                      {promoTag}
+                    </span>
+                  )}
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <img src="/andes-logo.png" alt="Andes" className="h-6 w-6 rounded-md bg-white object-contain p-0.5" />
+                  <span className="text-lg font-bold tracking-tight">{label}</span>
+                  {passPill && (
+                    <span className="rounded px-1.5 py-0.5 text-[10px] font-bold leading-none" style={{ backgroundColor: accent, color: accentInk }}>
+                      {passPill}
+                    </span>
+                  )}
+                </div>
+                {subtitle && <p className="text-[10px] leading-snug text-slate-200/85">{subtitle}</p>}
+              </div>
+              <div className="relative space-y-2 border-t border-white/15 pt-2.5">
+                <div className="flex flex-wrap items-baseline gap-1.5">
+                  <span className="text-xl font-bold tabular-nums">₹{price || 0}</span>
+                  {original > price && <span className="text-[11px] text-slate-300 line-through">₹{original}</span>}
+                  <span className="text-[10px] text-slate-300">/ {validity}d</span>
+                  {savePct > 0 && (
+                    <span className="rounded-full px-1.5 py-0.5 text-[8.5px] font-bold" style={{ backgroundColor: accent, color: accentInk }}>
+                      {savePct}% OFF
+                    </span>
+                  )}
+                </div>
+                <div className="flex w-full items-center justify-center gap-1 rounded-lg bg-[#F7F5F0] py-1.5 text-[10.5px] font-bold text-[#102038]">
+                  <span>{ctaLabel}</span>
+                  <FiArrowRight size={10} />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col justify-between gap-2.5 bg-[#FDFCFA] p-3.5 sm:col-span-7">
+              <div className="space-y-2">
+                {(featuredHeading || callout) && (
+                  <div className="flex flex-wrap items-center justify-between gap-1 border-b border-[#E6E2D8] pb-1.5">
+                    <span className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.14em] text-[#0A5EC2]">{featuredHeading}</span>
+                    {callout && <span className="text-[9.5px] font-semibold text-emerald-700">{callout}</span>}
+                  </div>
+                )}
+                <div className="space-y-1.5">
+                  {featured.map((b, i) => (
+                    <div key={`wsf-${i}`} className="flex items-start gap-2">
+                      {renderIconTile(b.icon, "sm")}
+                      <div className="min-w-0">
+                        <p className="text-[11px] font-bold leading-snug text-[#081B33]">{b.title}</p>
+                        {b.subtitle && <p className="text-[9.5px] leading-snug text-[#526071]">{b.subtitle}</p>}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {vipPerks.length > 0 && (
+                <div className="space-y-1.5 border-t border-[#E6E2D8] pt-2">
+                  {(vipHeading || vipRight) && (
+                    <div className="flex flex-wrap items-center justify-between gap-1">
+                      <span className="font-mono text-[8.5px] font-semibold uppercase tracking-[0.12em] text-[#526071]">{vipHeading}</span>
+                      {vipRight && <span className="text-[9.5px] font-semibold text-[#0A6FD8]">{vipRight}</span>}
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-1">
+                    {vipPerks.map((p, i) => (
+                      <span key={`wsv-${i}`} className="inline-flex items-center gap-1 rounded-full border border-[#E5E1D8] bg-[#F7F5F0] px-2 py-0.5 text-[9.5px] font-semibold text-[#081B33]">
+                        <span>{p.title}</span>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {(trustBadges.length > 0 || trustRight) && (
+                <div className="flex flex-wrap items-center justify-between gap-1 border-t border-[#E6E2D8] pt-2 text-[9px] text-[#526071]">
+                  <div className="flex flex-wrap items-center gap-2 font-medium text-[#081B33]">
+                    {trustBadges.map((item, i) => (
+                      <span key={`wst-${i}`} className="inline-flex items-center gap-0.5">
+                        <FiCheck size={8} className="text-[#0A6FD8]" />
+                        <span>{item}</span>
+                      </span>
+                    ))}
+                  </div>
+                  {trustRight && (
+                    <span className="rounded-full border border-[#E0D2B4] bg-[#FAF6ED] px-1.5 py-0.5 text-[8.5px] font-semibold text-[#876B32]">
+                      {trustRight}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // Expanded (Large) editorial showcase preview
+    return (
+      <div className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
+        <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 z-10 w-1" style={{ backgroundColor: accent }} />
+        <div className="relative space-y-1.5 py-4 pl-5 pr-4 text-white" style={bgStyle}>
+          <div className="pointer-events-none absolute inset-0 bg-[#061529]/28" />
+          <div className="relative flex flex-wrap items-center gap-2">
+            {eyebrow && <span className="font-mono text-[9px] font-semibold uppercase tracking-[0.2em] text-white/75">{eyebrow}</span>}
+            {promoTag && (
+              <span className="rounded-full px-2 py-0.5 text-[8.5px] font-bold uppercase tracking-wider" style={{ backgroundColor: accent, color: accentInk }}>
+                {promoTag}
+              </span>
+            )}
+          </div>
+          <div className="relative flex flex-wrap items-center gap-2">
+            <img src="/andes-logo.png" alt="Andes" className="h-7 w-7 rounded-lg bg-white object-contain p-0.5" />
+            <span className="text-xl font-bold tracking-tight">{label}</span>
+            {passPill && (
+              <span className="rounded-md px-2 py-0.5 text-xs font-bold leading-none" style={{ backgroundColor: accent, color: accentInk }}>
+                {passPill}
+              </span>
+            )}
+          </div>
+          {subtitle && <p className="relative text-[10.5px] text-slate-200/85">{subtitle}</p>}
+          <p className="relative text-[10px] font-medium text-white/90">
+            {validityStrip || `Validity: ${validity} days${savePct > 0 ? ` · ${savePct}% off ₹${original}` : ""} · Get at ₹${price || 0}`}
+          </p>
+        </div>
+
+        <div className="space-y-3 bg-[#FDFCFA] p-4 pl-5">
+          {featured.length > 0 && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              {featured.map((b, i) => (
+                <div key={`wef-${i}`} className="flex items-start gap-2 rounded-xl border border-[#E6E2D8] bg-white p-2.5">
+                  {renderIconTile(b.icon, "sm")}
+                  <div className="min-w-0">
+                    <p className="text-[10.5px] font-bold leading-snug text-[#081B33]">{b.title}</p>
+                    {b.subtitle && <p className="text-[9.5px] leading-snug text-[#526071]">{b.subtitle}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {vipPerks.length > 0 && (
+            <div className="grid grid-cols-2 gap-2 border-t border-[#E6E2D8] pt-2.5">
+              {vipPerks.map((p, i) => (
+                <div key={`wev-${i}`} className="flex items-start gap-2 rounded-xl border border-[#E5E1D8] bg-[#F7F5F0]/80 p-2">
+                  {renderIconTile(p.icon, "sm")}
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold text-[#081B33]">{p.title}</p>
+                    {p.subtitle && <p className="text-[9px] leading-snug text-[#526071]">{p.subtitle}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E6E2D8] pt-2.5">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xl font-bold tabular-nums text-[#081B33]">₹{price || 0}</span>
+              {original > price && <span className="text-xs text-slate-400 line-through">₹{original}</span>}
+              <span className="text-[10px] text-[#526071]">/ {validity}d</span>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-xl bg-[#14253D] px-3.5 py-1.5 text-[11px] font-bold text-white">
+              <span>{ctaLabel}</span>
+              <FiArrowRight size={10} />
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={mobile ? "flex flex-col bg-[#F4F8FD]" : "overflow-hidden rounded-[22px] border border-[#CFE0F5] bg-[#F4F8FD] shadow-sm"}>

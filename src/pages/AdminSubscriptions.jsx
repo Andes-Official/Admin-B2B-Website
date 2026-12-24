@@ -69,10 +69,15 @@ const PASS_ICON_OPTIONS = [
   ["crown", "Crown / VIP"],
 ];
 const PASS_THEME_SWATCHES = [
+  { name: "Andes Navy", heroBgStart: "#14253D", heroBgEnd: "#0B1626", accentColor: "#C5B089" },
   { name: "Royal Blue", heroBgStart: "#0A3A82", heroBgEnd: "#061D42", accentColor: "#F5C542" },
-  { name: "Deep Navy", heroBgStart: "#14253D", heroBgEnd: "#0B1626", accentColor: "#C5B089" },
   { name: "Emerald", heroBgStart: "#065F46", heroBgEnd: "#022C22", accentColor: "#FCD34D" },
   { name: "Obsidian", heroBgStart: "#111827", heroBgEnd: "#030712", accentColor: "#D6BE8A" },
+];
+const PASS_CARD_SIZES = [
+  { value: "compact", label: "Compact", hint: "Slim bar · expandable perks" },
+  { value: "standard", label: "Standard", hint: "Balanced spotlight (recommended)" },
+  { value: "expanded", label: "Large", hint: "Full perk descriptions" },
 ];
 const LEGACY_ORDER_PERKS = [
   { key: "separateWash", label: "100% Separate Washing & Drying" },
@@ -97,6 +102,7 @@ const hydrateOrderPerks = (plan) => {
 const ANDES_PASS_PRESET = {
   kind: "perks",
   tier: "pass",
+  webCardSize: "standard",
   label: "Andes Pass",
   subtitle: "Exclusive VIP laundry perks on every order",
   price: "49",
@@ -196,7 +202,7 @@ const PLAN_FIELDS = ["label", "subtitle", "kind", "tier", "kg", "kgService", "pi
   "freeDeliveryAbove", "freeSteamIroningUpgrade", "separateWash", "prioritySlots", "ecoFriendly", "support24x7", "guarantee120Min",
   "orderPerks", "eyebrowText", "passPillText", "validityStripText", "featuredSectionTitle", "vipSectionTitle", "vipRightLabel",
   "trustBadges", "trustRightTag", "heroBgStart", "heroBgEnd", "accentColor",
-  "promoTag", "offerLabel", "calloutText", "savingsText", "ctaLabel", "featuredBenefits", "vipPerks"];
+  "promoTag", "offerLabel", "calloutText", "savingsText", "ctaLabel", "featuredBenefits", "vipPerks", "webCardSize"];
 const pick = (p) => (p ? Object.fromEntries(PLAN_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]])) : null);
 
 /** Audit record written in the same batch as the plan change. */
@@ -297,7 +303,7 @@ const EMPTY = {
   trustBadges: [], trustRightTag: "",
   heroBgStart: "#0A3A82", heroBgEnd: "#061D42", accentColor: "#F5C542",
   promoTag: "", offerLabel: "", calloutText: "", savingsText: "", ctaLabel: "",
-  featuredBenefits: [], vipPerks: [],
+  featuredBenefits: [], vipPerks: [], webCardSize: "standard",
 };
 
 function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscription_plans" }) {
@@ -354,6 +360,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         ctaLabel: plan.ctaLabel ?? "",
         featuredBenefits: Array.isArray(plan.featuredBenefits) ? plan.featuredBenefits.map((b) => ({ icon: b?.icon || "check", title: b?.title || "", subtitle: b?.subtitle || "" })) : [],
         vipPerks: Array.isArray(plan.vipPerks) ? plan.vipPerks.map((b) => ({ icon: b?.icon || "bolt", title: b?.title || "", subtitle: b?.subtitle || "" })) : [],
+        webCardSize: ["compact", "standard", "expanded"].includes(String(plan.webCardSize || "").toLowerCase()) ? String(plan.webCardSize).toLowerCase() : "standard",
       }
     : { ...EMPTY, sortOrder: String(nextOrder) });
   const [mobileView, setMobileView] = useState("edit");
@@ -458,6 +465,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     support24x7: form.support24x7, guarantee120Min: form.guarantee120Min,
     orderPerks: form.orderPerks,
     featuredBenefits: form.featuredBenefits, vipPerks: form.vipPerks,
+    webCardSize: form.webCardSize,
   };
 
   const save = async () => {
@@ -604,6 +612,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         ctaLabel: String(form.ctaLabel || "").trim().slice(0, 40),
         featuredBenefits: cleanFeatured,
         vipPerks: cleanVip,
+        webCardSize: ["compact", "standard", "expanded"].includes(String(form.webCardSize || "").toLowerCase()) ? String(form.webCardSize).toLowerCase() : "standard",
         sortOrder: isNaN(num(form.sortOrder)) ? nextOrder : num(form.sortOrder),
         active: !!form.active,
         updatedAt: serverTimestamp(),
@@ -684,6 +693,30 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
               >
                 Load Andes Pass (₹49) preset
               </button>
+            </div>
+
+            <div className="space-y-2">
+              <label className={lab}>Website Card Size</label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                {PASS_CARD_SIZES.map((sz) => {
+                  const active = (form.webCardSize || "standard") === sz.value;
+                  return (
+                    <button
+                      key={sz.value}
+                      type="button"
+                      onClick={() => setForm((f) => ({ ...f, webCardSize: sz.value }))}
+                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                        active
+                          ? "border-blue-600 bg-white text-blue-900 shadow-sm ring-1 ring-blue-500/30"
+                          : "border-slate-200 bg-white/70 text-slate-600 hover:border-blue-300"
+                      }`}
+                    >
+                      <span className="block text-xs font-extrabold">{sz.label}</span>
+                      <span className="block text-[10.5px] opacity-75">{sz.hint}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="space-y-2">
