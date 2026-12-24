@@ -28,6 +28,7 @@ const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v1";
 
 const TIER_BADGE = {
   none: { label: "Free", pill: "bg-slate-100 text-slate-600 border-slate-200", code: "NO PLAN" },
+  pass: { label: "Andes Pass", pill: "bg-[#eaf4ff] text-[#0a4e9b] border-[#b7d6f7]", code: "PASS" },
   starter: { label: "Starter", pill: "bg-[#eef5fc] text-[#084a94] border-[#c9ddf3]", code: "TIER 01" },
   student: { label: "Student", pill: "bg-[#edf2fa] text-[#1d3e73] border-[#c5d3ea]", code: "EDU" },
   plus: { label: "Plus", pill: "bg-[#0c253d] text-[#cbe5ff] border-[#214566]", code: "TIER 02" },
@@ -56,7 +57,8 @@ function tierMetaOf(subOrTier) {
 function planTierKey(p, collectionName) {
   if (collectionName === "student_plans" || String(p?.id || "").startsWith("stu_")) return "student";
   const explicit = String(p?.tier || "").trim().toLowerCase();
-  if (["starter", "plus", "premium", "student"].includes(explicit)) return explicit;
+  if (["pass", "starter", "plus", "premium", "student"].includes(explicit)) return explicit;
+  if (p?.kind === "perks") return "pass";
   const hay = `${p?.id || ""} ${p?.label || ""}`.toLowerCase();
   if (/premium|andes[_ ]pass/.test(hay)) return "premium";
   if (/\bplus\b|plus_pass|essential/.test(hay)) return "plus";
@@ -66,6 +68,15 @@ function planTierKey(p, collectionName) {
 
 function formatPlanAllowance(p) {
   if (!p) return "";
+  if (p.kind === "perks") {
+    const bits = [];
+    if (p.freeDeliveryAbove !== null && p.freeDeliveryAbove !== undefined && p.freeDeliveryAbove !== "") {
+      bits.push(Number(p.freeDeliveryAbove) <= 0 ? "Free delivery" : `Free del ≥₹${p.freeDeliveryAbove}`);
+    }
+    if (p.separateWash) bits.push("Separate wash");
+    if (p.freeSteamIroningUpgrade) bits.push("Free steam iron");
+    return bits.length > 0 ? `VIP Pass · ${bits.join(", ")}` : "VIP Benefits Pass";
+  }
   const parts = [];
   const kind = ["kg", "piece", "both"].includes(p.kind) ? p.kind : "kg";
   if (kind !== "piece" && Number(p.kg) > 0) {
@@ -240,19 +251,23 @@ export default function AdminTierTesting() {
     const activeStu = stuPlans.filter((p) => p.active !== false && p.isActive !== false);
     const byPriceAsc = [...activeReg].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
 
+    const pass = activeReg.find((p) => planTierKey(p, "subscription_plans") === "pass") || null;
+    const regularNonPass = activeReg.filter((p) => p.kind !== "perks");
+    const byNonPassAsc = [...regularNonPass].sort((a, b) => Number(a.price || 0) - Number(b.price || 0));
     const starter =
       activeReg.find((p) => planTierKey(p, "subscription_plans") === "starter") ||
+      byNonPassAsc[0] ||
       byPriceAsc[0] ||
       null;
     const student = activeStu[0] || null;
     const plus =
       activeReg.find((p) => planTierKey(p, "subscription_plans") === "plus") ||
-      (byPriceAsc.length >= 3 ? byPriceAsc[1] : null);
+      (byNonPassAsc.length >= 3 ? byNonPassAsc[1] : null);
     const premium =
       activeReg.find((p) => planTierKey(p, "subscription_plans") === "premium") ||
-      (byPriceAsc.length >= 2 ? byPriceAsc[byPriceAsc.length - 1] : null);
+      (byNonPassAsc.length >= 2 ? byNonPassAsc[byNonPassAsc.length - 1] : null);
 
-    return { starter, student, plus, premium };
+    return { pass, starter, student, plus, premium };
   }, [regPlans, stuPlans]);
 
   const loadOverview = useCallback(
@@ -515,6 +530,24 @@ export default function AdminTierTesting() {
       disabled: false,
       active: activeTierKey === "none",
     },
+    ...(quickTierPlans.pass
+      ? [{
+          key: "pass",
+          tierKey: "pass",
+          title: quickTierPlans.pass.label || "Andes Pass",
+          code: "PASS",
+          desc: `₹${quickTierPlans.pass.price} · ${formatPlanAllowance(quickTierPlans.pass)}`,
+          action: {
+            mode: "plan",
+            planId: quickTierPlans.pass.id,
+            planCollection: "subscription_plans",
+            tierHint: "pass",
+            preset: "active",
+          },
+          disabled: false,
+          active: selectedSub?.active && activeTierKey === "pass",
+        }]
+      : []),
     {
       key: "starter",
       tierKey: "starter",

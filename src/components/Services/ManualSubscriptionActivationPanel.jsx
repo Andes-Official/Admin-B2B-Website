@@ -83,7 +83,16 @@ const cleanPhoneDigits = (raw) => {
 
 function formatPlanPerks(p) {
   const parts = [];
-  const kind = ["kg", "piece", "both"].includes(p?.kind) ? p.kind : "piece";
+  const kind = ["kg", "piece", "both", "perks"].includes(p?.kind) ? p.kind : "piece";
+  if (kind === "perks") {
+    if (p?.freeDeliveryAbove !== null && p?.freeDeliveryAbove !== undefined && p?.freeDeliveryAbove !== "") {
+      parts.push(Number(p.freeDeliveryAbove) <= 0 ? "Free delivery" : `Free delivery ≥₹${p.freeDeliveryAbove}`);
+    }
+    if (p?.separateWash) parts.push("Separate wash");
+    if (p?.freeSteamIroningUpgrade) parts.push("Free steam ironing");
+    if (p?.prioritySlots) parts.push("Priority slots");
+    return parts.length > 0 ? parts.join(" + ") : "VIP Benefits Pass";
+  }
   if (kind !== "piece" && Number(p?.kg) > 0) {
     parts.push(`${p.kg} kg ${p.kgService === "wash_fold" ? "Wash & Fold" : "Wash & Iron"}`);
   }
@@ -263,7 +272,7 @@ export default function ManualSubscriptionActivationPanel({
       planNumber: String(p.sortOrder ?? p._planNo ?? ""),
       planLabel: p.label || "",
       planSubtitle: p.subtitle || "",
-      kind: ["kg", "piece", "both"].includes(p.kind) ? p.kind : "kg",
+      kind: ["kg", "piece", "both", "perks"].includes(p.kind) ? p.kind : "kg",
       kg: p.kg ? String(p.kg) : "",
       kgService: p.kgService === "wash_fold" ? "wash_fold" : "wash_iron",
       iron: p.pieces?.iron ? String(p.pieces.iron) : "",
@@ -434,7 +443,7 @@ export default function ManualSubscriptionActivationPanel({
       return setFormError("Enter a valid email address or leave it blank.");
     }
     const totalPcs = previewPieces.iron + previewPieces.dry_cleaning + previewPieces.shoe_cleaning;
-    const kgVal = form.kind === "piece" ? 0 : Number(form.kg) || 0;
+    const kgVal = form.kind === "piece" || form.kind === "perks" ? 0 : Number(form.kg) || 0;
     if ((form.kind === "piece" && totalPcs <= 0) || (form.kind === "kg" && kgVal <= 0) || (form.kind === "both" && kgVal <= 0 && totalPcs <= 0)) {
       return setFormError("Select a plan or enter at least 1 kg or 1 piece for this custom plan.");
     }
@@ -498,9 +507,9 @@ export default function ManualSubscriptionActivationPanel({
         planLabel: form.planLabel.trim(),
         planSubtitle: form.planSubtitle.trim(),
         kind: form.kind,
-        kg: form.kind === "piece" ? 0 : Number(form.kg) || 0,
+        kg: form.kind === "piece" || form.kind === "perks" ? 0 : Number(form.kg) || 0,
         kgService: form.kgService,
-        pieces: previewPieces,
+        pieces: form.kind === "perks" ? { iron: 0, dry_cleaning: 0, shoe_cleaning: 0 } : previewPieces,
         pickups: previewPickups,
         originalPrice: origNum > 0 ? origNum : paidNum,
         discountedAmount: paidNum,
@@ -978,11 +987,12 @@ export default function ManualSubscriptionActivationPanel({
               {form.planId === "custom" ? (
                 <div className="mt-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-blue-800">Custom plan perks</p>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {[
                       ["piece", "Pieces"],
                       ["kg", "Kg wash"],
                       ["both", "Both"],
+                      ["perks", "Benefits Pass"],
                     ].map(([val, lbl]) => (
                       <button
                         key={val}
@@ -996,7 +1006,7 @@ export default function ManualSubscriptionActivationPanel({
                       </button>
                     ))}
                   </div>
-                  {form.kind !== "piece" && (
+                  {form.kind !== "piece" && form.kind !== "perks" && (
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className={labelCls}>Kg included</label>
@@ -1011,7 +1021,7 @@ export default function ManualSubscriptionActivationPanel({
                       </div>
                     </div>
                   )}
-                  {form.kind !== "kg" && (
+                  {form.kind !== "kg" && form.kind !== "perks" && (
                     <div className="grid grid-cols-3 gap-2.5">
                       {PIECE_KEYS.map((pk) => (
                         <div key={pk.key}>
@@ -1043,7 +1053,7 @@ export default function ManualSubscriptionActivationPanel({
                 <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
                   <span className="font-bold text-slate-700">Includes:</span>
                   <span className="rounded-lg bg-white px-2 py-0.5 font-bold text-slate-900 shadow-2xs">
-                    {formatPlanPerks({ kind: form.kind, kg: form.kg, kgService: form.kgService, pieces: previewPieces })}
+                    {formatPlanPerks(selectedPlanObj || { kind: form.kind, kg: form.kg, kgService: form.kgService, pieces: previewPieces })}
                   </span>
                   <span className="rounded-lg bg-white px-2 py-0.5 font-semibold text-slate-600 shadow-2xs">
                     {formatPickups(previewPickups)}

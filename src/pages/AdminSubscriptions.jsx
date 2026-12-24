@@ -52,7 +52,53 @@ export const PLAN_KINDS = [
   { value: "kg", label: "Kg services", hint: "Laundry by weight" },
   { value: "piece", label: "Piece services", hint: "Iron, dry cleaning, shoes" },
   { value: "both", label: "Both", hint: "Kg + pieces in one plan" },
+  { value: "perks", label: "Benefits Pass", hint: "VIP perks pass (e.g. Andes Pass)" },
 ];
+const PASS_ICON_OPTIONS = [
+  ["truck", "Delivery Truck"],
+  ["shield", "Hygiene Shield"],
+  ["sparkles", "Sparkles / Steam"],
+  ["bolt", "Priority Bolt"],
+  ["leaf", "Eco Leaf"],
+  ["headset", "24x7 Support"],
+  ["clock", "Clock / Guarantee"],
+  ["check", "Checkmark"],
+  ["gift", "Gift / Bonus"],
+  ["crown", "Crown / VIP"],
+];
+const ANDES_PASS_PRESET = {
+  kind: "perks",
+  tier: "pass",
+  label: "Andes Pass",
+  subtitle: "Exclusive VIP laundry perks on every order",
+  price: "49",
+  originalPrice: "99",
+  validityDays: "30",
+  badge: "50% OFF",
+  promoTag: "CHRISTMAS WEEK · 50% OFF",
+  offerLabel: "Limited Christmas Offer",
+  calloutText: "Pays for itself in 1 order",
+  savingsText: "Save up to ₹500/mo",
+  ctaLabel: "Unlock Pass Now",
+  freeDeliveryAbove: "149",
+  freeSteamIroningUpgrade: true,
+  separateWash: true,
+  prioritySlots: true,
+  ecoFriendly: true,
+  support24x7: true,
+  guarantee120Min: true,
+  featuredBenefits: [
+    { icon: "truck", title: "FREE Pickup & Delivery Above ₹149", subtitle: "Zero delivery fees on every order. Instant savings from order #1." },
+    { icon: "shield", title: "100% Separate Washing & Drying", subtitle: "Your clothes never mix with anyone else's. Complete hygiene." },
+    { icon: "sparkles", title: "FREE Steam Ironing Upgrade", subtitle: "Crisp, wrinkle-free steam finish on your clothes at ₹0 extra." },
+  ],
+  vipPerks: [
+    { icon: "bolt", title: "Priority Slots", subtitle: "Skip the line. Get first access to fastest pickup & delivery." },
+    { icon: "leaf", title: "Eco-Friendly Only", subtitle: "Gentle, skin-safe eco chemicals used exclusively for you." },
+    { icon: "headset", title: "24×7 Support", subtitle: "Dedicated support team ready whenever you need help." },
+    { icon: "clock", title: "120-Min Guarantee", subtitle: "Any issue resolved in 120 minutes flat, guaranteed." },
+  ],
+};
 export const KG_SERVICES = [
   { value: "wash_iron", label: "Wash & Iron" },
   { value: "wash_fold", label: "Wash & Fold" },
@@ -103,10 +149,12 @@ export function discountText(p) {
   return `${pct}% off ${names?.length ? names.join(", ") : "all services"}`;
 }
 
-const PLAN_FIELDS = ["label", "subtitle", "kind", "kg", "kgService", "pieces", "pickups", "maxKgPerPickup", "turnaroundHours",
+const PLAN_FIELDS = ["label", "subtitle", "kind", "tier", "kg", "kgService", "pieces", "pickups", "maxKgPerPickup", "turnaroundHours",
   "highlights", "price", "originalPrice", "validityDays", "badge", "sortOrder", "active", "imageUrl",
   "bonusText", "discountPercent", "discountScope", "discountCategories", "discountCategoryNames",
-  "discountServices", "discountServiceNames"];
+  "discountServices", "discountServiceNames", "walletCashbackPercent", "walletCashbackMinOrder", "walletCashbackCap", "extraPickupFee",
+  "freeDeliveryAbove", "freeSteamIroningUpgrade", "separateWash", "prioritySlots", "ecoFriendly", "support24x7", "guarantee120Min",
+  "promoTag", "offerLabel", "calloutText", "savingsText", "ctaLabel", "featuredBenefits", "vipPerks"];
 const pick = (p) => (p ? Object.fromEntries(PLAN_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]])) : null);
 
 /** Audit record written in the same batch as the plan change. */
@@ -122,12 +170,28 @@ function auditEntry(planId, action, before, after, coll = "subscription_plans") 
 const slug = (s) => String(s).toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 const num = (v) => (v === "" || v == null ? NaN : Number(v));
 const fmt = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
-const kindOf = (p) => (["kg", "piece", "both"].includes(p?.kind) ? p.kind : "kg");
+const kindOf = (p) => (["kg", "piece", "both", "perks"].includes(p?.kind) ? p.kind : "kg");
 
 /** "10 kg Wash & Iron", "20 Iron pieces + 2 Dry Cleaning": what the plan includes. */
 export function planIncludes(p) {
   const kind = kindOf(p);
   const parts = [];
+  if (kind === "perks") {
+    if (p.freeDeliveryAbove !== null && p.freeDeliveryAbove !== undefined && p.freeDeliveryAbove !== "") {
+      const thresh = Number(p.freeDeliveryAbove);
+      parts.push(thresh <= 0 ? "FREE Delivery (all orders)" : `FREE Delivery ≥₹${thresh}`);
+    }
+    if (p.separateWash) parts.push("Separate Wash");
+    if (p.freeSteamIroningUpgrade) parts.push("Free Steam Ironing");
+    if (p.prioritySlots) parts.push("Priority Slots");
+    if (p.ecoFriendly) parts.push("Eco-Friendly");
+    if (p.support24x7) parts.push("24×7 Support");
+    if (p.guarantee120Min) parts.push("120-Min Guarantee");
+    if (parts.length === 0 && Array.isArray(p.featuredBenefits)) {
+      p.featuredBenefits.slice(0, 3).forEach((b) => { if (b?.title) parts.push(b.title); });
+    }
+    return parts.length > 0 ? parts : ["VIP Benefits Pass"];
+  }
   if (kind !== "piece" && Number(p.kg) > 0) parts.push(`${p.kg} kg ${KG_LABEL[p.kgService] || "Wash & Iron"}`);
   if (kind !== "kg") {
     for (const s of PIECE_SERVICES) {
@@ -161,16 +225,22 @@ export function planRules(p) {
 }
 
 const minPriceFor = (kind, kg, pieces) => {
+  if (kind === "perks") return MIN_PRICE;
   const totalPieces = kind === "kg" ? 0 : Object.values(pieces).reduce((s, n) => s + (Number(n) || 0), 0);
   return Math.max(MIN_PRICE, MIN_PRICE_PER_KG * (kind === "piece" ? 0 : kg) + MIN_PRICE_PER_PIECE * totalPieces);
 };
 
 const EMPTY = {
-  label: "", subtitle: "", kind: "kg", kg: "", kgService: "wash_iron",
+  label: "", subtitle: "", kind: "kg", tier: "", kg: "", kgService: "wash_iron",
   pieces: { iron: "", dry_cleaning: "", shoe_cleaning: "" },
   pickupCount: "", pickupPer: "month", maxKgPerPickup: "", turnaroundHours: "", highlights: "",
   price: "", originalPrice: "", validityDays: "30", badge: "", sortOrder: "", active: true,
   bonusText: "", discountPercent: "", discountScope: "all", discountCategories: [], discountServices: [],
+  walletCashbackPercent: "", walletCashbackMinOrder: "", walletCashbackCap: "", extraPickupFee: "",
+  freeDeliveryAbove: "", freeSteamIroningUpgrade: false, separateWash: false, prioritySlots: false,
+  ecoFriendly: false, support24x7: false, guarantee120Min: false,
+  promoTag: "", offerLabel: "", calloutText: "", savingsText: "", ctaLabel: "",
+  featuredBenefits: [], vipPerks: [],
 };
 
 function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscription_plans" }) {
@@ -180,6 +250,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
   const [form, setForm] = useState(() => plan
     ? {
         label: plan.label ?? "", subtitle: plan.subtitle ?? "", kind: kindOf(plan),
+        tier: plan.tier ?? "",
         kg: plan.kg ?? "", kgService: plan.kgService === "wash_fold" ? "wash_fold" : "wash_iron",
         pieces: Object.fromEntries(PIECE_SERVICES.map((s) => [s.value, plan.pieces?.[s.value] ?? ""])),
         pickupCount: plan.pickups?.count ?? "", pickupPer: plan.pickups?.per === "week" ? "week" : "month",
@@ -191,6 +262,24 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         discountScope: ["categories", "services"].includes(plan.discountScope) ? plan.discountScope : "all",
         discountCategories: Array.isArray(plan.discountCategories) ? plan.discountCategories : [],
         discountServices: Array.isArray(plan.discountServices) ? plan.discountServices : [],
+        walletCashbackPercent: plan.walletCashbackPercent ?? "",
+        walletCashbackMinOrder: plan.walletCashbackMinOrder ?? "",
+        walletCashbackCap: plan.walletCashbackCap ?? "",
+        extraPickupFee: plan.extraPickupFee ?? "",
+        freeDeliveryAbove: plan.freeDeliveryAbove ?? "",
+        freeSteamIroningUpgrade: plan.freeSteamIroningUpgrade === true,
+        separateWash: plan.separateWash === true,
+        prioritySlots: plan.prioritySlots === true,
+        ecoFriendly: plan.ecoFriendly === true,
+        support24x7: plan.support24x7 === true,
+        guarantee120Min: plan.guarantee120Min === true,
+        promoTag: plan.promoTag ?? "",
+        offerLabel: plan.offerLabel ?? "",
+        calloutText: plan.calloutText ?? "",
+        savingsText: plan.savingsText ?? "",
+        ctaLabel: plan.ctaLabel ?? "",
+        featuredBenefits: Array.isArray(plan.featuredBenefits) ? plan.featuredBenefits.map((b) => ({ icon: b?.icon || "check", title: b?.title || "", subtitle: b?.subtitle || "" })) : [],
+        vipPerks: Array.isArray(plan.vipPerks) ? plan.vipPerks.map((b) => ({ icon: b?.icon || "bolt", title: b?.title || "", subtitle: b?.subtitle || "" })) : [],
       }
     : { ...EMPTY, sortOrder: String(nextOrder) });
   const [saving, setSaving] = useState(false);
@@ -230,15 +319,32 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
   }));
 
   const kind = form.kind;
-  const usesKg = kind !== "piece";
-  const usesPieces = kind !== "kg";
+  const isPerksPass = kind === "perks";
+  const usesKg = kind === "kg" || kind === "both";
+  const usesPieces = kind === "piece" || kind === "both";
   const piecesNum = Object.fromEntries(PIECE_SERVICES.map((s) => [s.value, usesPieces ? Math.floor(Number(form.pieces[s.value]) || 0) : 0]));
   const kgNum = usesKg ? num(form.kg) : 0;
   const floor = minPriceFor(kind, Number(kgNum) || 0, piecesNum);
+  const updatePerkCard = (key, idx, fieldName, val) => setForm((f) => ({
+    ...f,
+    [key]: f[key].map((item, i) => (i === idx ? { ...item, [fieldName]: val } : item)),
+  }));
+  const addPerkCard = (key, defaultIcon) => setForm((f) => ({
+    ...f,
+    [key]: [...f[key], { icon: defaultIcon, title: "", subtitle: "" }],
+  }));
+  const removePerkCard = (key, idx) => setForm((f) => ({
+    ...f,
+    [key]: f[key].filter((_, i) => i !== idx),
+  }));
   const preview = {
     kind, kg: kgNum, kgService: form.kgService, pieces: piecesNum,
     pickups: Number(form.pickupCount) > 0 ? { count: Number(form.pickupCount), per: form.pickupPer } : null,
     maxKgPerPickup: num(form.maxKgPerPickup), turnaroundHours: num(form.turnaroundHours), validityDays: num(form.validityDays),
+    freeDeliveryAbove: form.freeDeliveryAbove, freeSteamIroningUpgrade: form.freeSteamIroningUpgrade,
+    separateWash: form.separateWash, prioritySlots: form.prioritySlots, ecoFriendly: form.ecoFriendly,
+    support24x7: form.support24x7, guarantee120Min: form.guarantee120Min,
+    featuredBenefits: form.featuredBenefits, vipPerks: form.vipPerks,
   };
 
   const save = async () => {
@@ -246,12 +352,28 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     const pickupCount = form.pickupCount === "" ? 0 : num(form.pickupCount);
     const maxKg = form.maxKgPerPickup === "" ? null : num(form.maxKgPerPickup);
     const turnaround = form.turnaroundHours === "" ? null : num(form.turnaroundHours);
-    const highlights = String(form.highlights).split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6).map((s) => s.slice(0, 80));
+    const cleanCards = (arr, max) => (Array.isArray(arr) ? arr : [])
+      .map((x) => ({ icon: String(x?.icon || "check").trim().slice(0, 24), title: String(x?.title || "").trim().slice(0, 80), subtitle: String(x?.subtitle || "").trim().slice(0, 160) }))
+      .filter((x) => x.title)
+      .slice(0, max);
+    const cleanFeatured = cleanCards(form.featuredBenefits, 6);
+    const cleanVip = cleanCards(form.vipPerks, 8);
+    let highlights = String(form.highlights).split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6).map((s) => s.slice(0, 80));
+    if (isPerksPass && highlights.length === 0) {
+      highlights = [...cleanFeatured, ...cleanVip].map((x) => x.title).slice(0, 6);
+    }
     const totalPieces = Object.values(piecesNum).reduce((s, n) => s + n, 0);
+    const hasFunctionalPerk =
+      form.freeDeliveryAbove !== "" && form.freeDeliveryAbove !== null && form.freeDeliveryAbove !== undefined ||
+      form.freeSteamIroningUpgrade || form.separateWash || form.prioritySlots ||
+      form.ecoFriendly || form.support24x7 || form.guarantee120Min;
 
     if (usesKg && !(kgNum > 0)) return setError("Enter the kg included in the plan.");
     if (usesKg && kgNum > MAX_KG) return setError(`A plan can include at most ${MAX_KG} kg.`);
     if (usesPieces && totalPieces === 0) return setError("Enter how many pieces of at least one piece service the plan includes.");
+    if (isPerksPass && !hasFunctionalPerk && cleanFeatured.length === 0 && cleanVip.length === 0 && highlights.length === 0) {
+      return setError("Add at least one benefit toggle, free delivery threshold, or perk card for this Benefits Pass.");
+    }
     if (Object.values(piecesNum).some((n) => n < 0 || n > MAX_PIECES)) return setError(`Each piece service can include 0 to ${MAX_PIECES} pieces.`);
     if (!(validityDays >= 1 && validityDays <= 365)) return setError("Validity must be 1 to 365 days.");
     if (!(pickupCount >= 0 && pickupCount <= 60 && Number.isInteger(pickupCount))) return setError("Pickups must be a whole number from 0 (no limit) to 60.");
@@ -277,13 +399,21 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
       const serviceNameById = Object.fromEntries(groups.flatMap((g) => g.services).map((x) => [x.id, x.name]));
       let imageUrl = form.imageUrl || "";
       if (imageFile) imageUrl = await uploadServiceImage(imageFile, `plan-${slug(String(form.label)) || kind}`);
+      const freeDelVal = form.freeDeliveryAbove === "" || form.freeDeliveryAbove === null || form.freeDeliveryAbove === undefined
+        ? null
+        : Math.max(0, Math.min(10000, Number(form.freeDeliveryAbove) || 0));
+      const cashbackPct = form.walletCashbackPercent === "" ? 0 : Math.max(0, Math.min(50, Math.trunc(Number(form.walletCashbackPercent) || 0)));
+      const cashbackMin = form.walletCashbackMinOrder === "" ? 0 : Math.max(0, Number(form.walletCashbackMinOrder) || 0);
+      const cashbackCap = form.walletCashbackCap === "" ? 0 : Math.max(0, Math.trunc(Number(form.walletCashbackCap) || 0));
+      const extraFee = form.extraPickupFee === "" ? 30 : Math.max(0, Math.min(500, Number(form.extraPickupFee) || 0));
       const data = {
-        label: String(form.label).trim() || includes[0] || "Subscription plan",
-        subtitle: String(form.subtitle).trim() || includes.join(" + "),
+        label: String(form.label).trim() || (isPerksPass ? "Andes Pass" : includes[0] || "Subscription plan"),
+        subtitle: String(form.subtitle).trim() || (isPerksPass ? "Exclusive VIP laundry perks on every order" : includes.join(" + ")),
         kind,
+        tier: String(form.tier || (isPerksPass ? "pass" : "")).trim().toLowerCase(),
         kg: usesKg ? kgNum : 0,
         kgService: form.kgService,
-        pieces: piecesNum,
+        pieces: isPerksPass ? { iron: 0, dry_cleaning: 0, shoe_cleaning: 0 } : piecesNum,
         pickups: pickupCount > 0 ? { count: pickupCount, per: form.pickupPer } : null,
         maxKgPerPickup: usesKg ? maxKg : null,
         turnaroundHours: turnaround,
@@ -300,6 +430,24 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         discountServices: discountScope === "services" ? form.discountServices : [],
         discountServiceNames: discountScope === "services"
           ? form.discountServices.map((id) => serviceNameById[id]).filter(Boolean) : [],
+        walletCashbackPercent: cashbackPct,
+        walletCashbackMinOrder: cashbackMin,
+        walletCashbackCap: cashbackCap,
+        extraPickupFee: extraFee,
+        freeDeliveryAbove: freeDelVal,
+        freeSteamIroningUpgrade: Boolean(form.freeSteamIroningUpgrade),
+        separateWash: Boolean(form.separateWash),
+        prioritySlots: Boolean(form.prioritySlots),
+        ecoFriendly: Boolean(form.ecoFriendly),
+        support24x7: Boolean(form.support24x7),
+        guarantee120Min: Boolean(form.guarantee120Min),
+        promoTag: String(form.promoTag || "").trim().slice(0, 60),
+        offerLabel: String(form.offerLabel || "").trim().slice(0, 60),
+        calloutText: String(form.calloutText || "").trim().slice(0, 60),
+        savingsText: String(form.savingsText || "").trim().slice(0, 60),
+        ctaLabel: String(form.ctaLabel || "").trim().slice(0, 40),
+        featuredBenefits: cleanFeatured,
+        vipPerks: cleanVip,
         sortOrder: isNaN(num(form.sortOrder)) ? nextOrder : num(form.sortOrder),
         active: !!form.active,
         updatedAt: serverTimestamp(),
@@ -333,7 +481,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         </div>
 
         <label className={lab}>What the plan covers</label>
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           {PLAN_KINDS.map((k) => (
             <button key={k.value} type="button" className={chip(kind === k.value)} onClick={() => setForm((f) => ({ ...f, kind: k.value }))}>
               <span className="block font-bold">{k.label}</span>
@@ -341,6 +489,104 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
             </button>
           ))}
         </div>
+
+        {isPerksPass && (
+          <div className="mt-4 space-y-4 rounded-2xl border border-blue-200 bg-blue-50/40 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-xs font-extrabold uppercase tracking-wider text-blue-900">Benefits Pass Builder</p>
+                <p className="text-[11px] text-blue-800/80">Configures functional perks (free delivery &amp; order flags) and the showcase card.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, ...ANDES_PASS_PRESET }))}
+                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                Load Andes Pass (₹49) preset
+              </button>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label className={lab}>Free pickup &amp; delivery above (₹)</label>
+                <input className={field} type="number" min="0" max="10000" value={form.freeDeliveryAbove} onChange={set("freeDeliveryAbove")} placeholder="blank = default, 0 = always free, 149" />
+              </div>
+              <div>
+                <label className={lab}>Promo ribbon</label>
+                <input className={field} maxLength={60} value={form.promoTag} onChange={set("promoTag")} placeholder="CHRISTMAS WEEK · 50% OFF" />
+              </div>
+              <div>
+                <label className={lab}>Offer label</label>
+                <input className={field} maxLength={60} value={form.offerLabel} onChange={set("offerLabel")} placeholder="Limited Christmas Offer" />
+              </div>
+              <div>
+                <label className={lab}>Callout text</label>
+                <input className={field} maxLength={60} value={form.calloutText} onChange={set("calloutText")} placeholder="Pays for itself in 1 order" />
+              </div>
+              <div>
+                <label className={lab}>Savings highlight</label>
+                <input className={field} maxLength={60} value={form.savingsText} onChange={set("savingsText")} placeholder="Save up to ₹500/mo" />
+              </div>
+              <div>
+                <label className={lab}>CTA button text</label>
+                <input className={field} maxLength={40} value={form.ctaLabel} onChange={set("ctaLabel")} placeholder="Unlock Pass Now" />
+              </div>
+            </div>
+
+            <div>
+              <label className={lab}>Functional Perks (saved onto orders &amp; checkout)</label>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {[
+                  ["separateWash", "100% Separate Washing & Drying"],
+                  ["freeSteamIroningUpgrade", "FREE Steam Ironing Upgrade"],
+                  ["prioritySlots", "Priority Slots"],
+                  ["ecoFriendly", "Eco-Friendly Only"],
+                  ["support24x7", "24×7 Support"],
+                  ["guarantee120Min", "120-Min Guarantee"],
+                ].map(([k, lbl]) => (
+                  <label key={k} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800">
+                    <input type="checkbox" checked={Boolean(form[k])} onChange={set(k)} />
+                    <span>{lbl}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className={lab}>Exclusive Benefits cards (max 6)</label>
+                <button type="button" disabled={form.featuredBenefits.length >= 6} onClick={() => addPerkCard("featuredBenefits", "truck")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add benefit</button>
+              </div>
+              {form.featuredBenefits.map((item, idx) => (
+                <div key={`fb-${idx}`} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12">
+                  <select className={`${field} sm:col-span-3`} value={item.icon} onChange={(e) => updatePerkCard("featuredBenefits", idx, "icon", e.target.value)}>
+                    {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                  </select>
+                  <input className={`${field} sm:col-span-4`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("featuredBenefits", idx, "title", e.target.value)} placeholder="Title" />
+                  <input className={`${field} sm:col-span-4`} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("featuredBenefits", idx, "subtitle", e.target.value)} placeholder="Subtitle" />
+                  <button type="button" onClick={() => removePerkCard("featuredBenefits", idx)} className="flex items-center justify-center rounded-lg border border-red-200 px-2 py-1 text-red-600 hover:bg-red-50 sm:col-span-1" aria-label="Remove"><FiX size={14} /></button>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className={lab}>VIP Perks grid cards (max 8)</label>
+                <button type="button" disabled={form.vipPerks.length >= 8} onClick={() => addPerkCard("vipPerks", "bolt")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add VIP perk</button>
+              </div>
+              {form.vipPerks.map((item, idx) => (
+                <div key={`vp-${idx}`} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12">
+                  <select className={`${field} sm:col-span-3`} value={item.icon} onChange={(e) => updatePerkCard("vipPerks", idx, "icon", e.target.value)}>
+                    {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                  </select>
+                  <input className={`${field} sm:col-span-4`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("vipPerks", idx, "title", e.target.value)} placeholder="Title" />
+                  <input className={`${field} sm:col-span-4`} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("vipPerks", idx, "subtitle", e.target.value)} placeholder="Subtitle" />
+                  <button type="button" onClick={() => removePerkCard("vipPerks", idx)} className="flex items-center justify-center rounded-lg border border-red-200 px-2 py-1 text-red-600 hover:bg-red-50 sm:col-span-1" aria-label="Remove"><FiX size={14} /></button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {usesKg && (
           <div className="mt-4 grid grid-cols-2 gap-3">
@@ -393,6 +639,17 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
           <div><label className={lab}>Validity (days)</label><input className={field} type="number" min="1" max="365" value={form.validityDays} onChange={set("validityDays")} /></div>
           <div><label className={lab}>Badge</label><input className={field} value={form.badge} onChange={set("badge")} placeholder="e.g. Best value" /></div>
           <div><label className={lab}>Sort order</label><input className={field} type="number" value={form.sortOrder} onChange={set("sortOrder")} /></div>
+          <div>
+            <label className={lab}>Card theme tier</label>
+            <select className={field} value={form.tier} onChange={set("tier")}>
+              <option value="">Auto</option>
+              <option value="pass">Andes Pass</option>
+              <option value="starter">Starter</option>
+              <option value="plus">Plus</option>
+              <option value="premium">Premium</option>
+            </select>
+          </div>
+          <div><label className={lab}>Wallet cashback % (optional)</label><input className={field} type="number" min="0" max="50" step="1" value={form.walletCashbackPercent} onChange={set("walletCashbackPercent")} placeholder="e.g. 5 or 20" /></div>
           <div className="col-span-2">
             <label className={lab}>Card picture (optional)</label>
             <div className="flex items-center gap-3">
@@ -1009,8 +1266,15 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                 <div key={p.id} className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${active ? "" : "opacity-60"}`}>
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <h3 className="text-base font-extrabold text-slate-900">{p.label || `${p.kg} kg Plan`}</h3>
-                      <p className="text-xs text-slate-500">{p.subtitle || "Wash & Iron"}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-base font-extrabold text-slate-900">{p.label || `${p.kg} kg Plan`}</h3>
+                        {kindOf(p) === "perks" && (
+                          <span className="rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                            Benefits Pass
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500">{p.subtitle || (kindOf(p) === "perks" ? "VIP Benefits Pass" : "Wash & Iron")}</p>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                       <span className={`text-xs font-bold ${active ? "text-emerald-700" : "text-slate-500"}`}>
@@ -1037,6 +1301,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                     {Number(p.maxKgPerPickup) > 0 ? ` · max ${p.maxKgPerPickup} kg/pickup` : ""}
                     {Number(p.turnaroundHours) > 0 ? ` · ${p.turnaroundHours}h turnaround` : ""}
                   </p>
+                  {p.promoTag ? <p className="mt-2 mr-1 inline-block rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">{p.promoTag}</p> : null}
                   {p.badge ? <p className="mt-2 inline-block rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">{p.badge}</p> : null}
                   {p.bonusText ? <p className="mt-1 text-xs font-bold text-amber-700">Bonus: {p.bonusText}</p> : null}
                   {discountText(p) ? <p className="mt-1 text-xs font-bold text-emerald-700">{discountText(p)}</p> : null}
