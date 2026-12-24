@@ -2,15 +2,19 @@ import { useEffect, useMemo, useState } from "react";
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import {
   FiAlertCircle,
+  FiCalendar,
   FiCheck,
   FiCloudRain,
   FiCopy,
   FiExternalLink,
   FiLock,
   FiMenu,
+  FiPlus,
   FiRotateCcw,
+  FiSmartphone,
   FiStar,
   FiSun,
+  FiX,
   FiZap,
 } from "react-icons/fi";
 import { FaSnowflake } from "react-icons/fa6";
@@ -37,46 +41,14 @@ const DEFAULT_ENV_CONFIG = {
 const VALID_INTENSITIES = ["gentle", "normal", "blizzard"];
 
 const EFFECT_OPTIONS = [
-  {
-    key: "snowfall",
-    label: "Falling Snow & Card Pile-Up",
-    description: "Drifting flakes across pages with settled snow caps on cards and pills.",
-  },
-  {
-    key: "fairy_lights",
-    label: "Top Fairy Lights",
-    description: "Static lights draped beneath the top navigation bar.",
-  },
-  {
-    key: "santa_hat_logo",
-    label: "Santa-Hat Logo & Sky Sleigh",
-    description: "Festive logo cap and 10-click sleigh fly-by Easter egg.",
-  },
-  {
-    key: "footer_scene",
-    label: "Footer Winter Scene",
-    description: "Snowbank, pine trees, reindeer, parked sleigh, and Season's Greetings.",
-  },
-  {
-    key: "snowman_mascot",
-    label: "Snowman Mascot",
-    description: "Waving snowman on Contact Us and the Shreya chat welcome bubble.",
-  },
-  {
-    key: "winter_wear_filter",
-    label: "Winter Wear Filter",
-    description: "Seasonal category pill for coats, sweaters, and blankets on Services.",
-  },
-  {
-    key: "festive_accents",
-    label: "Festive Accents & Special Screens",
-    description: "Hero winter badge, Alpine watermark, snow-globe 404, and order sparkles.",
-  },
-  {
-    key: "visitor_toggle",
-    label: "Visitor Pause Button",
-    description: "Allow visitors to pause snow locally with the corner snowflake button.",
-  },
+  { key: "snowfall", label: "Falling Snow & Card Pile-Up", description: "Drifting flakes across pages with settled snow caps on cards and pills." },
+  { key: "fairy_lights", label: "Top Fairy Lights", description: "Static lights draped beneath the top navigation bar." },
+  { key: "santa_hat_logo", label: "Santa-Hat Logo & Sky Sleigh", description: "Festive logo cap and 10-click sleigh fly-by Easter egg." },
+  { key: "footer_scene", label: "Footer Winter Scene", description: "Snowbank, pine trees, reindeer, parked sleigh, and Season's Greetings." },
+  { key: "snowman_mascot", label: "Snowman Mascot", description: "Waving snowman on Contact Us and the Shreya chat welcome bubble." },
+  { key: "winter_wear_filter", label: "Winter Wear Filter", description: "Seasonal category pill for coats, sweaters, and blankets on Services." },
+  { key: "festive_accents", label: "Festive Accents & Special Screens", description: "Hero winter badge, Alpine watermark, snow-globe 404, and order sparkles." },
+  { key: "visitor_toggle", label: "Visitor Pause Button", description: "Allow visitors to pause snow locally with the corner snowflake button." },
 ];
 
 const UPCOMING_THEMES = [
@@ -87,23 +59,130 @@ const UPCOMING_THEMES = [
   { key: "summer_fresh", name: "Summer Fresh", window: "April to May", icon: FiSun },
 ];
 
+const CHRISTMAS_LOGO_URL =
+  "https://firebasestorage.googleapis.com/v0/b/andesuser-792d4.firebasestorage.app/o/home_config%2Fchristmas%2Fheader_logo_christmas_2026.png?alt=media&token=9cec9d0a-06de-424d-99d1-d297ff0747f6";
+
+const MOBILE_PRESETS = {
+  christmas: {
+    label: "Christmas / Winter",
+    websiteOn: true,
+    festive: {
+      enabled: true,
+      greeting: "Merry Christmas 🎄",
+      greetingBg: "#33FFFFFF",
+      greetingColor: "#FFFFFF",
+      particles: ["❄️", "❄️", "✨"],
+      stickers: ["🎄", "🎅", "🎁", "⛄"],
+      count: 16,
+      speed: 0.7,
+      stickerCount: 4,
+      stickerSize: 56,
+      stickerOpacity: 0.9,
+    },
+  },
+  new_year: {
+    label: "New Year",
+    websiteOn: true,
+    festive: {
+      enabled: true,
+      greeting: "Happy New Year ✨",
+      greetingBg: "#33F59E0B",
+      greetingColor: "#FFFFFF",
+      particles: ["🎉", "✨", "🥂"],
+      stickers: ["🎆", "🥳", "✨", "🎊"],
+      count: 18,
+      speed: 0.9,
+      stickerCount: 4,
+      stickerSize: 54,
+      stickerOpacity: 0.9,
+    },
+  },
+  republic_day: {
+    label: "Republic Day",
+    websiteOn: false,
+    festive: {
+      enabled: true,
+      greeting: "Happy Republic Day 🇮🇳",
+      greetingBg: "#33FF9933",
+      greetingColor: "#FFFFFF",
+      particles: ["🧡", "🤍", "💚"],
+      stickers: ["🇮🇳", "✨", "🕊️", "🎉"],
+      count: 14,
+      speed: 0.7,
+      stickerCount: 3,
+      stickerSize: 52,
+      stickerOpacity: 0.85,
+    },
+  },
+  holi: {
+    label: "Holi",
+    websiteOn: false,
+    festive: {
+      enabled: true,
+      greeting: "Happy Holi 🎨",
+      greetingBg: "#33EC4899",
+      greetingColor: "#FFFFFF",
+      particles: ["🎨", "💜", "💛", "💚"],
+      stickers: ["🌈", "🎨", "✨", "💦"],
+      count: 20,
+      speed: 0.9,
+      stickerCount: 4,
+      stickerSize: 54,
+      stickerOpacity: 0.9,
+    },
+  },
+  diwali: {
+    label: "Diwali",
+    websiteOn: false,
+    festive: {
+      enabled: true,
+      greeting: "Happy Diwali 🪔",
+      greetingBg: "#33F59E0B",
+      greetingColor: "#FFFFFF",
+      particles: ["🪔", "✨", "🌟"],
+      stickers: ["🪔", "🎆", "✨", "🎁"],
+      count: 16,
+      speed: 0.75,
+      stickerCount: 4,
+      stickerSize: 54,
+      stickerOpacity: 0.9,
+    },
+  },
+};
+
+const DEFAULT_MOBILE_FESTIVE = { ...MOBILE_PRESETS.christmas.festive };
+const DEFAULT_MOBILE_HEADER = {
+  brandText: "Andes",
+  tagline: "Laundry made easy",
+  searchPlaceholder: "Search laundry services",
+  logoUrl: CHRISTMAS_LOGO_URL,
+};
+const DEFAULT_BANNER = {
+  visible: false,
+  title: "FRESHNESS",
+  titleHighlight: "FEST",
+  ctaText: "Book now",
+};
+const DEFAULT_SCRATCH = {
+  enabled: false,
+  title: "Scratch & Win",
+  subtitle: "A new surprise every day 🎁",
+};
+const DEFAULT_SCHEDULE = {
+  enabled: false,
+  startAtMs: 0,
+  endAtMs: 0,
+  autoTurnOff: true,
+  syncWebsite: true,
+  syncMobile: true,
+  syncBanner: false,
+  mobilePreset: "christmas",
+  lastState: "",
+};
+
 const ENV_META = {
-  production: {
-    key: "production",
-    label: "Production",
-    domain: "andes.co.in",
-    url: "https://andes.co.in",
-    accessLabel: "Admins & Dev + Admin",
-    activeDot: "bg-emerald-500",
-  },
-  preview: {
-    key: "preview",
-    label: "Preview",
-    domain: "preview.andes.co.in",
-    url: "https://preview.andes.co.in",
-    accessLabel: "Developer + Admin only",
-    activeDot: "bg-sky-500",
-  },
+  production: { key: "production", label: "Production", domain: "andes.co.in", url: "https://andes.co.in", accessLabel: "Admins & Dev + Admin", activeDot: "bg-emerald-500" },
+  preview: { key: "preview", label: "Preview", domain: "preview.andes.co.in", url: "https://preview.andes.co.in", accessLabel: "Developer + Admin only", activeDot: "bg-sky-500" },
 };
 
 function parseBool(primary, fallback, defVal = true) {
@@ -121,19 +200,13 @@ function normalizeEnvConfig(node, fallbackNode = null) {
       ? src.winter_christmas_enabled
       : typeof fb.winter_christmas_enabled === "boolean"
         ? fb.winter_christmas_enabled
-        : activeRaw
-          ? activeRaw !== "none"
-          : true;
-  const rawIntensity = String(src.snow_intensity ?? fb.snow_intensity ?? "normal")
-    .toLowerCase()
-    .trim();
-  const snowIntensity = VALID_INTENSITIES.includes(rawIntensity) ? rawIntensity : "normal";
-
+        : activeRaw ? activeRaw !== "none" : true;
+  const rawIntensity = String(src.snow_intensity ?? fb.snow_intensity ?? "normal").toLowerCase().trim();
   return {
     winter_christmas_enabled: winterEnabled,
     active_seasonal_theme: activeRaw || (winterEnabled ? "winter_christmas" : "none"),
     snowfall: parseBool(src.snowfall, fb.snowfall, true),
-    snow_intensity: snowIntensity,
+    snow_intensity: VALID_INTENSITIES.includes(rawIntensity) ? rawIntensity : "normal",
     fairy_lights: parseBool(src.fairy_lights, fb.fairy_lights, true),
     santa_hat_logo: parseBool(src.santa_hat_logo, fb.santa_hat_logo, true),
     footer_scene: parseBool(src.footer_scene, fb.footer_scene, true),
@@ -142,9 +215,7 @@ function normalizeEnvConfig(node, fallbackNode = null) {
     festive_accents: parseBool(src.festive_accents, fb.festive_accents, true),
     visitor_toggle: parseBool(src.visitor_toggle, fb.visitor_toggle, true),
     updatedAt: src.updated_at_ms || src.updated_at || fb.updated_at_ms || fb.updated_at || null,
-    updatedBy: String(
-      src.updated_by_name || src.updated_by_email || fb.updated_by_name || fb.updated_by_email || ""
-    ).trim(),
+    updatedBy: String(src.updated_by_name || src.updated_by_email || fb.updated_by_name || fb.updated_by_email || "").trim(),
   };
 }
 
@@ -177,19 +248,22 @@ function formatIst(value) {
   else if (typeof value?.toMillis === "function") ms = value.toMillis();
   else if (typeof value?.toDate === "function") ms = value.toDate().getTime();
   else if (typeof value === "object" && Number.isFinite(value.seconds)) ms = value.seconds * 1000;
-  else if (typeof value === "string") {
-    const parsed = Date.parse(value);
-    ms = Number.isNaN(parsed) ? 0 : parsed;
-  }
+  else if (typeof value === "string") ms = Date.parse(value) || 0;
   if (!ms) return "Not updated yet";
-  return new Date(ms).toLocaleString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
+  return new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true });
+}
+
+function msToIstInput(ms) {
+  if (!ms) return "";
+  const d = new Date(ms + 5.5 * 3600000);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().slice(0, 16);
+}
+
+function istInputToMs(val) {
+  if (!val) return 0;
+  const parsed = Date.parse(`${val}:00+05:30`);
+  return Number.isNaN(parsed) ? 0 : parsed;
 }
 
 function ToggleSwitch({ checked, disabled, onClick, label, size = "md" }) {
@@ -206,11 +280,7 @@ function ToggleSwitch({ checked, disabled, onClick, label, size = "md" }) {
         isSm ? "h-6 w-11" : "h-7 w-12"
       } ${checked ? "border-[#112d25] bg-[#112d25]" : "border-slate-300 bg-slate-200"}`}
     >
-      <span
-        className={`inline-block transform rounded-full bg-white shadow-sm transition-transform ${
-          isSm ? "h-4 w-4" : "h-5 w-5"
-        } ${checked ? (isSm ? "translate-x-6" : "translate-x-6") : "translate-x-1"}`}
-      />
+      <span className={`inline-block transform rounded-full bg-white shadow-sm transition-transform ${isSm ? "h-4 w-4" : "h-5 w-5"} ${checked ? "translate-x-6" : "translate-x-1"}`} />
     </button>
   );
 }
@@ -219,318 +289,350 @@ export default function AdminWebsiteEnhancements() {
   const { client, logout, hasAdminPermissions } = useHostelAuth();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
-  const [env, setEnv] = useState("production");
+  const [tab, setTab] = useState("production"); // production | mobile | preview
   const [loading, setLoading] = useState(true);
   const [savingKey, setSavingKey] = useState("");
   const [configs, setConfigs] = useState({
     production: { ...DEFAULT_ENV_CONFIG, updatedAt: null, updatedBy: "" },
     preview: { ...DEFAULT_ENV_CONFIG, updatedAt: null, updatedBy: "" },
   });
+
+  // Mobile app home_config states
+  const [mobileFestive, setMobileFestive] = useState(DEFAULT_MOBILE_FESTIVE);
+  const [mobileHeader, setMobileHeader] = useState(DEFAULT_MOBILE_HEADER);
+  const [festBanner, setFestBanner] = useState(DEFAULT_BANNER);
+  const [scratchCard, setScratchCard] = useState(DEFAULT_SCRATCH);
+  const [particleInput, setParticleInput] = useState("");
+  const [stickerInput, setStickerInput] = useState("");
+
+  // Automation schedule state
+  const [schedule, setSchedule] = useState(DEFAULT_SCHEDULE);
+  const [schedStartInput, setSchedStartInput] = useState("");
+  const [schedEndInput, setSchedEndInput] = useState("");
+
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
   const isDevAdmin = isDeveloperWithAdminAccess(client);
-  const canEditProduction = useMemo(
-    () => isStrictAdminUser(client) || Boolean(hasAdminPermissions),
-    [client, hasAdminPermissions]
-  );
+  const canEditProduction = useMemo(() => isStrictAdminUser(client) || Boolean(hasAdminPermissions), [client, hasAdminPermissions]);
   const canEditPreview = isDevAdmin;
-  const canEditActiveEnv = env === "preview" ? canEditPreview : canEditProduction;
-
-  const activeMeta = ENV_META[env];
-  const activeConfig = configs[env];
-  const isMasterOn = Boolean(activeConfig.winter_christmas_enabled);
-  const isDirtyVsDefault = !areConfigsEqual(activeConfig, DEFAULT_ENV_CONFIG);
-  const previewDiffersFromProd = !areConfigsEqual(configs.preview, configs.production);
+  const canEditActiveEnv = tab === "preview" ? canEditPreview : canEditProduction;
 
   useEffect(() => {
-    const ref = doc(db, "store_settings", "config");
-    const unsub = onSnapshot(
-      ref,
+    const u1 = onSnapshot(
+      doc(db, "store_settings", "config"),
       (snap) => {
         const data = snap.exists() ? snap.data() || {} : {};
         const raw = data.website_enhancements;
-        const production = normalizeEnvConfig(raw?.production, raw);
-        const preview = normalizeEnvConfig(raw?.preview, raw?.production || raw);
-        setConfigs({ production, preview });
+        setConfigs({
+          production: normalizeEnvConfig(raw?.production, raw),
+          preview: normalizeEnvConfig(raw?.preview, raw?.production || raw),
+        });
+        if (data.festive_schedule && typeof data.festive_schedule === "object") {
+          const s = { ...DEFAULT_SCHEDULE, ...data.festive_schedule };
+          setSchedule(s);
+          setSchedStartInput(msToIstInput(s.startAtMs));
+          setSchedEndInput(msToIstInput(s.endAtMs));
+        }
         setLoading(false);
         setErrorMsg("");
       },
-      (err) => {
-        console.error("Failed to read website_enhancements:", err);
-        setErrorMsg("Could not load live website settings. Refresh to try again.");
+      () => {
+        setErrorMsg("Could not load live settings. Refresh to try again.");
         setLoading(false);
       }
     );
-    return () => unsub();
+
+    const u2 = onSnapshot(doc(db, "home_config", "layout"), (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() || {};
+      const f = d.theme?.festive;
+      if (f && typeof f === "object") {
+        setMobileFestive({
+          ...DEFAULT_MOBILE_FESTIVE,
+          ...f,
+          particles: Array.isArray(f.particles) ? f.particles : DEFAULT_MOBILE_FESTIVE.particles,
+          stickers: Array.isArray(f.stickers) ? f.stickers : DEFAULT_MOBILE_FESTIVE.stickers,
+        });
+      }
+      if (d.header && typeof d.header === "object") {
+        setMobileHeader({ ...DEFAULT_MOBILE_HEADER, ...d.header });
+      }
+    }, () => {});
+
+    const u3 = onSnapshot(doc(db, "home_config", "festBanner"), (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() || {};
+      setFestBanner({
+        visible: d.visible === true,
+        title: d.title ?? DEFAULT_BANNER.title,
+        titleHighlight: d.titleHighlight ?? DEFAULT_BANNER.titleHighlight,
+        ctaText: d.ctaText ?? DEFAULT_BANNER.ctaText,
+      });
+    }, () => {});
+
+    const u4 = onSnapshot(doc(db, "home_config", "scratchCard"), (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data() || {};
+      setScratchCard({
+        enabled: d.enabled === true,
+        title: d.title ?? DEFAULT_SCRATCH.title,
+        subtitle: d.subtitle ?? DEFAULT_SCRATCH.subtitle,
+      });
+    }, () => {});
+
+    return () => { u1(); u2(); u3(); u4(); };
   }, []);
 
   useEffect(() => {
     if (!notice) return undefined;
-    const t = window.setTimeout(() => setNotice(""), 3200);
+    const t = window.setTimeout(() => setNotice(""), 3500);
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  const saveEnvState = async (
-    targetEnv,
-    nextFields,
-    { changeKey, summary, actionName = "website_enhancements_update" }
-  ) => {
+  const actorEmail = String(client?.email || "").trim();
+  const actorName = String(client?.name || client?.displayName || actorEmail.split("@")[0] || "Admin").trim();
+
+  const saveEnvState = async (targetEnv, nextFields, { changeKey, summary, actionName = "website_enhancements_update" }) => {
     if (savingKey) return;
     if (targetEnv === "preview" && !canEditPreview) return;
     if (targetEnv === "production" && !canEditProduction) return;
-
     const prevSnapshot = configs[targetEnv];
     const clean = pickWritableFields(nextFields);
-    const actorEmail = String(client?.email || "").trim();
-    const actorName = String(
-      client?.name || client?.displayName || actorEmail.split("@")[0] || "Admin"
-    ).trim();
     const nowMs = Date.now();
-
-    const payload = {
-      ...clean,
-      updated_at: serverTimestamp(),
-      updated_at_ms: nowMs,
-      updated_by_email: actorEmail,
-      updated_by_name: actorName,
-    };
-
-    const writeBody =
-      targetEnv === "production"
-        ? {
-            winter_christmas_enabled: clean.winter_christmas_enabled,
-            active_seasonal_theme: clean.active_seasonal_theme,
-            production: payload,
-          }
-        : {
-            preview: payload,
-          };
-
+    const payload = { ...clean, updated_at: serverTimestamp(), updated_at_ms: nowMs, updated_by_email: actorEmail, updated_by_name: actorName };
+    const writeBody = targetEnv === "production"
+      ? { winter_christmas_enabled: clean.winter_christmas_enabled, active_seasonal_theme: clean.active_seasonal_theme, production: payload }
+      : { preview: payload };
     setSavingKey(changeKey);
     setErrorMsg("");
-    setConfigs((prev) => ({
-      ...prev,
-      [targetEnv]: { ...clean, updatedAt: nowMs, updatedBy: actorName || actorEmail },
-    }));
-
+    setConfigs((prev) => ({ ...prev, [targetEnv]: { ...clean, updatedAt: nowMs, updatedBy: actorName || actorEmail } }));
     try {
-      await setDoc(
-        doc(db, "store_settings", "config"),
-        { website_enhancements: writeBody },
-        { merge: true }
-      );
-
-      await logStaffActivity({
-        action: actionName,
-        portal: "b2b",
-        category: "settings",
-        role: client?.role || "",
-        emailOverride: actorEmail,
-        nameOverride: actorName,
-        details: summary,
-        metadata: {
-          environment: targetEnv,
-          changeKey,
-          ...clean,
-        },
-      });
-
+      await setDoc(doc(db, "store_settings", "config"), { website_enhancements: writeBody }, { merge: true });
+      await logStaffActivity({ action: actionName, portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: summary, metadata: { environment: targetEnv, changeKey, ...clean } });
       setNotice(summary);
     } catch (err) {
-      console.error("Failed to save website_enhancements:", err);
       setConfigs((prev) => ({ ...prev, [targetEnv]: prevSnapshot }));
-      setErrorMsg(
-        err?.code === "permission-denied"
-          ? targetEnv === "preview"
-            ? "Only accounts with the Developer role and Admin permissions can edit Preview settings."
-            : "Admin permissions required to edit Production website settings."
-          : "Could not save that change. Check your connection and try again."
-      );
+      setErrorMsg(err?.code === "permission-denied" ? (targetEnv === "preview" ? "Developer role + Admin permissions required for Preview." : "Admin permissions required.") : "Could not save that change.");
     } finally {
       setSavingKey("");
     }
   };
 
-  const handleToggleMaster = () => {
-    const nextEnabled = !isMasterOn;
-    saveEnvState(
-      env,
-      {
-        ...activeConfig,
-        winter_christmas_enabled: nextEnabled,
-        active_seasonal_theme: nextEnabled ? "winter_christmas" : "none",
-      },
-      {
-        changeKey: "winter_christmas_enabled",
-        summary: `Turned ${nextEnabled ? "ON" : "OFF"} Winter / Christmas on ${activeMeta.domain}`,
+  const saveMobileLayout = async (patch, summary, key = "mobile_layout") => {
+    if (!canEditProduction) return;
+    setSavingKey(key);
+    setErrorMsg("");
+    try {
+      await setDoc(doc(db, "home_config", "layout"), { ...patch, updatedAt: serverTimestamp() }, { merge: true });
+      await logStaffActivity({ action: "mobile_home_config_update", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: summary });
+      setNotice(summary);
+    } catch (err) {
+      setErrorMsg(err?.code === "permission-denied" ? "Admin permissions required to edit mobile app themes." : err?.message || "Could not save mobile app theme.");
+    } finally {
+      setSavingKey("");
+    }
+  };
+
+  const saveBanner = async (e) => {
+    e?.preventDefault();
+    if (!canEditProduction) return;
+    setSavingKey("fest_banner");
+    setErrorMsg("");
+    try {
+      await setDoc(doc(db, "home_config", "festBanner"), {
+        visible: Boolean(festBanner.visible),
+        title: String(festBanner.title || "").trim(),
+        titleHighlight: String(festBanner.titleHighlight || "").trim(),
+        ctaText: String(festBanner.ctaText || "").trim(),
+      }, { merge: true });
+      await logStaffActivity({ action: "mobile_fest_banner_update", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Updated mobile Fest Banner (visible: ${festBanner.visible})` });
+      setNotice("Mobile Fest Banner updated live.");
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not save Fest Banner.");
+    } finally {
+      setSavingKey("");
+    }
+  };
+
+  const saveScratch = async (e) => {
+    e?.preventDefault();
+    if (!canEditProduction) return;
+    setSavingKey("scratch_card");
+    setErrorMsg("");
+    try {
+      await setDoc(doc(db, "home_config", "scratchCard"), {
+        enabled: Boolean(scratchCard.enabled),
+        title: String(scratchCard.title || "").trim(),
+        subtitle: String(scratchCard.subtitle || "").trim(),
+      }, { merge: true });
+      await logStaffActivity({ action: "mobile_scratch_card_update", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Updated Scratch & Win (enabled: ${scratchCard.enabled})` });
+      setNotice("Mobile Scratch & Win updated live.");
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not save Scratch & Win.");
+    } finally {
+      setSavingKey("");
+    }
+  };
+
+  const allPlatformsOn = Boolean(configs.production.winter_christmas_enabled) && Boolean(mobileFestive.enabled);
+
+  const handleOneSwitchAll = async () => {
+    if (!canEditProduction || savingKey) return;
+    const nextOn = !allPlatformsOn;
+    setSavingKey("all_switch");
+    setErrorMsg("");
+    try {
+      await Promise.all([
+        setDoc(doc(db, "store_settings", "config"), {
+          website_enhancements: {
+            winter_christmas_enabled: nextOn,
+            active_seasonal_theme: nextOn ? "winter_christmas" : "none",
+            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextOn, active_seasonal_theme: nextOn ? "winter_christmas" : "none", updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+          },
+        }, { merge: true }),
+        setDoc(doc(db, "home_config", "layout"), {
+          theme: { festive: { enabled: nextOn } },
+          updatedAt: serverTimestamp(),
+        }, { merge: true }),
+      ]);
+      setMobileFestive((prev) => ({ ...prev, enabled: nextOn }));
+      await logStaffActivity({ action: "all_platforms_festive_switch", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Turned ${nextOn ? "ON" : "OFF"} festive themes across Website & Mobile App` });
+      setNotice(`Turned ${nextOn ? "ON" : "OFF"} festive themes across Website & Mobile App.`);
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not toggle all platforms.");
+    } finally {
+      setSavingKey("");
+    }
+  };
+
+  const applyPresetAll = async (presetKey) => {
+    if (!canEditProduction || savingKey) return;
+    if (presetKey === "off") {
+      setSavingKey("preset_off");
+      setErrorMsg("");
+      try {
+        await Promise.all([
+          setDoc(doc(db, "store_settings", "config"), {
+            website_enhancements: {
+              winter_christmas_enabled: false,
+              active_seasonal_theme: "none",
+              production: { ...pickWritableFields(configs.production), winter_christmas_enabled: false, active_seasonal_theme: "none", updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+            },
+          }, { merge: true }),
+          setDoc(doc(db, "home_config", "layout"), { theme: { festive: { enabled: false } }, updatedAt: serverTimestamp() }, { merge: true }),
+          setDoc(doc(db, "home_config", "festBanner"), { visible: false }, { merge: true }),
+        ]);
+        setMobileFestive((p) => ({ ...p, enabled: false }));
+        setFestBanner((b) => ({ ...b, visible: false }));
+        setNotice("Turned off all festive overlays across Website & Mobile App.");
+      } catch (err) {
+        setErrorMsg(err?.message || "Could not turn off festive themes.");
+      } finally {
+        setSavingKey("");
       }
-    );
+      return;
+    }
+    const preset = MOBILE_PRESETS[presetKey];
+    if (!preset) return;
+    setSavingKey(`preset_${presetKey}`);
+    setErrorMsg("");
+    try {
+      await Promise.all([
+        setDoc(doc(db, "home_config", "layout"), { theme: { festive: preset.festive }, updatedAt: serverTimestamp() }, { merge: true }),
+        ...(preset.websiteOn ? [setDoc(doc(db, "store_settings", "config"), {
+          website_enhancements: {
+            winter_christmas_enabled: true,
+            active_seasonal_theme: "winter_christmas",
+            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: true, active_seasonal_theme: "winter_christmas", updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+          },
+        }, { merge: true })] : []),
+      ]);
+      setMobileFestive(preset.festive);
+      await logStaffActivity({ action: "festive_preset_applied", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Applied ${preset.label} preset${preset.websiteOn ? " (Website + Mobile)" : " (Mobile App)"}` });
+      setNotice(`Applied ${preset.label} preset${preset.websiteOn ? " across Website & Mobile App" : " on Mobile App"}.`);
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not apply preset.");
+    } finally {
+      setSavingKey("");
+    }
   };
 
-  const handleToggleOption = (opt) => {
-    const nextVal = !activeConfig[opt.key];
-    saveEnvState(
-      env,
-      { ...activeConfig, [opt.key]: nextVal },
-      {
-        changeKey: opt.key,
-        summary: `${nextVal ? "Enabled" : "Disabled"} ${opt.label} on ${activeMeta.domain}`,
-      }
-    );
+  const saveSchedule = async (e) => {
+    e?.preventDefault();
+    if (!canEditProduction) return;
+    const payload = {
+      enabled: Boolean(schedule.enabled),
+      startAtMs: istInputToMs(schedStartInput),
+      endAtMs: istInputToMs(schedEndInput),
+      autoTurnOff: Boolean(schedule.autoTurnOff),
+      syncWebsite: Boolean(schedule.syncWebsite),
+      syncMobile: Boolean(schedule.syncMobile),
+      syncBanner: Boolean(schedule.syncBanner),
+      mobilePreset: schedule.mobilePreset || "christmas",
+      lastState: "",
+      updatedAtMs: Date.now(),
+      updatedBy: actorName || actorEmail,
+    };
+    setSavingKey("schedule");
+    setErrorMsg("");
+    try {
+      await setDoc(doc(db, "store_settings", "config"), { festive_schedule: payload }, { merge: true });
+      await logStaffActivity({ action: "festive_schedule_saved", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Saved festive auto-schedule (enabled: ${payload.enabled}, preset: ${payload.mobilePreset})` });
+      setNotice(payload.enabled ? "Auto-schedule saved! Syncs automatically every 15 minutes." : "Auto-schedule paused.");
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not save auto-schedule.");
+    } finally {
+      setSavingKey("");
+    }
   };
 
-  const handleSetIntensity = (level) => {
-    if (activeConfig.snow_intensity === level) return;
-    const label = level.charAt(0).toUpperCase() + level.slice(1);
-    saveEnvState(
-      env,
-      { ...activeConfig, snow_intensity: level },
-      {
-        changeKey: "snow_intensity",
-        summary: `Set snow intensity to ${label} on ${activeMeta.domain}`,
-      }
-    );
-  };
-
-  const handleResetDefaults = () => {
-    saveEnvState(env, DEFAULT_ENV_CONFIG, {
-      changeKey: "reset_defaults",
-      summary: `Reset Winter / Christmas settings to defaults on ${activeMeta.domain}`,
-    });
-  };
-
-  const handleCopyPreviewToProd = () => {
-    if (!isDevAdmin || !canEditProduction) return;
-    saveEnvState("production", configs.preview, {
-      changeKey: "sync_preview_to_prod",
-      actionName: "website_enhancements_sync_to_prod",
-      summary: "Copied Preview Winter / Christmas settings to andes.co.in",
-    });
-  };
-
-  const mobileStatusText = `${env === "preview" ? "Preview" : "Prod"} ${isMasterOn ? "ON" : "OFF"}`;
+  const activeEnv = tab === "preview" ? "preview" : "production";
+  const activeMeta = ENV_META[activeEnv];
+  const activeConfig = configs[activeEnv];
+  const isMasterOn = Boolean(activeConfig.winter_christmas_enabled);
+  const isDirtyVsDefault = !areConfigsEqual(activeConfig, DEFAULT_ENV_CONFIG);
+  const previewDiffersFromProd = !areConfigsEqual(configs.preview, configs.production);
+  const inputCls = "w-full rounded-xl border border-[#d6e0d9] bg-white px-3 py-2 text-xs text-[#112d25] outline-none focus:border-[#112d25]";
+  const labelCls = "mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-[#557066]";
 
   return (
-    <div
-      className="min-h-screen bg-[#f3f6f2] text-[#112d25]"
-      style={{ fontFamily: "DM Sans, sans-serif" }}
-    >
-      <AdminSidebar
-        activeTab="websiteEnhancements"
-        user={client}
-        onLogout={logout}
-        isMobileOpen={isMobileOpen}
-        setIsMobileOpen={setIsMobileOpen}
-      />
+    <div className="min-h-screen bg-[#f3f6f2] text-[#112d25]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+      <AdminSidebar activeTab="websiteEnhancements" user={client} onLogout={logout} isMobileOpen={isMobileOpen} setIsMobileOpen={setIsMobileOpen} />
 
-      {/* Sticky mobile header */}
       <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#dde6df] bg-[#f3f6f2]/95 px-4 py-3 backdrop-blur-md lg:hidden">
         <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setIsMobileOpen(true)}
-            aria-label="Open menu"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#d6e0d9] bg-white text-[#112d25]"
-          >
+          <button type="button" onClick={() => setIsMobileOpen(true)} aria-label="Open menu" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#d6e0d9] bg-white text-[#112d25]">
             <FiMenu size={18} />
           </button>
-          <h1 className="truncate text-[16px] font-bold tracking-tight text-[#112d25]">
-            Website Enhancements
-          </h1>
+          <h1 className="truncate text-[16px] font-bold tracking-tight">Themes &amp; Festive</h1>
         </div>
-        <span
-          className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${
-            isMasterOn
-              ? "border-emerald-200 bg-white text-[#165134]"
-              : "border-slate-200 bg-white text-slate-500"
-          }`}
-        >
-          <span
-            className={`h-1.5 w-1.5 rounded-full ${
-              isMasterOn ? activeMeta.activeDot : "bg-slate-400"
-            }`}
-          />
-          {mobileStatusText}
+        <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${allPlatformsOn ? "border-emerald-200 bg-white text-[#165134]" : "border-slate-200 bg-white text-slate-500"}`}>
+          <span className={`h-1.5 w-1.5 rounded-full ${allPlatformsOn ? "bg-emerald-500" : "bg-slate-400"}`} />
+          {allPlatformsOn ? "All ON" : "Custom"}
         </span>
       </header>
 
       <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[242px] lg:pr-8 lg:pb-14 lg:pt-9">
-        <div className="mx-auto max-w-4xl space-y-6">
-          {/* Clean Top Header + Segmented Environment Switcher */}
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mx-auto max-w-5xl space-y-5">
+          {/* Header */}
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-1">
-              <h1 className="hidden text-[26px] font-bold leading-tight tracking-tight text-[#112d25] lg:block">
-                Website Enhancements
+              <h1 className="hidden text-[26px] font-bold leading-tight tracking-tight lg:block">
+                Website &amp; App Themes
               </h1>
               <p className="text-sm text-[#546e64]">
-                Manage seasonal visuals independently for Production and Preview.
+                Control Website snow, Mobile App festive overlays, banners, and auto-schedules from one place.
               </p>
-            </div>
-
-            <div
-              role="tablist"
-              aria-label="Website environment"
-              className="grid grid-cols-2 gap-1 rounded-xl border border-[#d9e3dc] bg-white p-1 sm:inline-flex"
-            >
-              {["production", "preview"].map((key) => {
-                const meta = ENV_META[key];
-                const selected = env === key;
-                const enabled = configs[key].winter_christmas_enabled;
-                const locked = key === "preview" && !canEditPreview;
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    role="tab"
-                    aria-selected={selected}
-                    onClick={() => {
-                      setEnv(key);
-                      setErrorMsg("");
-                    }}
-                    className={`inline-flex items-center justify-center gap-2 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-                      selected
-                        ? "bg-[#112d25] text-white"
-                        : "text-[#4c675d] hover:bg-[#f3f6f2] hover:text-[#112d25]"
-                    }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        enabled
-                          ? key === "preview"
-                            ? selected
-                              ? "bg-sky-300"
-                              : "bg-sky-500"
-                            : selected
-                              ? "bg-[#bceb90]"
-                              : "bg-emerald-500"
-                          : selected
-                            ? "bg-white/40"
-                            : "bg-slate-300"
-                      }`}
-                    />
-                    <span>{meta.label}</span>
-                    {locked && (
-                      <FiLock
-                        size={11}
-                        className={selected ? "text-white/75" : "text-slate-400"}
-                        aria-label="Read-only"
-                      />
-                    )}
-                  </button>
-                );
-              })}
             </div>
           </div>
 
-          {/* Feedback messages */}
           {errorMsg && (
             <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
               <FiAlertCircle size={14} className="shrink-0 text-rose-600" />
               <span>{errorMsg}</span>
             </div>
           )}
-
           {notice && (
             <div className="flex items-center gap-2 rounded-xl border border-[#cde0d3] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1b4a36] shadow-2xs">
               <FiCheck size={14} className="shrink-0 text-emerald-600" />
@@ -538,217 +640,407 @@ export default function AdminWebsiteEnhancements() {
             </div>
           )}
 
-          {/* Read-only lock line */}
+          {/* One-Switch All Platforms Control Bar */}
+          <section className="rounded-2xl border border-[#d6e2da] bg-white p-4 sm:p-5 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h2 className="text-sm font-bold text-[#112d25]">One-Switch All Platforms</h2>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${configs.production.winter_christmas_enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
+                    Web {configs.production.winter_christmas_enabled ? "ON" : "OFF"}
+                  </span>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${mobileFestive.enabled ? "bg-sky-50 text-sky-700" : "bg-slate-100 text-slate-500"}`}>
+                    App {mobileFestive.enabled ? "ON" : "OFF"}
+                  </span>
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${configs.preview.winter_christmas_enabled ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-500"}`}>
+                    Preview {configs.preview.winter_christmas_enabled ? "ON" : "OFF"}
+                  </span>
+                </div>
+                <p className="text-xs text-[#5d776d]">
+                  Flip Production website and Mobile App festive mode on or off together, or apply a 1-click festival preset.
+                </p>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <span className="text-xs font-bold text-[#112d25]">{allPlatformsOn ? "All ON" : "Off / Mixed"}</span>
+                <ToggleSwitch checked={allPlatformsOn} disabled={loading || Boolean(savingKey) || !canEditProduction} onClick={handleOneSwitchAll} label="Toggle festive mode across all platforms" />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-[#edf2ee] pt-3">
+              <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-[#647a72]">Presets:</span>
+              {Object.entries(MOBILE_PRESETS).map(([k, p]) => (
+                <button
+                  key={k}
+                  type="button"
+                  disabled={Boolean(savingKey) || !canEditProduction}
+                  onClick={() => applyPresetAll(k)}
+                  className="rounded-full border border-[#d4dfd7] bg-[#f8faf8] px-3 py-1 text-[11px] font-semibold text-[#112d25] transition hover:border-[#112d25] hover:bg-white disabled:opacity-45"
+                >
+                  {p.label}
+                </button>
+              ))}
+              <button
+                type="button"
+                disabled={Boolean(savingKey) || !canEditProduction}
+                onClick={() => applyPresetAll("off")}
+                className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-45"
+              >
+                Turn All Off
+              </button>
+            </div>
+          </section>
+
+          {/* 3-Tab Switcher */}
+          <div role="tablist" className="grid grid-cols-3 gap-1 rounded-xl border border-[#d9e3dc] bg-white p-1 sm:inline-flex">
+            {[
+              ["production", "Production", configs.production.winter_christmas_enabled, !canEditProduction],
+              ["mobile", "Mobile App", mobileFestive.enabled, !canEditProduction],
+              ["preview", "Preview", configs.preview.winter_christmas_enabled, !canEditPreview],
+            ].map(([k, lbl, on, locked]) => (
+              <button
+                key={k}
+                type="button"
+                role="tab"
+                aria-selected={tab === k}
+                onClick={() => { setTab(k); setErrorMsg(""); }}
+                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
+                  tab === k ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:bg-[#f3f6f2] hover:text-[#112d25]"
+                }`}
+              >
+                <span className={`h-1.5 w-1.5 rounded-full ${on ? (k === "preview" ? "bg-sky-400" : k === "mobile" ? "bg-amber-400" : "bg-emerald-400") : "bg-slate-300"}`} />
+                <span>{lbl}</span>
+                {locked && <FiLock size={11} className={tab === k ? "text-white/75" : "text-slate-400"} />}
+              </button>
+            ))}
+          </div>
+
           {!canEditActiveEnv && (
             <div className="flex items-center gap-2 rounded-xl border border-[#dfe8e2] bg-[#f8faf8] px-3.5 py-2.5 text-xs font-medium text-[#4d665c]">
               <FiLock size={13} className="shrink-0 text-[#5e776d]" />
               <span>
-                {env === "preview"
+                {tab === "preview"
                   ? "Developer role with Admin permissions required to edit Preview settings. Viewing read-only."
-                  : "Admin permissions required to edit Production settings. Viewing read-only."}
+                  : "Admin permissions required to edit live settings. Viewing read-only."}
               </span>
             </div>
           )}
 
-          {/* Active Environment Context Strip */}
-          <div className="flex flex-wrap items-center justify-between gap-3 px-0.5 text-xs text-[#546e64]">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-              <a
-                href={activeMeta.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 font-semibold text-[#112d25] hover:underline"
-              >
-                <span>{activeMeta.domain}</span>
-                <FiExternalLink size={11} className="text-[#5d776d]" />
-              </a>
-              <span className="text-[#c5d2c9]">·</span>
-              <span>{activeMeta.accessLabel}</span>
-              <span className="text-[#c5d2c9]">·</span>
-              <span>
-                Updated {formatIst(activeConfig.updatedAt)}
-                {activeConfig.updatedBy ? ` by ${activeConfig.updatedBy}` : ""}
-              </span>
-            </div>
-
-            {isDevAdmin && env === "preview" && previewDiffersFromProd && (
-              <button
-                type="button"
-                disabled={Boolean(savingKey)}
-                onClick={handleCopyPreviewToProd}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#112d25] transition-colors hover:border-[#112d25] disabled:opacity-50"
-              >
-                <FiCopy size={11} />
-                <span>Copy Preview to Production</span>
-              </button>
-            )}
-          </div>
-
-          {/* Single Clean Settings Card */}
-          <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs divide-y divide-[#edf2ee]">
-            {/* Master Row */}
-            <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5">
-              <div className="flex min-w-0 items-center gap-3.5">
-                <span
-                  className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border transition-colors ${
-                    isMasterOn
-                      ? env === "preview"
-                        ? "border-sky-200 bg-sky-50 text-sky-600"
-                        : "border-[#cde0d3] bg-[#eef7eb] text-[#112d25]"
-                      : "border-[#e2e9e4] bg-[#f7faf7] text-slate-400"
-                  }`}
-                >
-                  <FaSnowflake size={16} />
-                </span>
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h2 className="text-[15px] font-bold text-[#112d25]">Winter / Christmas</h2>
-                    <span
-                      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                        isMasterOn
-                          ? env === "preview"
-                            ? "bg-sky-50 text-sky-700"
-                            : "bg-[#eaf5e3] text-[#1b5435]"
-                          : "bg-slate-100 text-slate-500"
-                      }`}
-                    >
-                      {loading ? "Syncing" : isMasterOn ? "Live" : "Off"}
-                    </span>
-                  </div>
-                  <p className="mt-0.5 truncate text-xs text-[#5d776d]">
-                    Seasonal snowfall, lights, logo hat, footer scene, and catalog filter.
-                  </p>
+          {/* TAB 1 & 3: Website Production / Preview */}
+          {(tab === "production" || tab === "preview") && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 px-0.5 text-xs text-[#546e64]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                  <a href={activeMeta.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-[#112d25] hover:underline">
+                    <span>{activeMeta.domain}</span>
+                    <FiExternalLink size={11} />
+                  </a>
+                  <span className="text-[#c5d2c9]">·</span>
+                  <span>{activeMeta.accessLabel}</span>
+                  <span className="text-[#c5d2c9]">·</span>
+                  <span>Updated {formatIst(activeConfig.updatedAt)}{activeConfig.updatedBy ? ` by ${activeConfig.updatedBy}` : ""}</span>
                 </div>
+                {isDevAdmin && tab === "preview" && previewDiffersFromProd && (
+                  <button type="button" disabled={Boolean(savingKey)} onClick={() => saveEnvState("production", configs.preview, { changeKey: "sync_preview_to_prod", actionName: "website_enhancements_sync_to_prod", summary: "Copied Preview settings to andes.co.in" })} className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1.5 text-[11px] font-semibold hover:border-[#112d25]">
+                    <FiCopy size={11} /> Copy Preview to Production
+                  </button>
+                )}
               </div>
 
-              <ToggleSwitch
-                checked={isMasterOn}
-                disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
-                onClick={handleToggleMaster}
-                label={`Toggle Winter / Christmas on ${activeMeta.domain}`}
-              />
-            </div>
+              <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs divide-y divide-[#edf2ee]">
+                <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${isMasterOn ? (tab === "preview" ? "border-sky-200 bg-sky-50 text-sky-600" : "border-[#cde0d3] bg-[#eef7eb] text-[#112d25]") : "border-[#e2e9e4] bg-[#f7faf7] text-slate-400"}`}>
+                      <FaSnowflake size={16} />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-[15px] font-bold text-[#112d25]">Winter / Christmas ({activeMeta.domain})</h2>
+                      <p className="mt-0.5 truncate text-xs text-[#5d776d]">Seasonal snowfall, lights, logo hat, footer scene, and catalog filter.</p>
+                    </div>
+                  </div>
+                  <ToggleSwitch checked={isMasterOn} disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, winter_christmas_enabled: !isMasterOn, active_seasonal_theme: !isMasterOn ? "winter_christmas" : "none" }, { changeKey: "winter_christmas_enabled", summary: `Turned ${!isMasterOn ? "ON" : "OFF"} Winter / Christmas on ${activeMeta.domain}` })} label="Toggle Winter / Christmas" />
+                </div>
 
-            {/* Individual Options when Master is ON */}
-            {isMasterOn ? (
-              <>
-                {EFFECT_OPTIONS.map((opt) => {
+                {isMasterOn ? EFFECT_OPTIONS.map((opt) => {
                   const checked = Boolean(activeConfig[opt.key]);
-                  const isSnowRow = opt.key === "snowfall";
                   return (
-                    <div
-                      key={opt.key}
-                      className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6"
-                    >
+                    <div key={opt.key} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                       <div className="min-w-0 flex-1 space-y-0.5">
                         <p className="text-[13.5px] font-semibold text-[#18372e]">{opt.label}</p>
                         <p className="text-xs text-[#657f75]">{opt.description}</p>
                       </div>
-
                       <div className="flex items-center justify-between gap-3 sm:justify-end">
-                        {isSnowRow && checked && (
-                          <div
-                            role="group"
-                            aria-label="Snow intensity"
-                            className="inline-flex rounded-lg border border-[#dfe8e2] bg-[#f6f9f6] p-0.5"
-                          >
-                            {VALID_INTENSITIES.map((level) => {
-                              const active = activeConfig.snow_intensity === level;
-                              return (
-                                <button
-                                  key={level}
-                                  type="button"
-                                  disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
-                                  onClick={() => handleSetIntensity(level)}
-                                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors disabled:opacity-50 ${
-                                    active
-                                      ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]"
-                                      : "text-[#5f786e] hover:text-[#112d25]"
-                                  }`}
-                                >
-                                  {level}
-                                </button>
-                              );
-                            })}
+                        {opt.key === "snowfall" && checked && (
+                          <div className="inline-flex rounded-lg border border-[#dfe8e2] bg-[#f6f9f6] p-0.5">
+                            {VALID_INTENSITIES.map((level) => (
+                              <button key={level} type="button" disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, snow_intensity: level }, { changeKey: "snow_intensity", summary: `Set snow intensity to ${level} on ${activeMeta.domain}` })} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize ${activeConfig.snow_intensity === level ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]" : "text-[#5f786e]"}`}>
+                                {level}
+                              </button>
+                            ))}
                           </div>
                         )}
-
-                        <ToggleSwitch
-                          size="sm"
-                          checked={checked}
-                          disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
-                          onClick={() => handleToggleOption(opt)}
-                          label={`${opt.label} on ${activeMeta.domain}`}
-                        />
+                        <ToggleSwitch size="sm" checked={checked} disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, [opt.key]: !checked }, { changeKey: opt.key, summary: `${!checked ? "Enabled" : "Disabled"} ${opt.label} on ${activeMeta.domain}` })} label={opt.label} />
                       </div>
                     </div>
                   );
-                })}
-              </>
-            ) : (
-              <div className="px-5 py-5 text-xs text-[#5d776d] sm:px-6">
-                Winter / Christmas is off on {activeMeta.domain}. Turn it on above to customize individual effects.
-              </div>
-            )}
+                }) : (
+                  <div className="px-5 py-5 text-xs text-[#5d776d] sm:px-6">Turn Winter / Christmas on above to customize individual effects.</div>
+                )}
 
-            {/* Subtle card footer when editable and changed */}
-            {canEditActiveEnv && isDirtyVsDefault && (
-              <div className="flex items-center justify-between bg-[#fafcfa] px-5 py-3 sm:px-6">
+                {canEditActiveEnv && isDirtyVsDefault && (
+                  <div className="flex items-center justify-between bg-[#fafcfa] px-5 py-3 sm:px-6">
+                    <span className="text-[11px] text-[#657f75]">Changes apply on reload or tab focus.</span>
+                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveEnvState(activeEnv, DEFAULT_ENV_CONFIG, { changeKey: "reset_defaults", summary: `Reset settings on ${activeMeta.domain}` })} className="inline-flex items-center gap-1.5 text-[11px] font-semibold hover:text-[#112d25]">
+                      <FiRotateCcw size={11} /> Reset to defaults
+                    </button>
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* TAB 2: Mobile App home_config */}
+          {tab === "mobile" && (
+            <div className="grid gap-5 lg:grid-cols-12">
+              <div className="space-y-4 lg:col-span-8">
+                {/* Festive Overlay */}
+                <section className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-4 shadow-2xs">
+                  <div className="flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600"><FiSmartphone size={16} /></span>
+                      <div>
+                        <h2 className="text-sm font-bold text-[#112d25]">Festive Overlay (home_config/layout)</h2>
+                        <p className="text-[11px] text-[#657f75]">Controls particles, greeting pill, and corner stickers on the customer mobile app.</p>
+                      </div>
+                    </div>
+                    <ToggleSwitch checked={Boolean(mobileFestive.enabled)} disabled={!canEditProduction} onClick={() => setMobileFestive((f) => ({ ...f, enabled: !f.enabled }))} label="Toggle mobile festive overlay" />
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="sm:col-span-2">
+                      <label className={labelCls}>Greeting Text</label>
+                      <input className={inputCls} disabled={!canEditProduction} value={mobileFestive.greeting || ""} onChange={(e) => setMobileFestive((f) => ({ ...f, greeting: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Greeting BG Color (Hex / ARGB)</label>
+                      <input className={`${inputCls} font-mono`} disabled={!canEditProduction} value={mobileFestive.greetingBg || "#33FFFFFF"} onChange={(e) => setMobileFestive((f) => ({ ...f, greetingBg: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Greeting Text Color</label>
+                      <input className={`${inputCls} font-mono`} disabled={!canEditProduction} value={mobileFestive.greetingColor || "#FFFFFF"} onChange={(e) => setMobileFestive((f) => ({ ...f, greetingColor: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Particle Count ({mobileFestive.count})</label>
+                      <input type="range" min="4" max="40" step="1" disabled={!canEditProduction} value={mobileFestive.count ?? 16} onChange={(e) => setMobileFestive((f) => ({ ...f, count: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Fall Speed ({mobileFestive.speed})</label>
+                      <input type="range" min="0.3" max="2.0" step="0.05" disabled={!canEditProduction} value={mobileFestive.speed ?? 0.7} onChange={(e) => setMobileFestive((f) => ({ ...f, speed: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Sticker Count ({mobileFestive.stickerCount ?? 4})</label>
+                      <input type="range" min="0" max="8" step="1" disabled={!canEditProduction} value={mobileFestive.stickerCount ?? 4} onChange={(e) => setMobileFestive((f) => ({ ...f, stickerCount: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Sticker Size ({mobileFestive.stickerSize ?? 56}px)</label>
+                      <input type="range" min="24" max="96" step="2" disabled={!canEditProduction} value={mobileFestive.stickerSize ?? 56} onChange={(e) => setMobileFestive((f) => ({ ...f, stickerSize: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                    </div>
+                  </div>
+
+                  {/* Particles & Stickers */}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className={labelCls}>Particles</label>
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {(mobileFestive.particles || []).map((p, i) => (
+                          <button key={`${p}-${i}`} type="button" onClick={() => canEditProduction && setMobileFestive((f) => ({ ...f, particles: f.particles.filter((_, idx) => idx !== i) }))} className="inline-flex items-center gap-1 rounded-full border border-[#dfe8e2] bg-[#f8faf8] px-2.5 py-0.5 text-sm">
+                            {p} <FiX size={10} className="text-slate-400" />
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input className={inputCls} placeholder="Add emoji (e.g. ❄️)" disabled={!canEditProduction} value={particleInput} onChange={(e) => setParticleInput(e.target.value)} />
+                        <button type="button" disabled={!canEditProduction || !particleInput.trim()} onClick={() => { setMobileFestive((f) => ({ ...f, particles: [...(f.particles || []), particleInput.trim()] })); setParticleInput(""); }} className="rounded-xl border border-[#d6e0d9] px-3 text-xs font-bold"><FiPlus size={14} /></button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className={labelCls}>Corner Stickers</label>
+                      <div className="flex flex-wrap gap-1.5 mb-2">
+                        {(mobileFestive.stickers || []).map((p, i) => (
+                          <button key={`${p}-${i}`} type="button" onClick={() => canEditProduction && setMobileFestive((f) => ({ ...f, stickers: f.stickers.filter((_, idx) => idx !== i) }))} className="inline-flex items-center gap-1 rounded-full border border-[#dfe8e2] bg-[#f8faf8] px-2.5 py-0.5 text-sm">
+                            {p} <FiX size={10} className="text-slate-400" />
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex gap-1.5">
+                        <input className={inputCls} placeholder="Add emoji (e.g. 🎄)" disabled={!canEditProduction} value={stickerInput} onChange={(e) => setStickerInput(e.target.value)} />
+                        <button type="button" disabled={!canEditProduction || !stickerInput.trim()} onClick={() => { setMobileFestive((f) => ({ ...f, stickers: [...(f.stickers || []), stickerInput.trim()] })); setStickerInput(""); }} className="rounded-xl border border-[#d6e0d9] px-3 text-xs font-bold"><FiPlus size={14} /></button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {canEditProduction && (
+                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveMobileLayout({ theme: { festive: mobileFestive } }, `Saved mobile festive overlay (${mobileFestive.enabled ? "ON" : "OFF"})`, "mobile_festive")} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50">
+                      {savingKey === "mobile_festive" ? "Saving…" : "Save Mobile Festive Overlay"}
+                    </button>
+                  )}
+                </section>
+
+                {/* App Header */}
+                <section className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="text-sm font-bold text-[#112d25]">App Header &amp; Logo</h2>
+                    {canEditProduction && (
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={() => setMobileHeader((h) => ({ ...h, logoUrl: CHRISTMAS_LOGO_URL }))} className="rounded-lg border border-[#d6e0d9] px-2.5 py-1 text-[10.5px] font-bold hover:border-[#112d25]">Use Christmas Logo</button>
+                        <button type="button" onClick={() => setMobileHeader((h) => ({ ...h, logoUrl: "" }))} className="rounded-lg border border-[#d6e0d9] px-2.5 py-1 text-[10.5px] font-bold hover:border-[#112d25]">Default Logo</button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div>
+                      <label className={labelCls}>Brand Text</label>
+                      <input className={inputCls} disabled={!canEditProduction} value={mobileHeader.brandText || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, brandText: e.target.value }))} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Tagline</label>
+                      <input className={inputCls} disabled={!canEditProduction} value={mobileHeader.tagline || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, tagline: e.target.value }))} />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className={labelCls}>Header Logo URL (blank = default)</label>
+                      <input className={inputCls} disabled={!canEditProduction} value={mobileHeader.logoUrl || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, logoUrl: e.target.value }))} />
+                    </div>
+                  </div>
+                  {canEditProduction && (
+                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveMobileLayout({ header: mobileHeader }, "Updated mobile app header & logo", "mobile_header")} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50">
+                      Save App Header
+                    </button>
+                  )}
+                </section>
+
+                {/* Banner & Scratch Card */}
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <form onSubmit={saveBanner} className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-bold text-[#112d25]">Fest Banner</h2>
+                      <ToggleSwitch size="sm" checked={Boolean(festBanner.visible)} disabled={!canEditProduction} onClick={() => setFestBanner((b) => ({ ...b, visible: !b.visible }))} label="Toggle fest banner" />
+                    </div>
+                    <input className={inputCls} disabled={!canEditProduction} placeholder="Title (e.g. FRESHNESS)" value={festBanner.title} onChange={(e) => setFestBanner((b) => ({ ...b, title: e.target.value }))} />
+                    <input className={inputCls} disabled={!canEditProduction} placeholder="Highlight (e.g. FEST)" value={festBanner.titleHighlight} onChange={(e) => setFestBanner((b) => ({ ...b, titleHighlight: e.target.value }))} />
+                    <input className={inputCls} disabled={!canEditProduction} placeholder="CTA text" value={festBanner.ctaText} onChange={(e) => setFestBanner((b) => ({ ...b, ctaText: e.target.value }))} />
+                    {canEditProduction && <button type="submit" disabled={Boolean(savingKey)} className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white">Save Banner</button>}
+                  </form>
+
+                  <form onSubmit={saveScratch} className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-bold text-[#112d25]">Scratch &amp; Win</h2>
+                      <ToggleSwitch size="sm" checked={Boolean(scratchCard.enabled)} disabled={!canEditProduction} onClick={() => setScratchCard((s) => ({ ...s, enabled: !s.enabled }))} label="Toggle scratch card" />
+                    </div>
+                    <input className={inputCls} disabled={!canEditProduction} placeholder="Title" value={scratchCard.title} onChange={(e) => setScratchCard((s) => ({ ...s, title: e.target.value }))} />
+                    <input className={inputCls} disabled={!canEditProduction} placeholder="Subtitle" value={scratchCard.subtitle} onChange={(e) => setScratchCard((s) => ({ ...s, subtitle: e.target.value }))} />
+                    {canEditProduction && <button type="submit" disabled={Boolean(savingKey)} className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white">Save Scratch Card</button>}
+                  </form>
+                </div>
+              </div>
+
+              {/* Live Mobile Header Preview */}
+              <aside className="lg:col-span-4">
+                <div className="sticky top-24 rounded-3xl border border-[#d6e0d9] bg-gradient-to-b from-[#0A89E6] to-[#065FA3] p-5 text-white shadow-lg space-y-4">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/70">App Header Preview</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {mobileHeader.logoUrl ? (
+                        <img src={mobileHeader.logoUrl} alt="Logo" className="h-9 w-9 rounded-xl bg-white/90 p-0.5 object-contain" />
+                      ) : (
+                        <div className="h-9 w-9 rounded-xl bg-white/20 grid place-items-center font-black">A</div>
+                      )}
+                      <div>
+                        <p className="font-extrabold text-sm leading-tight">{mobileHeader.brandText || "Andes"}</p>
+                        <p className="text-[11px] text-white/80">{mobileHeader.tagline || "Laundry made easy"}</p>
+                      </div>
+                    </div>
+                  </div>
+                  {mobileFestive.enabled && mobileFestive.greeting && (
+                    <div className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/20 px-3 py-1 text-xs font-bold">
+                      <span>{mobileFestive.greeting}</span>
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between text-xl pt-2 border-t border-white/15">
+                    <span>{(mobileFestive.particles || []).join(" ")}</span>
+                    <span className="text-xs font-medium text-white/75">{mobileFestive.enabled ? `${mobileFestive.count} particles` : "Overlay OFF"}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-2xl">
+                    {(mobileFestive.stickers || []).slice(0, mobileFestive.stickerCount ?? 4).map((s, i) => <span key={i}>{s}</span>)}
+                  </div>
+                </div>
+              </aside>
+            </div>
+          )}
+
+          {/* Auto-Schedule Automation Card */}
+          <form onSubmit={saveSchedule} className="rounded-2xl border border-[#dfe8e2] bg-white p-5 shadow-2xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#eef7eb] text-[#112d25]"><FiCalendar size={16} /></span>
+                <div>
+                  <h2 className="text-sm font-bold text-[#112d25]">Auto-Schedule Automation (IST)</h2>
+                  <p className="text-xs text-[#657f75]">Automatically turns festive themes ON when the window starts and OFF when it ends (checks every 15 min).</p>
+                </div>
+              </div>
+              <ToggleSwitch checked={Boolean(schedule.enabled)} disabled={!canEditProduction} onClick={() => setSchedule((s) => ({ ...s, enabled: !s.enabled }))} label="Enable festive auto-schedule" />
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-3">
+              <div>
+                <label className={labelCls}>Start Date &amp; Time (IST)</label>
+                <input type="datetime-local" className={inputCls} disabled={!canEditProduction} value={schedStartInput} onChange={(e) => setSchedStartInput(e.target.value)} />
+              </div>
+              <div>
+                <label className={labelCls}>End Date &amp; Time (IST)</label>
+                <input type="datetime-local" className={inputCls} disabled={!canEditProduction} value={schedEndInput} onChange={(e) => setSchedEndInput(e.target.value)} />
+              </div>
+              <div>
+                <label className={labelCls}>Mobile Festival Preset</label>
+                <select className={inputCls} disabled={!canEditProduction} value={schedule.mobilePreset || "christmas"} onChange={(e) => setSchedule((s) => ({ ...s, mobilePreset: e.target.value }))}>
+                  {Object.entries(MOBILE_PRESETS).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap gap-3 text-xs font-semibold text-[#112d25]">
+              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={schedule.syncWebsite !== false} onChange={(e) => setSchedule((s) => ({ ...s, syncWebsite: e.target.checked }))} /> Sync Website</label>
+              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={schedule.syncMobile !== false} onChange={(e) => setSchedule((s) => ({ ...s, syncMobile: e.target.checked }))} /> Sync Mobile App</label>
+              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={Boolean(schedule.syncBanner)} onChange={(e) => setSchedule((s) => ({ ...s, syncBanner: e.target.checked }))} /> Hide Fest Banner on End</label>
+              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={schedule.autoTurnOff !== false} onChange={(e) => setSchedule((s) => ({ ...s, autoTurnOff: e.target.checked }))} /> Auto turn off at end</label>
+            </div>
+
+            {canEditProduction && (
+              <div className="flex items-center justify-between gap-2 pt-1">
                 <span className="text-[11px] text-[#657f75]">
-                  Changes apply on reload or when visitors return to the tab.
+                  {schedule.lastState ? `Last sync state: ${schedule.lastState}` : "No scheduled run yet"}
                 </span>
-                <button
-                  type="button"
-                  disabled={Boolean(savingKey)}
-                  onClick={handleResetDefaults}
-                  className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#3f5c51] transition-colors hover:text-[#112d25] disabled:opacity-50"
-                >
-                  <FiRotateCcw size={11} />
-                  <span>Reset to defaults</span>
+                <button type="submit" disabled={Boolean(savingKey)} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50">
+                  {savingKey === "schedule" ? "Saving…" : "Save Auto-Schedule"}
                 </button>
               </div>
             )}
-          </section>
+          </form>
 
-          {/* Compact Monochrome Upcoming Seasons */}
+          {/* Compact Upcoming Seasons */}
           <section className="space-y-2.5">
-            <h2 className="px-0.5 text-xs font-bold uppercase tracking-[0.09em] text-[#557066]">
-              Upcoming Seasons
-            </h2>
-
+            <h2 className="px-0.5 text-xs font-bold uppercase tracking-[0.09em] text-[#557066]">Upcoming Seasons</h2>
             <div className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white divide-y divide-[#edf2ee]">
               {UPCOMING_THEMES.map((theme) => {
                 const Icon = theme.icon;
                 return (
-                  <div
-                    key={theme.key}
-                    aria-disabled="true"
-                    className="flex items-center justify-between gap-3 px-5 py-3 opacity-70 sm:px-6"
-                  >
+                  <div key={theme.key} className="flex items-center justify-between gap-3 px-5 py-3 opacity-70 sm:px-6">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#e5ece7] bg-[#f7faf7] text-[#6a8178]">
-                        <Icon size={14} />
-                      </span>
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#e5ece7] bg-[#f7faf7] text-[#6a8178]"><Icon size={14} /></span>
                       <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold text-[#2a453c]">
-                          {theme.name}
-                        </p>
+                        <p className="truncate text-[13px] font-semibold text-[#2a453c]">{theme.name}</p>
                         <p className="text-[11px] text-[#6b8279]">{theme.window}</p>
                       </div>
                     </div>
-
-                    <div className="flex shrink-0 items-center gap-3">
-                      <span className="hidden rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 sm:inline-flex">
-                        Coming soon
-                      </span>
-                      <ToggleSwitch
-                        size="sm"
-                        checked={false}
-                        disabled
-                        onClick={() => {}}
-                        label={`${theme.name} (coming soon)`}
-                      />
-                    </div>
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">Coming soon</span>
                   </div>
                 );
               })}

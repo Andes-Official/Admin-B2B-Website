@@ -278,8 +278,8 @@ export const ADMIN_TAB_CONFIG = {
   },
   websiteEnhancements: {
     key: "websiteEnhancements",
-    title: "Website Enhancements",
-    navLabel: "Website Enhancements",
+    title: "Website & App Themes",
+    navLabel: "Themes & Festive",
     navIcon: FiStar,
     showSidebar: true,
     showHeaderActions: false,
@@ -308,7 +308,7 @@ export const ADMIN_NAV_GROUPS = [
   { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["andesPass", "Andes Pass"], ["wallets", "Wallets"]] },
-  { label: "Website", items: [["websiteEnhancements", "Website Enhancements"], ["devTierTesting", "Tier Testing"]] },
+  { label: "Website", items: [["websiteEnhancements", "Themes & Festive"], ["devTierTesting", "Tier Testing"]] },
 ];
 
 // Pages with their own address. Everything else is a tab inside /admin.

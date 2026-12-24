@@ -1,14 +1,14 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { collection, getDocs, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { FiClock, FiDownload, FiRefreshCw, FiSearch, FiUsers, FiX } from "react-icons/fi";
+import { FiCalendar, FiClock, FiDownload, FiRefreshCw, FiSearch, FiUsers, FiX } from "react-icons/fi";
 import { db, functions } from "../../firebase";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useUrlState } from "../../hooks/useUrlState";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
 
-const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v1";
+const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v2";
 const SUBS_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const inr = (n) => `₹${(Math.round(Number(n || 0) * 100) / 100).toLocaleString("en-IN")}`;
@@ -32,9 +32,9 @@ function readSubsCache() {
   }
 }
 
-function writeSubsCache(subscribers) {
+function writeSubsCache(subscribers, serverStats = null) {
   try {
-    window.sessionStorage.setItem(SUBS_CACHE_KEY, JSON.stringify({ subscribers, savedAt: Date.now() }));
+    window.sessionStorage.setItem(SUBS_CACHE_KEY, JSON.stringify({ subscribers, serverStats, savedAt: Date.now() }));
   } catch {
     // ignore quota errors
   }
@@ -59,9 +59,47 @@ function planLabelOf(s) {
   return "Plan";
 }
 
+function generationOf(s) {
+  if (s.generation) return s.generation;
+  const pid = String(s.planId || "").toLowerCase();
+  if (pid === "soc_employee_benefit" || pid.startsWith("emp_")) return "employee";
+  if (s.planKind === "perks") return "legacy_pass";
+  if (pid === "plan_plus_sub_499" || pid === "plan_premium_sub_999") return "dec2026";
+  return "legacy";
+}
+
+function generationBadge(gen) {
+  if (gen === "employee") {
+    return { label: "Employee", cls: "bg-[#0d0f13] text-[#e7d4aa] border-[#d6be8a]/50" };
+  }
+  if (gen === "dec2026") {
+    return { label: "Dec 2026", cls: "bg-blue-50 text-blue-800 border-blue-200" };
+  }
+  if (gen === "legacy_pass") {
+    return { label: "Previous Pass", cls: "bg-purple-50 text-purple-800 border-purple-200" };
+  }
+  return { label: "Previous Plan", cls: "bg-amber-50 text-amber-900 border-amber-300" };
+}
+
 function daysLeftOf(expiryMs) {
   if (!expiryMs) return null;
   return Math.ceil((expiryMs - Date.now()) / 86400000);
+}
+
+function countdownLabel(s) {
+  if (generationOf(s) === "employee" && s.active) {
+    return { text: "Ongoing", cls: "text-[#876b32]" };
+  }
+  const dLeft = daysLeftOf(s.expiryMs);
+  if (dLeft === null) return { text: s.active ? "No expiry set" : "Ended", cls: "text-slate-400" };
+  if (dLeft > 0) {
+    return {
+      text: `${dLeft}d left`,
+      cls: dLeft <= 5 ? "text-amber-700 font-bold" : "text-emerald-700 font-semibold",
+    };
+  }
+  if (dLeft === 0) return { text: "Ends today", cls: "text-amber-700 font-bold" };
+  return { text: `Ended ${Math.abs(dLeft)}d ago`, cls: "text-slate-500" };
 }
 
 export default function SubscribersLivePanel() {
@@ -69,6 +107,7 @@ export default function SubscribersLivePanel() {
   const canExportSubs = Boolean(permissions?.canExportData);
   const initial = useMemo(() => readSubsCache(), []);
   const [subs, setSubs] = useState(() => initial?.subscribers || null);
+  const [serverStats, setServerStats] = useState(() => initial?.serverStats || null);
   const [cachedAt, setCachedAt] = useState(() => initial?.savedAt || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -79,10 +118,11 @@ export default function SubscribersLivePanel() {
   const searchWrapRef = useRef(null);
   const { history, addHistory, removeHistory, clearHistory } = useSearchHistory("andes_b2b_subs_search_history_v1", search);
 
-  const [statusFilter, setStatusFilter] = useUrlState("subStatus", "active"); // all | active | expired
+  const [statusFilter, setStatusFilter] = useUrlState("subStatus", "all"); // all | active | expired
+  const [genFilter, setGenFilter] = useUrlState("subGen", "all"); // all | legacy | dec2026 | employee
   const [planFilter, setPlanFilter] = useUrlState("subPlan", "all");
-  const [profileFilter, setProfileFilter] = useUrlState("subProfile", "all"); // all | no_phone_no_email | no_name | no_phone | no_email
-  const [sortBy, setSortBy] = useUrlState("subSort", "start_desc");
+  const [profileFilter, setProfileFilter] = useUrlState("subProfile", "all");
+  const [sortBy, setSortBy] = useUrlState("subSort", "expiry_asc");
 
   useEffect(() => {
     const onDown = (e) => {
@@ -97,46 +137,55 @@ export default function SubscribersLivePanel() {
     setError("");
     try {
       let list = [];
+      let sStats = null;
       try {
-        const res = await httpsCallable(functions, "managerSubscribers", { timeout: 60000 })({ light: false });
+        const res = await httpsCallable(functions, "adminListLegacyAndCurrentSubscribers", { timeout: 60000 })({});
         list = res.data?.subscribers || [];
-      } catch (fnErr) {
-        // Fallback: read active subscribers directly from Firestore `users` if callable is unavailable
-        console.warn("managerSubscribers callable fallback:", fnErr?.message || fnErr);
-        const snap = await getDocs(query(collection(db, "users"), where("subscriptionActive", "==", true)));
-        list = snap.docs.map((d) => {
-          const u = d.data() || {};
-          const p = u.subscriptionPlan || {};
-          const rawEmail = String(u.primaryEmail || u.email || "").trim();
-          const email = rawEmail.toLowerCase().endsWith("@laundry.app") ? "" : rawEmail;
-          const toMs = (t) => (t?.toMillis ? t.toMillis() : (typeof t === "number" ? t : null));
-          const expiryMs = toMs(u.subscriptionExpiry || p.expiresAt || u.subscriptionExpiresAt);
-          return {
-            uid: d.id,
-            name: String(u.name || u.fullName || u.userName || u.displayName || "").trim(),
-            phone: String(u.mobile || u.phone || u.phoneNumber || "").trim(),
-            email,
-            studentEmail: String(u.studentEmail || "").trim(),
-            planId: p.id || u.subscriptionPlanId || "",
-            planLabel: p.label || u.subscriptionPlanLabel || "",
-            planKg: Number(p.kg || u.subscriptionKg || 0),
-            planPieces: Number(p.pieces || 0),
-            planKind: p.kind || "kg",
-            amount: Number(p.price || u.subscriptionAmount || 0),
-            active: u.subscriptionActive === true && (!expiryMs || expiryMs > Date.now()),
-            startMs: toMs(u.subscriptionStartDate || p.startedAt),
-            expiryMs,
-            ordersCount: Number(u.subscriptionOrdersCount || 0),
-            usedKg: Number(u.subscriptionUsedKg || 0),
-            society: u.society || "",
-            room: u.room || "",
-            address: u.address || "",
-          };
-        });
+        sStats = res.data?.stats || null;
+      } catch (newErr) {
+        console.warn("adminListLegacyAndCurrentSubscribers fallback:", newErr?.message || newErr);
+        try {
+          const res = await httpsCallable(functions, "managerSubscribers", { timeout: 60000 })({ light: false });
+          list = res.data?.subscribers || [];
+        } catch (fnErr) {
+          console.warn("managerSubscribers callable fallback:", fnErr?.message || fnErr);
+          const snap = await getDocs(query(collection(db, "users"), where("subscriptionActive", "==", true)));
+          list = snap.docs.map((d) => {
+            const u = d.data() || {};
+            const p = u.subscriptionPlan || {};
+            const rawEmail = String(u.primaryEmail || u.email || "").trim();
+            const email = rawEmail.toLowerCase().endsWith("@laundry.app") ? "" : rawEmail;
+            const toMs = (t) => (t?.toMillis ? t.toMillis() : (typeof t === "number" ? t : null));
+            const expiryMs = toMs(u.subscriptionExpiryDate || u.subscriptionExpiry || p.expiresAt || u.subscriptionExpiresAt);
+            const planId = u.subscriptionPlanId || p.planId || p.id || "";
+            return {
+              uid: d.id,
+              name: String(u.name || u.fullName || u.userName || u.displayName || "").trim(),
+              phone: String(u.mobile || u.phone || u.phoneNumber || "").trim(),
+              email,
+              studentEmail: String(u.studentEmail || "").trim(),
+              planId,
+              planLabel: p.label || u.subscriptionPlanLabel || "",
+              planKg: Number(p.kg || u.subscriptionPlanKg || 0),
+              planPieces: p.pieces || null,
+              planKind: p.kind || "kg",
+              amount: Number(u.subscriptionAmount ?? p.price ?? 0),
+              active: u.subscriptionActive === true && (!expiryMs || expiryMs > Date.now()),
+              startMs: toMs(u.subscriptionStartDate || p.startedAt),
+              expiryMs,
+              ordersCount: Number(u.subscriptionOrdersCount || 0),
+              usedKg: Number(u.subscriptionUsedKg || 0),
+              society: u.society || "",
+              room: u.room || "",
+              address: u.address || "",
+            };
+          });
+        }
       }
       setSubs(list);
+      setServerStats(sStats);
       setCachedAt(Date.now());
-      writeSubsCache(list);
+      writeSubsCache(list, sStats);
     } catch (e) {
       setError(e.message || "Could not load subscribers.");
     }
@@ -146,6 +195,37 @@ export default function SubscribersLivePanel() {
   useEffect(() => {
     if (subs === null) load();
   }, [subs, load]);
+
+  const stats = useMemo(() => {
+    const all = subs || [];
+    const active = all.filter((s) => s.active).length;
+    const revenue = all.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+    const orders = all.reduce((sum, s) => sum + (Number(s.ordersCount) || 0), 0);
+    const legacyAll = all.filter((s) => {
+      const g = generationOf(s);
+      return g === "legacy" || g === "legacy_pass";
+    });
+    const activeLegacy = legacyAll.filter((s) => s.active);
+    const decAll = all.filter((s) => generationOf(s) === "dec2026");
+    const empAll = all.filter((s) => generationOf(s) === "employee");
+    const legacyExpiries = activeLegacy
+      .map((s) => s.expiryMs)
+      .filter((x) => typeof x === "number" && x > 0);
+    return {
+      total: all.length,
+      active,
+      expired: all.length - active,
+      revenue,
+      orders,
+      legacyTotal: legacyAll.length,
+      activeLegacyCount: serverStats?.activeLegacyCount ?? activeLegacy.length,
+      dec2026Count: decAll.length,
+      activeNewCount: serverStats?.activeNewCount ?? decAll.filter((s) => s.active).length,
+      employeeCount: empAll.length,
+      earliestLegacyExpiryMs: serverStats?.earliestLegacyExpiryMs ?? (legacyExpiries.length ? Math.min(...legacyExpiries) : null),
+      latestLegacyExpiryMs: serverStats?.latestLegacyExpiryMs ?? (legacyExpiries.length ? Math.max(...legacyExpiries) : null),
+    };
+  }, [subs, serverStats]);
 
   const planBuckets = useMemo(() => {
     const map = new Map();
@@ -166,6 +246,10 @@ export default function SubscribersLivePanel() {
     const list = (subs || []).filter((s) => {
       if (statusFilter === "active" && !s.active) return false;
       if (statusFilter === "expired" && s.active) return false;
+      const g = generationOf(s);
+      if (genFilter === "legacy" && g !== "legacy" && g !== "legacy_pass") return false;
+      if (genFilter === "dec2026" && g !== "dec2026") return false;
+      if (genFilter === "employee" && g !== "employee") return false;
       if (planFilter !== "all" && planLabelOf(s) !== planFilter) return false;
       if (profileFilter !== "all") {
         const gotPhone = String(s.phone || "").replace(/\D/g, "").length >= 7;
@@ -191,7 +275,10 @@ export default function SubscribersLivePanel() {
     sorted.sort((a, b) => {
       switch (sortBy) {
         case "expiry_asc":
+          if (a.active !== b.active) return a.active ? -1 : 1;
           return (a.expiryMs || Number.MAX_SAFE_INTEGER) - (b.expiryMs || Number.MAX_SAFE_INTEGER);
+        case "expiry_desc":
+          return (b.expiryMs || 0) - (a.expiryMs || 0);
         case "orders_desc":
           return (Number(b.ordersCount) || 0) - (Number(a.ordersCount) || 0);
         case "amount_desc":
@@ -204,32 +291,33 @@ export default function SubscribersLivePanel() {
       }
     });
     return sorted;
-  }, [subs, deferredSearch, statusFilter, planFilter, profileFilter, sortBy]);
-
-  const stats = useMemo(() => {
-    const all = subs || [];
-    const active = all.filter((s) => s.active).length;
-    const revenue = all.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
-    const orders = all.reduce((sum, s) => sum + (Number(s.ordersCount) || 0), 0);
-    return { total: all.length, active, expired: all.length - active, revenue, orders };
-  }, [subs]);
+  }, [subs, deferredSearch, statusFilter, genFilter, planFilter, profileFilter, sortBy]);
 
   const exportRows = () => {
-    const head = ["Customer ID", "Name", "Phone", "Email", "Plan", "Status", "Amount (INR)", "Orders", "Used KG", "Started", "Expires", "Society / Room"];
-    const body = filtered.map((s) => [
-      s.uid || "",
-      s.name || "",
-      s.phone || "",
-      s.email || s.studentEmail || "",
-      planLabelOf(s),
-      s.active ? "Active" : "Expired",
-      Number(s.amount) || 0,
-      Number(s.ordersCount) || 0,
-      Number(s.usedKg) || 0,
-      fmtDate(s.startMs),
-      fmtDate(s.expiryMs),
-      [s.society, s.room, s.address].filter(Boolean).join(", "),
-    ]);
+    const head = [
+      "Customer ID", "Name", "Phone", "Email", "Plan Generation", "Plan", "Status",
+      "Amount (INR)", "Orders", "Used KG", "Start Date", "End Date", "Days Remaining", "Society / Room",
+    ];
+    const body = filtered.map((s) => {
+      const gen = generationOf(s);
+      const dLeft = daysLeftOf(s.expiryMs);
+      return [
+        s.uid || "",
+        s.name || "",
+        s.phone || "",
+        s.email || s.studentEmail || "",
+        generationBadge(gen).label,
+        planLabelOf(s),
+        s.active ? "Active" : "Expired",
+        Number(s.amount) || 0,
+        Number(s.ordersCount) || 0,
+        Number(s.usedKg) || 0,
+        fmtDate(s.startMs),
+        fmtDate(s.expiryMs),
+        dLeft === null ? "" : dLeft,
+        [s.society, s.room, s.address].filter(Boolean).join(", "),
+      ];
+    });
     return [head, ...body];
   };
 
@@ -242,46 +330,104 @@ export default function SubscribersLivePanel() {
           <div className="mt-1 text-2xl font-black text-emerald-700">{stats.active.toLocaleString("en-IN")}</div>
           <div className="text-[11px] text-slate-400">{stats.total} total ({stats.expired} expired)</div>
         </div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800">Active Previous Plans</div>
+          <div className="mt-1 text-2xl font-black text-amber-900">{stats.activeLegacyCount.toLocaleString("en-IN")}</div>
+          <div className="text-[11px] text-amber-800/80">
+            {stats.latestLegacyExpiryMs ? `Last ends ${fmtDate(stats.latestLegacyExpiryMs)}` : "None active"}
+          </div>
+        </div>
+        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 shadow-sm">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-blue-800">Dec 2026 Plans</div>
+          <div className="mt-1 text-2xl font-black text-blue-900">{stats.activeNewCount.toLocaleString("en-IN")}</div>
+          <div className="text-[11px] text-blue-800/80">{stats.dec2026Count} total on ₹499/₹999</div>
+        </div>
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Subscription Revenue</div>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Plan Revenue</div>
           <div className="mt-1 text-2xl font-black text-slate-900">{inr(stats.revenue)}</div>
-          <div className="text-[11px] text-slate-400">Plan amounts paid</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Orders on Plans</div>
-          <div className="mt-1 text-2xl font-black text-indigo-700">{stats.orders.toLocaleString("en-IN")}</div>
-          <div className="text-[11px] text-slate-400">Placed under subscriptions</div>
-        </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Distinct Plans</div>
-          <div className="mt-1 text-2xl font-black text-slate-900">{planBuckets.length}</div>
           <div className="text-[11px] text-slate-400">{cachedAt ? `Updated ${fmtDate(cachedAt)}` : "Live data"}</div>
         </div>
       </div>
 
+      {/* Grandfathered Migration Summary Strip */}
+      {stats.activeLegacyCount > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+          <div className="flex items-start gap-2.5">
+            <FiCalendar size={15} className="mt-0.5 shrink-0 text-amber-700" />
+            <p className="leading-relaxed">
+              <b>{stats.activeLegacyCount}</b> active customer{stats.activeLegacyCount === 1 ? "" : "s"} are currently on <b>previous plans</b>.
+              {stats.earliestLegacyExpiryMs && (
+                <> Next ending: <b>{fmtDate(stats.earliestLegacyExpiryMs)}</b>.</>
+              )}
+              {stats.latestLegacyExpiryMs && (
+                <> Final grandfathered plan ends: <b>{fmtDate(stats.latestLegacyExpiryMs)}</b>.</>
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setGenFilter("legacy");
+              setStatusFilter("active");
+              setSortBy("expiry_asc");
+            }}
+            className="shrink-0 rounded-xl bg-amber-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-950"
+          >
+            Sort: Expiring soonest
+          </button>
+        </div>
+      )}
+
+      {/* Generation Filter Pills */}
+      <div className="flex flex-wrap items-center gap-2">
+        {[
+          ["all", `All (${stats.total})`],
+          ["legacy", `Previous / Legacy Plans (${stats.legacyTotal})`],
+          ["dec2026", `Dec 2026 Plans (${stats.dec2026Count})`],
+          ["employee", `Employee Benefit (${stats.employeeCount})`],
+        ].map(([k, lbl]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => setGenFilter(k)}
+            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+              genFilter === k
+                ? k === "legacy"
+                  ? "border-amber-700 bg-amber-700 text-white"
+                  : k === "employee"
+                    ? "border-slate-900 bg-slate-900 text-[#e7d4aa]"
+                    : "border-blue-600 bg-blue-600 text-white"
+                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {lbl}
+          </button>
+        ))}
+      </div>
+
       {/* Plan breakdown pills */}
       {planBuckets.length > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setPlanFilter("all")}
-            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-              planFilter === "all" ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+              planFilter === "all" ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
             }`}
           >
-            All plans ({stats.total})
+            All plan names
           </button>
           {planBuckets.map((b) => (
             <button
               key={b.label}
               type="button"
               onClick={() => setPlanFilter((cur) => (cur === b.label ? "all" : b.label))}
-              className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
                 planFilter === b.label ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
               }`}
             >
-              {b.label}: <span className={planFilter === b.label ? "text-white" : "text-emerald-700"}>{b.active} active</span>
-              <span className="ml-1 opacity-70">/ {b.total}</span>
+              {b.label}: <span className={planFilter === b.label ? "text-white" : "text-emerald-700"}>{b.active}</span>
+              <span className="ml-0.5 opacity-60">/{b.total}</span>
             </button>
           ))}
         </div>
@@ -300,7 +446,7 @@ export default function SubscribersLivePanel() {
               if (e.key === "Enter" && search.trim()) { addHistory(search); setSearchFocused(false); }
               if (e.key === "Escape") setSearchFocused(false);
             }}
-            placeholder="Search subscriber by name, phone, email, plan, society, or UID…"
+            placeholder="Search name, phone, email, plan, society, or UID…"
             className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-8 text-xs font-medium text-slate-800 outline-none focus:border-blue-500"
           />
           {search && (
@@ -311,7 +457,7 @@ export default function SubscribersLivePanel() {
           {searchFocused && history.length > 0 && (
             <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
               <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                <span>Recent searches (this device)</span>
+                <span>Recent searches</span>
                 <button type="button" onClick={clearHistory} className="text-red-500 hover:text-red-700">Clear</button>
               </div>
               <div className="max-h-44 overflow-y-auto divide-y divide-slate-50">
@@ -354,8 +500,9 @@ export default function SubscribersLivePanel() {
         </select>
 
         <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
-          <option value="start_desc">Newest started</option>
           <option value="expiry_asc">Expiring soonest</option>
+          <option value="expiry_desc">Expiring latest</option>
+          <option value="start_desc">Newest started</option>
           <option value="orders_desc">Most orders</option>
           <option value="amount_desc">Plan amount: High → Low</option>
           <option value="name_asc">Name: A → Z</option>
@@ -393,77 +540,138 @@ export default function SubscribersLivePanel() {
 
       {error && <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">{error}</p>}
 
-      {/* Subscribers Table */}
-      <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm">
-        {loading && !subs ? (
-          <div className="p-10 text-center text-sm font-semibold text-slate-500">Loading subscribers…</div>
-        ) : filtered.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
-            <FiUsers className="mx-auto mb-2 text-slate-300" size={28} />
-            No subscribers match these filters.
+      {loading && !subs ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm font-semibold text-slate-500">
+          Loading subscribers…
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
+          <FiUsers className="mx-auto mb-2 text-slate-300" size={28} />
+          No subscribers match these filters.
+        </div>
+      ) : (
+        <>
+          {/* Mobile card list */}
+          <div className="space-y-2.5 md:hidden">
+            {filtered.map((s) => {
+              const gen = generationOf(s);
+              const badge = generationBadge(gen);
+              const cd = countdownLabel(s);
+              return (
+                <div key={s.uid} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-bold text-slate-900">
+                        {s.name || "(no name)"}
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {s.phone || s.email || s.studentEmail || s.uid}
+                      </p>
+                    </div>
+                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                      s.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"
+                    }`}>
+                      {s.active ? "Active" : "Expired"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
+                      {badge.label}
+                    </span>
+                    <span className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                      {planLabelOf(s)} · {inr(s.amount)}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5">
+                    <div>
+                      <span className="block text-[9.5px] font-bold uppercase text-slate-400">Start</span>
+                      <span className="font-semibold text-slate-800">{fmtDate(s.startMs)}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[9.5px] font-bold uppercase text-slate-400">End Date</span>
+                      <span className="font-extrabold text-slate-900">{fmtDate(s.expiryMs)}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="block text-[9.5px] font-bold uppercase text-slate-400">Status</span>
+                      <span className={cd.cls}>{cd.text}</span>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
           </div>
-        ) : (
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Subscriber</th>
-                <th className="px-4 py-3">Phone</th>
-                <th className="px-4 py-3">Plan</th>
-                <th className="px-4 py-3 text-center">Status</th>
-                <th className="px-4 py-3 text-right">Usage</th>
-                <th className="px-4 py-3">Validity</th>
-                <th className="hidden px-4 py-3 xl:table-cell">Society / Address</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {filtered.map((s) => {
-                const dLeft = daysLeftOf(s.expiryMs);
-                return (
-                  <tr key={s.uid} className="hover:bg-slate-50/70">
-                    <td className="px-4 py-3">
-                      <div className="font-bold text-slate-900">{s.name || <span className="font-normal text-slate-400">(no name)</span>}</div>
-                      <div className="text-[10px] text-slate-400">{[s.email || s.studentEmail, s.uid].filter(Boolean).join(" · ")}</div>
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-700">
-                      {s.phone ? <a href={`tel:${s.phone}`} className="hover:text-blue-600 hover:underline">{s.phone}</a> : "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <span className="inline-block rounded-lg bg-indigo-50 px-2 py-0.5 font-bold text-indigo-700">{planLabelOf(s)}</span>
-                      <div className="mt-0.5 text-[11px] font-bold text-slate-700">{inr(s.amount)}</div>
-                      {s.note && (
-                        <div className="mt-0.5 max-w-[200px] truncate text-[10px] text-slate-400" title={s.note}>
-                          {s.note}
+
+          {/* Desktop table */}
+          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                <tr>
+                  <th className="px-4 py-3">Subscriber</th>
+                  <th className="px-4 py-3">Phone</th>
+                  <th className="px-4 py-3">Plan &amp; Generation</th>
+                  <th className="px-4 py-3 text-center">Status</th>
+                  <th className="px-4 py-3">Start Date</th>
+                  <th className="px-4 py-3">End Date</th>
+                  <th className="px-4 py-3 text-right">Usage</th>
+                  <th className="hidden px-4 py-3 xl:table-cell">Society / Address</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((s) => {
+                  const gen = generationOf(s);
+                  const badge = generationBadge(gen);
+                  const cd = countdownLabel(s);
+                  return (
+                    <tr key={s.uid} className="hover:bg-slate-50/70">
+                      <td className="px-4 py-3">
+                        <div className="font-bold text-slate-900">{s.name || <span className="font-normal text-slate-400">(no name)</span>}</div>
+                        <div className="text-[10px] text-slate-400">{[s.email || s.studentEmail, s.uid].filter(Boolean).join(" · ")}</div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-700">
+                        {s.phone ? <a href={`tel:${s.phone}`} className="hover:text-blue-600 hover:underline">{s.phone}</a> : "—"}
+                      </td>
+                      <td className="px-4 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className={`inline-block rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>
+                            {badge.label}
+                          </span>
+                          <span className="inline-block rounded-lg bg-indigo-50 px-2 py-0.5 font-bold text-indigo-700">
+                            {planLabelOf(s)}
+                          </span>
                         </div>
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-center">
-                      <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                        s.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"
-                      }`}>
-                        {s.active ? "Active" : "Expired"}
-                      </span>
-                      {s.active && dLeft !== null && dLeft <= 5 && dLeft >= 0 && (
-                        <div className="mt-0.5 text-[10px] font-bold text-amber-700">{dLeft}d left</div>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
-                      <div className="font-bold text-slate-800">{s.ordersCount ?? 0} orders</div>
-                      {Number(s.usedKg) > 0 && <div className="text-[10px] text-slate-500">{s.usedKg} kg used</div>}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                      <div>Start: <b>{fmtDate(s.startMs)}</b></div>
-                      <div className="text-[11px] text-slate-500">End: {fmtDate(s.expiryMs)}</div>
-                    </td>
-                    <td className="hidden max-w-[220px] truncate px-4 py-3 text-slate-500 xl:table-cell" title={[s.society, s.room, s.address].filter(Boolean).join(", ")}>
-                      {[s.society, s.room].filter(Boolean).join(" · ") || s.address || "—"}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        )}
-      </div>
+                        <div className="mt-0.5 text-[11px] font-bold text-slate-700">{inr(s.amount)}</div>
+                      </td>
+                      <td className="px-4 py-3 text-center">
+                        <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          s.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"
+                        }`}>
+                          {s.active ? "Active" : "Expired"}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
+                        {fmtDate(s.startMs)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3">
+                        <div className="font-extrabold text-slate-900">{fmtDate(s.expiryMs)}</div>
+                        <div className={`text-[10.5px] ${cd.cls}`}>{cd.text}</div>
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-3 text-right">
+                        <div className="font-bold text-slate-800">{s.ordersCount ?? 0} orders</div>
+                        {Number(s.usedKg) > 0 && <div className="text-[10px] text-slate-500">{s.usedKg} kg used</div>}
+                      </td>
+                      <td className="hidden max-w-[200px] truncate px-4 py-3 text-slate-500 xl:table-cell" title={[s.society, s.room, s.address].filter(Boolean).join(", ")}>
+                        {[s.society, s.room].filter(Boolean).join(" · ") || s.address || "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
     </div>
   );
 }

@@ -1598,6 +1598,9 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
   const [deleting, setDeleting] = useState(null); // plan in the delete dialog
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
+  const [cutoverOpen, setCutoverOpen] = useState(false);
+  const [cutoverBusy, setCutoverBusy] = useState(false);
+  const [cutoverNotice, setCutoverNotice] = useState("");
 
   useEffect(() => onSnapshot(
     query(collection(db, "subscription_plan_deletions"), orderBy("deletedAt", "desc"), limit(50)),
@@ -1646,6 +1649,53 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
   const sorted = isSocietySection ? societySorted : isStudentSection ? studentSorted : regularSorted;
   const nextOrder = sorted.reduce((m, p) => Math.max(m, Number(p.sortOrder) || 0), 0) + 1;
   const isActive = (p) => p.active !== false && p.isActive !== false;
+
+  const cutoverStatus = useMemo(() => {
+    const regList = plans || [];
+    const hasPlus499 = regList.some((p) => p.id === "plan_plus_sub_499" && isActive(p));
+    const hasPrem999 = regList.some((p) => p.id === "plan_premium_sub_999" && isActive(p));
+    const activeLegacy = regList.filter(
+      (p) =>
+        p.deleted !== true &&
+        !p.movedTo &&
+        isActive(p) &&
+        kindOf(p) !== "perks" &&
+        p.generation !== "dec2026" &&
+        p.id !== "plan_plus_sub_499" &&
+        p.id !== "plan_premium_sub_999"
+    );
+    const activeLegacySoc = (societyPlans || []).filter((p) => p.deleted !== true && !p.movedTo && isActive(p));
+    return {
+      isLive: hasPlus499 && hasPrem999 && activeLegacy.length === 0 && activeLegacySoc.length === 0,
+      hasPlus499,
+      hasPrem999,
+      activeLegacyCount: activeLegacy.length + activeLegacySoc.length,
+    };
+  }, [plans, societyPlans]);
+
+  const executeCutover = async () => {
+    setCutoverBusy(true);
+    setActionError("");
+    setCutoverNotice("");
+    try {
+      const r = await callFn("adminCutoverDec2026Plans", { dryRun: false });
+      try {
+        window.sessionStorage.removeItem("andes_b2b_subscribers_cache_v1");
+      } catch {
+        // ignore
+      }
+      const legCount = r?.stats?.activeLegacyCount ?? 0;
+      setCutoverNotice(
+        `Dec 2026 plans are live (₹499 Plus & ₹999 Premium). ${legCount} active previous-plan subscriber${legCount === 1 ? "" : "s"} kept their exact benefits untouched until expiry.`
+      );
+      setCutoverOpen(false);
+    } catch (err) {
+      setActionError(err?.message || "Could not switch to Dec 2026 plans.");
+      throw err;
+    } finally {
+      setCutoverBusy(false);
+    }
+  };
 
   const toggle = (p) => {
     const hiding = isActive(p);
@@ -1713,6 +1763,22 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
       {deleting && (
         <DeleteModal plan={deleting} defaultName={client?.name || auth.currentUser?.displayName || ""} onClose={() => setDeleting(null)} />
       )}
+      <DestructiveConfirmModal
+        open={cutoverOpen}
+        tone="warning"
+        confirmKeyword=""
+        title="Switch to Dec 2026 Plans?"
+        targetLabel="subscription_plans (Plus ₹499 & Premium ₹999)"
+        consequences={[
+          "Creates/activates Plus Subscription (₹499: 2 DC, 15 iron, 3 pickups, 5% cashback >₹300) and Premium Subscription (₹999: 5 DC, 30 iron, 5 pickups, 20% cashback >₹300).",
+          "Turns OFF Starter and older subscription plans for NEW signups ONLY without changing any fields on those old docs.",
+          "Existing subscribers keep every benefit untouched until their expiry date. Legacy Andes Pass bridge stays ON for production/mobile.",
+          "Updates global cashback min order default to ₹300 and standard turnaround to 48 hours.",
+        ]}
+        confirmLabel={cutoverBusy ? "Switching…" : "Switch to Dec 2026 Plans"}
+        onConfirm={executeCutover}
+        onClose={() => setCutoverOpen(false)}
+      />
       <DestructiveConfirmModal
         open={Boolean(confirmPlanModal)}
         tone="warning"
@@ -1789,6 +1855,49 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
             >
               Open Andes Pass →
             </button>
+          </div>
+          {cutoverNotice && (
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+              <span>{cutoverNotice}</span>
+              <button type="button" onClick={() => setCutoverNotice("")}><FiX size={14} /></button>
+            </div>
+          )}
+          <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-xs shadow-sm ${
+            cutoverStatus.isLive
+              ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
+              : "border-amber-200 bg-amber-50/80 text-amber-950"
+          }`}>
+            <div className="space-y-0.5 max-w-2xl">
+              <p className="text-sm font-extrabold">
+                {cutoverStatus.isLive
+                  ? "Dec 2026 Plans Live (₹499 Plus & ₹999 Premium)"
+                  : "Dec 2026 Plan Cutover Ready (Grandfather-Safe)"}
+              </p>
+              <p className="opacity-90">
+                {cutoverStatus.isLive
+                  ? "Previous plans are switched off for new signups and preserved untouched so existing subscribers keep their benefits until their end date."
+                  : "Switch future buyers to ₹499 Plus and ₹999 Premium while turning off Starter and older plans without touching current subscribers."}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate("/admin/subscriptions?section=subscribers&subGen=legacy&subSort=expiry_asc")}
+                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+              >
+                View Previous Subscribers &amp; End Dates →
+              </button>
+              {!isViewer && !cutoverStatus.isLive && (
+                <button
+                  type="button"
+                  disabled={cutoverBusy}
+                  onClick={() => setCutoverOpen(true)}
+                  className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                >
+                  Switch to Dec 2026 Plans
+                </button>
+              )}
+            </div>
           </div>
           <SubscriptionsMasterSwitch isViewer={isViewer} />
           <GlobalPlanDefaultsCard isViewer={isViewer} />
