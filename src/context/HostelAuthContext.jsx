@@ -14,6 +14,7 @@ import {
   getEffectiveAllowedTabs,
   getEffectivePermissions,
   hasPermission as checkHasPermission,
+  isDeveloperWithAdminAccess,
   isFullAccessStaff,
 } from "../config/adminTabs";
 
@@ -1099,6 +1100,7 @@ export function HostelAuthProvider({ children }) {
         orders,
         isAdmin,
         isDeveloper: client?.role === "developer",
+        isDeveloperAdmin: isDeveloperWithAdminAccess(client),
         isSuperAdmin: client?.role === "admin",
         hasAdminPermissions: client?.role === "admin" || (client?.role === "developer" && Boolean(client?.adminPermissions)),
         permissions,
@@ -1153,6 +1155,7 @@ export function useHostelAuth() {
       client: null,
       orders: [],
       isAdmin: false,
+      isDeveloperAdmin: false,
       isViewer: false,
       permissions: getEffectivePermissions(null),
       allowedTabs: [],

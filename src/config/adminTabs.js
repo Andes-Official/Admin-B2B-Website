@@ -1,4 +1,4 @@
-import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -276,6 +276,17 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  devTierTesting: {
+    key: "devTierTesting",
+    title: "Subscription Tier Testing",
+    navLabel: "Tier Testing",
+    navIcon: FiSliders,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+    developerAdminOnly: true,
+  },
 };
 
 export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) => tab.showSidebar);
@@ -287,7 +298,7 @@ export const ADMIN_NAV_GROUPS = [
   { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
-  { label: "Website", items: [["websiteEnhancements", "Website Enhancements"]] },
+  { label: "Website", items: [["websiteEnhancements", "Website Enhancements"], ["devTierTesting", "Tier Testing"]] },
 ];
 
 // Pages with their own address. Everything else is a tab inside /admin.
@@ -311,6 +322,7 @@ export const ADMIN_TAB_ROUTES = {
   riders: "/admin/riders",
   analytics: "/admin/analytics",
   websiteEnhancements: "/admin/website-enhancements",
+  devTierTesting: "/admin/tier-testing",
 };
 
 export function getAdminTabConfig(tabKey) {
@@ -355,7 +367,9 @@ const ROLE_ALLOWED_TABS = {
 };
 
 export const ALL_GRANULAR_TABS = ADMIN_NAV_GROUPS.flatMap((g) =>
-  g.items.map(([key, label]) => ({ key, label, group: g.label }))
+  g.items
+    .filter(([key]) => !ADMIN_TAB_CONFIG[key]?.developerAdminOnly)
+    .map(([key, label]) => ({ key, label, group: g.label }))
 );
 
 export const STAFF_PERMISSION_GROUPS = [
@@ -534,9 +548,15 @@ export function defaultTabsForRole(role) {
   return Array.from(set);
 }
 
+export function isDeveloperWithAdminAccess(user) {
+  if (!user || user.disabled === true) return false;
+  return String(user.role || "").trim() === "developer" && Boolean(user.adminPermissions);
+}
+
 export function getEffectiveAllowedTabs(user) {
   if (!user) return [];
   const role = String(user.role || "").trim();
+  const devAdmin = isDeveloperWithAdminAccess(user);
   let tabs;
   if (Array.isArray(user.allowedTabs) && user.allowedTabs.length > 0) {
     tabs = [...user.allowedTabs];
@@ -546,6 +566,7 @@ export function getEffectiveAllowedTabs(user) {
     const set = ROLE_ALLOWED_TABS[role];
     tabs = set ? Array.from(set) : [];
   }
+  tabs = tabs.filter((key) => !ADMIN_TAB_CONFIG[key]?.developerAdminOnly || devAdmin);
   if ((tabs.includes("darkStore") || tabs.includes("riders")) && !tabs.includes("liveTracking")) {
     tabs.push("liveTracking");
   }
@@ -566,6 +587,9 @@ export function getEffectiveAllowedTabs(user) {
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("websiteEnhancements")) {
     tabs.push("websiteEnhancements");
   }
+  if (devAdmin && !tabs.includes("devTierTesting")) {
+    tabs.push("devTierTesting");
+  }
   return tabs;
 }
 
@@ -583,6 +607,9 @@ export function isStrictAdminUser(user) {
 
 export function canAccessTab(user, tabKey) {
   if (!tabKey) return true;
+  if (ADMIN_TAB_CONFIG[tabKey]?.developerAdminOnly) {
+    return isDeveloperWithAdminAccess(user);
+  }
   if (ADMIN_TAB_CONFIG[tabKey]?.adminOnly) {
     return isStrictAdminUser(user);
   }
@@ -618,8 +645,16 @@ export function getFirstAllowedRouteForUser(user) {
 }
 
 export function getNavGroupsForUser(user) {
+  const devAdmin = isDeveloperWithAdminAccess(user);
   if (isSuperAdminEmail(user)) {
-    return ADMIN_NAV_GROUPS;
+    return ADMIN_NAV_GROUPS
+      .map((group) => ({
+        ...group,
+        items: group.items.filter(([key]) =>
+          ADMIN_TAB_CONFIG[key]?.developerAdminOnly ? devAdmin : true
+        ),
+      }))
+      .filter((group) => group.items.length > 0);
   }
   const allowed = new Set(getEffectiveAllowedTabs(user));
   const strictAdmin = isStrictAdminUser(user);
@@ -627,7 +662,11 @@ export function getNavGroupsForUser(user) {
     .map((group) => ({
       ...group,
       items: group.items.filter(([key]) =>
-        ADMIN_TAB_CONFIG[key]?.adminOnly ? strictAdmin : allowed.has(key)
+        ADMIN_TAB_CONFIG[key]?.developerAdminOnly
+          ? devAdmin
+          : ADMIN_TAB_CONFIG[key]?.adminOnly
+            ? strictAdmin
+            : allowed.has(key)
       ),
     }))
     .filter((group) => group.items.length > 0);

@@ -15,7 +15,7 @@ import {
 } from "react-icons/fi";
 import { FaSnowflake } from "react-icons/fa6";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import { isSuperAdminEmail } from "../config/adminTabs";
+import { isDeveloperWithAdminAccess, isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { logStaffActivity } from "../utils/staffActivityLog";
@@ -93,7 +93,7 @@ const ENV_META = {
     label: "Production",
     domain: "andes.co.in",
     url: "https://andes.co.in",
-    accessLabel: "Admins & Developers",
+    accessLabel: "Admins & Dev + Admin",
     activeDot: "bg-emerald-500",
   },
   preview: {
@@ -101,7 +101,7 @@ const ENV_META = {
     label: "Preview",
     domain: "preview.andes.co.in",
     url: "https://preview.andes.co.in",
-    accessLabel: "Developer role only",
+    accessLabel: "Developer + Admin only",
     activeDot: "bg-sky-500",
   },
 };
@@ -229,18 +229,12 @@ export default function AdminWebsiteEnhancements() {
   const [notice, setNotice] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
 
-  const isDeveloper = Boolean(client?.role === "developer");
+  const isDevAdmin = isDeveloperWithAdminAccess(client);
   const canEditProduction = useMemo(
-    () =>
-      Boolean(
-        isSuperAdminEmail(client) ||
-          client?.role === "admin" ||
-          client?.role === "developer" ||
-          hasAdminPermissions
-      ),
+    () => isStrictAdminUser(client) || Boolean(hasAdminPermissions),
     [client, hasAdminPermissions]
   );
-  const canEditPreview = isDeveloper;
+  const canEditPreview = isDevAdmin;
   const canEditActiveEnv = env === "preview" ? canEditPreview : canEditProduction;
 
   const activeMeta = ENV_META[env];
@@ -349,8 +343,8 @@ export default function AdminWebsiteEnhancements() {
       setErrorMsg(
         err?.code === "permission-denied"
           ? targetEnv === "preview"
-            ? "Only accounts with the developer role can edit Preview settings."
-            : "You do not have permission to edit Production website settings."
+            ? "Only accounts with the Developer role and Admin permissions can edit Preview settings."
+            : "Admin permissions required to edit Production website settings."
           : "Could not save that change. Check your connection and try again."
       );
     } finally {
@@ -407,7 +401,7 @@ export default function AdminWebsiteEnhancements() {
   };
 
   const handleCopyPreviewToProd = () => {
-    if (!isDeveloper || !canEditProduction) return;
+    if (!isDevAdmin || !canEditProduction) return;
     saveEnvState("production", configs.preview, {
       changeKey: "sync_preview_to_prod",
       actionName: "website_enhancements_sync_to_prod",
@@ -550,8 +544,8 @@ export default function AdminWebsiteEnhancements() {
               <FiLock size={13} className="shrink-0 text-[#5e776d]" />
               <span>
                 {env === "preview"
-                  ? "Developer role required to edit Preview settings. Viewing read-only."
-                  : "Admin or developer role required to edit Production settings. Viewing read-only."}
+                  ? "Developer role with Admin permissions required to edit Preview settings. Viewing read-only."
+                  : "Admin permissions required to edit Production settings. Viewing read-only."}
               </span>
             </div>
           )}
@@ -577,7 +571,7 @@ export default function AdminWebsiteEnhancements() {
               </span>
             </div>
 
-            {isDeveloper && env === "preview" && previewDiffersFromProd && (
+            {isDevAdmin && env === "preview" && previewDiffersFromProd && (
               <button
                 type="button"
                 disabled={Boolean(savingKey)}

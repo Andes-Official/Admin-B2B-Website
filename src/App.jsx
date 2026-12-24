@@ -31,6 +31,7 @@ const AdminBotRequests = lazyWithRetry(() => import("./pages/AdminBotRequests"))
 const AdminRiders = lazyWithRetry(() => import("./pages/AdminRiders"));
 const AdminAnalytics = lazyWithRetry(() => import("./pages/AdminAnalytics"));
 const AdminWebsiteEnhancements = lazyWithRetry(() => import("./pages/AdminWebsiteEnhancements"));
+const AdminTierTesting = lazyWithRetry(() => import("./pages/AdminTierTesting"));
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const HostelOrderForm = lazyWithRetry(() => import("./pages/HostelOrderForm"));
 const CodePrintPage = lazyWithRetry(() => import("./pages/CodePrintPage"));
@@ -85,6 +86,7 @@ export default function App() {
             <Route path="/admin/analytics" element={<AdminRoute tabKey="analytics"><AdminAnalytics /></AdminRoute>} />
             <Route path="/admin/analytics/:report" element={<AdminRoute tabKey="analytics"><AdminAnalytics /></AdminRoute>} />
             <Route path="/admin/website-enhancements" element={<AdminRoute tabKey="websiteEnhancements"><AdminWebsiteEnhancements /></AdminRoute>} />
+            <Route path="/admin/tier-testing" element={<AdminRoute tabKey="devTierTesting"><AdminTierTesting /></AdminRoute>} />
             <Route path="/admin/data-export" element={<Navigate to="/admin" replace />} />
 
             {/* Client Portal */}
