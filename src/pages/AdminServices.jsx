@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { collection, onSnapshot } from "firebase/firestore";
-import { FiMenu, FiMove, FiPlus, FiSearch, FiTag } from "react-icons/fi";
+import { collection, doc, onSnapshot } from "firebase/firestore";
+import { FiChevronDown, FiChevronUp, FiMenu, FiMove, FiPlus, FiSearch, FiTag, FiTruck } from "react-icons/fi";
 import { db } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import DeliveryFeeSettingsPanel from "../components/Services/DeliveryFeeSettingsPanel";
 import PremiumCarouselManager from "../components/Services/PremiumCarouselManager";
 import ServiceEditor from "../components/Services/ServiceEditor";
 import InstantSwitch from "../components/Services/InstantSwitch";
@@ -41,8 +42,30 @@ export default function AdminServices() {
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState(undefined); // undefined: closed, null: new
   const [carouselOpen, setCarouselOpen] = useState(false);
+  const [deliveryPanelOpen, setDeliveryPanelOpen] = useState(false);
+  const [deliverySummary, setDeliverySummary] = useState(null);
   const [dragId, setDragId] = useState(null);
   const [actionError, setActionError] = useState("");
+
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, "store_settings", "config"),
+        (snap) => {
+          const d = snap.data() || {};
+          const p = d.delivery_fee_policy || {};
+          setDeliverySummary({
+            mov: p.minOrderValue ?? d.minimum_order_value ?? 149,
+            fee: p.deliveryFee ?? 30,
+            freeAbove: p.freeDeliveryAbove ?? d.free_delivery_threshold ?? 300,
+            passFreeAbove: p.passFreeDeliveryAbove ?? 149,
+            mode: p.mode || "threshold",
+          });
+        },
+        () => {}
+      ),
+    []
+  );
 
   useEffect(() => {
     const handleResize = () => {
@@ -209,6 +232,34 @@ export default function AdminServices() {
 
         <div className="space-y-4 p-4 lg:p-8">
           <InstantSwitch isViewer={isViewer} />
+          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <button
+              type="button"
+              onClick={() => setDeliveryPanelOpen((v) => !v)}
+              className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <FiTruck size={17} className="shrink-0 text-blue-600" />
+                <div className="min-w-0">
+                  <p className="text-sm font-extrabold text-slate-900">Delivery Fee &amp; Min Order Controls</p>
+                  <p className="truncate text-xs text-slate-500">
+                    {deliverySummary
+                      ? `MOV ₹${deliverySummary.mov} · Fee ₹${deliverySummary.fee} below ₹${deliverySummary.freeAbove} · Pass free ₹${deliverySummary.passFreeAbove}+ (${deliverySummary.mode})`
+                      : "Configure dynamic delivery fee, slabs, pass rules & per-user overrides"}
+                  </p>
+                </div>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1 text-xs font-bold text-slate-700">
+                {deliveryPanelOpen ? "Hide" : "Edit"}
+                {deliveryPanelOpen ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
+              </span>
+            </button>
+            {deliveryPanelOpen && (
+              <div className="border-t border-slate-100 p-4">
+                <DeliveryFeeSettingsPanel isViewer={isViewer} />
+              </div>
+            )}
+          </div>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex gap-2">
               {SERVICE_STATUSES.map((s) => (

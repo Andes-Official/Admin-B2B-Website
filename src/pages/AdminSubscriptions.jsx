@@ -7,6 +7,7 @@ import { auth, db, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import ManualSubscriptionActivationPanel from "../components/Services/ManualSubscriptionActivationPanel";
+import DeliveryFeeSettingsPanel from "../components/Services/DeliveryFeeSettingsPanel";
 import PlanLivePreview from "../components/Services/PlanLivePreview";
 import StallCodesPanel from "../components/Services/StallCodesPanel";
 import SubscriptionCouponsPanel from "../components/Services/SubscriptionCouponsPanel";
@@ -1665,7 +1666,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                 </h1>
               </div>
             </div>
-            {!isViewer && section !== "subscribers" && section !== "manual" && (
+            {!isViewer && section !== "subscribers" && section !== "manual" && section !== "delivery" && (
               <div className="flex flex-wrap items-center gap-2">
                 <button type="button" onClick={() => setSection("manual")}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-bold text-white shadow hover:bg-emerald-700">
@@ -1689,6 +1690,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
               ["regular", "Regular plans"],
               ["society", "Society plans"],
               ["student", "Student plans"],
+              ["delivery", "Delivery & Min Order"],
               ["subscribers", "Subscribers (Live)"],
               ["manual", "Manual Activation"],
             ].map(([k, label]) => (
@@ -1698,7 +1700,9 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
               </button>
             ))}
           </div>
-          {section === "manual" ? (
+          {section === "delivery" ? (
+            <DeliveryFeeSettingsPanel isViewer={isViewer} />
+          ) : section === "manual" ? (
             <ManualSubscriptionActivationPanel
               isViewer={isViewer}
               plans={plans || []}
