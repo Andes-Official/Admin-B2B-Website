@@ -189,7 +189,7 @@ export function discountText(p) {
 }
 
 const PLAN_FIELDS = ["label", "subtitle", "kind", "tier", "kg", "kgService", "pieces", "pickups", "pickupSummary", "maxKgPerPickup", "turnaroundHours",
-  "highlights", "cardLines", "terms", "price", "originalPrice", "validityDays", "badge", "sortOrder", "active", "imageUrl",
+  "highlights", "cardLines", "terms", "price", "societyPrice", "originalPrice", "validityDays", "badge", "sortOrder", "active", "imageUrl",
   "bonusText", "discountPercent", "discountScope", "discountCategories", "discountCategoryNames",
   "discountServices", "discountServiceNames", "walletCashbackPercent", "walletCashbackMinOrder", "walletCashbackCap", "extraPickupFee",
   "freeDeliveryAbove", "freeSteamIroningUpgrade", "separateWash", "prioritySlots", "ecoFriendly", "support24x7", "guarantee120Min",
@@ -247,11 +247,16 @@ export function planIncludes(p) {
   return parts;
 }
 
-/** "2 pickups a week", or "Unlimited pickups". */
+/** "2 pickups a week", "1 pickup a week (max 4 total)", or "Unlimited pickups". */
 export function pickupText(p) {
   const n = Number(p?.pickups?.count) || 0;
-  if (!n) return "Unlimited pickups";
-  return `${n} pickup${n === 1 ? "" : "s"} a ${p.pickups.per === "week" ? "week" : "month"}`;
+  const total = Number(p?.pickups?.total) || 0;
+  if (!n && !total) return "Unlimited pickups";
+  const per = p?.pickups?.per === "week" ? "week" : "month";
+  if (!n && total > 0) return `${total} pickup${total === 1 ? "" : "s"} total`;
+  const base = `${n} pickup${n === 1 ? "" : "s"} a ${per}`;
+  if (total > 0 && total !== n) return `${base} (max ${total} total)`;
+  return base;
 }
 
 /** The rules every customer is shown, worked out from the plan's own fields. */
@@ -278,9 +283,9 @@ const minPriceFor = (kind, kg, pieces) => {
 const EMPTY = {
   label: "", subtitle: "", kind: "kg", tier: "", kg: "", kgService: "wash_iron",
   pieces: { iron: "", dry_cleaning: "", shoe_cleaning: "" },
-  pickupCount: "", pickupPer: "month", pickupSummary: "", maxKgPerPickup: "", turnaroundHours: "",
+  pickupCount: "", pickupPer: "month", pickupTotal: "", pickupSummary: "", maxKgPerPickup: "", turnaroundHours: "",
   highlights: "", cardLines: "", terms: "",
-  price: "", originalPrice: "", validityDays: "30", badge: "", sortOrder: "", active: true,
+  price: "", societyPrice: "", originalPrice: "", validityDays: "30", badge: "", sortOrder: "", active: true,
   bonusText: "", discountPercent: "", discountScope: "all", discountCategories: [], discountServices: [],
   walletCashbackPercent: "", walletCashbackMinOrder: "", walletCashbackCap: "", extraPickupFee: "",
   freeDeliveryAbove: "", freeSteamIroningUpgrade: false, separateWash: false, prioritySlots: false,
@@ -305,13 +310,14 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         kg: plan.kg ?? "", kgService: plan.kgService === "wash_fold" ? "wash_fold" : "wash_iron",
         pieces: Object.fromEntries(PIECE_SERVICES.map((s) => [s.value, plan.pieces?.[s.value] ?? ""])),
         pickupCount: plan.pickups?.count ?? "", pickupPer: plan.pickups?.per === "week" ? "week" : "month",
+        pickupTotal: plan.pickups?.total ?? "",
         pickupSummary: plan.pickupSummary ?? "",
         maxKgPerPickup: plan.maxKgPerPickup ?? "", turnaroundHours: plan.turnaroundHours ?? "",
         highlights: Array.isArray(plan.highlights) ? plan.highlights.join("\n") : "",
         cardLines: Array.isArray(plan.cardLines) ? plan.cardLines.join("\n") : "",
         terms: Array.isArray(plan.terms) ? plan.terms.join("\n") : "",
         imageUrl: plan.imageUrl ?? "",
-        price: plan.price ?? "", originalPrice: plan.originalPrice ?? "", validityDays: plan.validityDays ?? 30,
+        price: plan.price ?? "", societyPrice: plan.societyPrice ?? "", originalPrice: plan.originalPrice ?? "", validityDays: plan.validityDays ?? 30,
         badge: plan.badge ?? "", sortOrder: plan.sortOrder ?? "", active: plan.active !== false && plan.isActive !== false,
         bonusText: plan.bonusText ?? "", discountPercent: plan.discountPercent || "",
         discountScope: ["categories", "services"].includes(plan.discountScope) ? plan.discountScope : "all",
@@ -438,7 +444,13 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
   }));
   const preview = {
     kind, kg: kgNum, kgService: form.kgService, pieces: piecesNum,
-    pickups: Number(form.pickupCount) > 0 ? { count: Number(form.pickupCount), per: form.pickupPer } : null,
+    pickups: (Number(form.pickupCount) > 0 || Number(form.pickupTotal) > 0)
+      ? {
+          count: Number(form.pickupCount) > 0 ? Number(form.pickupCount) : Number(form.pickupTotal),
+          per: form.pickupPer,
+          ...(Number(form.pickupTotal) > 0 ? { total: Number(form.pickupTotal) } : {}),
+        }
+      : null,
     maxKgPerPickup: num(form.maxKgPerPickup), turnaroundHours: num(form.turnaroundHours), validityDays: num(form.validityDays),
     freeDeliveryAbove: form.freeDeliveryAbove, freeSteamIroningUpgrade: form.freeSteamIroningUpgrade,
     separateWash: form.separateWash, prioritySlots: form.prioritySlots, ecoFriendly: form.ecoFriendly,
@@ -449,7 +461,9 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
 
   const save = async () => {
     const price = num(form.price), validityDays = num(form.validityDays), original = num(form.originalPrice);
+    const societyPrice = form.societyPrice === "" || form.societyPrice == null ? null : num(form.societyPrice);
     const pickupCount = form.pickupCount === "" ? 0 : num(form.pickupCount);
+    const pickupTotal = form.pickupTotal === "" ? 0 : num(form.pickupTotal);
     const maxKg = form.maxKgPerPickup === "" ? null : num(form.maxKgPerPickup);
     const turnaround = form.turnaroundHours === "" ? null : num(form.turnaroundHours);
     const cleanCards = (arr, max) => (Array.isArray(arr) ? arr : [])
@@ -492,10 +506,14 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     if (Object.values(piecesNum).some((n) => n < 0 || n > MAX_PIECES)) return setError(`Each piece service can include 0 to ${MAX_PIECES} pieces.`);
     if (!(validityDays >= 1 && validityDays <= 365)) return setError("Validity must be 1 to 365 days.");
     if (!(pickupCount >= 0 && pickupCount <= 60 && Number.isInteger(pickupCount))) return setError("Pickups must be a whole number from 0 (no limit) to 60.");
+    if (!(pickupTotal >= 0 && pickupTotal <= 60 && Number.isInteger(pickupTotal))) return setError("Total pickups cap must be a whole number from 0 (no cap) to 60.");
     if (maxKg !== null && !(maxKg > 0 && maxKg <= 100)) return setError("Max kg per pickup must be between 1 and 100, or empty.");
     if (turnaround !== null && !(turnaround >= 6 && turnaround <= 240)) return setError("Turnaround must be 6 to 240 hours, or empty.");
     if (!(price > 0)) return setError("Enter a price above 0.");
     if (price < floor) return setError(`Price must be at least ₹${floor} for what this plan includes.`);
+    if (!isSociety && societyPrice !== null && !(societyPrice >= floor)) {
+      return setError(`Society price must be at least ₹${floor} (or leave blank to match the regular price).`);
+    }
     if (!isNaN(original) && original < price) return setError("Original price can't be lower than the price (leave it empty for no strike-through).");
     const discountPct = form.discountPercent === "" ? 0 : num(form.discountPercent);
     if (!(discountPct >= 0 && discountPct <= 100)) return setError("Discount must be between 0 and 100%.");
@@ -529,7 +547,13 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         kg: usesKg ? kgNum : 0,
         kgService: form.kgService,
         pieces: isPerksPass ? { iron: 0, dry_cleaning: 0, shoe_cleaning: 0 } : piecesNum,
-        pickups: pickupCount > 0 ? { count: pickupCount, per: form.pickupPer } : null,
+        pickups: (pickupCount > 0 || pickupTotal > 0)
+          ? {
+              count: pickupCount > 0 ? pickupCount : pickupTotal,
+              per: form.pickupPer,
+              ...(pickupTotal > 0 ? { total: pickupTotal } : {}),
+            }
+          : null,
         pickupSummary: String(form.pickupSummary || "").trim().slice(0, 80),
         maxKgPerPickup: usesKg ? maxKg : null,
         turnaroundHours: turnaround,
@@ -538,6 +562,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         terms,
         imageUrl,
         price, validityDays: Math.round(validityDays),
+        societyPrice: !isSociety && societyPrice !== null && societyPrice >= MIN_PRICE ? societyPrice : null,
         originalPrice: isNaN(original) ? price : original,
         badge: String(form.badge).trim(),
         bonusText: String(form.bonusText).trim().slice(0, 80),
@@ -874,21 +899,37 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         )}
 
         <div className={section}>
-          <label className={lab}>Pickups</label>
-          <div className="grid grid-cols-3 gap-3">
-            <input className={field} type="number" min="0" max="60" step="1" value={form.pickupCount} onChange={set("pickupCount")} placeholder="0 = unlimited" />
-            <select className={field} value={form.pickupPer} onChange={set("pickupPer")}>
-              <option value="week">per week</option>
-              <option value="month">per month</option>
-            </select>
-            <input className={field} type="number" min="6" max="240" step="1" value={form.turnaroundHours} onChange={set("turnaroundHours")} placeholder="Turnaround (hours)" />
+          <label className={lab}>Pickups &amp; Turnaround</label>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <div>
+              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Per period</span>
+              <input className={field} type="number" min="0" max="60" step="1" value={form.pickupCount} onChange={set("pickupCount")} placeholder="0 = unlimited" />
+            </div>
+            <div>
+              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Period</span>
+              <select className={field} value={form.pickupPer} onChange={set("pickupPer")}>
+                <option value="week">per week</option>
+                <option value="month">per month</option>
+              </select>
+            </div>
+            <div>
+              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Total pickups cap</span>
+              <input className={field} type="number" min="0" max="60" step="1" value={form.pickupTotal} onChange={set("pickupTotal")} placeholder="0 = no cap" />
+            </div>
+            <div>
+              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Turnaround (hrs)</span>
+              <input className={field} type="number" min="6" max="240" step="1" value={form.turnaroundHours} onChange={set("turnaroundHours")} placeholder="Default (48)" />
+            </div>
           </div>
         </div>
 
         <div className={`${section} grid grid-cols-2 gap-3`}>
           <div className="col-span-2"><label className={lab}>Plan name</label><input className={field} value={form.label} onChange={set("label")} placeholder={includes[0] || "e.g. 10 kg Plan"} /></div>
           <div className="col-span-2"><label className={lab}>Subtitle</label><input className={field} value={form.subtitle} onChange={set("subtitle")} placeholder={includes.join(" + ") || "Wash & Iron"} /></div>
-          <div><label className={lab}>Price (₹)</label><input className={field} type="number" min="0" value={form.price} onChange={set("price")} /><span className="mt-1 block text-[11px] text-slate-400">At least ₹{floor}</span></div>
+          <div><label className={lab}>{isSociety ? "Society price (₹)" : "Regular price (₹)"}</label><input className={field} type="number" min="0" value={form.price} onChange={set("price")} /><span className="mt-1 block text-[11px] text-slate-400">At least ₹{floor}</span></div>
+          {!isSociety && (
+            <div><label className={lab}>Society price (₹, optional)</label><input className={field} type="number" min="0" value={form.societyPrice} onChange={set("societyPrice")} placeholder="Blank = same as regular" /><span className="mt-1 block text-[11px] text-slate-400">Shown to stall-code customers</span></div>
+          )}
           <div><label className={lab}>Original price (₹)</label><input className={field} type="number" min="0" value={form.originalPrice} onChange={set("originalPrice")} placeholder="optional" /></div>
           <div><label className={lab}>Validity (days)</label><input className={field} type="number" min="1" max="365" value={form.validityDays} onChange={set("validityDays")} /></div>
           <div><label className={lab}>Badge</label><input className={field} value={form.badge} onChange={set("badge")} placeholder="e.g. Best value" /></div>
@@ -1136,6 +1177,168 @@ function SubscriptionsMasterSwitch({ isViewer }) {
         onConfirm={executeFlip}
         onClose={() => setConfirmFlipNext(null)}
       />
+    </div>
+  );
+}
+
+/**
+ * Global wallet cashback & standard turnaround defaults stored in
+ * `store_settings/config`. Only saves when the admin explicitly clicks Save
+ * defaults — never mutates live values on load.
+ */
+function GlobalPlanDefaultsCard({ isViewer }) {
+  const [loaded, setLoaded] = useState(null);
+  const [form, setForm] = useState({
+    enabled: true,
+    percent: "2",
+    minOrder: "149",
+    cap: "100",
+    turnaroundHours: "48",
+  });
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [msg, setMsg] = useState("");
+  const [error, setError] = useState("");
+
+  useEffect(() => onSnapshot(doc(db, "store_settings", "config"), (snap) => {
+    const d = snap.data() || {};
+    const cb = d.cashback && typeof d.cashback === "object" ? d.cashback : {};
+    const next = {
+      enabled: cb.enabled !== false,
+      percent: String(cb.percent ?? 2),
+      minOrder: String(cb.minOrder ?? 149),
+      cap: String(cb.cap ?? 100),
+      turnaroundHours: String(d.standard_turnaround_hours ?? d.standardTurnaroundHours ?? 48),
+    };
+    setLoaded(next);
+    setForm((prev) => (dirty ? prev : next));
+  }, (e) => setError(e.message)), [dirty]);
+
+  const set = (k) => (e) => {
+    setDirty(true);
+    setMsg("");
+    setError("");
+    const val = e.target.type === "checkbox" ? e.target.checked : e.target.value;
+    setForm((f) => ({ ...f, [k]: val }));
+  };
+
+  const save = async () => {
+    const percent = Number(form.percent);
+    const minOrder = Number(form.minOrder);
+    const cap = Number(form.cap);
+    const turnaroundHours = Number(form.turnaroundHours);
+    if (!Number.isFinite(percent) || percent < 0 || percent > 50) return setError("Cashback % must be 0 to 50.");
+    if (!Number.isFinite(minOrder) || minOrder < 0) return setError("Cashback min order must be 0 or higher.");
+    if (!Number.isFinite(cap) || cap < 0) return setError("Cashback cap must be 0 (no cap) or higher.");
+    if (!Number.isFinite(turnaroundHours) || turnaroundHours < 6 || turnaroundHours > 240) {
+      return setError("Standard turnaround must be between 6 and 240 hours.");
+    }
+    setSaving(true);
+    setError("");
+    setMsg("");
+    try {
+      const nextCashback = {
+        enabled: Boolean(form.enabled),
+        percent: Math.round(percent * 100) / 100,
+        minOrder: Math.round(minOrder),
+        cap: Math.round(cap),
+      };
+      const nextTurnaround = Math.round(turnaroundHours);
+      const batch = writeBatch(db);
+      batch.set(
+        doc(db, "store_settings", "config"),
+        { cashback: nextCashback, standard_turnaround_hours: nextTurnaround, updatedAt: serverTimestamp() },
+        { merge: true },
+      );
+      batch.set(doc(collection(db, "admin_settings_audit")), {
+        kind: "global_plan_defaults",
+        target: "store_settings/config",
+        action: "update",
+        before: loaded,
+        after: { ...nextCashback, turnaroundHours: nextTurnaround },
+        by: auth.currentUser?.email || null,
+        byUid: auth.currentUser?.uid || null,
+        at: serverTimestamp(),
+      });
+      await batch.commit();
+      setDirty(false);
+      setMsg("Saved across website & mobile apps.");
+    } catch (e) {
+      setError(
+        e?.code === "permission-denied"
+          ? "Your account can't change store settings. Only admin accounts can edit global defaults."
+          : e?.message || "Couldn't save global defaults.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (!loaded && !error) return null;
+  const inputCls = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50";
+  const labelCls = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500";
+
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-base font-extrabold text-slate-900">Global Cashback &amp; Turnaround Defaults</h2>
+          <p className="text-xs text-slate-500">
+            Applies across website &amp; mobile when a plan doesn&apos;t set its own override. Per-plan price, Society price, dry cleaning/ironing counts, pickup limits, cashback %, min order, and turnaround stay editable inside each plan.
+          </p>
+        </div>
+        <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700">
+          <input type="checkbox" checked={form.enabled} disabled={isViewer || saving} onChange={set("enabled")} />
+          <span>Cashback active</span>
+        </label>
+      </div>
+      <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div>
+          <label className={labelCls}>Default cashback (%)</label>
+          <input className={inputCls} type="number" min="0" max="50" step="0.5" disabled={isViewer || saving} value={form.percent} onChange={set("percent")} />
+        </div>
+        <div>
+          <label className={labelCls}>Cashback min. order (₹)</label>
+          <input className={inputCls} type="number" min="0" step="1" disabled={isViewer || saving} value={form.minOrder} onChange={set("minOrder")} />
+        </div>
+        <div>
+          <label className={labelCls}>Cashback cap (₹, 0=none)</label>
+          <input className={inputCls} type="number" min="0" step="1" disabled={isViewer || saving} value={form.cap} onChange={set("cap")} />
+        </div>
+        <div>
+          <label className={labelCls}>Standard turnaround (hrs)</label>
+          <input className={inputCls} type="number" min="6" max="240" step="1" disabled={isViewer || saving} value={form.turnaroundHours} onChange={set("turnaroundHours")} />
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="text-xs">
+          {error && <span className="font-semibold text-red-700">{error}</span>}
+          {msg && <span className="font-semibold text-emerald-700">{msg}</span>}
+          {!error && !msg && dirty && <span className="font-semibold text-amber-700">Unsaved changes</span>}
+        </div>
+        {!isViewer && (
+          <div className="flex items-center gap-2">
+            {dirty && (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => { setForm(loaded); setDirty(false); setError(""); setMsg(""); }}
+                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={saving || !dirty}
+              onClick={save}
+              className="rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-45"
+            >
+              {saving ? "Saving…" : "Save defaults"}
+            </button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -1479,6 +1682,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
 
         <div className="space-y-4 p-4 lg:p-8">
           <SubscriptionsMasterSwitch isViewer={isViewer} />
+          <GlobalPlanDefaultsCard isViewer={isViewer} />
           <SubscriptionHeroImage isViewer={isViewer} />
           <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
             {[
@@ -1558,9 +1762,14 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                       </button>
                     </div>
                   </div>
-                  <div className="mt-3 flex items-baseline gap-2">
+                  <div className="mt-3 flex flex-wrap items-baseline gap-2">
                     <span className="text-2xl font-black text-slate-900">{fmt(p.price)}</span>
                     {discounted && <span className="text-sm text-slate-400 line-through">{fmt(p.originalPrice)}</span>}
+                    {!isSocietySection && Number(p.societyPrice) >= MIN_PRICE && (
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+                        Society {fmt(p.societyPrice)}
+                      </span>
+                    )}
                   </div>
                   <p className="mt-1 text-sm font-semibold text-slate-700">{planIncludes(p).join(" + ") || "—"}</p>
                   <p className="mt-0.5 text-xs text-slate-500">
