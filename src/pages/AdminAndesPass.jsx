@@ -191,6 +191,9 @@ export default function AdminAndesPass() {
       await ensureDocFn({ forceReset });
       await logStaffActivity({
         action: forceReset ? "andes_pass_reset_default" : "andes_pass_seed_default",
+        portal: "b2b",
+        category: "money_subs",
+        role: client?.role || "admin",
         details: forceReset ? "Reset Andes Pass config to Dec 2026 PDF defaults" : "Initialized Andes Pass catalog document",
       });
       setNotice(forceReset ? "Reset to Dec 2026 PDF defaults." : "Andes Pass catalog initialized live.");
@@ -254,6 +257,9 @@ export default function AdminAndesPass() {
       await setDoc(doc(db, "andes_pass_plans", "andes_pass"), payload, { merge: true });
       await logStaffActivity({
         action: "andes_pass_config_saved",
+        portal: "b2b",
+        category: "money_subs",
+        role: client?.role || "admin",
         details: `Updated Andes Pass (₹${price} / ₹${originalPrice}, ${validityDays}d, free delivery ≥₹${payload.freeDeliveryAbove}, steam iron ₹${payload.steamIroningRate}/cloth)`,
         metadata: { price, originalPrice, validityDays, active: payload.active },
       });
@@ -297,6 +303,9 @@ export default function AdminAndesPass() {
       });
       await logStaffActivity({
         action: "andes_pass_manual_activate",
+        portal: "b2b",
+        category: "money_subs",
+        role: client?.role || "admin",
         details: `Activated Andes Pass for ${selectedCust.name || selectedCust.phone || selectedCust.uid} (${manualDays}d, ₹${manualAmount})`,
         metadata: { uid: selectedCust.uid, days: manualDays, amount: manualAmount },
       });
@@ -319,6 +328,9 @@ export default function AdminAndesPass() {
       await revokePassFn({ uid: revokeTarget.uid, reason: revokeReason.trim() || "Revoked by admin" });
       await logStaffActivity({
         action: "andes_pass_revoked",
+        portal: "b2b",
+        category: "money_subs",
+        role: client?.role || "admin",
         details: `Revoked Andes Pass for ${revokeTarget.name || revokeTarget.phone || revokeTarget.uid}`,
         metadata: { uid: revokeTarget.uid, reason: revokeReason.trim() },
       });
@@ -381,12 +393,9 @@ export default function AdminAndesPass() {
                 <h1 className="flex items-center gap-2 text-[26px] font-bold leading-tight tracking-tight">
                   <FiStar className="text-[#0a6fd8]" size={22} /> Andes Pass
                 </h1>
-                <span className="rounded-full border border-[#cde0d3] bg-white px-2.5 py-0.5 text-[10.5px] font-bold text-[#1d5137]">
-                  Separate from Subscriptions
-                </span>
               </div>
               <p className="text-sm text-[#546e64]">
-                Manage the ₹49/₹99 VIP perk membership independently from Plus and Premium Subscriptions. Customers can hold Andes Pass alongside 1 active Subscription.
+                Manage ₹49/₹99 VIP perk pricing, benefits, active Pass holders, and manual activations.
               </p>
             </div>
             <Link

@@ -103,7 +103,7 @@ const PLUS_SUB_DEC2026_PRESET = {
   kind: "piece",
   tier: "plus",
   label: "Plus Subscription",
-  subtitle: "Monthly laundry & dry cleaning allowance",
+  subtitle: "Regular care for a busy month, without the laundry load.",
   price: "499",
   societyPrice: "499",
   originalPrice: "649",
@@ -112,26 +112,32 @@ const PLUS_SUB_DEC2026_PRESET = {
   pickupCount: "3",
   pickupPer: "month",
   pickupTotal: "3",
+  pickupSummary: "3 free pickups & deliveries · any day",
   turnaroundHours: "48",
   walletCashbackPercent: "5",
   walletCashbackMinOrder: "300",
+  cardLines: "Dry cleaning includes footwear & household items\n3 free pickups & deliveries, ₹30 each after\nOrder on any day\n48-hour turnaround\n5% wallet cashback on orders above ₹300",
+  terms: "Up to 2 dry cleaning items (any item, including footwear and household).\n15 ironing clothes included.\nOrder on any day, limited to 3 pickups & deliveries; ₹30 each after.\nTurnaround time: 48 hours.\n5% wallet cashback on paid orders above ₹300.",
 };
 const PREMIUM_SUB_DEC2026_PRESET = {
   kind: "piece",
   tier: "premium",
   label: "Premium Subscription",
-  subtitle: "Monthly high-value laundry & dry cleaning allowance",
+  subtitle: "Your all-in-one monthly subscription for everyday and special clothes.",
   price: "999",
   societyPrice: "999",
   originalPrice: "1499",
   validityDays: "30",
   pieces: { iron: "30", dry_cleaning: "5", shoe_cleaning: "0" },
-  pickupCount: "",
+  pickupCount: "5",
   pickupPer: "month",
-  pickupTotal: "",
+  pickupTotal: "5",
+  pickupSummary: "5 free pickups & deliveries · any day",
   turnaroundHours: "48",
   walletCashbackPercent: "20",
   walletCashbackMinOrder: "300",
+  cardLines: "Dry cleaning includes footwear & household items\n5 free pickups & deliveries, ₹30 each after\nOrder on any day\n48-hour turnaround\n20% wallet cashback on orders above ₹300",
+  terms: "Up to 5 dry cleaning items (any item, including footwear and household).\n30 ironing clothes included.\nOrder on any day, up to 5 pickups & deliveries; ₹30 each after.\nTurnaround time: 48 hours.\n20% wallet cashback on paid orders above ₹300.",
 };
 const ANDES_PASS_PRESET = {
   kind: "perks",
@@ -1574,6 +1580,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
       services: "/admin/services", b2b: "/admin/b2b-orders", regular: "/admin/regular-orders", investors: "/admin/investors",
       expenses: "/admin/expenses", salaries: "/admin/salaries", calculator: "/admin/calculator", dailyReport: "/admin/daily-report",
       metaleads: "/admin/meta-leads", coupons: "/admin/coupons", dataExport: "/admin/data-export", wallets: "/admin/wallets",
+      andesPass: "/admin/andes-pass", devTierTesting: "/admin/tier-testing", websiteEnhancements: "/admin/website-enhancements",
     };
     if (tab === "subscriptions") return;
     if (routes[tab]) { navigate(routes[tab]); return; }
@@ -1845,8 +1852,8 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                       <div className="flex flex-wrap items-center gap-1.5">
                         <h3 className="text-base font-extrabold text-slate-900">{p.label || `${p.kg} kg Plan`}</h3>
                         {kindOf(p) === "perks" && (
-                          <span className="rounded-md bg-blue-900 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
-                            Benefits Pass
+                          <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                            Legacy Bridge · Manage in Andes Pass tab
                           </span>
                         )}
                       </div>

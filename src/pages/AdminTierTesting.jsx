@@ -29,10 +29,10 @@ const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v1";
 const TIER_BADGE = {
   none: { label: "Free", pill: "bg-slate-100 text-slate-600 border-slate-200", code: "NO PLAN" },
   pass: { label: "Andes Pass", pill: "bg-[#eaf4ff] text-[#0a4e9b] border-[#b7d6f7]", code: "PASS" },
-  starter: { label: "Starter", pill: "bg-[#eef5fc] text-[#084a94] border-[#c9ddf3]", code: "TIER 01" },
+  starter: { label: "Starter", pill: "bg-[#eef5fc] text-[#084a94] border-[#c9ddf3]", code: "STARTER" },
   student: { label: "Student", pill: "bg-[#edf2fa] text-[#1d3e73] border-[#c5d3ea]", code: "EDU" },
-  plus: { label: "Plus", pill: "bg-[#0c253d] text-[#cbe5ff] border-[#214566]", code: "TIER 02" },
-  premium: { label: "Premium", pill: "bg-[#0a1324] text-[#e6cfa0] border-[#c7a664]/45", code: "TIER 03" },
+  plus: { label: "Plus", pill: "bg-[#0c253d] text-[#cbe5ff] border-[#214566]", code: "PLUS" },
+  premium: { label: "Premium", pill: "bg-[#0a1324] text-[#e6cfa0] border-[#c7a664]/45", code: "PREMIUM" },
   employee: { label: "Employee Benefit", pill: "bg-[#0d0f13] text-[#e7d4aa] border-[#d6be8a]/45", code: "ATELIER" },
 };
 
@@ -266,9 +266,9 @@ export default function AdminTierTesting() {
 
   const allCatalogPlans = useMemo(() => {
     const list = [
-      ...regPlans.map((p) => ({ ...p, _group: "Regular" })),
-      ...stuPlans.map((p) => ({ ...p, _group: "Student" })),
-      ...socPlans.map((p) => ({ ...p, _group: "Society" })),
+      ...regPlans.filter((p) => p.kind !== "perks").map((p) => ({ ...p, _group: "Regular" })),
+      ...stuPlans.filter((p) => p.kind !== "perks").map((p) => ({ ...p, _group: "Student" })),
+      ...socPlans.filter((p) => p.kind !== "perks").map((p) => ({ ...p, _group: "Society" })),
     ];
     return list;
   }, [regPlans, stuPlans, socPlans]);
@@ -333,11 +333,19 @@ export default function AdminTierTesting() {
         setSelected((prev) => {
           if (prev) {
             if (nextSelf?.uid === prev.uid) {
-              return { ...prev, subscription: nextSelf.subscription || prev.subscription };
+              return {
+                ...prev,
+                subscription: nextSelf.subscription || prev.subscription,
+                pass: nextSelf.pass || prev.pass,
+              };
             }
             const hit = nextStaff.find((s) => s.uid === prev.uid);
             if (hit) {
-              return { ...prev, subscription: hit.subscription || prev.subscription };
+              return {
+                ...prev,
+                subscription: hit.subscription || prev.subscription,
+                pass: hit.pass || prev.pass,
+              };
             }
             return prev;
           }
@@ -593,24 +601,6 @@ export default function AdminTierTesting() {
       disabled: false,
       active: activeTierKey === "none",
     },
-    ...(quickTierPlans.pass
-      ? [{
-          key: "pass",
-          tierKey: "pass",
-          title: quickTierPlans.pass.label || "Andes Pass",
-          code: "PASS",
-          desc: `₹${quickTierPlans.pass.price} · ${formatPlanAllowance(quickTierPlans.pass)}`,
-          action: {
-            mode: "plan",
-            planId: quickTierPlans.pass.id,
-            planCollection: "subscription_plans",
-            tierHint: "pass",
-            preset: "active",
-          },
-          disabled: false,
-          active: selectedSub?.active && activeTierKey === "pass",
-        }]
-      : []),
     {
       key: "starter",
       tierKey: "starter",
@@ -831,6 +821,7 @@ export default function AdminTierTesting() {
                         <span className="text-xs font-medium text-[#5d776d]">{selfEntry.customerPhone}</span>
                       )}
                       <TierPill tier={selfEntry.subscription} expired={selfEntry.subscription?.expired} small />
+                      <PassBadge pass={selfEntry.pass} small />
                     </div>
                     <p className="text-[11px] text-[#657f75]">
                       {formatSubSummary(selfEntry.subscription)}
