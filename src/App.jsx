@@ -19,6 +19,7 @@ const AdminSalaries = lazyWithRetry(() => import("./pages/AdminSalaries"));
 const AdminServices = lazyWithRetry(() => import("./pages/AdminServices"));
 const AdminCouponsOffers = lazyWithRetry(() => import("./pages/AdminCouponsOffers"));
 const AdminSubscriptions = lazyWithRetry(() => import("./pages/AdminSubscriptions"));
+const AdminAndesPass = lazyWithRetry(() => import("./pages/AdminAndesPass"));
 const AdminWallets = lazyWithRetry(() => import("./pages/AdminWallets"));
 const AdminDeletionReports = lazyWithRetry(() => import("./pages/AdminDeletionReports"));
 const AdminActivityLog = lazyWithRetry(() => import("./pages/AdminActivityLog"));
@@ -72,6 +73,7 @@ export default function App() {
             <Route path="/admin/services" element={<AdminRoute tabKey="services"><AdminServices /></AdminRoute>} />
             <Route path="/admin/subscriptions" element={<AdminRoute tabKey="subscriptions"><AdminSubscriptions /></AdminRoute>} />
             <Route path="/admin/subscriptions/manual" element={<AdminRoute tabKey="subscriptions"><AdminSubscriptions defaultSection="manual" /></AdminRoute>} />
+            <Route path="/admin/andes-pass" element={<AdminRoute tabKey="andesPass"><AdminAndesPass /></AdminRoute>} />
             <Route path="/admin/coupons" element={<AdminRoute tabKey="coupons"><AdminCouponsOffers /></AdminRoute>} />
             <Route path="/admin/wallets" element={<AdminRoute tabKey="wallets"><AdminWallets /></AdminRoute>} />
             <Route path="/admin/deletion-reports" element={<AdminRoute tabKey="deletionReports"><AdminDeletionReports /></AdminRoute>} />

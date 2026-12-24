@@ -99,6 +99,40 @@ const hydrateOrderPerks = (plan) => {
     .filter((item) => plan?.[item.key] === true)
     .map((item) => ({ ...item, enabled: true }));
 };
+const PLUS_SUB_DEC2026_PRESET = {
+  kind: "piece",
+  tier: "plus",
+  label: "Plus Subscription",
+  subtitle: "Monthly laundry & dry cleaning allowance",
+  price: "499",
+  societyPrice: "499",
+  originalPrice: "649",
+  validityDays: "30",
+  pieces: { iron: "15", dry_cleaning: "2", shoe_cleaning: "0" },
+  pickupCount: "3",
+  pickupPer: "month",
+  pickupTotal: "3",
+  turnaroundHours: "48",
+  walletCashbackPercent: "5",
+  walletCashbackMinOrder: "300",
+};
+const PREMIUM_SUB_DEC2026_PRESET = {
+  kind: "piece",
+  tier: "premium",
+  label: "Premium Subscription",
+  subtitle: "Monthly high-value laundry & dry cleaning allowance",
+  price: "999",
+  societyPrice: "999",
+  originalPrice: "1499",
+  validityDays: "30",
+  pieces: { iron: "30", dry_cleaning: "5", shoe_cleaning: "0" },
+  pickupCount: "",
+  pickupPer: "month",
+  pickupTotal: "",
+  turnaroundHours: "48",
+  walletCashbackPercent: "20",
+  walletCashbackMinOrder: "300",
+};
 const ANDES_PASS_PRESET = {
   kind: "perks",
   tier: "pass",
@@ -668,6 +702,28 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
 
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
           <div className={`${mobileView === "preview" ? "hidden lg:block" : "block"} min-h-0 overflow-y-auto p-4 sm:p-6 lg:col-span-7`}>
+
+        {!isSociety && !isStudent && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Dec 2026 Spec Quick-Fill</span>
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, ...PLUS_SUB_DEC2026_PRESET }))}
+                className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-800 hover:bg-blue-50"
+              >
+                Load Plus Subscription (₹499)
+              </button>
+              <button
+                type="button"
+                onClick={() => setForm((f) => ({ ...f, ...PREMIUM_SUB_DEC2026_PRESET }))}
+                className="rounded-lg border border-slate-900 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-slate-800"
+              >
+                Load Premium Subscription (₹999)
+              </button>
+            </div>
+          </div>
+        )}
 
         <label className={lab}>What the plan covers</label>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -1715,6 +1771,18 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
         </header>
 
         <div className="space-y-4 p-4 lg:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-950">
+            <p className="font-medium">
+              <strong>Andes Pass</strong> now has its own dedicated section — manage ₹49 Pass pricing, perks, and Pass holders separately without affecting Subscriptions.
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate("/admin/andes-pass")}
+              className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+            >
+              Open Andes Pass →
+            </button>
+          </div>
           <SubscriptionsMasterSwitch isViewer={isViewer} />
           <GlobalPlanDefaultsCard isViewer={isViewer} />
           <SubscriptionHeroImage isViewer={isViewer} />

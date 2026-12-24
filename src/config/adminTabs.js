@@ -125,6 +125,16 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  andesPass: {
+    key: "andesPass",
+    title: "Andes Pass",
+    navLabel: "Andes Pass",
+    navIcon: FiStar,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
   wallets: {
     key: "wallets",
     title: "Customer Wallets",
@@ -297,7 +307,7 @@ export const ADMIN_NAV_GROUPS = [
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
   { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
-  { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["wallets", "Wallets"]] },
+  { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["andesPass", "Andes Pass"], ["wallets", "Wallets"]] },
   { label: "Website", items: [["websiteEnhancements", "Website Enhancements"], ["devTierTesting", "Tier Testing"]] },
 ];
 
@@ -310,6 +320,7 @@ export const ADMIN_TAB_ROUTES = {
   services: "/admin/services",
   coupons: "/admin/coupons",
   subscriptions: "/admin/subscriptions",
+  andesPass: "/admin/andes-pass",
   wallets: "/admin/wallets",
   deletionReports: "/admin/deletion-reports",
   activityLog: "/admin/activity-log",
@@ -336,7 +347,7 @@ const ROLE_ALLOWED_TABS = {
     "b2b", "regular",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "activityLog", "staffs", "staff",
     "salaries", "investors",
-    "services", "coupons", "subscriptions", "wallets",
+    "services", "coupons", "subscriptions", "andesPass", "wallets",
     "websiteEnhancements",
   ]),
   finance: new Set([
@@ -344,25 +355,25 @@ const ROLE_ALLOWED_TABS = {
     "b2b", "regular",
     "deletionReports", "staffs",
     "salaries", "investors",
-    "subscriptions", "wallets",
+    "subscriptions", "andesPass", "wallets",
   ]),
   ops: new Set([
     "overview",
     "b2b", "regular",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
-    "services", "coupons", "subscriptions",
+    "services", "coupons", "subscriptions", "andesPass",
   ]),
   manager: new Set([
     "overview",
     "b2b", "regular",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
-    "services", "coupons", "subscriptions",
+    "services", "coupons", "subscriptions", "andesPass",
   ]),
   admin_viewer: new Set([
     "overview", "analytics", "kpis",
     "b2b", "regular",
     "liveTracking", "issues", "riders", "deletionReports",
-    "subscriptions",
+    "subscriptions", "andesPass",
   ]),
 };
 
@@ -583,6 +594,9 @@ export function getEffectiveAllowedTabs(user) {
   }
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("activityLog")) {
     tabs.push("activityLog");
+  }
+  if ((isSuperAdminEmail(user) || isFullAccessStaff(user) || tabs.includes("subscriptions")) && !tabs.includes("andesPass")) {
+    tabs.push("andesPass");
   }
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("websiteEnhancements")) {
     tabs.push("websiteEnhancements");

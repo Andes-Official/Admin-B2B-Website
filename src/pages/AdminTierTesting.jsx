@@ -139,6 +139,7 @@ function normalizeSelectedFromStaff(s) {
     staffId: s.staffId || "",
     designation: s.designation || s.role || "",
     subscription: s.subscription || { active: false, expired: false, tier: "none" },
+    pass: s.pass || { active: false, expired: false, revoked: false },
   };
 }
 
@@ -155,7 +156,35 @@ function normalizeSelectedFromCustomer(c, selfUid) {
     staffId: c.staffMatch?.staffId || "",
     designation: c.staffMatch?.designation || "",
     subscription: c.subscription || { active: false, expired: false, tier: "none" },
+    pass: c.pass || { active: false, expired: false, revoked: false },
   };
+}
+
+function PassBadge({ pass, small = false }) {
+  if (!pass?.active && !pass?.expired) {
+    return (
+      <span className={`inline-flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-50 font-semibold text-slate-500 ${small ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"}`}>
+        No Pass
+      </span>
+    );
+  }
+  const cls = pass.inheritedFromEmployeeBenefit
+    ? "border-[#d6be8a]/50 bg-[#0d0f13] text-[#e7d4aa]"
+    : pass.expired
+      ? "border-amber-300 bg-amber-50 text-amber-800"
+      : "border-[#b7d6f7] bg-[#eaf4ff] text-[#0a4e9b]";
+  const lbl = pass.inheritedFromEmployeeBenefit
+    ? "Pass (Included)"
+    : pass.legacyFromSubscription
+      ? "Pass (Legacy)"
+      : pass.expired
+        ? "Pass (Exp)"
+        : "Andes Pass";
+  return (
+    <span className={`inline-flex shrink-0 items-center rounded-full border font-semibold ${small ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"} ${cls}`}>
+      {lbl}
+    </span>
+  );
 }
 
 export default function AdminTierTesting() {
@@ -211,6 +240,11 @@ export default function AdminTierTesting() {
     () => httpsCallable(functions, "devSetSubscriptionTier", { timeout: 60000 }),
     []
   );
+  const setPassFn = useMemo(
+    () => httpsCallable(functions, "devSetPassState", { timeout: 60000 }),
+    []
+  );
+  const [passSwitchingKey, setPassSwitchingKey] = useState("");
 
   // Live catalog listeners
   useEffect(() => {
@@ -512,7 +546,36 @@ export default function AdminTierTesting() {
   const linkedStaff = useMemo(() => filteredStaff.filter((s) => Boolean(s.uid)), [filteredStaff]);
   const unlinkedStaff = useMemo(() => filteredStaff.filter((s) => !s.uid), [filteredStaff]);
 
+  const executePassSwitch = async ({ mode, preset = "active", label }) => {
+    if (!selected?.uid || passSwitchingKey) return;
+    setPassSwitchingKey(mode === "pass" ? `pass:${preset}` : mode);
+    setErrorMsg("");
+    setNotice("");
+    try {
+      const res = await setPassFn({
+        targetUid: selected.uid,
+        phone: selected.phone || undefined,
+        mode,
+        statePreset: preset,
+      });
+      const updatedPass = res.data?.pass;
+      setSelected((prev) => (prev && prev.uid === selected.uid ? { ...prev, pass: updatedPass } : prev));
+      await logStaffActivity({
+        action: `dev_pass_sandbox_${mode}`,
+        details: `[Pass Test] ${selected.name || selected.phone || selected.uid}: ${label}`,
+        metadata: { targetUid: selected.uid, mode, statePreset: preset },
+      });
+      setNotice(`${label} for ${selected.name || selected.phone || "account"} (Subscription untouched).`);
+      loadOverview({ overrideSelfUid: selfPinnedUid || undefined });
+    } catch (err) {
+      setErrorMsg(err?.message || "Could not switch Andes Pass state.");
+    } finally {
+      setPassSwitchingKey("");
+    }
+  };
+
   const selectedSub = selected?.subscription || null;
+  const selectedPass = selected?.pass || null;
   const activeTierKey = selectedSub?.employeeBenefit || selectedSub?.unlimited
     ? "employee"
     : selectedSub?.active || selectedSub?.expired
@@ -950,7 +1013,10 @@ export default function AdminTierTesting() {
                               {[s.designation || s.role, s.customerPhone].filter(Boolean).join(" · ") || s.uid}
                             </p>
                           </div>
-                          <TierPill tier={s.subscription} expired={s.subscription?.expired} small />
+                          <div className="flex shrink-0 flex-col items-end gap-1">
+                            <TierPill tier={s.subscription} expired={s.subscription?.expired} small />
+                            {s.pass?.active && <PassBadge pass={s.pass} small />}
+                          </div>
                         </button>
                       );
                     })
@@ -1031,7 +1097,10 @@ export default function AdminTierTesting() {
                                 {[c.phone, c.email].filter(Boolean).join(" · ") || c.uid}
                               </p>
                             </div>
-                            <TierPill tier={c.subscription} expired={c.subscription?.expired} small />
+                            <div className="flex shrink-0 flex-col items-end gap-1">
+                              <TierPill tier={c.subscription} expired={c.subscription?.expired} small />
+                              {c.pass?.active && <PassBadge pass={c.pass} small />}
+                            </div>
                           </div>
                           <div className="flex items-center gap-2">
                             <button
@@ -1103,9 +1172,12 @@ export default function AdminTierTesting() {
                         </p>
                         <p className="mt-1 font-mono text-[10.5px] text-[#7c9289]">UID: {selected.uid}</p>
                       </div>
-                      <div className="text-right">
-                        <TierPill tier={selectedSub} expired={selectedSub?.expired} />
-                        <p className="mt-1 text-[11px] font-medium text-[#5d776d]">
+                      <div className="text-right space-y-1">
+                        <div className="flex flex-wrap justify-end gap-1.5">
+                          <TierPill tier={selectedSub} expired={selectedSub?.expired} />
+                          <PassBadge pass={selectedPass} />
+                        </div>
+                        <p className="text-[11px] font-medium text-[#5d776d]">
                           {formatSubSummary(selectedSub)}
                         </p>
                         {selectedSub?.expiryMs && !selectedSub?.employeeBenefit && (
@@ -1169,6 +1241,72 @@ export default function AdminTierTesting() {
                             {switchingKey ? "Applying…" : "Confirm Switch"}
                           </button>
                         </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Independent Andes Pass Sandbox Controls */}
+                  <div className="rounded-2xl border border-[#cde0f5] bg-[#f8fbff] p-5 shadow-2xs space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-xs font-bold uppercase tracking-[0.09em] text-[#0a4e9b]">
+                          Independent Andes Pass Sandbox
+                        </h3>
+                        <p className="text-[11px] text-[#526071] mt-0.5">
+                          Tests the separate <code className="font-mono text-[10px]">pass*</code> slot without touching this account&apos;s Subscription.
+                        </p>
+                      </div>
+                      <PassBadge pass={selectedPass} />
+                    </div>
+
+                    {selectedPass?.inheritedFromEmployeeBenefit ? (
+                      <p className="rounded-xl border border-[#d6be8a]/40 bg-[#0d0f13] px-3.5 py-2.5 text-xs text-[#e7d4aa]">
+                        Employee Benefit automatically inherits all Andes Pass perks at ₹0. Switch off Employee Benefit to test standalone Pass states.
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(passSwitchingKey)}
+                          onClick={() => executePassSwitch({ mode: "pass", preset: "active", label: "Activate Andes Pass (30d)" })}
+                          className="rounded-xl bg-[#0a6fd8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#085bb3] disabled:opacity-50"
+                        >
+                          {passSwitchingKey === "pass:active" ? "Applying…" : "Activate Andes Pass (30d)"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(passSwitchingKey)}
+                          onClick={() => executePassSwitch({ mode: "pass", preset: "expiring_soon", label: "Andes Pass Expiring (2d)" })}
+                          className="rounded-xl border border-[#b7d6f7] bg-white px-3.5 py-2 text-xs font-semibold text-[#0a4e9b] hover:bg-[#eaf4ff] disabled:opacity-50"
+                        >
+                          Expiring (2d)
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(passSwitchingKey)}
+                          onClick={() => executePassSwitch({ mode: "pass", preset: "expired", label: "Andes Pass Expired" })}
+                          className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                        >
+                          Expired
+                        </button>
+                        <button
+                          type="button"
+                          disabled={Boolean(passSwitchingKey)}
+                          onClick={() => executePassSwitch({ mode: "none", label: "Remove Andes Pass" })}
+                          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                        >
+                          Remove Pass
+                        </button>
+                        {selectedPass?.sandboxActive && selectedPass?.hasBackup && (
+                          <button
+                            type="button"
+                            disabled={Boolean(passSwitchingKey)}
+                            onClick={() => executePassSwitch({ mode: "restore", label: "Restore Original Pass" })}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-950 disabled:opacity-50"
+                          >
+                            <FiRotateCcw size={11} /> Restore Original Pass
+                          </button>
+                        )}
                       </div>
                     )}
                   </div>
