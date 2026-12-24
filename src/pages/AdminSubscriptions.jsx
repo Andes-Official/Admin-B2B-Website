@@ -2,11 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, deleteField, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { FiCheckCircle, FiClock, FiEdit2, FiMenu, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
+import { FiArrowDown, FiArrowUp, FiCheckCircle, FiClock, FiEdit2, FiEye, FiMenu, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import ManualSubscriptionActivationPanel from "../components/Services/ManualSubscriptionActivationPanel";
+import PlanLivePreview from "../components/Services/PlanLivePreview";
 import StallCodesPanel from "../components/Services/StallCodesPanel";
 import SubscriptionCouponsPanel from "../components/Services/SubscriptionCouponsPanel";
 import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage";
@@ -66,6 +67,32 @@ const PASS_ICON_OPTIONS = [
   ["gift", "Gift / Bonus"],
   ["crown", "Crown / VIP"],
 ];
+const PASS_THEME_SWATCHES = [
+  { name: "Royal Blue", heroBgStart: "#0A3A82", heroBgEnd: "#061D42", accentColor: "#F5C542" },
+  { name: "Deep Navy", heroBgStart: "#14253D", heroBgEnd: "#0B1626", accentColor: "#C5B089" },
+  { name: "Emerald", heroBgStart: "#065F46", heroBgEnd: "#022C22", accentColor: "#FCD34D" },
+  { name: "Obsidian", heroBgStart: "#111827", heroBgEnd: "#030712", accentColor: "#D6BE8A" },
+];
+const LEGACY_ORDER_PERKS = [
+  { key: "separateWash", label: "100% Separate Washing & Drying" },
+  { key: "freeSteamIroningUpgrade", label: "FREE Steam Ironing Upgrade" },
+  { key: "prioritySlots", label: "Priority Slots" },
+  { key: "ecoFriendly", label: "Eco-Friendly Only" },
+  { key: "support24x7", label: "24×7 Support" },
+  { key: "guarantee120Min", label: "120-Min Guarantee" },
+];
+const hydrateOrderPerks = (plan) => {
+  if (Array.isArray(plan?.orderPerks) && plan.orderPerks.length > 0) {
+    return plan.orderPerks.map((p) => ({
+      key: String(p?.key || "").trim(),
+      label: String(p?.label || "").trim(),
+      enabled: p?.enabled !== false,
+    }));
+  }
+  return LEGACY_ORDER_PERKS
+    .filter((item) => plan?.[item.key] === true)
+    .map((item) => ({ ...item, enabled: true }));
+};
 const ANDES_PASS_PRESET = {
   kind: "perks",
   tier: "pass",
@@ -75,11 +102,22 @@ const ANDES_PASS_PRESET = {
   originalPrice: "99",
   validityDays: "30",
   badge: "50% OFF",
+  eyebrowText: "INTRODUCING",
+  passPillText: "pass",
+  validityStripText: "",
   promoTag: "CHRISTMAS WEEK · 50% OFF",
-  offerLabel: "Limited Christmas Offer",
+  featuredSectionTitle: "EXCLUSIVE BENEFITS",
   calloutText: "Pays for itself in 1 order",
+  vipSectionTitle: "PLUS 4 MORE VIP PERKS",
+  vipRightLabel: "All included in ₹49",
+  trustBadges: ["Instant Activation", "Save up to ₹500/mo"],
+  trustRightTag: "Limited Time Offer",
+  offerLabel: "Limited Christmas Offer",
   savingsText: "Save up to ₹500/mo",
   ctaLabel: "Unlock Pass Now",
+  heroBgStart: "#0A3A82",
+  heroBgEnd: "#061D42",
+  accentColor: "#F5C542",
   freeDeliveryAbove: "149",
   freeSteamIroningUpgrade: true,
   separateWash: true,
@@ -87,6 +125,7 @@ const ANDES_PASS_PRESET = {
   ecoFriendly: true,
   support24x7: true,
   guarantee120Min: true,
+  orderPerks: LEGACY_ORDER_PERKS.map((item) => ({ ...item, enabled: true })),
   featuredBenefits: [
     { icon: "truck", title: "FREE Pickup & Delivery Above ₹149", subtitle: "Zero delivery fees on every order. Instant savings from order #1." },
     { icon: "shield", title: "100% Separate Washing & Drying", subtitle: "Your clothes never mix with anyone else's. Complete hygiene." },
@@ -149,11 +188,13 @@ export function discountText(p) {
   return `${pct}% off ${names?.length ? names.join(", ") : "all services"}`;
 }
 
-const PLAN_FIELDS = ["label", "subtitle", "kind", "tier", "kg", "kgService", "pieces", "pickups", "maxKgPerPickup", "turnaroundHours",
-  "highlights", "price", "originalPrice", "validityDays", "badge", "sortOrder", "active", "imageUrl",
+const PLAN_FIELDS = ["label", "subtitle", "kind", "tier", "kg", "kgService", "pieces", "pickups", "pickupSummary", "maxKgPerPickup", "turnaroundHours",
+  "highlights", "cardLines", "terms", "price", "originalPrice", "validityDays", "badge", "sortOrder", "active", "imageUrl",
   "bonusText", "discountPercent", "discountScope", "discountCategories", "discountCategoryNames",
   "discountServices", "discountServiceNames", "walletCashbackPercent", "walletCashbackMinOrder", "walletCashbackCap", "extraPickupFee",
   "freeDeliveryAbove", "freeSteamIroningUpgrade", "separateWash", "prioritySlots", "ecoFriendly", "support24x7", "guarantee120Min",
+  "orderPerks", "eyebrowText", "passPillText", "validityStripText", "featuredSectionTitle", "vipSectionTitle", "vipRightLabel",
+  "trustBadges", "trustRightTag", "heroBgStart", "heroBgEnd", "accentColor",
   "promoTag", "offerLabel", "calloutText", "savingsText", "ctaLabel", "featuredBenefits", "vipPerks"];
 const pick = (p) => (p ? Object.fromEntries(PLAN_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]])) : null);
 
@@ -181,12 +222,16 @@ export function planIncludes(p) {
       const thresh = Number(p.freeDeliveryAbove);
       parts.push(thresh <= 0 ? "FREE Delivery (all orders)" : `FREE Delivery ≥₹${thresh}`);
     }
-    if (p.separateWash) parts.push("Separate Wash");
-    if (p.freeSteamIroningUpgrade) parts.push("Free Steam Ironing");
-    if (p.prioritySlots) parts.push("Priority Slots");
-    if (p.ecoFriendly) parts.push("Eco-Friendly");
-    if (p.support24x7) parts.push("24×7 Support");
-    if (p.guarantee120Min) parts.push("120-Min Guarantee");
+    if (Array.isArray(p.orderPerks) && p.orderPerks.length > 0) {
+      p.orderPerks.filter((x) => x && x.enabled !== false && x.label).forEach((x) => parts.push(x.label));
+    } else {
+      if (p.separateWash) parts.push("Separate Wash");
+      if (p.freeSteamIroningUpgrade) parts.push("Free Steam Ironing");
+      if (p.prioritySlots) parts.push("Priority Slots");
+      if (p.ecoFriendly) parts.push("Eco-Friendly");
+      if (p.support24x7) parts.push("24×7 Support");
+      if (p.guarantee120Min) parts.push("120-Min Guarantee");
+    }
     if (parts.length === 0 && Array.isArray(p.featuredBenefits)) {
       p.featuredBenefits.slice(0, 3).forEach((b) => { if (b?.title) parts.push(b.title); });
     }
@@ -233,12 +278,18 @@ const minPriceFor = (kind, kg, pieces) => {
 const EMPTY = {
   label: "", subtitle: "", kind: "kg", tier: "", kg: "", kgService: "wash_iron",
   pieces: { iron: "", dry_cleaning: "", shoe_cleaning: "" },
-  pickupCount: "", pickupPer: "month", maxKgPerPickup: "", turnaroundHours: "", highlights: "",
+  pickupCount: "", pickupPer: "month", pickupSummary: "", maxKgPerPickup: "", turnaroundHours: "",
+  highlights: "", cardLines: "", terms: "",
   price: "", originalPrice: "", validityDays: "30", badge: "", sortOrder: "", active: true,
   bonusText: "", discountPercent: "", discountScope: "all", discountCategories: [], discountServices: [],
   walletCashbackPercent: "", walletCashbackMinOrder: "", walletCashbackCap: "", extraPickupFee: "",
   freeDeliveryAbove: "", freeSteamIroningUpgrade: false, separateWash: false, prioritySlots: false,
   ecoFriendly: false, support24x7: false, guarantee120Min: false,
+  orderPerks: [],
+  eyebrowText: "", passPillText: "", validityStripText: "",
+  featuredSectionTitle: "", vipSectionTitle: "", vipRightLabel: "",
+  trustBadges: [], trustRightTag: "",
+  heroBgStart: "#0A3A82", heroBgEnd: "#061D42", accentColor: "#F5C542",
   promoTag: "", offerLabel: "", calloutText: "", savingsText: "", ctaLabel: "",
   featuredBenefits: [], vipPerks: [],
 };
@@ -254,8 +305,12 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         kg: plan.kg ?? "", kgService: plan.kgService === "wash_fold" ? "wash_fold" : "wash_iron",
         pieces: Object.fromEntries(PIECE_SERVICES.map((s) => [s.value, plan.pieces?.[s.value] ?? ""])),
         pickupCount: plan.pickups?.count ?? "", pickupPer: plan.pickups?.per === "week" ? "week" : "month",
+        pickupSummary: plan.pickupSummary ?? "",
         maxKgPerPickup: plan.maxKgPerPickup ?? "", turnaroundHours: plan.turnaroundHours ?? "",
-        highlights: Array.isArray(plan.highlights) ? plan.highlights.join("\n") : "", imageUrl: plan.imageUrl ?? "",
+        highlights: Array.isArray(plan.highlights) ? plan.highlights.join("\n") : "",
+        cardLines: Array.isArray(plan.cardLines) ? plan.cardLines.join("\n") : "",
+        terms: Array.isArray(plan.terms) ? plan.terms.join("\n") : "",
+        imageUrl: plan.imageUrl ?? "",
         price: plan.price ?? "", originalPrice: plan.originalPrice ?? "", validityDays: plan.validityDays ?? 30,
         badge: plan.badge ?? "", sortOrder: plan.sortOrder ?? "", active: plan.active !== false && plan.isActive !== false,
         bonusText: plan.bonusText ?? "", discountPercent: plan.discountPercent || "",
@@ -273,6 +328,18 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         ecoFriendly: plan.ecoFriendly === true,
         support24x7: plan.support24x7 === true,
         guarantee120Min: plan.guarantee120Min === true,
+        orderPerks: hydrateOrderPerks(plan),
+        eyebrowText: plan.eyebrowText ?? "",
+        passPillText: plan.passPillText ?? "",
+        validityStripText: plan.validityStripText ?? "",
+        featuredSectionTitle: plan.featuredSectionTitle ?? "",
+        vipSectionTitle: plan.vipSectionTitle ?? "",
+        vipRightLabel: plan.vipRightLabel ?? "",
+        trustBadges: Array.isArray(plan.trustBadges) ? plan.trustBadges.map((s) => String(s || "")) : (plan.savingsText ? [String(plan.savingsText)] : []),
+        trustRightTag: plan.trustRightTag ?? "",
+        heroBgStart: plan.heroBgStart || "#0A3A82",
+        heroBgEnd: plan.heroBgEnd || "#061D42",
+        accentColor: plan.accentColor || "#F5C542",
         promoTag: plan.promoTag ?? "",
         offerLabel: plan.offerLabel ?? "",
         calloutText: plan.calloutText ?? "",
@@ -282,6 +349,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         vipPerks: Array.isArray(plan.vipPerks) ? plan.vipPerks.map((b) => ({ icon: b?.icon || "bolt", title: b?.title || "", subtitle: b?.subtitle || "" })) : [],
       }
     : { ...EMPTY, sortOrder: String(nextOrder) });
+  const [mobileView, setMobileView] = useState("edit");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [imageFile, setImageFile] = useState(null);
@@ -337,6 +405,37 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     ...f,
     [key]: f[key].filter((_, i) => i !== idx),
   }));
+  const movePerkCard = (key, idx, dir) => setForm((f) => {
+    const arr = [...f[key]];
+    const next = idx + dir;
+    if (next < 0 || next >= arr.length) return f;
+    [arr[idx], arr[next]] = [arr[next], arr[idx]];
+    return { ...f, [key]: arr };
+  });
+  const addOrderPerk = () => setForm((f) => ({
+    ...f,
+    orderPerks: [...f.orderPerks, { key: "", label: "", enabled: true }],
+  }));
+  const updateOrderPerk = (idx, fieldName, val) => setForm((f) => ({
+    ...f,
+    orderPerks: f.orderPerks.map((item, i) => (i === idx ? { ...item, [fieldName]: val } : item)),
+  }));
+  const removeOrderPerk = (idx) => setForm((f) => ({
+    ...f,
+    orderPerks: f.orderPerks.filter((_, i) => i !== idx),
+  }));
+  const addTrustBadge = () => setForm((f) => ({
+    ...f,
+    trustBadges: [...f.trustBadges, ""],
+  }));
+  const updateTrustBadge = (idx, val) => setForm((f) => ({
+    ...f,
+    trustBadges: f.trustBadges.map((item, i) => (i === idx ? val : item)),
+  }));
+  const removeTrustBadge = (idx) => setForm((f) => ({
+    ...f,
+    trustBadges: f.trustBadges.filter((_, i) => i !== idx),
+  }));
   const preview = {
     kind, kg: kgNum, kgService: form.kgService, pieces: piecesNum,
     pickups: Number(form.pickupCount) > 0 ? { count: Number(form.pickupCount), per: form.pickupPer } : null,
@@ -344,6 +443,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     freeDeliveryAbove: form.freeDeliveryAbove, freeSteamIroningUpgrade: form.freeSteamIroningUpgrade,
     separateWash: form.separateWash, prioritySlots: form.prioritySlots, ecoFriendly: form.ecoFriendly,
     support24x7: form.support24x7, guarantee120Min: form.guarantee120Min,
+    orderPerks: form.orderPerks,
     featuredBenefits: form.featuredBenefits, vipPerks: form.vipPerks,
   };
 
@@ -356,17 +456,32 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
       .map((x) => ({ icon: String(x?.icon || "check").trim().slice(0, 24), title: String(x?.title || "").trim().slice(0, 80), subtitle: String(x?.subtitle || "").trim().slice(0, 160) }))
       .filter((x) => x.title)
       .slice(0, max);
-    const cleanFeatured = cleanCards(form.featuredBenefits, 6);
-    const cleanVip = cleanCards(form.vipPerks, 8);
+    const cleanFeatured = cleanCards(form.featuredBenefits, 10);
+    const cleanVip = cleanCards(form.vipPerks, 12);
+    const cleanOrderPerksList = (Array.isArray(form.orderPerks) ? form.orderPerks : [])
+      .map((item) => {
+        const label = String(item?.label || "").trim().slice(0, 80);
+        const rawKey = String(item?.key || label || "").trim().replace(/[^a-zA-Z0-9_]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+        return label && rawKey ? { key: rawKey, label, enabled: item?.enabled !== false } : null;
+      })
+      .filter(Boolean)
+      .slice(0, 12);
+    const cleanTrustBadges = (Array.isArray(form.trustBadges) ? form.trustBadges : [])
+      .map((s) => String(s || "").trim().slice(0, 50))
+      .filter(Boolean)
+      .slice(0, 6);
+    const cleanHexOrEmpty = (v) => (/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(String(v || "").trim()) ? String(v).trim() : "");
+    const hasPerkKey = (k) => cleanOrderPerksList.some((p) => p.enabled && p.key.toLowerCase() === k.toLowerCase());
     let highlights = String(form.highlights).split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6).map((s) => s.slice(0, 80));
+    const cardLines = String(form.cardLines || "").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 10).map((s) => s.slice(0, 100));
+    const terms = String(form.terms || "").split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 10).map((s) => s.slice(0, 140));
     if (isPerksPass && highlights.length === 0) {
       highlights = [...cleanFeatured, ...cleanVip].map((x) => x.title).slice(0, 6);
     }
     const totalPieces = Object.values(piecesNum).reduce((s, n) => s + n, 0);
     const hasFunctionalPerk =
-      form.freeDeliveryAbove !== "" && form.freeDeliveryAbove !== null && form.freeDeliveryAbove !== undefined ||
-      form.freeSteamIroningUpgrade || form.separateWash || form.prioritySlots ||
-      form.ecoFriendly || form.support24x7 || form.guarantee120Min;
+      (form.freeDeliveryAbove !== "" && form.freeDeliveryAbove !== null && form.freeDeliveryAbove !== undefined) ||
+      cleanOrderPerksList.some((p) => p.enabled);
 
     if (usesKg && !(kgNum > 0)) return setError("Enter the kg included in the plan.");
     if (usesKg && kgNum > MAX_KG) return setError(`A plan can include at most ${MAX_KG} kg.`);
@@ -415,9 +530,12 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         kgService: form.kgService,
         pieces: isPerksPass ? { iron: 0, dry_cleaning: 0, shoe_cleaning: 0 } : piecesNum,
         pickups: pickupCount > 0 ? { count: pickupCount, per: form.pickupPer } : null,
+        pickupSummary: String(form.pickupSummary || "").trim().slice(0, 80),
         maxKgPerPickup: usesKg ? maxKg : null,
         turnaroundHours: turnaround,
         highlights,
+        cardLines,
+        terms,
         imageUrl,
         price, validityDays: Math.round(validityDays),
         originalPrice: isNaN(original) ? price : original,
@@ -435,12 +553,24 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         walletCashbackCap: cashbackCap,
         extraPickupFee: extraFee,
         freeDeliveryAbove: freeDelVal,
-        freeSteamIroningUpgrade: Boolean(form.freeSteamIroningUpgrade),
-        separateWash: Boolean(form.separateWash),
-        prioritySlots: Boolean(form.prioritySlots),
-        ecoFriendly: Boolean(form.ecoFriendly),
-        support24x7: Boolean(form.support24x7),
-        guarantee120Min: Boolean(form.guarantee120Min),
+        freeSteamIroningUpgrade: hasPerkKey("freeSteamIroningUpgrade"),
+        separateWash: hasPerkKey("separateWash"),
+        prioritySlots: hasPerkKey("prioritySlots"),
+        ecoFriendly: hasPerkKey("ecoFriendly"),
+        support24x7: hasPerkKey("support24x7"),
+        guarantee120Min: hasPerkKey("guarantee120Min"),
+        orderPerks: cleanOrderPerksList,
+        eyebrowText: String(form.eyebrowText || "").trim().slice(0, 40),
+        passPillText: String(form.passPillText || "").trim().slice(0, 24),
+        validityStripText: String(form.validityStripText || "").trim().slice(0, 100),
+        featuredSectionTitle: String(form.featuredSectionTitle || "").trim().slice(0, 50),
+        vipSectionTitle: String(form.vipSectionTitle || "").trim().slice(0, 60),
+        vipRightLabel: String(form.vipRightLabel || "").trim().slice(0, 50),
+        trustBadges: cleanTrustBadges,
+        trustRightTag: String(form.trustRightTag || "").trim().slice(0, 50),
+        heroBgStart: cleanHexOrEmpty(form.heroBgStart),
+        heroBgEnd: cleanHexOrEmpty(form.heroBgEnd),
+        accentColor: cleanHexOrEmpty(form.accentColor),
         promoTag: String(form.promoTag || "").trim().slice(0, 60),
         offerLabel: String(form.offerLabel || "").trim().slice(0, 60),
         calloutText: String(form.calloutText || "").trim().slice(0, 60),
@@ -467,18 +597,42 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     }
   };
 
-  const field = "w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500";
+  const field = "w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white";
   const lab = "mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500";
   const section = "mt-5 border-t border-slate-100 pt-4";
   const chip = (on) => `rounded-xl border px-3 py-2 text-left text-sm ${on ? "border-blue-500 bg-blue-50 text-blue-800" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`;
   const includes = planIncludes(preview);
+  const rules = planRules(preview);
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4">
-      <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-lg font-extrabold text-slate-900">{isNew ? (isSociety ? "New society plan" : isStudent ? "New student plan" : "New subscription plan") : (isSociety ? "Edit society plan" : isStudent ? "Edit student plan" : "Edit plan")}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><FiX size={20} /></button>
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-2 sm:p-4">
+      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3.5 sm:px-6">
+          <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">{isNew ? (isSociety ? "New society plan" : isStudent ? "New student plan" : "New subscription plan") : (isSociety ? "Edit society plan" : isStudent ? "Edit student plan" : "Edit plan")}</h2>
+          <div className="flex items-center gap-2">
+            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileView("edit")}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${mobileView === "edit" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+              >
+                <FiEdit2 size={12} />
+                <span>Edit</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileView("preview")}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${mobileView === "preview" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+              >
+                <FiEye size={12} />
+                <span>Preview</span>
+              </button>
+            </div>
+            <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><FiX size={20} /></button>
+          </div>
         </div>
+
+        <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
+          <div className={`${mobileView === "preview" ? "hidden lg:block" : "block"} min-h-0 overflow-y-auto p-4 sm:p-6 lg:col-span-7`}>
 
         <label className={lab}>What the plan covers</label>
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -491,11 +645,11 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         </div>
 
         {isPerksPass && (
-          <div className="mt-4 space-y-4 rounded-2xl border border-blue-200 bg-blue-50/40 p-4">
+          <div className="mt-4 space-y-5 rounded-2xl border border-blue-200 bg-blue-50/40 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="text-xs font-extrabold uppercase tracking-wider text-blue-900">Benefits Pass Builder</p>
-                <p className="text-[11px] text-blue-800/80">Configures functional perks (free delivery &amp; order flags) and the showcase card.</p>
+                <p className="text-[11px] text-blue-800/80">Every label, color, perk, and card below is fully editable. Leave any text blank to hide it.</p>
               </div>
               <button
                 type="button"
@@ -506,82 +660,182 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
               </button>
             </div>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className={lab}>Free pickup &amp; delivery above (₹)</label>
-                <input className={field} type="number" min="0" max="10000" value={form.freeDeliveryAbove} onChange={set("freeDeliveryAbove")} placeholder="blank = default, 0 = always free, 149" />
+            <div className="space-y-2">
+              <label className={lab}>Theme &amp; Colors</label>
+              <div className="flex flex-wrap gap-1.5">
+                {PASS_THEME_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.name}
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, heroBgStart: sw.heroBgStart, heroBgEnd: sw.heroBgEnd, accentColor: sw.accentColor }))}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-400"
+                  >
+                    <span className="h-3 w-3 rounded-full" style={{ background: `linear-gradient(135deg, ${sw.heroBgStart}, ${sw.heroBgEnd})` }} />
+                    <span>{sw.name}</span>
+                  </button>
+                ))}
               </div>
-              <div>
-                <label className={lab}>Promo ribbon</label>
-                <input className={field} maxLength={60} value={form.promoTag} onChange={set("promoTag")} placeholder="CHRISTMAS WEEK · 50% OFF" />
-              </div>
-              <div>
-                <label className={lab}>Offer label</label>
-                <input className={field} maxLength={60} value={form.offerLabel} onChange={set("offerLabel")} placeholder="Limited Christmas Offer" />
-              </div>
-              <div>
-                <label className={lab}>Callout text</label>
-                <input className={field} maxLength={60} value={form.calloutText} onChange={set("calloutText")} placeholder="Pays for itself in 1 order" />
-              </div>
-              <div>
-                <label className={lab}>Savings highlight</label>
-                <input className={field} maxLength={60} value={form.savingsText} onChange={set("savingsText")} placeholder="Save up to ₹500/mo" />
-              </div>
-              <div>
-                <label className={lab}>CTA button text</label>
-                <input className={field} maxLength={40} value={form.ctaLabel} onChange={set("ctaLabel")} placeholder="Unlock Pass Now" />
-              </div>
-            </div>
-
-            <div>
-              <label className={lab}>Functional Perks (saved onto orders &amp; checkout)</label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                 {[
-                  ["separateWash", "100% Separate Washing & Drying"],
-                  ["freeSteamIroningUpgrade", "FREE Steam Ironing Upgrade"],
-                  ["prioritySlots", "Priority Slots"],
-                  ["ecoFriendly", "Eco-Friendly Only"],
-                  ["support24x7", "24×7 Support"],
-                  ["guarantee120Min", "120-Min Guarantee"],
-                ].map(([k, lbl]) => (
-                  <label key={k} className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800">
-                    <input type="checkbox" checked={Boolean(form[k])} onChange={set(k)} />
-                    <span>{lbl}</span>
-                  </label>
+                  ["heroBgStart", "Hero Start"],
+                  ["heroBgEnd", "Hero End"],
+                  ["accentColor", "Accent / Pill"],
+                ].map(([key, lbl]) => (
+                  <div key={key} className="rounded-xl border border-slate-200 bg-white p-2">
+                    <span className="mb-1 block text-[10px] font-bold uppercase text-slate-500">{lbl}</span>
+                    <div className="flex items-center gap-2">
+                      <input type="color" value={/^#([0-9a-fA-F]{6})$/.test(form[key]) ? form[key] : "#0A3A82"} onChange={set(key)} className="h-8 w-9 shrink-0 cursor-pointer rounded border border-slate-200 bg-white p-0.5" />
+                      <input className="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono text-xs outline-none focus:border-blue-500" value={form[key]} onChange={set(key)} placeholder="#0A3A82" />
+                    </div>
+                  </div>
                 ))}
               </div>
             </div>
 
             <div className="space-y-2">
+              <label className={lab}>Header &amp; Section Copy</label>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Free pickup &amp; delivery above (₹)</span>
+                  <input className={field} type="number" min="0" max="10000" value={form.freeDeliveryAbove} onChange={set("freeDeliveryAbove")} placeholder="blank = default, 0 = always free" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Eyebrow text</span>
+                  <input className={field} maxLength={40} value={form.eyebrowText} onChange={set("eyebrowText")} placeholder="e.g. INTRODUCING (blank hides)" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Pass pill text</span>
+                  <input className={field} maxLength={24} value={form.passPillText} onChange={set("passPillText")} placeholder="e.g. pass (blank hides)" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Promo ribbon</span>
+                  <input className={field} maxLength={60} value={form.promoTag} onChange={set("promoTag")} placeholder="e.g. CHRISTMAS WEEK · 50% OFF" />
+                </div>
+                <div className="sm:col-span-2">
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Custom validity strip (optional, blank = auto)</span>
+                  <input className={field} maxLength={100} value={form.validityStripText} onChange={set("validityStripText")} placeholder="Validity: 30 Days | 50% OFF on ₹99 | Get at ₹49" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Exclusive section badge</span>
+                  <input className={field} maxLength={50} value={form.featuredSectionTitle} onChange={set("featuredSectionTitle")} placeholder="e.g. EXCLUSIVE BENEFITS" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Callout text (right of badge)</span>
+                  <input className={field} maxLength={60} value={form.calloutText} onChange={set("calloutText")} placeholder="e.g. Pays for itself in 1 order" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">VIP section heading</span>
+                  <input className={field} maxLength={60} value={form.vipSectionTitle} onChange={set("vipSectionTitle")} placeholder="e.g. PLUS 4 MORE VIP PERKS" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">VIP right label</span>
+                  <input className={field} maxLength={50} value={form.vipRightLabel} onChange={set("vipRightLabel")} placeholder="e.g. All included in ₹49" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Trust strip right pill</span>
+                  <input className={field} maxLength={50} value={form.trustRightTag} onChange={set("trustRightTag")} placeholder="e.g. Limited Time Offer" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Footer offer caption</span>
+                  <input className={field} maxLength={60} value={form.offerLabel} onChange={set("offerLabel")} placeholder="e.g. Limited Christmas Offer" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Savings highlight</span>
+                  <input className={field} maxLength={60} value={form.savingsText} onChange={set("savingsText")} placeholder="e.g. Save up to ₹500/mo" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">CTA button text</span>
+                  <input className={field} maxLength={40} value={form.ctaLabel} onChange={set("ctaLabel")} placeholder="e.g. Unlock Pass Now" />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={lab}>Exclusive Benefits cards (max 6)</label>
-                <button type="button" disabled={form.featuredBenefits.length >= 6} onClick={() => addPerkCard("featuredBenefits", "truck")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add benefit</button>
+                <label className={lab}>Trust Strip Items (max 6)</label>
+                <button type="button" disabled={form.trustBadges.length >= 6} onClick={addTrustBadge} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add item</button>
+              </div>
+              {form.trustBadges.length === 0 ? (
+                <p className="text-[11px] italic text-slate-500">Empty. Click + Add item to show checkmark highlights above the price bar.</p>
+              ) : (
+                <div className="space-y-2">
+                  {form.trustBadges.map((item, idx) => (
+                    <div key={`tb-${idx}`} className="flex items-center gap-2">
+                      <input className={field} maxLength={50} value={item} onChange={(e) => updateTrustBadge(idx, e.target.value)} placeholder="e.g. Instant Activation" />
+                      <button type="button" onClick={() => removeTrustBadge(idx)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50" aria-label="Remove"><FiX size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className={lab}>Functional / Order Perks (max 12)</label>
+                <button type="button" disabled={form.orderPerks.length >= 12} onClick={addOrderPerk} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add perk</button>
+              </div>
+              <p className="text-[11px] text-slate-500">Saved onto customer orders &amp; checkout banners. Edit labels/keys freely or delete any row.</p>
+              {form.orderPerks.length === 0 ? (
+                <p className="text-[11px] italic text-slate-500">No order perks added yet.</p>
+              ) : (
+                <div className="space-y-2">
+                  {form.orderPerks.map((item, idx) => (
+                    <div key={`op-${idx}`} className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12 sm:items-center">
+                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 sm:col-span-2">
+                        <input type="checkbox" checked={item.enabled !== false} onChange={(e) => updateOrderPerk(idx, "enabled", e.target.checked)} />
+                        <span>On</span>
+                      </label>
+                      <input className={`${field} sm:col-span-5`} maxLength={80} value={item.label} onChange={(e) => updateOrderPerk(idx, "label", e.target.value)} placeholder="Perk label shown on orders" />
+                      <input className={`${field} font-mono text-xs sm:col-span-4`} maxLength={40} value={item.key} onChange={(e) => updateOrderPerk(idx, "key", e.target.value)} placeholder="key (e.g. separateWash)" />
+                      <button type="button" onClick={() => removeOrderPerk(idx)} className="flex h-9 items-center justify-center rounded-lg border border-red-200 px-2 text-red-600 hover:bg-red-50 sm:col-span-1" aria-label="Remove"><FiX size={14} /></button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <label className={lab}>Exclusive Benefits Cards (max 10)</label>
+                <button type="button" disabled={form.featuredBenefits.length >= 10} onClick={() => addPerkCard("featuredBenefits", "truck")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add benefit</button>
               </div>
               {form.featuredBenefits.map((item, idx) => (
-                <div key={`fb-${idx}`} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12">
-                  <select className={`${field} sm:col-span-3`} value={item.icon} onChange={(e) => updatePerkCard("featuredBenefits", idx, "icon", e.target.value)}>
-                    {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
-                  </select>
-                  <input className={`${field} sm:col-span-4`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("featuredBenefits", idx, "title", e.target.value)} placeholder="Title" />
-                  <input className={`${field} sm:col-span-4`} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("featuredBenefits", idx, "subtitle", e.target.value)} placeholder="Subtitle" />
-                  <button type="button" onClick={() => removePerkCard("featuredBenefits", idx)} className="flex items-center justify-center rounded-lg border border-red-200 px-2 py-1 text-red-600 hover:bg-red-50 sm:col-span-1" aria-label="Remove"><FiX size={14} /></button>
+                <div key={`fb-${idx}`} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                    <select className={`${field} sm:w-44`} value={item.icon} onChange={(e) => updatePerkCard("featuredBenefits", idx, "icon", e.target.value)}>
+                      {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                    </select>
+                    <input className={`${field} flex-1`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("featuredBenefits", idx, "title", e.target.value)} placeholder="Card title" />
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button type="button" disabled={idx === 0} onClick={() => movePerkCard("featuredBenefits", idx, -1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move up"><FiArrowUp size={13} /></button>
+                      <button type="button" disabled={idx === form.featuredBenefits.length - 1} onClick={() => movePerkCard("featuredBenefits", idx, 1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move down"><FiArrowDown size={13} /></button>
+                      <button type="button" onClick={() => removePerkCard("featuredBenefits", idx)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remove"><FiX size={14} /></button>
+                    </div>
+                  </div>
+                  <input className={field} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("featuredBenefits", idx, "subtitle", e.target.value)} placeholder="Full description / subtitle" />
                 </div>
               ))}
             </div>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <label className={lab}>VIP Perks grid cards (max 8)</label>
-                <button type="button" disabled={form.vipPerks.length >= 8} onClick={() => addPerkCard("vipPerks", "bolt")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add VIP perk</button>
+                <label className={lab}>VIP Perks Grid Cards (max 12)</label>
+                <button type="button" disabled={form.vipPerks.length >= 12} onClick={() => addPerkCard("vipPerks", "bolt")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add VIP perk</button>
               </div>
               {form.vipPerks.map((item, idx) => (
-                <div key={`vp-${idx}`} className="grid gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12">
-                  <select className={`${field} sm:col-span-3`} value={item.icon} onChange={(e) => updatePerkCard("vipPerks", idx, "icon", e.target.value)}>
-                    {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
-                  </select>
-                  <input className={`${field} sm:col-span-4`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("vipPerks", idx, "title", e.target.value)} placeholder="Title" />
-                  <input className={`${field} sm:col-span-4`} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("vipPerks", idx, "subtitle", e.target.value)} placeholder="Subtitle" />
-                  <button type="button" onClick={() => removePerkCard("vipPerks", idx)} className="flex items-center justify-center rounded-lg border border-red-200 px-2 py-1 text-red-600 hover:bg-red-50 sm:col-span-1" aria-label="Remove"><FiX size={14} /></button>
+                <div key={`vp-${idx}`} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                    <select className={`${field} sm:w-44`} value={item.icon} onChange={(e) => updatePerkCard("vipPerks", idx, "icon", e.target.value)}>
+                      {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                    </select>
+                    <input className={`${field} flex-1`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("vipPerks", idx, "title", e.target.value)} placeholder="Perk title" />
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button type="button" disabled={idx === 0} onClick={() => movePerkCard("vipPerks", idx, -1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move up"><FiArrowUp size={13} /></button>
+                      <button type="button" disabled={idx === form.vipPerks.length - 1} onClick={() => movePerkCard("vipPerks", idx, 1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move down"><FiArrowDown size={13} /></button>
+                      <button type="button" onClick={() => removePerkCard("vipPerks", idx)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remove"><FiX size={14} /></button>
+                    </div>
+                  </div>
+                  <input className={field} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("vipPerks", idx, "subtitle", e.target.value)} placeholder="Full description / subtitle" />
                 </div>
               ))}
             </div>
@@ -650,6 +904,10 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
             </select>
           </div>
           <div><label className={lab}>Wallet cashback % (optional)</label><input className={field} type="number" min="0" max="50" step="1" value={form.walletCashbackPercent} onChange={set("walletCashbackPercent")} placeholder="e.g. 5 or 20" /></div>
+          <div><label className={lab}>Cashback min order (₹)</label><input className={field} type="number" min="0" value={form.walletCashbackMinOrder} onChange={set("walletCashbackMinOrder")} placeholder="e.g. 149" /></div>
+          <div><label className={lab}>Cashback cap (₹, 0 = default)</label><input className={field} type="number" min="0" value={form.walletCashbackCap} onChange={set("walletCashbackCap")} placeholder="0 = global cap" /></div>
+          <div><label className={lab}>Extra pickup fee (₹)</label><input className={field} type="number" min="0" max="500" value={form.extraPickupFee} onChange={set("extraPickupFee")} placeholder="default 30" /></div>
+          <div className="col-span-2"><label className={lab}>Pickup summary override (optional)</label><input className={field} maxLength={80} value={form.pickupSummary} onChange={set("pickupSummary")} placeholder="e.g. 5 free pickups, ₹30 each after" /></div>
           <div className="col-span-2">
             <label className={lab}>Card picture (optional)</label>
             <div className="flex items-center gap-3">
@@ -721,25 +979,14 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
             <label className={lab}>Extra highlights (one per line, up to 6)</label>
             <textarea className={field} rows={3} value={form.highlights} onChange={set("highlights")} placeholder={"Free pickup and delivery\nPriority handling"} />
           </div>
-        </div>
-
-        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm">
-          <p className="mb-1 text-xs font-bold uppercase tracking-wide text-slate-500">What customers will see</p>
-          <p className="font-bold text-slate-900">Includes: {includes.join(" + ") || "—"}</p>
-          {form.bonusText.trim() && <p className="mt-1 font-semibold text-amber-700">Bonus: {form.bonusText.trim()}</p>}
-          {Number(form.discountPercent) > 0 && (
-            <p className="mt-1 font-semibold text-emerald-700">
-              {discountText({
-                discountPercent: form.discountPercent, discountScope: form.discountScope,
-                discountCategoryNames: form.discountCategories.map(catLabel),
-                discountServiceNames: groups.flatMap((g) => g.services).filter((x) => form.discountServices.includes(x.id)).map((x) => x.name),
-              })}
-            </p>
-          )}
-          <ul className="mt-2 list-disc space-y-0.5 pl-5 text-slate-600">
-            {String(form.highlights).split("\n").map((s) => s.trim()).filter(Boolean).slice(0, 6).map((h) => <li key={`h-${h}`}>{h}</li>)}
-            {planRules(preview).map((r) => <li key={r}>{r}</li>)}
-          </ul>
+          <div className="col-span-2">
+            <label className={lab}>Card bullet lines override (optional, one per line)</label>
+            <textarea className={field} rows={3} value={form.cardLines} onChange={set("cardLines")} placeholder={"Blank uses automatic kg/piece bullets"} />
+          </div>
+          <div className="col-span-2">
+            <label className={lab}>Short card terms (optional, one per line)</label>
+            <textarea className={field} rows={2} value={form.terms} onChange={set("terms")} placeholder={"e.g. Valid on regular orders only"} />
+          </div>
         </div>
 
         <label className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-700">
@@ -761,12 +1008,32 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
           The current app only knows kg plans: it shows piece and "both" plans properly after the next app update. Raising the price of
           one of the 3 built-in plans makes payment activation fail on older apps, so raise those only once the new app is out.
         </p>
-        {error && <p className="mt-3 text-sm font-semibold text-red-600">{error}</p>}
-        <div className="mt-5 flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600">Cancel</button>
-          <button type="button" disabled={saving} onClick={save} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
-            {saving ? "Saving…" : "Save plan"}
-          </button>
+          </div>
+
+          <div className={`${mobileView === "edit" ? "hidden lg:block" : "block"} min-h-0 overflow-y-auto border-t border-slate-200 bg-slate-50/70 p-4 sm:p-5 lg:col-span-5 lg:border-l lg:border-t-0`}>
+            <PlanLivePreview
+              form={form}
+              includes={includes}
+              rules={rules}
+              imagePreview={imagePreview}
+              groups={groups}
+              isPerksPass={isPerksPass}
+              discountTextFn={discountText}
+              catLabelFn={catLabel}
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+          <div className="min-w-0 flex-1">
+            {error && <p className="text-xs font-semibold text-red-600 sm:text-sm">{error}</p>}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600">Cancel</button>
+            <button type="button" disabled={saving} onClick={save} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+              {saving ? "Saving…" : "Save plan"}
+            </button>
+          </div>
         </div>
       </div>
     </div>
