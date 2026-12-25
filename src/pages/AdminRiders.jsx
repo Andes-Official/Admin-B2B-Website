@@ -19,6 +19,7 @@ import { fmtIstDateTime, recordDeletionReport } from "../utils/deletionReports";
 import { ALL_AREA_NAMES, directActivatedMatch, normalizeAreaKey } from "../utils/puneAreas";
 import AdminLiveTracking from "./AdminLiveTracking";
 import { logStaffActivity } from "../utils/staffActivityLog";
+import { buildRiderTasksMap } from "../utils/riderRouteChronology";
 
 // Riders: everyone with a rider login. Admin adds a rider (name, mobile, email
 // and a temporary password are required; areas and documents can come later),
@@ -1058,6 +1059,7 @@ function RidersPanel({
   const [globalBusy, setGlobalBusy] = useState(false);
 
   const riderLoads = useMemo(() => computeRiderOpenOrderCounts(openOrders), [openOrders]);
+  const riderTasksMap = useMemo(() => buildRiderTasksMap(openOrders), [openOrders]);
   const shiftByRider = useMemo(() => {
     const m = new Map();
     for (const s of todayRiderShifts || []) {
@@ -1472,6 +1474,7 @@ function RidersPanel({
             const removedMs = tsToMs(r.removedAt);
             const isRider = !r.role || r.role === "rider";
             const load = Number(riderLoads.get(r.id) || 0);
+            const rTasks = riderTasksMap.get(r.id) || { pickups: [], deliveries: [] };
             const sh = shiftByRider.get(r.id);
             const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
             const loadPct = Math.min(100, Math.round((load / Math.max(1, dailyCap)) * 100));
@@ -1508,6 +1511,14 @@ function RidersPanel({
                     }`}
                   >
                     {load} / {dailyCap}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold">
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">
+                    Pickup: {rTasks.pickups.length}
+                  </span>
+                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-indigo-800">
+                    Delivery: {rTasks.deliveries.length}
                   </span>
                 </div>
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -1622,6 +1633,7 @@ function RidersPanel({
               const areas = canonicalizeRiderAreas(r.assignedAreas);
               const rawToggleOn = r.autoAssignEnabled !== false;
               const load = Number(riderLoads.get(r.id) || 0);
+              const rTasks = riderTasksMap.get(r.id) || { pickups: [], deliveries: [] };
               const sh = shiftByRider.get(r.id);
               const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
               return (
@@ -1680,6 +1692,12 @@ function RidersPanel({
                       }`}
                     >
                       {load} / {dailyCap} load
+                    </span>
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
+                      P: {rTasks.pickups.length}
+                    </span>
+                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                      D: {rTasks.deliveries.length}
                     </span>
                     {sh && (
                       <span className="text-slate-500">
@@ -1814,6 +1832,7 @@ function RidersPanel({
                   const autoAssignOn = r.autoAssignEnabled !== false && areas.length > 0;
                   const rawToggleOn = r.autoAssignEnabled !== false;
                   const load = Number(riderLoads.get(r.id) || 0);
+                  const rTasks = riderTasksMap.get(r.id) || { pickups: [], deliveries: [] };
                   const sh = shiftByRider.get(r.id);
                   const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
                   return (
@@ -1838,7 +1857,7 @@ function RidersPanel({
                         {renderAdminPasswordStrip(r)}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1">
                           <span
                             className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
                               load >= dailyCap
@@ -1849,6 +1868,12 @@ function RidersPanel({
                             }`}
                           >
                             {load} / {dailyCap}
+                          </span>
+                          <span className="rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-extrabold text-amber-800">
+                            P: {rTasks.pickups.length}
+                          </span>
+                          <span className="rounded-full border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-extrabold text-indigo-800">
+                            D: {rTasks.deliveries.length}
                           </span>
                         </div>
                         {sh && (
