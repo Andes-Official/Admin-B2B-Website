@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import CustomerAvatar from "../Shared/CustomerAvatar";
 import { addDoc, arrayRemove, arrayUnion, collection, doc, getDoc, getDocFromServer, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import {
   FiAlertTriangle,
@@ -2766,13 +2767,21 @@ export default function ManualBagOrderEditModal({
                 )}
               </div>
               {linkedOrderLookup && (
-                <p className="mt-1 text-[10.5px] font-bold text-emerald-700">
-                  Matched #{linkedOrderLookup.globalOrderNumber || linkedOrderLookup.id} ·{" "}
-                  {linkedOrderLookup.userName || linkedOrderLookup.customerName || "Customer"}
-                  {form.current_service ? ` · ${form.current_service}` : ""}
-                  {linkedOrderLookup.status ? ` · ${linkedOrderLookup.status}` : ""}
-                  {!savedOrderId ? " · Save below to link" : ""}
-                </p>
+                <div className="mt-1.5 flex items-center gap-2 text-[10.5px] font-bold text-emerald-700">
+                  <CustomerAvatar
+                    userId={linkedOrderLookup.userId || linkedOrderLookup.uid || ""}
+                    phone={linkedOrderLookup.userMobile || linkedOrderLookup.phone || ""}
+                    name={linkedOrderLookup.userName || linkedOrderLookup.customerName || "Customer"}
+                    size={32}
+                  />
+                  <span>
+                    Matched #{linkedOrderLookup.globalOrderNumber || linkedOrderLookup.id} ·{" "}
+                    {linkedOrderLookup.userName || linkedOrderLookup.customerName || "Customer"}
+                    {form.current_service ? ` · ${form.current_service}` : ""}
+                    {linkedOrderLookup.status ? ` · ${linkedOrderLookup.status}` : ""}
+                    {!savedOrderId ? " · Save below to link" : ""}
+                  </span>
+                </div>
               )}
             </div>
 

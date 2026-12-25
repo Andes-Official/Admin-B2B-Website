@@ -13,6 +13,7 @@ import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { recalculateB2COrderTotal } from "../../utils/orderPricing";
 import { cleanFirestoreData } from "../../utils/cleanFirestoreData";
 import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
+import CustomerAvatar from "./CustomerAvatar";
 
 export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
   const { client } = useHostelAuth();
@@ -261,7 +262,14 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       <div className="relative bg-white sm:rounded-2xl shadow-2xl w-full h-full sm:h-auto sm:max-w-md overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]">
         {/* Header */}
         <div className="flex items-center justify-between p-5 sm:p-6 border-b border-gray-100 bg-[#f3f6f2]">
-          <div>
+          <div className="flex items-start gap-3 min-w-0">
+            <CustomerAvatar
+              userId={order.userId || order.uid || ""}
+              phone={order.userMobile || order.phone || order.customerPhone || ""}
+              name={order.customerName || order.userName || order.property || order.tenant || ""}
+              size={44}
+            />
+            <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <h2 className="text-[18px] font-black text-[#172c28] tracking-tight">{order.customerName || order.property || order.tenant || 'Unknown Property'}</h2>
               <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
@@ -312,6 +320,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                   />
                 </>
               )}
+            </div>
             </div>
           </div>
           <div className="flex items-center gap-2">

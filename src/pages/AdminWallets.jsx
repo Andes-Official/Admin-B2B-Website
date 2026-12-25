@@ -1,5 +1,6 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import CustomerAvatar from "../components/Shared/CustomerAvatar";
 import { httpsCallable } from "firebase/functions";
 import {
   FiAlertCircle,
@@ -1085,9 +1086,17 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
 
       {/* Customer details card */}
       <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs sm:grid-cols-4">
-        <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Name</div>
-          <div className="mt-0.5 font-bold text-slate-900">{current.name || <span className="font-normal text-slate-400">(no name)</span>}</div>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <CustomerAvatar
+            userId={current.uid || ""}
+            phone={current.mobile || ""}
+            name={current.name || ""}
+            size={42}
+          />
+          <div className="min-w-0">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Name</div>
+            <div className="mt-0.5 truncate font-bold text-slate-900">{current.name || <span className="font-normal text-slate-400">(no name)</span>}</div>
+          </div>
         </div>
         <div>
           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mobile</div>
