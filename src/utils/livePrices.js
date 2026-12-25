@@ -19,7 +19,17 @@ export async function loadLivePrices() {
   snap.docs.forEach((doc) => {
     const d = doc.data();
     put(d.serviceName, d);
-    (Array.isArray(d.subServices) ? d.subServices : []).forEach((s) => put(s.name, s));
+    (Array.isArray(d.subServices) ? d.subServices : []).forEach((s) => {
+      if (!s || typeof s !== "object") return;
+      if (s.name) {
+        put(s.name, s);
+        if (d.serviceName) put(`${d.serviceName} (${s.name})`, s);
+      }
+      if (s.serviceName) {
+        put(s.serviceName, s);
+        if (d.serviceName) put(`${d.serviceName} (${s.serviceName})`, s);
+      }
+    });
   });
   cache = map;
   return map;

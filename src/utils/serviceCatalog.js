@@ -36,6 +36,14 @@ const NUMBER_FIELDS = [
   "minPrice", "maxPrice", "displayOrder",
 ];
 
+const SUB_NUMBER_FIELDS = [
+  "rateByPiece", "originalRateByPiece",
+  "instantRateByPiece", "originalInstantRateByPiece",
+  "rateByKg", "originalRateByKg",
+  "instantRateByKg", "originalInstantRateByKg",
+  "displayOrder",
+];
+
 const slug = (s) =>
   String(s).toLowerCase().trim().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
 
@@ -77,15 +85,39 @@ function toFirestore(form, serviceId) {
   if (!out.imageUrl) delete out.imageUrl;
   if (Array.isArray(out.subServices)) {
     const used = new Set();
+    const parentUnit = unitOf(out.serviceName);
     out.subServices = out.subServices.map((sub) => {
       const status = serviceStatusOf(sub);
       let id = sub.serviceId || `${serviceId}_${slug(sub.name || "sub")}`;
       while (used.has(id)) id += "_x";
       used.add(id);
-      const clean = { ...sub, name: String(sub.name || "").trim(), status, isActive: status === "active", serviceId: id, unit: "piece" };
-      for (const key of ["rateByPiece", "instantRateByPiece", "originalRateByPiece", "originalInstantRateByPiece", "displayOrder"]) {
+      const subUnit = sub.unit === "kg" || sub.unit === "piece" ? sub.unit : parentUnit;
+      const clean = {
+        ...sub,
+        name: String(sub.name || "").trim(),
+        status,
+        isActive: status === "active",
+        serviceId: id,
+        unit: subUnit,
+      };
+      for (const key of SUB_NUMBER_FIELDS) {
         if (clean[key] === "" || clean[key] === null || clean[key] === undefined) delete clean[key];
         else clean[key] = Number(clean[key]);
+      }
+      if (subUnit === "kg") {
+        delete clean.rateByPiece;
+        delete clean.originalRateByPiece;
+        delete clean.instantRateByPiece;
+        delete clean.originalInstantRateByPiece;
+        clean.discountPercentage = discountLabel(clean.rateByKg, clean.originalRateByKg);
+        clean.instantDiscountPercentage = discountLabel(clean.instantRateByKg, clean.originalInstantRateByKg);
+      } else {
+        delete clean.rateByKg;
+        delete clean.originalRateByKg;
+        delete clean.instantRateByKg;
+        delete clean.originalInstantRateByKg;
+        clean.discountPercentage = discountLabel(clean.rateByPiece, clean.originalRateByPiece);
+        clean.instantDiscountPercentage = discountLabel(clean.instantRateByPiece, clean.originalInstantRateByPiece);
       }
       return clean;
     });
@@ -138,10 +170,23 @@ export function validateService(form, allServices) {
       errors.push(kg ? `"${name}" is billed per kg, but no per-kg price is set.` : "Set a per-piece price.");
     }
   }
+  const parentUnit = unitOf(name);
   subs.forEach((sub, i) => {
+    const subLabel = String(sub.name || "").trim() || String(i + 1);
     if (!String(sub.name || "").trim()) errors.push(`Sub-service ${i + 1} needs a name.`);
-    if (!(Number(sub.rateByPiece) > 0) && !(Number(sub.instantRateByPiece) > 0)) {
-      errors.push(`Sub-service "${sub.name || i + 1}" needs a rate.`);
+    for (const key of SUB_NUMBER_FIELDS) {
+      const v = sub[key];
+      if (v !== "" && v !== null && v !== undefined && (Number.isNaN(Number(v)) || Number(v) < 0)) {
+        errors.push(`Sub-service "${subLabel}" field ${key} must be a number ≥ 0.`);
+      }
+    }
+    const subUnit = sub.unit === "kg" || sub.unit === "piece" ? sub.unit : parentUnit;
+    if (subUnit === "kg") {
+      if (!(Number(sub.rateByKg) > 0) && !(Number(sub.instantRateByKg) > 0)) {
+        errors.push(`Sub-service "${subLabel}" needs a per-kg rate.`);
+      }
+    } else if (!(Number(sub.rateByPiece) > 0) && !(Number(sub.instantRateByPiece) > 0)) {
+      errors.push(`Sub-service "${subLabel}" needs a per-piece rate.`);
     }
   });
   return errors;

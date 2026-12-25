@@ -79,7 +79,16 @@ export default function ServiceEditor({ service, allServices, readOnly, onClose,
       category: canonicalCategory(service.category),
       status: serviceStatusOf(service),
       subServices: Array.isArray(service.subServices)
-        ? service.subServices.map((s) => ({ ...s, status: serviceStatusOf(s) }))
+        ? service.subServices.map((s) => ({
+            ...s,
+            status: serviceStatusOf(s),
+            unit:
+              s.unit === "kg" || s.unit === "piece"
+                ? s.unit
+                : Number(s.rateByKg) > 0 && !(Number(s.rateByPiece) > 0)
+                  ? "kg"
+                  : unitOf(service.serviceName),
+          }))
         : [],
     };
   });
@@ -120,8 +129,29 @@ export default function ServiceEditor({ service, allServices, readOnly, onClose,
       ...f,
       subServices: [
         ...f.subServices,
-        { name: "", rateByPiece: "", instantRateByPiece: "", status: "active", displayOrder: f.subServices.length + 1 },
+        {
+          name: "",
+          unit: unitOf(f.serviceName),
+          rateByPiece: "",
+          originalRateByPiece: "",
+          instantRateByPiece: "",
+          originalInstantRateByPiece: "",
+          rateByKg: "",
+          originalRateByKg: "",
+          instantRateByKg: "",
+          originalInstantRateByKg: "",
+          status: "active",
+          displayOrder: f.subServices.length + 1,
+        },
       ],
+    }));
+
+  const removeUnsavedSub = (index) =>
+    setForm((f) => ({
+      ...f,
+      subServices: f.subServices
+        .filter((_, i) => i !== index)
+        .map((s, i) => ({ ...s, displayOrder: i + 1 })),
     }));
 
   const handleImage = async (e) => {
@@ -319,32 +349,98 @@ export default function ServiceEditor({ service, allServices, readOnly, onClose,
           </Section>
 
           <Section title="Sub-services">
+            {unitOf(form.serviceName) === "kg" && form.subServices.length > 0 && (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                Per-kg sub-services work in Admin &amp; Preview website now; the live mobile app only opens sub-service sheets for Iron and Household until updated.
+              </div>
+            )}
             {form.subServices.length === 0 && <p className="text-sm text-slate-400">None. Add one for items like Iron types or household wash options.</p>}
-            <div className="space-y-2">
-              {form.subServices.map((sub, i) => (
-                <div key={sub.serviceId || `new-${i}`} className="grid grid-cols-12 items-end gap-2 rounded-lg border border-slate-200 p-2">
-                  <div className="col-span-4">
-                    <Field label="Name"><input className={inputClass} value={sub.name ?? ""} onChange={(e) => setSub(i, "name", e.target.value)} disabled={readOnly} /></Field>
+            <div className="space-y-3">
+              {form.subServices.map((sub, i) => {
+                const subUnit = sub.unit === "kg" || sub.unit === "piece" ? sub.unit : unitOf(form.serviceName);
+                const isSubKg = subUnit === "kg";
+                const sellKey = isSubKg ? "rateByKg" : "rateByPiece";
+                const origKey = isSubKg ? "originalRateByKg" : "originalRateByPiece";
+                const instKey = isSubKg ? "instantRateByKg" : "instantRateByPiece";
+                const instOrigKey = isSubKg ? "originalInstantRateByKg" : "originalInstantRateByPiece";
+                const subDisc = discountLabel(sub[sellKey], sub[origKey]);
+                const subInstDisc = discountLabel(sub[instKey], sub[instOrigKey]);
+                const hasAnyInstantVal = [
+                  sub.instantRateByPiece,
+                  sub.originalInstantRateByPiece,
+                  sub.instantRateByKg,
+                  sub.originalInstantRateByKg,
+                ].some((v) => v !== "" && v !== null && v !== undefined);
+                const showSubInstant = Boolean(instantUnit) || hasAnyInstantVal;
+
+                return (
+                  <div key={sub.serviceId || `new-${i}`} className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
+                    <div className="grid grid-cols-12 items-end gap-2">
+                      <div className="col-span-12 sm:col-span-5">
+                        <Field label="Name">
+                          <input className={inputClass} value={sub.name ?? ""} onChange={(e) => setSub(i, "name", e.target.value)} disabled={readOnly} placeholder="e.g. Steam Iron" />
+                        </Field>
+                      </div>
+                      <div className="col-span-5 sm:col-span-3">
+                        <Field label="Unit">
+                          <select className={inputClass} value={subUnit} onChange={(e) => setSub(i, "unit", e.target.value)} disabled={readOnly}>
+                            <option value="piece">Per piece</option>
+                            <option value="kg">Per kg</option>
+                          </select>
+                        </Field>
+                      </div>
+                      <div className="col-span-4 sm:col-span-2">
+                        <Field label="Status">
+                          <select className={inputClass} value={sub.status} onChange={(e) => setSub(i, "status", e.target.value)} disabled={readOnly}>
+                            {SERVICE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+                          </select>
+                        </Field>
+                      </div>
+                      <div className="col-span-3 flex justify-end gap-1 pb-1 sm:col-span-2">
+                        <button type="button" className="rounded p-1.5 text-slate-500 hover:bg-slate-200/70 disabled:opacity-30" onClick={() => moveSub(i, -1)} disabled={readOnly || i === 0} aria-label="Move up"><FiArrowUp size={14} /></button>
+                        <button type="button" className="rounded p-1.5 text-slate-500 hover:bg-slate-200/70 disabled:opacity-30" onClick={() => moveSub(i, 1)} disabled={readOnly || i === form.subServices.length - 1} aria-label="Move down"><FiArrowDown size={14} /></button>
+                        {!readOnly && !sub.serviceId && (
+                          <button type="button" className="rounded p-1.5 text-red-500 hover:bg-red-50" onClick={() => removeUnsavedSub(i)} aria-label="Remove unsaved sub-service"><FiX size={14} /></button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      <Field label={isSubKg ? "₹ / kg" : "₹ / piece"}>
+                        <input type="number" min="0" step="any" className={inputClass} value={sub[sellKey] ?? ""} onChange={(e) => setSub(i, sellKey, e.target.value)} disabled={readOnly} />
+                      </Field>
+                      <Field label={isSubKg ? "Original ₹ / kg" : "Original ₹ / piece"} hint="Shown struck through">
+                        <input type="number" min="0" step="any" className={inputClass} value={sub[origKey] ?? ""} onChange={(e) => setSub(i, origKey, e.target.value)} disabled={readOnly} />
+                      </Field>
+                      <div className="col-span-2 sm:col-span-1">
+                        <Field label="Discount (auto)" hint="From original price">
+                          <input className={inputClass} value={subDisc ? `${subDisc}% OFF` : "—"} disabled />
+                        </Field>
+                      </div>
+                    </div>
+
+                    {showSubInstant && (
+                      <div className="grid grid-cols-2 gap-2 border-t border-slate-200/70 pt-2.5 sm:grid-cols-3">
+                        <Field label={isSubKg ? "Instant ₹ / kg" : "Instant ₹ / piece"} hint="Blank = 2× regular">
+                          <input type="number" min="0" step="any" className={inputClass} value={sub[instKey] ?? ""} onChange={(e) => setSub(i, instKey, e.target.value)} disabled={readOnly} />
+                        </Field>
+                        <Field label={isSubKg ? "Instant orig. ₹ / kg" : "Instant orig. ₹ / piece"} hint="Shown struck through">
+                          <input type="number" min="0" step="any" className={inputClass} value={sub[instOrigKey] ?? ""} onChange={(e) => setSub(i, instOrigKey, e.target.value)} disabled={readOnly} />
+                        </Field>
+                        <div className="col-span-2 sm:col-span-1">
+                          <Field label="Instant discount (auto)">
+                            <input
+                              className={inputClass}
+                              value={subInstDisc ? `${subInstDisc}% OFF` : (Number(sub[instKey]) > 0 ? "—" : (Number(sub[sellKey]) > 0 ? "2× regular" : "—"))}
+                              disabled
+                            />
+                          </Field>
+                        </div>
+                      </div>
+                    )}
                   </div>
-                  <div className="col-span-2">
-                    <Field label="₹ / piece"><input type="number" min="0" className={inputClass} value={sub.rateByPiece ?? ""} onChange={(e) => setSub(i, "rateByPiece", e.target.value)} disabled={readOnly} /></Field>
-                  </div>
-                  <div className="col-span-2">
-                    <Field label="Instant"><input type="number" min="0" className={inputClass} value={sub.instantRateByPiece ?? ""} onChange={(e) => setSub(i, "instantRateByPiece", e.target.value)} disabled={readOnly} /></Field>
-                  </div>
-                  <div className="col-span-2">
-                    <Field label="Status">
-                      <select className={inputClass} value={sub.status} onChange={(e) => setSub(i, "status", e.target.value)} disabled={readOnly}>
-                        {SERVICE_STATUSES.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                      </select>
-                    </Field>
-                  </div>
-                  <div className="col-span-2 flex justify-end gap-1 pb-1">
-                    <button type="button" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30" onClick={() => moveSub(i, -1)} disabled={readOnly || i === 0} aria-label="Move up"><FiArrowUp size={14} /></button>
-                    <button type="button" className="rounded p-1.5 text-slate-500 hover:bg-slate-100 disabled:opacity-30" onClick={() => moveSub(i, 1)} disabled={readOnly || i === form.subServices.length - 1} aria-label="Move down"><FiArrowDown size={14} /></button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
             {!readOnly && (
               <button type="button" onClick={addSub} className="inline-flex items-center gap-2 rounded-lg border border-dashed border-slate-300 px-3 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-50">
