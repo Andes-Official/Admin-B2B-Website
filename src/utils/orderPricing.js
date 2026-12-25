@@ -1,6 +1,7 @@
 export const DEFAULT_REGULAR_RATE_MAP = {
   "Wash & Fold": 79,
   "Wash & Iron": 99,
+  "Wash & Steam Iron": 104,
   "Wash & Fold + Iron": 120,
   "Dry Clean": 150,
   Other: 0,
@@ -12,6 +13,8 @@ const KG_SERVICE_KEYWORDS = [
   "wash and fold",
   "wash & iron",
   "wash and iron",
+  "wash & steam iron",
+  "wash and steam iron",
   "wash & fold + iron",
   "wash and fold + iron",
   "wash & dry",
@@ -90,6 +93,9 @@ export function getServiceRatePerKg(serviceName = "", order = {}) {
   }
 
   // 7. Catalog / DEFAULT_REGULAR_RATE_MAP fallbacks
+  if (normName.includes("steam") && normName.includes("iron") && normName.includes("wash")) {
+    return DEFAULT_REGULAR_RATE_MAP["Wash & Steam Iron"] || 104;
+  }
   if (normName.includes("iron")) {
     if (normName.includes("fold")) {
       return DEFAULT_REGULAR_RATE_MAP["Wash & Fold + Iron"] || 120;

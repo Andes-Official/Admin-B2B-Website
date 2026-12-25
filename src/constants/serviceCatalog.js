@@ -31,7 +31,16 @@ export const SERVICE_STATUSES = [
 
 // Only Wash & Fold and Wash & Iron are billed per kg; everything else is per
 // piece. Same fixed name rule as the rider app and server (isKgLine/lineIsKg).
-const KG_NAMES = ["wash & fold", "wash and fold", "wash & iron", "wash and iron"];
+const KG_NAMES = [
+  "wash & fold",
+  "wash and fold",
+  "wash & iron",
+  "wash and iron",
+  "wash & steam iron",
+  "wash and steam iron",
+  "wash & iron (wash & steam iron)",
+  "wash & iron (steam iron)",
+];
 
 /** "kg" or "piece" — the unit every app bills this service in. */
 export function unitOf(serviceName) {
@@ -45,7 +54,17 @@ export const MAX_SERVICE_IMAGE_BYTES = 2 * 1024 * 1024;
 // Instant rate, or 2× the regular rate when none is set.
 const INSTANT_NAMES = {
   piece: ["ironing", "iron"],
-  kg: ["wash & iron", "wash and iron", "wash & fold", "wash and fold", "wash & dry"],
+  kg: [
+    "wash & iron",
+    "wash and iron",
+    "wash & steam iron",
+    "wash and steam iron",
+    "wash & iron (wash & steam iron)",
+    "wash & iron (steam iron)",
+    "wash & fold",
+    "wash and fold",
+    "wash & dry",
+  ],
 };
 
 /** "piece" or "kg" when this service appears in the app's Instant section, else null. */
