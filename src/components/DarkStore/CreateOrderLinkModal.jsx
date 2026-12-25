@@ -558,8 +558,23 @@ export default function CreateOrderLinkModal({
       .slice(0, 18);
   }, [custPool, custQuery]);
 
+const _PLACEHOLDER_CUSTOMER_NAMES = new Set([
+  "unknown", "unknown order", "unknown customer",
+  "unnamed", "unnamed customer", "andes customer",
+  "website customer", "regular customer", "customer",
+  "walk-in", "walk in", "walk-in customer", "walkin",
+  "user", "guest", "n/a", "na", "none", "null", "undefined",
+]);
+const validateCustomerName = (raw) => {
+  const trimmed = String(raw ?? "").trim();
+  if (trimmed.length < 2) return "Please enter a valid customer name (at least 2 characters).";
+  if (/^[0-9\s\-_.,/#+()]+$/.test(trimmed)) return "Customer name cannot be only numbers or symbols.";
+  if (_PLACEHOLDER_CUSTOMER_NAMES.has(trimmed.toLowerCase())) return "Please enter the customer's actual name, not a placeholder.";
+  return null;
+};
+
   const applyCustomer = (c) => {
-    setCustomerName(c.name || customerName);
+    setCustomerName(!validateCustomerName(c.name) ? String(c.name).trim() : "");
     if (c.phone) setCustomerPhone(c.phone);
     if (c.address) setAddress(c.address);
     setUserId(c.isRealUid ? c.uid : "");
@@ -725,8 +740,9 @@ export default function CreateOrderLinkModal({
     setError("");
 
     const trimmedName = customerName.trim();
-    if (!trimmedName) {
-      setError("Please enter Customer Name.");
+    const nameErr = validateCustomerName(trimmedName);
+    if (nameErr) {
+      setError(nameErr);
       return;
     }
 

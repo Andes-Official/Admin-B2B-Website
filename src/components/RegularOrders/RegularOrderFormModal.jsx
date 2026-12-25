@@ -17,6 +17,20 @@ import { recalculateB2COrderTotal, getServiceRatePerKg, isKgService } from "../.
 const POSITIVE_NUMERIC_FIELDS = new Set(["amount"]);
 const SERVICE_LINE_NUMERIC_FIELDS = ["weight", "quantity", "amount"];
 
+const _PLACEHOLDER_CUSTOMER_NAMES = new Set([
+  "unknown", "unknown order", "unknown customer",
+  "unnamed", "unnamed customer", "andes customer",
+  "website customer", "regular customer", "customer",
+  "walk-in", "walk in", "walk-in customer", "walkin",
+  "user", "guest", "n/a", "na", "none", "null", "undefined",
+]);
+const isValidCustomerName = (raw) => {
+  const trimmed = String(raw ?? "").trim();
+  if (trimmed.length < 2) return false;
+  if (/^[0-9\s\-_.,/#+()]+$/.test(trimmed)) return false;
+  return !_PLACEHOLDER_CUSTOMER_NAMES.has(trimmed.toLowerCase());
+};
+
 export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, onSubmit }) {
   const [form, setForm] = useState(createEmptyRegularOrderForm());
 
@@ -147,7 +161,8 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
     const manualAmount = parseNumberValue(form.amount);
     const finalAmount = manualAmount > 0 ? manualAmount : breakdownAmount;
 
-    if (!form.customerName || finalAmount <= 0) return;
+    const trimmedName = String(form.customerName || "").trim();
+    if (!isValidCustomerName(trimmedName) || finalAmount <= 0) return;
 
     const summaryParts = parsedBreakdown.map((item) => {
       const metrics = [];
@@ -183,7 +198,7 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
       clothesCount: Math.max(1, Math.round(totalQuantity)),
       weight: totalWeight,
       clothesWeightKg: totalWeight,
-      customerName: form.customerName,
+      customerName: trimmedName,
       customerNumber: form.phone,
       address: form.address || "",
       deliveryAddress: form.address || "",
@@ -428,7 +443,7 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
           <button onClick={onClose} className="flex-1 py-4 bg-slate-100 text-slate-500 font-black text-[13px] rounded-xl hover:bg-slate-200 transition-all uppercase tracking-widest">Cancel</button>
           <button
             onClick={handleSubmit}
-            disabled={!form.customerName || (parseNumberValue(form.amount) <= 0 && breakdownAmountTotal <= 0)}
+            disabled={!isValidCustomerName(form.customerName) || (parseNumberValue(form.amount) <= 0 && breakdownAmountTotal <= 0)}
             className="flex-[2] py-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[13px] rounded-xl transition-all shadow-xl active:scale-95 uppercase tracking-widest"
           >
             {form.id ? "Validate & Update" : "Commit Transaction"}

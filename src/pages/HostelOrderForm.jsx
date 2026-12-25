@@ -709,9 +709,22 @@ export default function HostelOrderForm() {
   ].filter(Boolean).length;
   const progress = Math.round((filledCount / 6) * 100);
 
+  const _placeholderNames = new Set([
+    "unknown", "unknown order", "unknown customer",
+    "unnamed", "unnamed customer", "andes customer",
+    "website customer", "regular customer", "customer",
+    "walk-in", "walk in", "walk-in customer", "walkin",
+    "user", "guest", "n/a", "na", "none", "null", "undefined",
+  ]);
+
   /* ── Validation (pickup) ── */
   const validate = () => {
-    if (!form.userName.trim()) return "Please enter your full name.";
+    const cleanName = form.userName.trim();
+    if (
+      cleanName.length < 2 ||
+      /^[0-9\s\-_.,/#+()]+$/.test(cleanName) ||
+      _placeholderNames.has(cleanName.toLowerCase())
+    ) return "Please enter your valid full name.";
     if (!form.userEmail.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.userEmail))
       return "Please enter a valid email address.";
     const digitsOnly = (form.userMobile.match(/\d/g) || []).length;
