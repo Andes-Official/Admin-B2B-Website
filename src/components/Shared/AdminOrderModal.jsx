@@ -45,12 +45,19 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   // Load the current order data into the edit form whenever the modal opens
   useEffect(() => {
     if (order) {
+      const sbQty =
+        order.service_breakdown && typeof order.service_breakdown === "object"
+          ? ["wash_and_iron", "wash_and_fold", "only_iron", "dry_clean", "other"].reduce(
+              (sum, k) => sum + (Number(order.service_breakdown[k]?.qty ?? order.service_breakdown[k]?.pieces) || 0),
+              0
+            )
+          : 0;
       setEditForm({
         status: order.status || "Pending",
         amount: order.amount ?? order.totalCost ?? 0,
         weight: order.weight ?? order.clothesWeightKg ?? 0,
         studentCount: order.studentCount || 0,
-        items: order.items ?? order.clothesCount ?? 0,
+        items: (Number(order.items) || 0) > 0 ? order.items : ((Number(order.clothesCount) || 0) > 0 ? order.clothesCount : sbQty),
         cancelReasonCode: "",
         cancelNote: "",
       });
@@ -408,7 +415,18 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                     </div>
                   ) : (
                     <p className="text-[18px] font-black text-[#172c28]">
-                      {order.items ?? order.clothesCount ?? Object.values(order.details || {}).reduce((s, v) => s + v, 0) ?? 0}{" "}
+                      {(Number(order.items) || 0) > 0
+                        ? order.items
+                        : (Number(order.clothesCount) || 0) > 0
+                          ? order.clothesCount
+                          : (order.service_breakdown && typeof order.service_breakdown === "object"
+                              ? ["wash_and_iron", "wash_and_fold", "only_iron", "dry_clean", "other"].reduce(
+                                  (sum, k) => sum + (Number(order.service_breakdown[k]?.qty ?? order.service_breakdown[k]?.pieces) || 0),
+                                  0
+                                )
+                              : 0) ||
+                            Object.values(order.details || {}).reduce((s, v) => s + v, 0) ||
+                            0}{" "}
                       <span className="text-[12px] text-slate-500">pcs</span>
                     </p>
                   )}

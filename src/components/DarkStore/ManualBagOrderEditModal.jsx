@@ -26,7 +26,7 @@ import {
 } from "react-icons/fi";
 import { db } from "../../firebase";
 import BagTimelinePanel from "./BagTimelinePanel";
-import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, evaluateOrderFullDelivery, isShortCode, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
+import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, effectiveOrderStatus, evaluateOrderFullDelivery, isShortCode, isTerminalOrderStatus, parseBagCode, recommendBagPlacement, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildBagSyncFieldsFromOrder,
   buildOrderLookupFormPatch,
@@ -1575,8 +1575,8 @@ export default function ManualBagOrderEditModal({
         // Full Delivery ONLY: always enforce partialDeliveryReady = false
         orderChanges.partialDeliveryReady = false;
 
-        const curOrderSt = String(orderDoc.zoneStatus || orderDoc.status || "").toLowerCase().trim();
-        const isTerminal = ["cancelled", "canceled", "delivered", "delivered_at_next_door", "completed"].includes(curOrderSt);
+        const curOrderSt = effectiveOrderStatus(orderDoc);
+        const isTerminal = isTerminalOrderStatus(curOrderSt);
         const requestedReady =
           String(form.orderStatus || "").toLowerCase().trim() === "ready for delivery" ||
           String(form.orderZoneStatus || "").toLowerCase().trim() === "ready_for_delivery" ||

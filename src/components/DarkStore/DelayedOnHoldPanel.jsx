@@ -26,7 +26,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { db } from "../../firebase";
-import { bagDisplayCode, bagIsInCirculation } from "../../utils/darkStore";
+import { bagDisplayCode, bagIsInCirculation, effectiveOrderStatus } from "../../utils/darkStore";
 import {
   classifyOrderDelay,
   compareDelayedOrders,
@@ -757,7 +757,7 @@ export default function DelayedOnHoldPanel({
 
                 <div className="flex flex-wrap gap-1.5 text-[11px] font-bold text-slate-700">
                   <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
-                    Stage: {o.zoneStatus || o.status || "Pending"}
+                    Stage: {effectiveOrderStatus(o) || "Pending"}
                   </span>
                   <span className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1">
                     Rider: {o.deliveryRiderName || o.pickupRiderName || o.riderName || "Unassigned"}

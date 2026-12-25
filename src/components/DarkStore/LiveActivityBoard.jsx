@@ -26,7 +26,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { db } from "../../firebase";
-import { bagDisplayCode, isTerminalOrderStatus, laneMeta, resolveOrderRouteDate, stageMeta, todayIstStr } from "../../utils/darkStore";
+import { bagDisplayCode, effectiveOrderStatus, isTerminalOrderStatus, laneMeta, resolveOrderRouteDate, stageMeta, todayIstStr } from "../../utils/darkStore";
 import { canonicalAreaForOrder, fullAddressForOrder } from "../Shared/RiderAssignModal";
 import {
   formatBreakPolicySummary,
@@ -716,29 +716,35 @@ export default function LiveActivityBoard({
         const myOrders = (orders || []).filter(
           (o) => o.riderId === rid || o.pickupRiderId === rid || o.deliveryRiderId === rid
         );
-        const openOrders = myOrders.filter((o) => !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus));
-        const dayOrders = myOrders.filter((o) => {
-          const d1 = toIstDay(o.deliveredAt || o.pickedUpAt || o.updatedAt || o.createdAt);
-          return d1 === selectedDate || !isTerminalOrderStatus(o.rawStatus || o.status || o.zoneStatus);
-        });
-
+        const isDeliveredDone = (st) =>
+          st === "delivered" ||
+          st === "delivered_at_next_door" ||
+          st === "delivered at next door" ||
+          st === "completed";
         const completedOrders = myOrders.filter((o) => {
-          const st = String(o.status || "").toLowerCase();
+          const st = effectiveOrderStatus(o);
           const doneDay = toIstDay(o.deliveredAt || o.updatedAt);
           const pickedDay = toIstDay(o.pickedUpAt || o.updatedAt);
-          if ((st.includes("deliv") || st === "completed") && doneDay === selectedDate) return true;
+          if (isDeliveredDone(st) && doneDay === selectedDate) return true;
           if (pickedDay === selectedDate && (o.riderId === rid || o.pickupRiderId === rid) && ["picked up", "reached laundry facility", "processing", "ready for delivery"].some((k) => st.includes(k))) return true;
           return false;
         });
 
-        const pendingPickups = dayOrders.filter((o) => {
-          const st = String(o.status || "").toLowerCase();
+        const pendingPickups = myOrders.filter((o) => {
+          const st = effectiveOrderStatus(o);
+          if (isTerminalOrderStatus(st)) return false;
           return (o.riderId === rid || o.pickupRiderId === rid) && (st.includes("placed") || st.includes("pending") || st.includes("pickup partner") || st === "assigned");
         });
-        const activeDeliveries = dayOrders.filter((o) => {
-          const st = String(o.status || "").toLowerCase();
-          return (o.deliveryRiderId === rid || o.riderId === rid) && (st.includes("delivery partner") || st.includes("out for delivery") || st.includes("ready for delivery"));
+        const activeDeliveries = myOrders.filter((o) => {
+          const st = effectiveOrderStatus(o);
+          if (isTerminalOrderStatus(st)) return false;
+          return (o.deliveryRiderId === rid || (!o.deliveryRiderId && o.riderId === rid)) && (st.includes("delivery partner") || st.includes("out for delivery") || st.includes("ready for delivery") || st.includes("partial"));
         });
+        const openOrderMap = new Map();
+        for (const o of [...pendingPickups, ...activeDeliveries]) {
+          if (!openOrderMap.has(o.id)) openOrderMap.set(o.id, o);
+        }
+        const openOrders = Array.from(openOrderMap.values());
 
         const myBagScans = (bagHistory || []).filter((ev) => {
           const a = String(ev.actor_id || "").toLowerCase();
