@@ -1066,6 +1066,8 @@ const validateCustomerName = (raw) => {
               bag_id: lb.bagId,
               bag_code: lb.bagCode,
               order_id: orderId,
+              order_number: String(orderNum),
+              customer_name: trimmedName,
               slot_id: lb.slotId || null,
               service_lane: lb.lane,
               service: lb.service,

@@ -998,6 +998,8 @@ export default function ManualBagOrderEditModal({
         replaced_bag_id: activeBag.id,
         bag_code: newCode,
         order_id: freshOrder?.id || savedOrderId,
+        ...(freshOrder?.globalOrderNumber || activeBag.order_global_number ? { order_number: String(freshOrder?.globalOrderNumber || activeBag.order_global_number) } : {}),
+        ...(freshOrder?.userName || freshOrder?.customerName || activeBag.current_customer_name ? { customer_name: String(freshOrder?.userName || freshOrder?.customerName || activeBag.current_customer_name) } : {}),
         slot_id: curSlot || null,
         previous_slot_id: activeBag.slot_id || null,
         from_stage: activeBag.bag_stage || null,
@@ -1161,6 +1163,8 @@ export default function ManualBagOrderEditModal({
         sibling_bag_id: activeBag.id,
         bag_code: newCode,
         order_id: freshOrder?.id || savedOrderId,
+        ...(freshOrder?.globalOrderNumber || activeBag.order_global_number ? { order_number: String(freshOrder?.globalOrderNumber || activeBag.order_global_number) } : {}),
+        ...(freshOrder?.userName || freshOrder?.customerName || activeBag.current_customer_name ? { customer_name: String(freshOrder?.userName || freshOrder?.customerName || activeBag.current_customer_name) } : {}),
         service: newBagPayload.current_service,
         slot_id: cleanSlot || null,
         previous_slot_id: null,
@@ -1364,6 +1368,8 @@ export default function ManualBagOrderEditModal({
         bag_code: bagDisplayCode(activeBag),
         previous_order_id: effectivePrevOrderId || null,
         order_id: freshTarget.id,
+        ...(freshTarget?.globalOrderNumber ? { order_number: String(freshTarget.globalOrderNumber) } : {}),
+        ...(freshTarget?.userName || freshTarget?.customerName ? { customer_name: String(freshTarget.userName || freshTarget.customerName) } : {}),
         previous_slot_id: activeBag.slot_id || null,
         slot_id: moveBase.slot_id !== undefined ? moveBase.slot_id : (activeBag.slot_id || null),
         from_stage: activeBag.bag_stage || null,
@@ -1887,6 +1893,8 @@ export default function ManualBagOrderEditModal({
         bag_id: activeBag.id,
         bag_code: bagDisplayCode(activeBag),
         order_id: nextOrderId || displayOrderId || null,
+        ...(targetOrderLoaded?.data?.globalOrderNumber || orderDoc?.globalOrderNumber || activeBag?.order_global_number ? { order_number: String(targetOrderLoaded?.data?.globalOrderNumber || orderDoc?.globalOrderNumber || activeBag?.order_global_number) } : {}),
+        ...(targetOrderLoaded?.data?.userName || targetOrderLoaded?.data?.customerName || orderDoc?.userName || orderDoc?.customerName || activeBag?.current_customer_name ? { customer_name: String(targetOrderLoaded?.data?.userName || targetOrderLoaded?.data?.customerName || orderDoc?.userName || orderDoc?.customerName || activeBag?.current_customer_name) } : {}),
         from_stage: activeBag.bag_stage || null,
         to_stage: bagPatch.bag_stage || null,
         previous_slot_id: activeBag.slot_id || null,
@@ -3556,6 +3564,7 @@ export default function ManualBagOrderEditModal({
         <BagTimelinePanel
           bag={activeBag}
           bags={bags}
+          orders={orders}
           orderDoc={orderDoc}
           parsedContents={parsedContents}
           onSelectBag={onSelectBag}

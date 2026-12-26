@@ -143,7 +143,15 @@ function summarizeBagHistory(d) {
   const act = d.event || d.action || "bag_event";
   const bag = d.bag_code || d.bag_id || "bag";
   const parts = [`${String(act).replace(/_/g, " ")} · Bag ${bag}`];
-  if (d.order_id) parts.push(`Order ${d.order_number || d.order_id}`);
+  const ordNo = d.order_number || d.order_global_number || d.globalOrderNumber || d.order_id;
+  const cust = d.customer_name || d.current_customer_name || "";
+  if (ordNo || cust) {
+    const ordLabel = [
+      ordNo ? `Order #${String(ordNo).replace(/^#/, "")}` : "",
+      cust ? `(${cust})` : "",
+    ].filter(Boolean).join(" ");
+    parts.push(ordLabel);
+  }
   if (d.previous_slot_id && d.slot_id) parts.push(`${d.previous_slot_id} → ${d.slot_id}`);
   else if (d.slot_id) parts.push(`Slot ${d.slot_id}`);
   if (d.reason) parts.push(`Reason: ${d.reason}`);

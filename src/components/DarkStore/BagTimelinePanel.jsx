@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, getDocs, limit, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
 import {
   FiCheckCircle,
   FiClock,
@@ -9,7 +9,17 @@ import {
   FiRefreshCw,
 } from "react-icons/fi";
 import { db } from "../../firebase";
-import { bagDisplayCode, laneMeta, stageMeta, tsToMs } from "../../utils/darkStore";
+import { bagDisplayCode, extractHistoryOrderId, formatHistoryOrderBadge, laneMeta, resolveBagHistoryOrderLabels, stageMeta, tsToMs } from "../../utils/darkStore";
+
+const orderMetaCache = new Map();
+
+function pickOrderMeta(data) {
+  if (!data || typeof data !== "object") return null;
+  const orderNumber = String(data.globalOrderNumber ?? data.orderNumber ?? data.order_number ?? "").trim();
+  const customerName = String(data.userName ?? data.customerName ?? data.name ?? data.hostelName ?? "").trim();
+  if (!orderNumber && !customerName) return null;
+  return { orderNumber, customerName };
+}
 
 function fmtIstDateTime(val) {
   const ms = tsToMs(val);
@@ -44,11 +54,13 @@ const ACTION_LABELS = {
 export default function BagTimelinePanel({
   bag,
   bags = [],
+  orders = [],
   orderDoc = null,
   parsedContents = null,
   onSelectBag,
 }) {
   const [historyRows, setHistoryRows] = useState([]);
+  const [fetchedOrderMeta, setFetchedOrderMeta] = useState(() => new Map());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [expanded, setExpanded] = useState(true);
@@ -92,6 +104,71 @@ export default function BagTimelinePanel({
       alive = false;
     };
   }, [bagId]);
+
+  useEffect(() => {
+    if (!historyRows.length) return undefined;
+    let alive = true;
+    const knownIds = new Set();
+    if (orderDoc?.id) knownIds.add(String(orderDoc.id).trim());
+    (orders || []).forEach((o) => { if (o?.id) knownIds.add(String(o.id).trim()); });
+    const missing = [];
+    const seen = new Set();
+    historyRows.forEach((ev) => {
+      const oid = extractHistoryOrderId(ev);
+      if (!oid || seen.has(oid) || knownIds.has(oid) || orderMetaCache.has(oid)) return;
+      seen.add(oid);
+      if (missing.length < 40) missing.push(oid);
+    });
+    if (!missing.length) return undefined;
+    Promise.all(
+      missing.map(async (oid) => {
+        let meta = null;
+        for (const col of ["cartdetails", "hostels_orders"]) {
+          try {
+            const snap = await getDoc(doc(db, col, oid));
+            if (snap.exists()) {
+              meta = pickOrderMeta(snap.data());
+              break;
+            }
+          } catch {
+            // ignore
+          }
+        }
+        orderMetaCache.set(oid, meta || {});
+        return [oid, meta || {}];
+      })
+    ).then((pairs) => {
+      if (!alive) return;
+      setFetchedOrderMeta((prev) => {
+        const next = new Map(prev);
+        pairs.forEach(([k, v]) => next.set(k, v));
+        return next;
+      });
+    });
+    return () => {
+      alive = false;
+    };
+  }, [historyRows, orderDoc, orders]);
+
+  const combinedOrderMeta = useMemo(() => {
+    const m = new Map(orderMetaCache);
+    fetchedOrderMeta.forEach((v, k) => m.set(k, v));
+    (orders || []).forEach((o) => {
+      if (!o?.id) return;
+      const meta = pickOrderMeta(o);
+      if (meta) m.set(String(o.id).trim(), meta);
+    });
+    if (orderDoc?.id) {
+      const meta = pickOrderMeta(orderDoc);
+      if (meta) m.set(String(orderDoc.id).trim(), meta);
+    }
+    return m;
+  }, [fetchedOrderMeta, orders, orderDoc]);
+
+  const eventOrderLabels = useMemo(
+    () => resolveBagHistoryOrderLabels(historyRows, combinedOrderMeta),
+    [historyRows, combinedOrderMeta]
+  );
 
   const milestones = useMemo(() => {
     if (!bag) return [];
@@ -376,7 +453,7 @@ export default function BagTimelinePanel({
               </p>
             ) : (
               <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
-                {historyRows.map((ev) => {
+                {historyRows.map((ev, idx) => {
                   const key = ev.action || ev.event || "update";
                   const label = ACTION_LABELS[key] || String(key).replaceAll("_", " ");
                   const fromStage = ev.from_stage || ev.before?.bag_stage || "";
@@ -384,7 +461,11 @@ export default function BagTimelinePanel({
                   const prevSlot = ev.previous_slot_id ?? ev.before?.slot_id ?? "";
                   const nextSlot = ev.slot_id ?? ev.after?.slot_id ?? "";
                   const actor = ev.actor_name || ev.worker_name || ev.by || ev.actor_id || "System";
-                  const orderRef = ev.order_id || ev.after?.current_order_id || ev.previous_order_id || "";
+                  const orderBadge = eventOrderLabels[idx] || formatHistoryOrderBadge({
+                    orderNumber: ev.order_number ?? ev.order_global_number,
+                    customerName: ev.customer_name ?? ev.current_customer_name,
+                    fallbackOrderId: extractHistoryOrderId(ev),
+                  });
                   return (
                     <div key={ev.id} className="relative rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -393,8 +474,10 @@ export default function BagTimelinePanel({
                             {label}
                           </span>
                           <span className="font-bold text-slate-800">{actor}</span>
-                          {orderRef && (
-                            <span className="font-mono text-[10px] font-bold text-indigo-700">#{orderRef}</span>
+                          {orderBadge && (
+                            <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-900">
+                              {orderBadge}
+                            </span>
                           )}
                         </div>
                         <span className="font-mono text-[10px] text-slate-500">
