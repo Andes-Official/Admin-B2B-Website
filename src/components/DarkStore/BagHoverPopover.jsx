@@ -23,6 +23,10 @@ export default function BagHoverPopover({ data }) {
   const lane = laneMeta(bag.service_lane);
   const stale = evaluateStaleRackBag(bag, order);
   const delay = order ? classifyOrderDelay(order, { bags: [bag, ...siblingBags] }) : null;
+  const isCancelledBag =
+    bag?.order_cancelled === true ||
+    order?.deleted === true ||
+    /cancel/i.test(String(order?.status || order?.zoneStatus || ""));
 
   const orderNum =
     bag.order_global_number ||
@@ -65,7 +69,7 @@ export default function BagHoverPopover({ data }) {
         pointerEvents: "none",
       }}
       className={`rounded-xl bg-[#112d25] p-3 text-[11.5px] leading-snug text-slate-50 shadow-2xl border ${
-        stale.isStale ? "border-amber-400" : bag.conflict_flag ? "border-fuchsia-400" : "border-emerald-500/70"
+        isCancelledBag ? "border-2 border-red-500" : stale.isStale ? "border-amber-400" : bag.conflict_flag ? "border-fuchsia-400" : "border-emerald-500/70"
       }`}
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -90,6 +94,12 @@ export default function BagHoverPopover({ data }) {
           </span>
         )}
       </div>
+
+      {isCancelledBag && (
+        <div className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-red-200 bg-red-600 px-2 py-1.5 text-[11px] font-black text-white">
+          <FiAlertTriangle size={13} /> CANCELLED · DO NOT PROCESS
+        </div>
+      )}
 
       {stale.isStale && (
         <div className="mb-1.5 flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-600/25 px-2 py-1 text-[10.5px] font-bold text-amber-100">

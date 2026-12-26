@@ -64,7 +64,7 @@ function tsToDate(val) {
 function fmtTime(val) {
   const d = tsToDate(val);
   if (!d) return "—";
-  return d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: true });
+  return d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 function fmtDuration(mins) {

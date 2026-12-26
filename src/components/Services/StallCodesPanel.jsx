@@ -10,7 +10,7 @@ import { functions } from "../../firebase";
 const callFn = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);
 
 const when = (ms) =>
-  ms ? new Date(ms).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";
+  ms ? new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "—";
 
 function timeLeft(ms, now) {
   const left = ms - now;

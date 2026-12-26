@@ -49,16 +49,16 @@ const BAG_STATUSES = [
 ];
 
 const ORDER_STATUSES = [
-  "Order Placed",
-  "Picked Up",
-  "Reached Store",
-  "Washing",
-  "Drying",
-  "Ironing",
-  "Ready for Delivery",
-  "Out for Delivery",
-  "Delivered",
-  "Cancelled",
+  "order placed",
+  "picked up",
+  "reached laundry facility",
+  "washing",
+  "drying",
+  "ironing",
+  "ready for delivery",
+  "out for delivery",
+  "delivered",
+  "cancelled",
 ];
 
 const ZONE_STATUSES = [
@@ -1814,6 +1814,16 @@ export default function ManualBagOrderEditModal({
         onClick={(e) => e.stopPropagation()}
         className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
       >
+        {/cancel/i.test(String(form.orderStatus || orderDoc?.status || orderDoc?.zoneStatus || "")) || orderDoc?.deleted === true ? (
+          <div className="flex items-center gap-3 rounded-xl border-2 border-red-800 bg-red-600 px-4 py-3 text-white">
+            <FiAlertTriangle size={22} className="shrink-0" />
+            <div>
+              <div className="text-sm font-black tracking-wide">STOP · CANCELLED ORDER — DO NOT PROCESS</div>
+              <div className="text-xs font-semibold text-red-100">Do not wash, dry, iron, or pack this bag. Release or segregate it immediately.</div>
+            </div>
+          </div>
+        ) : null}
+
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
             <span className="rounded-xl bg-[#112d25] p-2 text-[#bceb90]">
@@ -2905,7 +2915,7 @@ export default function ManualBagOrderEditModal({
                           ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                           : "bg-slate-100 text-slate-700 border-slate-200";
                     const timeStr = n?.createdAtMs
-                      ? new Date(Number(n.createdAtMs)).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+                      ? new Date(Number(n.createdAtMs)).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })
                       : "";
                     return (
                       <div key={n?.id || idx} className="rounded-lg border border-slate-100 bg-slate-50/70 px-2.5 py-1.5 text-xs">

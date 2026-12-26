@@ -57,12 +57,9 @@ export function formatTimeSlot(raw) {
         if (!isNaN(sec)) {
           const d = new Date(sec * 1000);
           if (!isNaN(d.getTime())) {
-            let hours = d.getHours();
+            const hours = String(d.getHours()).padStart(2, "0");
             const minutes = String(d.getMinutes()).padStart(2, "0");
-            const ampm = hours >= 12 ? "PM" : "AM";
-            hours = hours % 12;
-            if (hours === 0) hours = 12;
-            return `${hours}:${minutes} ${ampm}`;
+            return `${hours}:${minutes}`;
           }
         }
       }
@@ -97,16 +94,13 @@ export function formatTimeSlot(raw) {
   }
 
   if (d && !isNaN(d.getTime())) {
-    let hours = d.getHours();
+    const hours = d.getHours();
     const minutes = String(d.getMinutes()).padStart(2, "0");
     const seconds = d.getSeconds();
     if (hours === 0 && minutes === "00" && seconds === 0) {
       return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
     }
-    const ampm = hours >= 12 ? "PM" : "AM";
-    hours = hours % 12;
-    if (hours === 0) hours = 12;
-    return `${hours}:${minutes} ${ampm}`;
+    return `${String(hours).padStart(2, "0")}:${minutes}`;
   }
 
   if (typeof raw === "string") {
@@ -115,13 +109,10 @@ export function formatTimeSlot(raw) {
     if (timeMatch) {
       let h = parseInt(timeMatch[1], 10);
       const m = timeMatch[2];
-      let ampm = timeMatch[4] ? timeMatch[4].toUpperCase() : (h >= 12 ? "PM" : "AM");
-      if (!timeMatch[4]) {
-        if (h === 12) ampm = "PM";
-        else if (h === 0) { h = 12; ampm = "AM"; }
-        else if (h > 12) { h = h - 12; ampm = "PM"; }
-      }
-      return `${h}:${m} ${ampm}`;
+      const ap = timeMatch[4] ? timeMatch[4].toUpperCase() : "";
+      if (ap === "PM" && h < 12) h += 12;
+      if (ap === "AM" && h === 12) h = 0;
+      return `${String(h).padStart(2, "0")}:${m}`;
     }
     return trimmed;
   }

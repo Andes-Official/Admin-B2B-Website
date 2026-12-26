@@ -56,7 +56,7 @@ export default function VerifiedMetricsPanel({ dateFrom, dateTo }) {
           <h2 className="text-[15px] font-bold text-[#172c28]">Verified metrics (beta)</h2>
           <p className="text-[12px] text-[#58706a]">
             {dateFrom} → {dateTo} · pickup day, IST · verified by manager only
-            {computedAt && ` · server totals as of ${computedAt.toLocaleString("en-IN", { dateStyle: "short", timeStyle: "short" })}`}
+            {computedAt && ` · server totals as of ${computedAt.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })}`}
           </p>
         </div>
         <button type="button" onClick={refresh} disabled={loading} className="flex items-center gap-1 text-[12px] font-bold px-3 py-1.5 rounded-lg bg-white border border-gray-200 disabled:opacity-50">

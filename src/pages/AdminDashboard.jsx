@@ -158,9 +158,13 @@ export default function AdminDashboard() {
 
   // From the Overview links: open a tab, optionally on one analytics report.
   const goTo = useCallback((tab, sub) => {
+    if (tab === "regular" && sub === "overdue") {
+      navigate("/admin/regular-orders?filter=overdue");
+      return;
+    }
     if (sub) setOverviewSubView(sub);
     handleTabChange(tab);
-  }, [handleTabChange]);
+  }, [handleTabChange, navigate]);
 
   useEffect(() => {
     if (!saveMessage) return undefined;

@@ -13,6 +13,7 @@ import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { recalculateB2COrderTotal } from "../../utils/orderPricing";
 import { cleanFirestoreData } from "../../utils/cleanFirestoreData";
 import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
+import { logStaffActivity } from "../../utils/staffActivityLog";
 import CustomerAvatar from "./CustomerAvatar";
 
 export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
@@ -153,9 +154,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       let targetCollection;
       if (order.source === "hostels") {
         targetCollection = "hostels_orders";
-      } else if (order.source === "website") {
-        targetCollection = "orders";
-      } else if (order.source === "cartdetails") {
+      } else if (order.source === "website" || order.source === "cartdetails") {
         targetCollection = "cartdetails";
       } else if (order.source === "b2b") {
         targetCollection = "b2b_orders";
@@ -193,9 +192,14 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           }
         : {};
 
+      const nextStatus =
+        targetCollection === "cartdetails"
+          ? String(editForm.status || "pending").trim().toLowerCase()
+          : editForm.status;
+
+      // Never spread ...order over assignmentFields() or serverOnlyOrderFields()!
       const updatedPayload = {
-        ...order,
-        status: editForm.status,
+        status: nextStatus,
         amount: Number(editForm.amount),
         weight: Number(editForm.weight),
         studentCount: Number(editForm.studentCount),
@@ -209,17 +213,22 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         updatedPayload.clothesWeightKg = Number(editForm.weight);
       }
 
-      if (targetCollection === "cartdetails" || order.source === "cartdetails" || isB2COrder) {
+      if (targetCollection === "cartdetails") {
         updatedPayload.clothesWeightKg = Number(editForm.weight);
         updatedPayload.clothesCount = Number(editForm.items);
         updatedPayload.totalCost = Number(editForm.amount);
         updatedPayload.calculatedAmount = Number(editForm.amount);
-        if (!updatedPayload.originalTotalCost) {
+        if (!order.originalTotalCost) {
           updatedPayload.originalTotalCost = Number(editForm.amount);
         }
       }
 
       await setDoc(docRef, cleanObject(updatedPayload), { merge: true });
+      logStaffActivity({
+        action: "order_edited",
+        details: `Edited ${targetCollection}/${order.id}: status=${nextStatus}, amount=${editForm.amount}, weight=${editForm.weight}, items=${editForm.items}`,
+        metadata: { orderId: String(order.id), collection: targetCollection, status: nextStatus },
+      });
 
       setIsEditing(false);
       onClose();
@@ -273,7 +282,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <h2 className="text-[18px] font-black text-[#172c28] tracking-tight">{order.customerName || order.property || order.tenant || 'Unknown Property'}</h2>
               <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                Collection: {order.source === "hostels" ? "hostels_orders" : order.source === "b2b" ? "b2b_orders" : order.source === "cartdetails" ? "cartdetails" : order.source === "website" ? "orders" : "b2b_admin_edits"} • ID: {order.id}
+                Collection: {order.source === "hostels" ? "hostels_orders" : order.source === "b2b" ? "b2b_orders" : (order.source === "cartdetails" || order.source === "website") ? "cartdetails" : "b2b_admin_edits"} • ID: {order.id}
               </span>
             </div>
             <div className="flex items-center gap-2 mt-1.5">

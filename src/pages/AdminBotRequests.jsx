@@ -30,7 +30,7 @@ const STATUS_STYLE = {
 const fmt = (ts) => {
   const ms = ts && typeof ts.toMillis === "function" ? ts.toMillis() : null;
   return ms
-    ? new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true })
+    ? new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })
     : "—";
 };
 

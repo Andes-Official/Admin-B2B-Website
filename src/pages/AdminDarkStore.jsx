@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   addDoc,
@@ -1651,6 +1651,9 @@ export default function AdminDarkStore() {
 
     const orderSource = priorityOrders.length > 0 ? priorityOrders : boardOrders;
     const orderById = new Map();
+    for (const [id, o] of Object.entries(extraLinkedOrders || {})) {
+      if (o) orderById.set(id, o);
+    }
     let overduePickups = 0;
     let overdueDeliveries = 0;
     for (const o of orderSource || []) {
@@ -1687,10 +1690,15 @@ export default function AdminDarkStore() {
         const scored = scorePriorityBag({ bag: b, order: orderDoc, nowMs: now, todayIst: istToday });
         const fullCheck = oid ? getFullCheck(oid, orderDoc) : null;
         const isStale = maxStaleHours > 0 && scored.ageHours > maxStaleHours;
+        const isCancelledBag =
+          b?.order_cancelled === true ||
+          orderDoc?.deleted === true ||
+          /cancel/i.test(String(orderDoc?.status || orderDoc?.zoneStatus || ""));
         return {
           ...b,
           ...scored,
           isStale,
+          isCancelledBag,
           orderDoc,
           fullCheck,
         };
@@ -1845,6 +1853,55 @@ export default function AdminDarkStore() {
     );
   }
 
+  const [extraLinkedOrders, setExtraLinkedOrders] = useState({});
+  const fetchedLinkedRef = useRef(new Set());
+  useEffect(() => {
+    const known = new Set([
+      ...(priorityOrders || []).map((o) => o?.id),
+      ...(boardOrders || []).map((o) => o?.id),
+      ...Object.keys(extraLinkedOrders || {}),
+    ].filter(Boolean));
+    const missing = [];
+    for (const b of bags || []) {
+      if (!bagIsInCirculation(b)) continue;
+      const oid = String(b?.current_order_id || "").trim();
+      if (!oid || known.has(oid) || fetchedLinkedRef.current.has(oid)) continue;
+      fetchedLinkedRef.current.add(oid);
+      missing.push(oid);
+    }
+    if (missing.length === 0) return;
+    let alive = true;
+    Promise.all(
+      missing.slice(0, 40).map(async (oid) => {
+        const s = await getDoc(doc(db, "cartdetails", oid)).catch(() => null);
+        if (s?.exists()) return [oid, { id: s.id, _collection: "cartdetails", ...(s.data() || {}) }];
+        const h = await getDoc(doc(db, "hostels_orders", oid)).catch(() => null);
+        if (h?.exists()) return [oid, { id: h.id, _collection: "hostels_orders", ...(h.data() || {}) }];
+        return null;
+      })
+    ).then((pairs) => {
+      if (!alive) return;
+      const add = {};
+      for (const p of pairs) if (p) add[p[0]] = p[1];
+      if (Object.keys(add).length > 0) setExtraLinkedOrders((prev) => ({ ...prev, ...add }));
+    });
+    return () => { alive = false; };
+  }, [bags, priorityOrders, boardOrders, extraLinkedOrders]);
+
+  const cancelledBagsInStore = useMemo(() => {
+    const byId = new Map();
+    for (const [id, o] of Object.entries(extraLinkedOrders || {})) if (o) byId.set(id, o);
+    for (const o of boardOrders || []) if (o?.id) byId.set(o.id, o);
+    for (const o of priorityOrders || []) if (o?.id) byId.set(o.id, o);
+    return (bags || []).filter((b) => {
+      if (!bagIsInCirculation(b)) return false;
+      if (b?.order_cancelled === true) return true;
+      const oid = String(b?.current_order_id || "").trim();
+      const ord = oid ? byId.get(oid) : null;
+      return Boolean(ord && (ord.deleted === true || /cancel/i.test(String(ord.status || ord.zoneStatus || ""))));
+    });
+  }, [bags, priorityOrders, boardOrders, extraLinkedOrders]);
+
   return (
     <div className="min-h-screen bg-[#f5f7f6] lg:pl-[218px]" style={{ fontFamily: "DM Sans, sans-serif" }}>
       <AdminSidebar
@@ -1961,6 +2018,31 @@ export default function AdminDarkStore() {
       )}
 
       <main className="mx-auto max-w-[1440px] p-4 lg:p-7 space-y-4">
+        {cancelledBagsInStore.length > 0 && (
+          <div
+            role="alert"
+            className="flex flex-col gap-2.5 rounded-2xl border-2 border-red-800 bg-red-600 p-4 text-white shadow-lg"
+          >
+            <div className="flex flex-wrap items-center gap-2 text-base font-black tracking-wide">
+              <FiAlertTriangle size={22} />
+              <span>
+                STOP · {cancelledBagsInStore.length} Cancelled Order Bag{cancelledBagsInStore.length === 1 ? "" : "s"} Still in Store
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {cancelledBagsInStore.map((cb) => (
+                <button
+                  key={cb.id}
+                  type="button"
+                  onClick={() => setInspectingBag(cb)}
+                  className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-mono text-xs font-black text-red-800 hover:bg-red-50"
+                >
+                  {bagDisplayCode(cb)}{cb.slot_id ? ` · ${cb.slot_id}` : ""} · RELEASE
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {(() => {
           const alertData =
             pastDaysAlert && Number(pastDaysAlert.total) > 0
@@ -2356,13 +2438,20 @@ export default function AdminDarkStore() {
                       key={b.id}
                       onClick={() => setInspectingBag(b)}
                       className={`flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition hover:border-emerald-400 ${
-                        b.priority_pinned
-                          ? "border-rose-300 bg-rose-50/50"
-                          : b.isDelayed
-                            ? "border-amber-300 bg-amber-50/40"
-                            : "border-slate-200 bg-white"
+                        b.isCancelledBag
+                          ? "border-2 border-red-600 bg-red-50"
+                          : b.priority_pinned
+                            ? "border-rose-300 bg-rose-50/50"
+                            : b.isDelayed
+                              ? "border-amber-300 bg-amber-50/40"
+                              : "border-slate-200 bg-white"
                       }`}
                     >
+                      {b.isCancelledBag && (
+                        <div className="flex w-full items-center gap-2 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-black text-white">
+                          <FiAlertTriangle size={14} /> CANCELLED · DO NOT PROCESS
+                        </div>
+                      )}
                       <div className="flex items-center gap-3">
                         <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-xs font-black text-white">
                           #{idx + 1}

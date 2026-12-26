@@ -114,7 +114,7 @@ const fmtDateTime = (d) =>
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
-        hour12: true,
+        hour12: false,
       })
     : "";
 
@@ -247,7 +247,7 @@ export default function DelayedOnHoldPanel({
       if (cat === "pickup_delay") pickupDelay += 1;
       else if (cat === "processing_delay") processingDelay += 1;
       else if (cat === "delivery_delay") deliveryDelay += 1;
-      else if (cat === "customer_hold") customerHold += 1;
+      else if (cat === "customer_delay") customerHold += 1;
     }
     return {
       pickupDelay,

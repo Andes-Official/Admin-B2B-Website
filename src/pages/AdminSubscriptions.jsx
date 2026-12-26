@@ -40,7 +40,7 @@ const callFn = (name, data) => httpsCallable(functions, name)(data).then((r) => 
 });
 const tsText = (t) => {
   const d = t?.toDate ? t.toDate() : null;
-  return d ? d.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "—";
+  return d ? d.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false }) : "—";
 };
 
 // Same limits as firestore.rules and activateSubscription.
@@ -1204,7 +1204,7 @@ function SubscriptionsMasterSwitch({ isViewer }) {
   const status = on
     ? "On: customers can see and buy plans."
     : cfg.until
-      ? `Paused until ${cfg.until.toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}. It turns back on by itself then.`
+      ? `Paused until ${cfg.until.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}. It turns back on by itself then.`
       : "Off: customers can't see or buy plans. Customers who already have a plan keep it.";
 
   const flip = () => {

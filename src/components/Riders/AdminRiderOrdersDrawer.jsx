@@ -96,7 +96,7 @@ function fmtIstTime(val) {
     timeZone: "Asia/Kolkata",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: true,
+    hour12: false,
   });
 }
 
@@ -169,11 +169,16 @@ export default function AdminRiderOrdersDrawer({
   const [cancelBusy, setCancelBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null); // { order, step: 1 | 2, reason, confirmWord }
   const [deleteBusy, setDeleteBusy] = useState(false);
-  const [sectionFilter, setSectionFilter] = useState("all"); // all | pickups | deliveries | upcoming
+  const [sectionFilter, setSectionFilter] = useState("all"); // all | pickups | deliveries | in_store | upcoming | history
+  const [orderSearch, setOrderSearch] = useState("");
   const [upcomingOpen, setUpcomingOpen] = useState(false);
 
   const todayIst = todayIstStr();
   const riderId = rider?.id || "";
+  const riderKeySet = useMemo(
+    () => new Set([rider?.id, rider?.uid, rider?.riderId].map((v) => String(v || "").trim()).filter(Boolean)),
+    [rider?.id, rider?.uid, rider?.riderId]
+  );
 
   useEffect(() => {
     if (!riderId) {
@@ -203,18 +208,36 @@ export default function AdminRiderOrdersDrawer({
     };
   }, [riderId]);
 
-  const { pickups, deliveries, upcoming, allOpen, delayedCount } = useMemo(() => {
+  const { pickups, deliveries, inStore, upcoming, historyAll, allOpen, delayedCount } = useMemo(() => {
     const pick = [];
     const del = [];
+    const ins = [];
     const fut = [];
+    const hist = [];
     let dCount = 0;
+    const isInStoreStatus = (st) =>
+      /picked\s*up|reached\s*(store|laundry)|at_store|in_store|store_intake|tagging|sorting|washing|drying|ironing|folding|packing|processing/i.test(st);
+    const matchesAnyKey = (o) =>
+      [o?.riderId, o?.pickupRiderId, o?.deliveryRiderId, o?.rider?.id, o?.rider?.riderId]
+        .map((v) => String(v || "").trim())
+        .some((v) => v && riderKeySet.has(v));
     for (const o of orders || []) {
-      const ownerId = getActiveRiderIdForOrder(o);
-      if (!ownerId || ownerId !== riderId) continue;
-      const leg = getOrderActiveLeg(o);
-      if (!leg) continue;
       const linked = bagsByOrder.get(o.id) || [];
       const delayInfo = classifyOrderDelay(o, { bags: linked, todayDay: todayIst });
+      const leg = getOrderActiveLeg(o);
+      const rawSt = String(o?.rawStatus || o?.status || o?.zoneStatus || "").toLowerCase().trim();
+      const anyMatch = matchesAnyKey(o);
+      if (anyMatch) {
+        hist.push({ ...o, _leg: leg || (isInStoreStatus(rawSt) ? "in_store" : "history"), _delay: delayInfo, _isFuture: false });
+      }
+      if (!leg) {
+        if (anyMatch && isInStoreStatus(rawSt) && !/delivered|completed|cancel/i.test(rawSt)) {
+          ins.push({ ...o, _leg: "in_store", _delay: delayInfo, _isFuture: false });
+        }
+        continue;
+      }
+      const ownerId = getActiveRiderIdForOrder(o);
+      if (!ownerId || !riderKeySet.has(ownerId)) continue;
       const isFuture =
         !delayInfo.isOperationalDelay &&
         !delayInfo.isCustomerHold &&
@@ -242,8 +265,8 @@ export default function AdminRiderOrdersDrawer({
         String(b._leg === "delivery" ? b._delay.dropDay : b._delay.pickupDay || "9999")
       )
     );
-    return { pickups: pick, deliveries: del, upcoming: fut, allOpen: [...pick, ...del, ...fut], delayedCount: dCount };
-  }, [orders, riderId, bagsByOrder, todayIst]);
+    return { pickups: pick, deliveries: del, inStore: ins, upcoming: fut, historyAll: hist, allOpen: [...pick, ...del, ...fut], delayedCount: dCount };
+  }, [orders, riderKeySet, bagsByOrder, todayIst]);
 
   const handleConfirmUnassign = async () => {
     if (!unassignTarget || unassignBusy) return;
@@ -481,14 +504,27 @@ export default function AdminRiderOrdersDrawer({
   };
 
   const activeOrders = useMemo(() => [...pickups, ...deliveries], [pickups, deliveries]);
-  const shownOrders =
+  const rawShownOrders =
     sectionFilter === "pickups"
       ? pickups
       : sectionFilter === "deliveries"
         ? deliveries
-        : sectionFilter === "upcoming"
-          ? upcoming
-          : activeOrders;
+        : sectionFilter === "in_store"
+          ? inStore
+          : sectionFilter === "upcoming"
+            ? upcoming
+            : sectionFilter === "history"
+              ? historyAll
+              : activeOrders;
+  const shownOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase().replace(/^#/, "");
+    if (!q) return rawShownOrders;
+    const pool = sectionFilter === "all" ? historyAll : rawShownOrders;
+    return pool.filter((o) =>
+      [o.globalOrderNumber, o.id, o.userName, o.customerName, o.userMobile, o.customerNumber, o.area, o.address, ...(o.juteBagIds || [])]
+        .some((v) => String(v || "").toLowerCase().includes(q))
+    );
+  }, [rawShownOrders, historyAll, orderSearch, sectionFilter]);
 
   return (
     <div
@@ -720,7 +756,9 @@ export default function AdminRiderOrdersDrawer({
                   ["all", `Due Now (${activeOrders.length})`],
                   ["pickups", `Pickups (${pickups.length})`],
                   ["deliveries", `Deliveries (${deliveries.length})`],
+                  ["in_store", `In Store (${inStore.length})`],
                   ...(upcoming.length > 0 ? [["upcoming", `Upcoming (${upcoming.length})`]] : []),
+                  ["history", `History / All (${historyAll.length})`],
                 ].map(([id, label]) => (
                   <button
                     key={id}
@@ -734,6 +772,13 @@ export default function AdminRiderOrdersDrawer({
                   </button>
                 ))}
               </div>
+              <input
+                type="text"
+                value={orderSearch}
+                onChange={(e) => setOrderSearch(e.target.value)}
+                placeholder="Search #order (e.g. #3574), name, phone, bag…"
+                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600"
+              />
               {delayedCount > 0 && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10.5px] font-black text-rose-800">
                   <FiAlertTriangle size={11} /> {delayedCount} Delayed (Pickup P0 first)

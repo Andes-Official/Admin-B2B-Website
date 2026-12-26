@@ -62,7 +62,6 @@ export function resolveOrderCollection(order) {
   if (!order) return "cartdetails";
   if (order._collection) return order._collection;
   if (order.source === "hostels" || order.source === "hostels_orders") return "hostels_orders";
-  if (order.source === "website") return "orders";
   return "cartdetails";
 }
 
@@ -82,13 +81,20 @@ const IN_STORE_STATUSES = new Set([
   "order picked up",
   "picked up",
   "picked_up",
+  "reached store",
+  "reached_store",
   "reached laundry facility",
   "reached_laundry",
   "at_store",
   "in_store",
+  "store_intake",
+  "tagging intake",
+  "sorting pre-wash",
   "washing",
+  "drying",
   "ironing",
   "folding",
+  "packing",
   "processing",
 ]);
 

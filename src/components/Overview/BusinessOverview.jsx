@@ -67,7 +67,7 @@ export default function BusinessOverview({ orders, onGo }) {
           <h2 className="text-[20px] font-extrabold text-[#172c28]">Needs attention</h2>
           <div className="mt-3">
             {delayedDeliveries > 0 && (
-              <LinkRow onClick={() => onGo("regular")}>
+              <LinkRow onClick={() => onGo("regular", "overdue")}>
                 {delayedDeliveries} consumer deliver{delayedDeliveries === 1 ? "y" : "ies"} overdue
               </LinkRow>
             )}

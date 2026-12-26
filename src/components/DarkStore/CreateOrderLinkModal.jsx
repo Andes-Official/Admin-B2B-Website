@@ -28,6 +28,8 @@ import {
   FiX,
 } from "react-icons/fi";
 import { db, functions } from "../../firebase";
+import { ALL_AREA_NAMES, resolveActivatedArea } from "../../utils/puneAreas";
+import OrderLocationPinPicker from "../Shared/OrderLocationPinPicker";
 import { bagDisplayCode, bagIsInCirculation, parseBagCode, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildCompactServiceBreakdown,
@@ -38,17 +40,17 @@ import {
 import { isPlaceholderPhone } from "../../utils/phoneUtils";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 
-const DRAFT_KEY = "andes_admin_create_order_draft_v1";
+const DRAFT_KEY = "andes_admin_create_order_draft_v2";
 
 const CHANNEL_OPTIONS = [
-  { id: "walk_in", label: "Walk-in (Counter)", sub: "Dropped at store" },
-  { id: "online_missed", label: "Missed Online", sub: "App order recovery" },
-  { id: "phone_call", label: "Phone Call", sub: "Booked over call" },
-  { id: "whatsapp", label: "WhatsApp", sub: "Booked on WhatsApp" },
+  { id: "walk_in", label: "Walk-in" },
+  { id: "whatsapp", label: "WhatsApp" },
+  { id: "phone_call", label: "Call" },
+  { id: "online_missed", label: "App / Website" },
 ];
 
 const INITIAL_STAGES = [
-  { id: "reached store", label: "At Store (Intake)" },
+  { id: "reached laundry facility", label: "At Store (Intake)" },
   { id: "pending", label: "Pending Pickup" },
   { id: "ready for delivery", label: "Ready for Delivery" },
 ];
@@ -68,13 +70,13 @@ const CHANNEL_META = {
   online_missed: {
     source: "user_app",
     leadSource: "user_app",
-    orderSource: "online_missed",
-    orderChannel: "App",
+    orderSource: "app_website",
+    orderChannel: "App / Website",
     selectionSource: "app",
     isWalkIn: false,
     missedOnlineRecovery: true,
     defaultHasPickup: true,
-    reasonLabel: "Missed online order recovered in Admin Portal",
+    reasonLabel: "App / Website order created in Admin Portal",
   },
   phone_call: {
     source: "call",
@@ -101,24 +103,22 @@ const CHANNEL_META = {
 };
 
 const CORE_SERVICES = [
-  { name: "Wash & Fold", group: "wash_fold", rate: 79, isKg: true },
-  { name: "Wash & Iron", group: "wash_iron", rate: 99, isKg: true },
-  { name: "Dry Cleaning", group: "dry_clean", rate: 120, isKg: false },
-  { name: "Only Iron", group: "iron", rate: 25, isKg: false },
-  { name: "Shoes & Bags", group: "shoes", rate: 150, isKg: false },
+  { name: "Wash & Fold", group: "wash_fold", rate: 59, isKg: true },
+  { name: "Wash & Iron", group: "wash_iron", rate: 89, isKg: true },
+  { name: "Dry Cleaning", group: "dry_clean", rate: 49, isKg: false },
+  { name: "Only Iron", group: "iron", rate: 10, isKg: false },
+  { name: "Shoes & Bags", group: "shoes", rate: 199, isKg: false },
 ];
 
 const PAYMENT_METHODS = [
-  { id: "upi", label: "UPI (GPay / PhonePe / Paytm)" },
-  { id: "cod", label: "Cash on Counter / COD" },
-  { id: "card", label: "Credit / Debit Card" },
-  { id: "online", label: "Online / App Payment" },
-  { id: "wallet", label: "Store Credit / Subscription Pass" },
+  { id: "cod", label: "Doorstep Payment" },
+  { id: "online", label: "Online (App / Website)" },
+  { id: "cash", label: "Cash" },
 ];
 
-const DELIVERY_SLOTS = ["6:00 PM - 10:00 PM"];
+const DELIVERY_SLOTS = ["18:00 - 22:00"];
 
-const DEFAULT_LINES = [{ name: "Wash & Fold", group: "wash_fold", kg: "", qty: 10, rate: 79 }];
+const DEFAULT_LINES = [];
 
 const tomorrowStr = () => {
   const d = new Date();
@@ -351,11 +351,17 @@ export default function CreateOrderLinkModal({
   const draft = useMemo(() => readDraft(), []);
 
   const [orderChannelType, setOrderChannelType] = useState(() => draft?.orderChannelType || "walk_in");
-  const [initialOrderStatus, setInitialOrderStatus] = useState(() => draft?.initialOrderStatus || "reached store");
+  const [initialOrderStatus, setInitialOrderStatus] = useState(() =>
+    draft?.initialOrderStatus === "reached store" ? "reached laundry facility" : (draft?.initialOrderStatus || "reached laundry facility")
+  );
 
   const [customerName, setCustomerName] = useState(() => draft?.customerName || "");
   const [customerPhone, setCustomerPhone] = useState(() => draft?.customerPhone || "");
   const [address, setAddress] = useState(() => draft?.address || "");
+  const [areaZone, setAreaZone] = useState(() => draft?.areaZone || "");
+  const [pinCoords, setPinCoords] = useState(null);
+  const [showMapPin, setShowMapPin] = useState(false);
+  const [hasAndesPass, setHasAndesPass] = useState(false);
   const [userId, setUserId] = useState(() => draft?.userId || "");
 
   const [subscriptionLinked, setSubscriptionLinked] = useState(() => Boolean(draft?.subscriptionLinked));
@@ -371,7 +377,7 @@ export default function CreateOrderLinkModal({
   const [showCustList, setShowCustList] = useState(false);
 
   const [lines, setLines] = useState(() =>
-    Array.isArray(draft?.lines) && draft.lines.length > 0 ? draft.lines : DEFAULT_LINES
+    Array.isArray(draft?.lines) ? draft.lines : DEFAULT_LINES
   );
   const [customTotal, setCustomTotal] = useState(() => draft?.customTotal ?? "");
 
@@ -383,8 +389,10 @@ export default function CreateOrderLinkModal({
   const [assignedRiderId, setAssignedRiderId] = useState(() => draft?.assignedRiderId || "");
   const [riders, setRiders] = useState([]);
 
-  const [paymentStatus, setPaymentStatus] = useState(() => draft?.paymentStatus || "paid");
-  const [paymentMethod, setPaymentMethod] = useState(() => draft?.paymentMethod || "upi");
+  const [paymentStatus, setPaymentStatus] = useState(() => draft?.paymentStatus || "pending");
+  const [paymentMethod, setPaymentMethod] = useState(() =>
+    PAYMENT_METHODS.some((m) => m.id === draft?.paymentMethod) ? draft.paymentMethod : "cod"
+  );
   const [paymentNotes, setPaymentNotes] = useState(() => draft?.paymentNotes || "");
 
   const [rawBags, setRawBags] = useState(() => (Array.isArray(passedBags) ? passedBags : []));
@@ -432,22 +440,26 @@ export default function CreateOrderLinkModal({
       })
       .catch(() => {});
 
-    // Load prices
+    // Load prices (live Firestore rates ALWAYS override fallback defaults!)
     getDocs(collection(db, "prices"))
       .then((snap) => {
         if (!alive) return;
-        const merged = [...CORE_SERVICES];
-        const names = new Set(merged.map((s) => s.name.toLowerCase()));
+        const byName = new Map(CORE_SERVICES.map((s) => [s.name.toLowerCase(), { ...s }]));
         snap.docs.forEach((d) => {
           const p = d.data() || {};
           const name = String(p.name || p.serviceName || d.id || "").trim();
-          if (!name || names.has(name.toLowerCase())) return;
+          if (!name) return;
           const rate = Number(p.pricePerKg > 0 ? p.pricePerKg : p.price) || 0;
           const isKg = Number(p.pricePerKg) > 0 || String(p.unit || "").toLowerCase().includes("kg");
-          merged.push({ name, group: groupOfService(name), rate, isKg });
-          names.add(name.toLowerCase());
+          const k = name.toLowerCase();
+          if (byName.has(k)) {
+            const cur = byName.get(k);
+            byName.set(k, { ...cur, rate: rate > 0 ? rate : cur.rate, isKg });
+          } else {
+            byName.set(k, { name, group: groupOfService(name), rate, isKg });
+          }
         });
-        setServiceOptions(merged);
+        setServiceOptions([...byName.values()]);
       })
       .catch(() => {});
 
@@ -477,7 +489,7 @@ export default function CreateOrderLinkModal({
       if (prev.some((b) => b.bagId === initialBag.id)) return prev;
       return [...prev, makeBagEntry(initialBag, lines[0]?.name || "Wash & Fold")];
     });
-    setInitialOrderStatus("reached store");
+    setInitialOrderStatus("reached laundry facility");
   }, [open, initialBag?.id]);
 
   // Draft auto-save
@@ -782,7 +794,7 @@ const validateCustomerName = (raw) => {
       const nowIso = new Date().toISOString();
       const actorEmail = user?.email || "admin";
 
-      const resolvedStatus = initialOrderStatus || (selectedBags.length > 0 || ch.isWalkIn ? "reached store" : "pending");
+      const resolvedStatus = initialOrderStatus === "reached store" ? "reached laundry facility" : (initialOrderStatus || (selectedBags.length > 0 || ch.isWalkIn ? "reached laundry facility" : "pending"));
       const rawCleanLines = lines.map((l) => ({
         name: l.name || "Service",
         group: l.group || "other",
@@ -875,9 +887,13 @@ const validateCustomerName = (raw) => {
         location: {
           address: defaultAddr,
           userEnteredAddress: defaultAddr,
-          selectionSource: ch.selectionSource,
+          selectionSource: pinCoords?.selectionSource || ch.selectionSource,
+          ...(pinCoords?.latitude ? { latitude: pinCoords.latitude, longitude: pinCoords.longitude, isManual: true } : {}),
         },
         address: defaultAddr,
+        ...(areaZone ? { area: areaZone, areaKey: areaZone, areaZone } : {}),
+        ...(paymentNotes.trim() ? { notes: paymentNotes.trim(), specialInstructions: paymentNotes.trim(), paymentNotes: paymentNotes.trim() } : {}),
+        ...(hasAndesPass ? { passApplied: true, andesPassApplied: true } : {}),
         leadSource: ch.leadSource,
         orderSource: ch.orderSource,
         orderChannel: ch.orderChannel,
@@ -940,22 +956,8 @@ const validateCustomerName = (raw) => {
           dropSlot,
           deliveryTime: dropSlot,
         } : {}),
-        ...(deliverySelected && selectedRider ? {
-          riderId: selectedRider.id,
-          riderName: selectedRider.name,
-          deliveryRiderId: selectedRider.id,
-          deliveryRiderName: selectedRider.name,
-          deliveryRiderPhone: selectedRider.phone || null,
-          riderPhone: selectedRider.phone || null,
-          assignmentMethod: "manual",
-          autoAssignLocked: true,
-          needsManualAssignment: false,
-          assignedBy: actorEmail,
-          assignedAt: serverTimestamp(),
-        } : {
-          riderId: null,
-          riderName: null,
-        }),
+        riderId: null,
+        riderName: null,
       };
 
       // Pre-read chosen slots
@@ -1020,6 +1022,17 @@ const validateCustomerName = (raw) => {
       });
 
       await batch.commit();
+
+      if (deliverySelected && selectedRider?.id) {
+        const leg = resolvedStatus === "ready for delivery" ? "delivery" : "pickup";
+        await httpsCallable(functions, "adminAssignOrder")({
+          orderId,
+          riderId: selectedRider.id,
+          leg,
+          collection: "cartdetails",
+          reason: "Assigned during manual order creation",
+        }).catch((err) => console.warn("post-create rider assign failed:", err));
+      }
 
       // Write managerVerifications so Manager Dashboard sees verified record immediately
       setDoc(
@@ -1175,7 +1188,7 @@ const validateCustomerName = (raw) => {
                     type="button"
                     onClick={() => {
                       setOrderChannelType(opt.id);
-                      if (opt.id === "walk_in") setInitialOrderStatus("reached store");
+                      if (opt.id === "walk_in") setInitialOrderStatus("reached laundry facility");
                       else if (selectedBags.length === 0) setInitialOrderStatus("pending");
                     }}
                     className={`rounded-xl border p-2 text-left transition ${
@@ -1185,7 +1198,6 @@ const validateCustomerName = (raw) => {
                     }`}
                   >
                     <div className="text-xs font-extrabold">{opt.label}</div>
-                    <div className={`text-[10px] ${active ? "text-[#bceb90]" : "text-slate-400"}`}>{opt.sub}</div>
                   </button>
                 );
               })}
@@ -1313,14 +1325,52 @@ const validateCustomerName = (raw) => {
 
           <div>
             <label className="block text-[11px] font-bold text-slate-600 mb-1">
-              Address / Landmark <span className="font-normal text-slate-400">(Recommended for walk-ins without phone)</span>
+              Address / Landmark
             </label>
             <input
               value={address}
-              onChange={(e) => setAddress(e.target.value)}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                const det = resolveActivatedArea({ text: e.target.value, allowStoreHqFallback: false });
+                if (det && !areaZone) setAreaZone(det);
+              }}
               placeholder="e.g. Flat 302, Blue Ridge Society, Hinjawadi"
               className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold outline-none focus:border-emerald-600"
             />
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <select
+                value={areaZone}
+                onChange={(e) => setAreaZone(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                <option value="">Auto-detect / Select Area</option>
+                {ALL_AREA_NAMES.map((a) => <option key={a} value={a}>{a}</option>)}
+              </select>
+              <button
+                type="button"
+                onClick={() => setShowMapPin((v) => !v)}
+                className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100"
+              >
+                {pinCoords?.latitude ? `Pin set (${pinCoords.latitude.toFixed(4)}, ${pinCoords.longitude.toFixed(4)})` : showMapPin ? "Hide Map Pin" : "Pick Map Pin"}
+              </button>
+              <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+                <input type="checkbox" checked={hasAndesPass} onChange={(e) => setHasAndesPass(e.target.checked)} />
+                Andes Pass
+              </label>
+            </div>
+            {showMapPin && (
+              <div className="mt-2">
+                <OrderLocationPinPicker
+                  latitude={pinCoords?.latitude ?? null}
+                  longitude={pinCoords?.longitude ?? null}
+                  addressText={address}
+                  onChange={(pt) => {
+                    setPinCoords(pt);
+                    if (pt?.area) setAreaZone(pt.area);
+                  }}
+                />
+              </div>
+            )}
           </div>
 
           {/* Subscription Backlink Box */}

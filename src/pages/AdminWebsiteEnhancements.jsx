@@ -250,7 +250,7 @@ function formatIst(value) {
   else if (typeof value === "object" && Number.isFinite(value.seconds)) ms = value.seconds * 1000;
   else if (typeof value === "string") ms = Date.parse(value) || 0;
   if (!ms) return "Not updated yet";
-  return new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: true });
+  return new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 function msToIstInput(ms) {

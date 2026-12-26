@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
+import { useSearchParams } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, where } from "firebase/firestore";
 import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
@@ -7,6 +8,7 @@ import EmptyState from "../Shared/EmptyState";
 import AdminOrderModal from "../Shared/AdminOrderModal";
 import RiderAssignModal, { canonicalAreaForOrder, computeRiderOpenOrderCounts, fullAddressForOrder, getActiveRiderIdForOrder } from "../Shared/RiderAssignModal";
 import { classifyOrderDelay } from "../../utils/delayClassification";
+import { ALL_AREA_NAMES } from "../../utils/puneAreas";
 import FilterPills from "../Shared/FilterPills";
 import TabSectionCard from "../Shared/TabSectionCard";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
@@ -64,10 +66,20 @@ function getFormattedCreatedDate(order) {
 
 export default function TransactionsLogDashboard({ currentOrders, onAddOrder, onEditOrder, onDeleteOrder }) {
   const { isViewer } = useHostelAuth();
+  const [searchParams] = useSearchParams();
+  const initialUrlFilter = String(searchParams.get("filter") || "").toLowerCase();
   const [channelFilter, setChannelFilter] = useState("All");
   const [conflictsOnly, setConflictsOnly] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("all"); // all | active | completed | cancelled
-  const [hideCancelled, setHideCancelled] = useState(true);
+  const [statusFilter, setStatusFilter] = useState(
+    ["overdue", "ready", "in_progress", "active", "completed", "cancelled"].includes(initialUrlFilter)
+      ? initialUrlFilter
+      : "all"
+  );
+  const [areaFilter, setAreaFilter] = useState("all");
+  const [riderFilter, setRiderFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
+  const [subPassOnly, setSubPassOnly] = useState(false);
+  const [hideCancelled, setHideCancelled] = useState(initialUrlFilter !== "cancelled");
   const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [selectedDrilldownOrder, setSelectedDrilldownOrder] = useState(null);
   const [isDrilldownOpen, setIsDrilldownOpen] = useState(false);
@@ -193,6 +205,22 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     () => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag)).length,
     [currentOrders]
   );
+  const overdueCount = useMemo(
+    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && classifyOrderDelay(o).isOperationalDelay).length,
+    [regularPool]
+  );
+  const riderFilterOptions = useMemo(() => {
+    const counts = new Map();
+    for (const o of regularPool) {
+      if (isOrderCancelled(o) || isOrderCompleted(o)) continue;
+      const rn = String(o.deliveryRiderName || o.pickupRiderName || o.riderName || "").trim();
+      if (rn && rn !== "Assigned Rider" && rn !== "Not assigned") {
+        counts.set(rn, (counts.get(rn) || 0) + 1);
+      }
+    }
+    return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [regularPool]);
+
   const displayedOrders = useMemo(() => {
     let base =
       statusFilter === "cancelled" || (!hideCancelled && channelFilter === "All")
@@ -201,7 +229,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
             .filter((o) => {
               const q = deferredSearch.trim().toLowerCase();
               if (!q) return true;
-              const hay = `${o.customerName || ""}\0${o.customerNumber || ""}\0${o.address || ""}\0${o.riderName || ""}\0${o.pickupRiderName || ""}\0${o.id || ""}\0${o.globalOrderNumber || ""}\0${o.paymentId || ""}\0${o.paymentMethodLabel || ""}\0${o.userId || ""}`.toLowerCase();
+              const hay = `${o.customerName || ""}\0${o.customerNumber || ""}\0${o.address || ""}\0${o.riderName || ""}\0${o.pickupRiderName || ""}\0${o.deliveryRiderName || ""}\0${o.id || ""}\0${o.globalOrderNumber || ""}\0${o.paymentId || ""}\0${o.paymentMethodLabel || ""}\0${o.userId || ""}`.toLowerCase();
               return q.split(/\s+/).filter(Boolean).every((t) => hay.includes(t));
             })
             .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
@@ -210,12 +238,44 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     if (conflictsOnly) base = base.filter((o) => Boolean(o?.conflictFlag));
     if (statusFilter === "active") {
       base = base.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o));
+    } else if (statusFilter === "overdue") {
+      base = base.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && classifyOrderDelay(o).isOperationalDelay);
+    } else if (statusFilter === "ready") {
+      base = base.filter((o) => !isOrderCancelled(o) && /ready for delivery/i.test(String(o.rawStatus || o.status || "")));
+    } else if (statusFilter === "in_progress") {
+      base = base.filter((o) => !isOrderCancelled(o) && /picked up|reached|at_store|washing|drying|ironing|folding|processing/i.test(String(o.rawStatus || o.status || "")));
     } else if (statusFilter === "completed") {
       base = base.filter((o) => isOrderCompleted(o));
     } else if (statusFilter === "cancelled") {
       base = base.filter((o) => isOrderCancelled(o));
     } else if (hideCancelled && channelFilter !== "Cancelled") {
       base = base.filter((o) => !isOrderCancelled(o));
+    }
+    if (areaFilter !== "all") {
+      base = base.filter((o) => canonicalAreaForOrder(o) === areaFilter);
+    }
+    if (riderFilter !== "all") {
+      base = base.filter((o) => {
+        if (riderFilter === "unassigned") {
+          return !isOrderCancelled(o) && !isOrderCompleted(o) && !getActiveRiderIdForOrder(o);
+        }
+        const rn = String(o.deliveryRiderName || o.pickupRiderName || o.riderName || "").trim();
+        return rn === riderFilter;
+      });
+    }
+    if (categoryFilter !== "all") {
+      base = base.filter((o) => {
+        const txt = `${o.service || ""} ${(o.serviceBreakdown || []).map((s) => s.name || "").join(" ")}`.toLowerCase();
+        if (categoryFilter === "wash_fold") return txt.includes("fold");
+        if (categoryFilter === "wash_iron") return txt.includes("wash") && txt.includes("iron");
+        if (categoryFilter === "dry_clean") return txt.includes("dry");
+        if (categoryFilter === "iron") return txt.includes("iron") && !txt.includes("wash");
+        if (categoryFilter === "shoes") return txt.includes("shoe") || txt.includes("bag");
+        return true;
+      });
+    }
+    if (subPassOnly) {
+      base = base.filter((o) => Boolean(o.subscriptionOrder || o.usesSubscription || o.passApplied || o.andesPassApplied));
     }
     if (unassignedOnly) {
       base = base.filter((o) => {
@@ -225,11 +285,11 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
       });
     }
     return base;
-  }, [conflictsOnly, searchedOrders, regularPool, statusFilter, hideCancelled, unassignedOnly, channelFilter, deferredSearch]);
+  }, [conflictsOnly, searchedOrders, regularPool, statusFilter, hideCancelled, unassignedOnly, channelFilter, deferredSearch, areaFilter, riderFilter, categoryFilter, subPassOnly]);
   const isSearchStale = searchQuery !== deferredSearch;
 
   // Reset page when filters change
-  useEffect(() => { setCurrentPage(1); }, [channelFilter, deferredSearch, conflictsOnly, statusFilter, hideCancelled, unassignedOnly]);
+  useEffect(() => { setCurrentPage(1); }, [channelFilter, deferredSearch, conflictsOnly, statusFilter, hideCancelled, unassignedOnly, areaFilter, riderFilter, categoryFilter, subPassOnly]);
 
   // ─── Pagination ───
   const totalPages = Math.max(1, Math.ceil(displayedOrders.length / ITEMS_PER_PAGE));
@@ -331,6 +391,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
           {[
             ["all", "All Status"],
             ["active", "Active"],
+            ["overdue", `Overdue (${overdueCount})`],
+            ["ready", "Order Ready"],
+            ["in_progress", "In Progress"],
             ["completed", "Completed"],
             ["cancelled", "Cancelled"],
           ].map(([id, label]) => (
@@ -343,13 +406,53 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
               }}
               className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
                 statusFilter === id
-                  ? "bg-[#112d25] border-[#112d25] text-[#bceb90]"
-                  : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+                  ? id === "overdue" ? "bg-rose-600 border-rose-600 text-white" : "bg-[#112d25] border-[#112d25] text-[#bceb90]"
+                  : id === "overdue" && overdueCount > 0 ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
               }`}
             >
               {label}
             </button>
           ))}
+          <select
+            value={riderFilter}
+            onChange={(e) => setRiderFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
+          >
+            <option value="all">All Riders</option>
+            <option value="unassigned">Unassigned ({unassignedActiveCount})</option>
+            {riderFilterOptions.map(([rn, cnt]) => (
+              <option key={rn} value={rn}>{rn} ({cnt})</option>
+            ))}
+          </select>
+          <select
+            value={areaFilter}
+            onChange={(e) => setAreaFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
+          >
+            <option value="all">All Areas (19)</option>
+            {ALL_AREA_NAMES.map((a) => <option key={a} value={a}>{a}</option>)}
+          </select>
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
+          >
+            <option value="all">All Categories</option>
+            <option value="wash_fold">Wash &amp; Fold</option>
+            <option value="wash_iron">Wash &amp; Iron</option>
+            <option value="dry_clean">Dry Clean</option>
+            <option value="iron">Iron Only</option>
+            <option value="shoes">Shoes &amp; Bags</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => setSubPassOnly((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
+              subPassOnly ? "bg-indigo-700 border-indigo-700 text-white" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            Sub / Pass
+          </button>
           <button
             type="button"
             onClick={() => setUnassignedOnly((v) => !v)}

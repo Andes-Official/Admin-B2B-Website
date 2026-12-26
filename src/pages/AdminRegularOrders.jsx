@@ -117,7 +117,7 @@ export default function AdminRegularOrders() {
                 orders={baseOrders}
                 baseOrders={baseOrders}
                 registeredUserIds={registeredUserIds}
-                onAddOrder={!isViewer ? handleAddOrder : undefined}
+                onAddOrder={!isViewer ? () => setCreateOrderOpen(true) : undefined}
                 onEditOrder={!isViewer ? handleEditOrder : undefined}
                 onDeleteOrder={!isViewer && permissions?.canDelete ? handleDeleteData : undefined}
               />

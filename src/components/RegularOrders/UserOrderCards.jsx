@@ -45,7 +45,7 @@ export default function UserOrderCards({ analytics, registeredUserIds }) {
   const avgKgPerUser = analytics.activeUsersCount > 0 ? totalKg / analytics.activeUsersCount : NaN;
 
   const delayCounts = useMemo(() => {
-    const counts = { pickup_delay: 0, processing_delay: 0, delivery_delay: 0, customer_hold: 0 };
+    const counts = { pickup_delay: 0, processing_delay: 0, delivery_delay: 0, customer_delay: 0 };
     for (const o of analytics.currentOrders || []) {
       const d = classifyOrderDelay(o);
       if (d.category && counts[d.category] !== undefined) counts[d.category] += 1;
@@ -76,7 +76,7 @@ export default function UserOrderCards({ analytics, registeredUserIds }) {
         <Card title="Pickup Delayed (P0)" value={delayCounts.pickup_delay} hint="Highest priority, past pickup date" icon={FiAlertTriangle} color="text-rose-700" bg="bg-rose-50" />
         <Card title="Processing Delayed" value={delayCounts.processing_delay} hint="In store past processing SLA" icon={FiClock} color="text-amber-700" bg="bg-amber-50" />
         <Card title="Delivery Delayed" value={delayCounts.delivery_delay} hint="Ready or out past drop date" icon={FiAlertTriangle} color="text-orange-700" bg="bg-orange-50" />
-        <Card title="Customer / Ext. Hold" value={delayCounts.customer_hold} hint="Rescheduled, denied, or no contact" icon={FiRepeat} color="text-indigo-700" bg="bg-indigo-50" />
+        <Card title="Customer / Ext. Hold" value={delayCounts.customer_delay} hint="Rescheduled, denied, or no contact" icon={FiRepeat} color="text-indigo-700" bg="bg-indigo-50" />
       </Group>
     </div>
   );
