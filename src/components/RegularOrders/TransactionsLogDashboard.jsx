@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useSearchParams, useNavigate } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, where } from "firebase/firestore";
 import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
@@ -65,6 +65,7 @@ function getFormattedCreatedDate(order) {
 }
 
 export default function TransactionsLogDashboard({ currentOrders, onAddOrder, onEditOrder, onDeleteOrder }) {
+  const navigate = useNavigate();
   const { isViewer } = useHostelAuth();
   const [searchParams] = useSearchParams();
   const initialUrlFilter = String(searchParams.get("filter") || "").toLowerCase();
@@ -826,8 +827,16 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                     {!isViewer && (
                       <td className="px-4 py-3 text-right sticky right-0 bg-white z-20 group-hover:bg-[#f3f6f2] transition-colors shadow-[-4px_0_8px_rgba(0,0,0,0.04)]">
                         <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            title="Open Full Order Editor"
+                            onClick={(e) => { e.stopPropagation(); navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`); }}
+                            className="rounded-lg bg-[#112d25] px-2 py-1 text-[10px] font-extrabold text-[#bceb90] hover:bg-[#1a4337] whitespace-nowrap"
+                          >
+                            Full Editor
+                          </button>
                           {onEditOrder && (
-                            <button onClick={(e) => { e.stopPropagation(); onEditOrder(order); }} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all">
+                            <button onClick={(e) => { e.stopPropagation(); onEditOrder(order); }} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Quick Edit">
                               <FiEdit2 size={14} />
                             </button>
                           )}

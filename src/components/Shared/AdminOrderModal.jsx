@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useNavigate } from "react-router-dom";
 import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { collection, doc, limit, onSnapshot, query, setDoc } from "firebase/firestore";
@@ -17,6 +18,7 @@ import { logStaffActivity } from "../../utils/staffActivityLog";
 import CustomerAvatar from "./CustomerAvatar";
 
 export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
+  const navigate = useNavigate();
   const { client } = useHostelAuth();
   const isViewer = client?.role === "admin_viewer";
   const [isEditing, setIsEditing] = useState(false);
@@ -708,11 +710,23 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           )}
 
           {!isEditing && (
-            <div className="mt-6">
+            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+              {!isViewer && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
+                  }}
+                  className="flex-1 py-3 bg-[#112d25] text-[#bceb90] text-[13px] font-extrabold rounded-xl hover:bg-[#1a4337] transition-colors flex justify-center items-center gap-2"
+                >
+                  <FiEdit2 size={14} /> Open Full Order Editor
+                </button>
+              )}
               <button 
                 onClick={handleDownloadInvoice} 
                 disabled={isGeneratingInvoice}
-                className="w-full py-3 bg-indigo-50 text-indigo-600 border border-indigo-100 text-[14px] font-bold rounded-xl hover:bg-indigo-100 transition-colors flex justify-center items-center gap-2"
+                className="flex-1 py-3 bg-indigo-50 text-indigo-600 border border-indigo-100 text-[13px] font-bold rounded-xl hover:bg-indigo-100 transition-colors flex justify-center items-center gap-2"
               >
                 {isGeneratingInvoice ? <FiLoader className="animate-spin" /> : <FiDownload />}
                 {isGeneratingInvoice ? "Generating..." : "Download Invoice"}

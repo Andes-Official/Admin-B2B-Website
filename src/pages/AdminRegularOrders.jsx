@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiCheck, FiMenu, FiInbox, FiPlus } from "react-icons/fi";
+import { FiCheck, FiEdit3, FiMenu, FiInbox, FiPlus } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminRegularTab from "../components/AdminRegularTab";
@@ -91,13 +91,22 @@ export default function AdminRegularOrders() {
           subtitle="Track consumer orders and delivery exceptions."
           onMenuClick={() => setIsMobileMenuOpen(true)}
           actions={!isViewer ? (
-            <button
-              type="button"
-              onClick={() => setCreateOrderOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-extrabold text-[#bceb90] shadow-sm hover:bg-[#193d33]"
-            >
-              <FiPlus size={14} /> Create Order
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate("/admin/order-editor")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-800 shadow-sm hover:bg-slate-50"
+              >
+                <FiEdit3 size={13} /> Order Editor
+              </button>
+              <button
+                type="button"
+                onClick={() => setCreateOrderOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-extrabold text-[#bceb90] shadow-sm hover:bg-[#193d33]"
+              >
+                <FiPlus size={14} /> Create Order
+              </button>
+            </div>
           ) : null}
         />
 

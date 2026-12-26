@@ -1,4 +1,4 @@
-import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -33,6 +33,16 @@ export const ADMIN_TAB_CONFIG = {
     showHeaderActions: false,
     showKpis: true,
     kpiColumnsClass: "lg:grid-cols-2",
+  },
+  orderEditor: {
+    key: "orderEditor",
+    title: "Order Editor",
+    navLabel: "Order Editor",
+    navIcon: FiEdit3,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
   },
   issues: {
     key: "issues",
@@ -304,7 +314,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 // The menu, in the order and groups the admin sees it.
 export const ADMIN_NAV_GROUPS = [
   { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
-  { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"]] },
+  { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"], ["orderEditor", "Order Editor"]] },
   { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
   { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["andesPass", "Andes Pass"], ["wallets", "Wallets"]] },
@@ -315,6 +325,7 @@ export const ADMIN_NAV_GROUPS = [
 export const ADMIN_TAB_ROUTES = {
   b2b: "/admin/b2b-orders",
   regular: "/admin/regular-orders",
+  orderEditor: "/admin/order-editor",
   salaries: "/admin/salaries",
   investors: "/admin/investors",
   services: "/admin/services",
@@ -344,7 +355,7 @@ const ROLE_ALLOWED_TABS = {
   admin: null, // all tabs
   developer: new Set([
     "overview", "analytics", "kpis",
-    "b2b", "regular",
+    "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "activityLog", "staffs", "staff",
     "salaries", "investors",
     "services", "coupons", "subscriptions", "andesPass", "wallets",
@@ -352,26 +363,26 @@ const ROLE_ALLOWED_TABS = {
   ]),
   finance: new Set([
     "overview", "analytics", "kpis",
-    "b2b", "regular",
+    "b2b", "regular", "orderEditor",
     "deletionReports", "staffs",
     "salaries", "investors",
     "subscriptions", "andesPass", "wallets",
   ]),
   ops: new Set([
     "overview",
-    "b2b", "regular",
+    "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions", "andesPass",
   ]),
   manager: new Set([
     "overview",
-    "b2b", "regular",
+    "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions", "andesPass",
   ]),
   admin_viewer: new Set([
     "overview", "analytics", "kpis",
-    "b2b", "regular",
+    "b2b", "regular", "orderEditor",
     "liveTracking", "issues", "riders", "deletionReports",
     "subscriptions", "andesPass",
   ]),
@@ -597,6 +608,9 @@ export function getEffectiveAllowedTabs(user) {
   }
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user) || tabs.includes("subscriptions")) && !tabs.includes("andesPass")) {
     tabs.push("andesPass");
+  }
+  if ((isSuperAdminEmail(user) || isFullAccessStaff(user) || tabs.includes("regular") || tabs.includes("darkStore")) && !tabs.includes("orderEditor")) {
+    tabs.push("orderEditor");
   }
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("websiteEnhancements")) {
     tabs.push("websiteEnhancements");

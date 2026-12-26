@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import CustomerAvatar from "../Shared/CustomerAvatar";
 import { addDoc, arrayRemove, arrayUnion, collection, doc, getDoc, getDocFromServer, getDocs, limit, query, serverTimestamp, updateDoc, where, writeBatch } from "firebase/firestore";
 import {
@@ -127,6 +128,7 @@ export default function ManualBagOrderEditModal({
   onMarkBagConflict,
   onClearBagConflict,
 }) {
+  const navigate = useNavigate();
   const activeBag = useMemo(
     () => (bag?.id ? (bags || []).find((b) => b.id === bag.id) || bag : bag),
     [bag, bags]
@@ -134,6 +136,7 @@ export default function ManualBagOrderEditModal({
 
   const buildFormFromBag = (b) => {
     const rawCount = b?.cloth_count ?? b?.cloth_count_verified ?? b?.verified_cloth_count;
+    const rawWeight = b?.weight_kg ?? b?.weightKg ?? b?.bag_weight_kg;
     return {
       status: b?.status || "unassigned",
       bag_stage: b?.bag_stage || "",
@@ -142,6 +145,7 @@ export default function ManualBagOrderEditModal({
       assigned_worker_id: b?.assigned_worker_id || "",
       assigned_worker_name: b?.assigned_worker_name || "",
       cloth_count: rawCount !== undefined && rawCount !== null && rawCount !== "" ? String(rawCount) : "",
+      weight_kg: rawWeight !== undefined && rawWeight !== null && rawWeight !== "" ? String(rawWeight) : "",
       current_order_id: b?.current_order_id || "",
       current_customer_name: b?.current_customer_name || "",
       current_service: b?.current_service || "",
@@ -182,6 +186,7 @@ export default function ManualBagOrderEditModal({
   const [splitLane, setSplitLane] = useState("wash_fold");
   const [splitSlotId, setSplitSlotId] = useState("");
   const [splitClothCount, setSplitClothCount] = useState("");
+  const [splitWeightKg, setSplitWeightKg] = useState("");
   const [splitNote, setSplitNote] = useState("Split load · Bag 2");
   const [targetOrderInput, setTargetOrderInput] = useState("");
   const [foundTargetOrder, setFoundTargetOrder] = useState(null);
@@ -208,6 +213,7 @@ export default function ManualBagOrderEditModal({
     setScanOpFeedback(null);
     setSplitSuccessInfo(null);
     setSplitClothCount("");
+    setSplitWeightKg("");
     setSplitSlotId("");
     setTargetOrderInput("");
     setFoundTargetOrder(null);
@@ -899,6 +905,11 @@ export default function ManualBagOrderEditModal({
         rawSplitCnt !== "" && Number.isFinite(Number(rawSplitCnt)) && Number(rawSplitCnt) >= 0
           ? Math.round(Number(rawSplitCnt))
           : null;
+      const rawSplitWt = String(splitWeightKg ?? "").trim();
+      const parsedSplitWt =
+        rawSplitWt !== "" && Number.isFinite(Number(rawSplitWt)) && Number(rawSplitWt) >= 0
+          ? Math.round(Number(rawSplitWt) * 10) / 10
+          : null;
       const syncedSplit = freshOrder?.id
         ? buildBagSyncFieldsFromOrder(freshOrder, freshVer, {
             bagId: newBag.id,
@@ -926,6 +937,7 @@ export default function ManualBagOrderEditModal({
         ...(parsedSplitCnt !== null
           ? { cloth_count: parsedSplitCnt, cloth_count_verified: parsedSplitCnt, verified_cloth_count: parsedSplitCnt }
           : {}),
+        ...(parsedSplitWt !== null ? { weight_kg: parsedSplitWt } : {}),
       };
       const newBagPayload = {
         ...splitBase,
@@ -1020,6 +1032,7 @@ export default function ManualBagOrderEditModal({
       setSelectedFreeBagId("");
       setTargetBagSearch("");
       setSplitClothCount("");
+      setSplitWeightKg("");
       setSplitSlotId("");
       const nextBagIndex = Math.max(2, (nextJuteIds?.length || linkedBags.length + 1) + 1);
       setSplitNote(`Split load · Bag ${nextBagIndex}`);
@@ -1411,6 +1424,8 @@ export default function ManualBagOrderEditModal({
 
       const rawCnt = String(form.cloth_count ?? "").trim();
       const parsedCnt = rawCnt !== "" && Number.isFinite(Number(rawCnt)) && Number(rawCnt) >= 0 ? Math.round(Number(rawCnt)) : null;
+      const rawWt = String(form.weight_kg ?? "").trim();
+      const parsedWt = rawWt !== "" && Number.isFinite(Number(rawWt)) && Number(rawWt) >= 0 ? Math.round(Number(rawWt) * 10) / 10 : null;
 
       const cleanWorkerId = effectiveStatus === "unassigned" ? "" : String(form.assigned_worker_id || "").trim();
       const resolvedWorkerObj = cleanWorkerId ? (workers || []).find((w) => w.id === cleanWorkerId) : null;
@@ -1516,6 +1531,7 @@ export default function ManualBagOrderEditModal({
               ...(parsedCnt !== null
                 ? { cloth_count: parsedCnt, cloth_count_verified: parsedCnt, verified_cloth_count: parsedCnt }
                 : {}),
+              ...(parsedWt !== null ? { weight_kg: parsedWt } : {}),
               ...(laneExplicitlyChanged ? { lane_overridden_by_manager: true } : {}),
             }),
         current_order_id: nextOrderId || null,
@@ -2387,6 +2403,18 @@ export default function ManualBagOrderEditModal({
                             className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold"
                           />
                         </div>
+                        <div>
+                          <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Weight in New Bag (kg)</label>
+                          <input
+                            type="number"
+                            step="0.1"
+                            min="0"
+                            value={splitWeightKg}
+                            onChange={(e) => setSplitWeightKg(e.target.value)}
+                            placeholder="e.g. 2.5"
+                            className="w-full rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs font-bold"
+                          />
+                        </div>
                         <div className="sm:col-span-2">
                           <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Split Note</label>
                           <input
@@ -2819,6 +2847,20 @@ export default function ManualBagOrderEditModal({
               />
             </div>
 
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Bag Weight (kg)</label>
+              <input
+                type="number"
+                step="0.1"
+                min="0"
+                disabled={!canEdit || saving}
+                value={form.weight_kg}
+                onChange={(e) => set({ weight_kg: e.target.value })}
+                placeholder="e.g. 3.5"
+                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs font-bold text-slate-800 disabled:bg-slate-100"
+              />
+            </div>
+
             <div className="sm:col-span-2">
               <div className="mb-1 flex items-center justify-between">
                 <label className="block text-[11px] font-bold uppercase text-slate-500">Assigned Floor Worker</label>
@@ -3018,6 +3060,18 @@ export default function ManualBagOrderEditModal({
                 </span>
               </div>
             </button>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onClose?.();
+                  navigate(`/admin/order-editor/${encodeURIComponent(displayOrderId)}`);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337]"
+              >
+                <FiEdit3 size={11} /> Open Full Order Editor →
+              </button>
+            </div>
 
             {orderLoading ? (
               <p className="text-xs text-slate-400">Loading order record...</p>
