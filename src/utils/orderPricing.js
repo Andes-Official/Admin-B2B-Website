@@ -26,6 +26,23 @@ export function isKgService(serviceName = "") {
   return KG_SERVICE_KEYWORDS.some((kw) => norm.includes(kw));
 }
 
+export function isFreeDeliveryCoupon(order = {}) {
+  const deliveryCharge = Math.max(
+    Number(order.deliveryFee ?? order.charges ?? order.breakdown?.fees?.chargesSubtotal ?? order.deliveryCharge ?? 0) || 0,
+    0,
+  );
+  if (deliveryCharge > 0) return false;
+  const couponMeta = order.breakdown?.coupon && typeof order.breakdown.coupon === "object" ? order.breakdown.coupon : {};
+  const couponType = String(order.couponType ?? couponMeta.type ?? "").toLowerCase().trim();
+  const couponCode = String(order.couponCode ?? couponMeta.code ?? "").trim();
+  return (
+    order.freeDeliveryApplied === true ||
+    couponType === "free_delivery" ||
+    couponType === "freedelivery" ||
+    /^free[_\s-]*del/i.test(couponCode)
+  );
+}
+
 /**
  * Extracts the effective per-kg rate for a service from order metadata,
  * breakdown history, or catalog defaults.
@@ -184,10 +201,11 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
       };
     } else {
       // Piece-based service
-      // Not billed yet: fall back to the app's rate x pieces so the line is never a bare ₹0.
-      const itemAmount = Number(item.amount || 0) || Math.round(Number(item.unitRate || 0) * Number(item.quantity || 0));
+      const qty = Math.max(0, Number(item.quantity ?? item.qty ?? 1) || 0);
+      const unitRate = Number(item.unitRate ?? item.rate ?? 0) || 0;
+      const itemAmount = unitRate > 0 ? Math.round(unitRate * qty) : Math.max(0, Number(item.amount || 0));
       pieceCost += itemAmount;
-      return { ...item, name, amount: itemAmount };
+      return { ...item, name, quantity: qty, unitRate: unitRate || (qty > 0 ? Math.round(itemAmount / qty) : 0), amount: itemAmount };
     }
   });
 
@@ -196,7 +214,7 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
     const fallbackRate = getServiceRatePerKg(order.service || "Wash & Fold", order);
     primaryRatePerKg = fallbackRate;
     kgCost = Math.round(newWeight * fallbackRate);
-    if (updatedServiceBreakdown.length > 0) {
+    if (updatedServiceBreakdown.length > 0 && isKgService(updatedServiceBreakdown[0].name || updatedServiceBreakdown[0].serviceType)) {
       updatedServiceBreakdown[0].weight = newWeight;
       updatedServiceBreakdown[0].rate = fallbackRate;
       updatedServiceBreakdown[0].amount = kgCost;
@@ -204,7 +222,7 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
   }
 
   // Fallback for piece cost if not in serviceBreakdown but in order.breakdown.perPiece
-  if (pieceCost === 0 && typeof order.breakdown?.perPiece?.subtotal === "number") {
+  if (pieceCost === 0 && updatedServiceBreakdown.every((it) => isKgService(it.name || it.serviceType)) && typeof order.breakdown?.perPiece?.subtotal === "number") {
     pieceCost = Number(order.breakdown.perPiece.subtotal);
   }
 
@@ -221,12 +239,13 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
   );
 
   // Discounts
-  const couponDiscount = Number(
+  const rawCouponDiscount = Number(
     order.couponDiscount ??
     order.breakdown?.couponDiscount ??
     order.breakdown?.fees?.couponDiscount ??
     0
   );
+  const couponDiscount = isFreeDeliveryCoupon({ ...order, deliveryFee: extraCharges }) ? 0 : rawCouponDiscount;
   const promotionDiscount = Number(
     order.promotionDiscount ??
     order.promoDiscount ??
@@ -254,32 +273,43 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
     ? Math.max(0, Math.round(Number(manualAmountOverride) + walletAmountUsed))
     : calculatedOriginalTotal;
 
-  // Build breakdown object matching User App and Rider App schema
-  const primaryServiceName = updatedServiceBreakdown[0]?.name || order.service || "Wash & Fold";
+  // Build breakdown object matching User App, Store App, and Rider App schema
+  const rebuiltPerKgItems = updatedServiceBreakdown
+    .filter((it) => isKgService(it.name || it.serviceType))
+    .map((it) => ({
+      name: it.name,
+      rate: Number(it.rate || primaryRatePerKg || 79),
+      weight: Number(it.weight || 0),
+      subtotal: Number(it.amount || 0),
+      amount: Number(it.amount || 0),
+    }));
+  const rebuiltPerPieceItems = updatedServiceBreakdown
+    .filter((it) => !isKgService(it.name || it.serviceType))
+    .map((it) => ({
+      name: it.name,
+      rate: Number(it.unitRate || it.rate || 0),
+      quantity: Math.max(0, Number(it.quantity || 0)),
+      subtotal: Number(it.amount || 0),
+      amount: Number(it.amount || 0),
+    }));
+  const primaryServiceName = updatedServiceBreakdown[0]?.name || order.service || "Laundry";
   const updatedBreakdown = {
     ...(order.breakdown || {}),
     perKg: {
       ...(order.breakdown?.perKg || {}),
       services: {
         ...(order.breakdown?.perKg?.services || {}),
-        [primaryServiceName]: primaryRatePerKg || 79,
+        ...(rebuiltPerKgItems.length > 0 ? { [rebuiltPerKgItems[0].name]: rebuiltPerKgItems[0].rate } : {}),
       },
-      items: [
-        {
-          name: primaryServiceName,
-          rate: primaryRatePerKg || 79,
-          weight: newWeight,
-          subtotal: kgCost,
-        }
-      ],
-      highestRate: primaryRatePerKg || 79,
+      items: rebuiltPerKgItems,
+      highestRate: primaryRatePerKg || rebuiltPerKgItems[0]?.rate || 79,
       weight: newWeight,
       subtotal: kgCost,
     },
     perPiece: {
       ...(order.breakdown?.perPiece || {}),
       subtotal: pieceCost,
-      items: order.breakdown?.perPiece?.items || [],
+      items: rebuiltPerPieceItems,
     },
     fees: {
       ...(order.breakdown?.fees || {}),
@@ -289,6 +319,7 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
       couponDiscount,
       promotionDiscount,
     },
+    subtotal: kgCost + pieceCost,
     couponDiscount,
     promotionDiscount,
     total: finalTotal,
@@ -296,20 +327,23 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
   };
 
   // Build perKgDetails for legacy sync
-  const updatedPerKgDetails = {
-    ...(order.perKgDetails || {}),
-    [primaryServiceName]: {
-      ...(order.perKgDetails?.[primaryServiceName] || {}),
-      rate: primaryRatePerKg || 79,
-      weight: newWeight,
-      subtotal: kgCost,
-      amount: kgCost,
-    }
-  };
+  const updatedPerKgDetails = {};
+  rebuiltPerKgItems.forEach((it) => {
+    updatedPerKgDetails[it.name] = {
+      ...(order.perKgDetails?.[it.name] || {}),
+      rate: it.rate,
+      weight: it.weight,
+      subtotal: it.subtotal,
+      amount: it.amount,
+    };
+  });
 
   return {
+    total: finalTotal,
     amount: finalTotal,
     totalCost: finalTotal,
+    totalAmount: finalTotal,
+    finalAmount: finalTotal,
     originalTotalCost,
     calculatedAmount: finalTotal,
     weight: newWeight,

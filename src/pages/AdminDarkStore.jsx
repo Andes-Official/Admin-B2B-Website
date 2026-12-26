@@ -2580,6 +2580,13 @@ export default function AdminDarkStore() {
         <ManualBagOrderEditModal
           bag={liveInspectingBag}
           bags={bags}
+          orders={Array.from(
+            new Map(
+              [...priorityOrders, ...boardOrders, ...Object.values(extraLinkedOrders)]
+                .filter((o) => o && o.id)
+                .map((o) => [o.id, o])
+            ).values()
+          )}
           slots={slots}
           racks={layout?.racks || []}
           workers={workers}

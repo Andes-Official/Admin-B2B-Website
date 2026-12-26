@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck } from "react-icons/fi";
+import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck, FiPlus, FiTrash2 } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { collection, doc, limit, onSnapshot, query, setDoc } from "firebase/firestore";
 import { CANCELLATION_REASONS } from "../../constants/cancellationReasons";
@@ -11,7 +11,7 @@ import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getOrAssignInvoiceNumber } from "../../utils/invoiceCounter";
 import { generateSingleInvoicePDF } from "../../utils/pdfGenerator";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
-import { recalculateB2COrderTotal } from "../../utils/orderPricing";
+import { isKgService, recalculateB2COrderTotal } from "../../utils/orderPricing";
 import { cleanFirestoreData } from "../../utils/cleanFirestoreData";
 import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
 import { logStaffActivity } from "../../utils/staffActivityLog";
@@ -29,6 +29,12 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   const [localCap, setLocalCap] = useState(20);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [assignNotice, setAssignNotice] = useState("");
+  const [editLines, setEditLines] = useState([]);
+  const [addSvcOpen, setAddSvcOpen] = useState(false);
+  const [addSvcSearch, setAddSvcSearch] = useState("");
+  const [customSvcName, setCustomSvcName] = useState("");
+  const [customSvcRate, setCustomSvcRate] = useState("");
+  const [customSvcIsKg, setCustomSvcIsKg] = useState(false);
   const [editForm, setEditForm] = useState({
     status: "Pending",
     amount: 0,
@@ -65,6 +71,28 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         cancelReasonCode: "",
         cancelNote: "",
       });
+      const initialLines = Array.isArray(order.serviceBreakdown) && order.serviceBreakdown.length > 0
+        ? order.serviceBreakdown.map((it, idx) => {
+            const name = humanizeServiceLabel(it.name || it.serviceType || "Laundry");
+            const kgLine = isKgService(name);
+            return {
+              id: it.id || `line-${idx}`,
+              name,
+              isKg: kgLine,
+              quantity: Math.max(0, Number(it.quantity ?? (kgLine ? 1 : 1)) || 0),
+              weight: Math.max(0, Number(it.weight || 0) || 0),
+              rate: Math.max(0, Number(it.rate ?? it.unitRate ?? 0) || 0),
+              unitRate: Math.max(0, Number(it.unitRate ?? it.rate ?? 0) || 0),
+              amount: Math.max(0, Number(it.amount || 0) || 0),
+            };
+          })
+        : [];
+      setEditLines(initialLines);
+      setAddSvcOpen(false);
+      setAddSvcSearch("");
+      setCustomSvcName("");
+      setCustomSvcRate("");
+      setCustomSvcIsKg(false);
       setIsEditing(false); // Always start in "View" mode
     }
   }, [order, isOpen]);
@@ -114,13 +142,125 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
     [order, isB2COrder, livePrices],
   );
 
-  // Dynamic pricing preview recalculated whenever weight changes in edit mode
-  const pricingPreview = useMemo(() => {
+  const catalogOptions = useMemo(() => {
+    const seen = new Set();
+    const out = [];
+    const addOpt = (name, rate, isKg) => {
+      const clean = String(name || "").trim();
+      if (!clean || seen.has(clean.toLowerCase())) return;
+      seen.add(clean.toLowerCase());
+      out.push({ name: clean, rate: Number(rate) || 0, isKg: Boolean(isKg) });
+    };
+    const presets = [
+      ["Wash & Fold", 59, true],
+      ["Wash & Iron", 89, true],
+      ["Iron Only", 15, false],
+      ["Dry Clean", 150, false],
+      ["Shoes & Bags", 199, false],
+    ];
+    presets.forEach(([nm, fb, kg]) => {
+      const hit = livePrices && (livePrices[nm.toLowerCase()] || livePrices.get?.(nm.toLowerCase()));
+      const r = kg
+        ? Number(hit?.pricePerKg ?? hit?.rateByKg ?? hit?.rate ?? fb)
+        : Number(hit?.price ?? hit?.rateByPiece ?? hit?.rate ?? fb);
+      addOpt(nm, r > 0 ? r : fb, kg);
+    });
+    if (livePrices) {
+      const entries = livePrices instanceof Map ? Array.from(livePrices.values()) : Object.values(livePrices);
+      entries.forEach((docObj) => {
+        if (!docObj || typeof docObj !== "object") return;
+        const nm = docObj.serviceName || docObj.name || "";
+        const kg = isKgService(nm) || String(docObj.unit || "").toLowerCase().includes("kg");
+        const r = kg
+          ? Number(docObj.pricePerKg ?? docObj.rateByKg ?? docObj.rate ?? 0)
+          : Number(docObj.rateByPiece ?? docObj.price ?? docObj.rate ?? 0);
+        addOpt(nm, r, kg);
+      });
+    }
+    return out;
+  }, [livePrices]);
+
+  const effectiveEditBase = useMemo(() => {
     if (!pricedOrder) return null;
-    return recalculateB2COrderTotal(pricedOrder, editForm.weight);
-  }, [pricedOrder, editForm.weight]);
+    if (!isEditing || !isB2COrder || editLines.length === 0) return pricedOrder;
+    return { ...pricedOrder, serviceBreakdown: editLines };
+  }, [pricedOrder, isEditing, isB2COrder, editLines]);
+
+  // Dynamic pricing preview recalculated whenever weight or lines change in edit mode
+  const pricingPreview = useMemo(() => {
+    if (!effectiveEditBase) return null;
+    const totalLineWt = editLines.reduce((s, l) => s + (l.isKg ? (Number(l.weight) || 0) : 0), 0);
+    return recalculateB2COrderTotal(effectiveEditBase, editLines.length > 0 ? totalLineWt : editForm.weight);
+  }, [effectiveEditBase, editLines, editForm.weight]);
 
   if (!isOpen || !order) return null;
+
+  const syncFormFromLines = (nextLines) => {
+    setEditLines(nextLines);
+    const totalWt = Math.round(nextLines.reduce((s, l) => s + (l.isKg ? (Number(l.weight) || 0) : 0), 0) * 100) / 100;
+    const totalQty = Math.max(0, nextLines.reduce((s, l) => s + (Number(l.quantity) || 0), 0));
+    const recomputed = recalculateB2COrderTotal({ ...(pricedOrder || order), serviceBreakdown: nextLines }, totalWt);
+    setEditForm((prev) => ({
+      ...prev,
+      weight: totalWt,
+      items: totalQty,
+      amount: recomputed.amount,
+    }));
+  };
+
+  const handleUpdateLine = (idx, field, val) => {
+    if (isNegativeNumberInput(val)) return;
+    const next = editLines.map((l, i) => {
+      if (i !== idx) return l;
+      const numVal = val === "" ? 0 : Number(val);
+      const updated = { ...l, [field]: numVal };
+      if (field === "rate" || field === "unitRate") {
+        updated.rate = numVal;
+        updated.unitRate = numVal;
+      }
+      updated.amount = updated.isKg
+        ? Math.round((Number(updated.weight) || 0) * (Number(updated.rate) || 0))
+        : Math.round((Number(updated.quantity) || 0) * (Number(updated.unitRate || updated.rate) || 0));
+      return updated;
+    });
+    syncFormFromLines(next);
+  };
+
+  const handleAddLine = (opt) => {
+    const clean = String(opt?.name || "").trim();
+    if (!clean) return;
+    const dupIdx = editLines.findIndex((l) => l.name.toLowerCase() === clean.toLowerCase());
+    if (dupIdx >= 0) {
+      handleUpdateLine(dupIdx, "quantity", (Number(editLines[dupIdx].quantity) || 0) + 1);
+      setAddSvcOpen(false);
+      return;
+    }
+    const kgLine = Boolean(opt.isKg);
+    const rate = Math.max(0, Number(opt.rate) || 0);
+    const next = [
+      ...editLines,
+      {
+        id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: clean,
+        isKg: kgLine,
+        quantity: 1,
+        weight: kgLine ? 1 : 0,
+        rate,
+        unitRate: rate,
+        amount: Math.round(rate),
+      },
+    ];
+    syncFormFromLines(next);
+    setAddSvcOpen(false);
+    setAddSvcSearch("");
+    setCustomSvcName("");
+    setCustomSvcRate("");
+  };
+
+  const handleRemoveLine = (idx) => {
+    if (editLines.length <= 1) return;
+    syncFormFromLines(editLines.filter((_, i) => i !== idx));
+  };
 
   // Helper to remove undefined fields recursively which Firestore doesn't support
   const cleanObject = (obj) => cleanFirestoreData(obj);
@@ -176,7 +316,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
 
       let pricingUpdates = {};
       if (isB2COrder || targetCollection === "cartdetails") {
-        pricingUpdates = recalculateB2COrderTotal(pricedOrder, editForm.weight, editForm.amount);
+        pricingUpdates = recalculateB2COrderTotal(effectiveEditBase || pricedOrder, editForm.weight, editForm.amount);
       }
 
       const isNewCancel = /cancel/i.test(editForm.status) && !/cancel/i.test(String(order.status || ""));
@@ -216,12 +356,64 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       }
 
       if (targetCollection === "cartdetails") {
+        const finalAmt = Number(editForm.amount);
+        const finalQty = Number(editForm.items);
         updatedPayload.clothesWeightKg = Number(editForm.weight);
-        updatedPayload.clothesCount = Number(editForm.items);
-        updatedPayload.totalCost = Number(editForm.amount);
-        updatedPayload.calculatedAmount = Number(editForm.amount);
+        updatedPayload.clothesCount = finalQty;
+        updatedPayload.clothes = finalQty;
+        updatedPayload.totalPieces = finalQty;
+        updatedPayload.totalItems = finalQty;
+        updatedPayload.total = finalAmt;
+        updatedPayload.totalCost = finalAmt;
+        updatedPayload.totalAmount = finalAmt;
+        updatedPayload.finalAmount = finalAmt;
+        updatedPayload.calculatedAmount = finalAmt;
         if (!order.originalTotalCost) {
-          updatedPayload.originalTotalCost = Number(editForm.amount);
+          updatedPayload.originalTotalCost = finalAmt;
+        }
+        if (editLines.length > 0) {
+          const isInstant = Boolean(order.ultraFastDelivery || order.isInstant);
+          const suffix = isInstant ? "instant" : "regular";
+          const servicesMap = {};
+          const servicesList = [];
+          const serviceRates = {};
+          const serviceItemCosts = {};
+          const serviceUnits = {};
+          const serviceClothesCount = {};
+          (pricingUpdates.serviceBreakdown || editLines).forEach((ln) => {
+            const nm = String(ln.name || "Laundry").trim();
+            const isKgLn = isKgService(nm) || Boolean(ln.isKg);
+            const key = /_(regular|instant|deal)$/i.test(nm) ? nm : `${nm}_${suffix}`;
+            const q = Math.max(0, Number(ln.quantity ?? 0) || 0);
+            const w = Math.max(0, Number(ln.weight ?? 0) || 0);
+            const r = Math.max(0, Number(ln.rate ?? ln.unitRate ?? 0) || 0);
+            const amt = Math.max(0, Number(ln.amount ?? Math.round((isKgLn ? w : q) * r)) || 0);
+            servicesMap[key] = isKgLn ? 1 : q;
+            serviceRates[key] = r;
+            serviceItemCosts[key] = amt;
+            serviceUnits[key] = isKgLn ? "kg" : "piece";
+            serviceClothesCount[key] = q;
+            servicesList.push({
+              service: nm,
+              serviceName: nm,
+              name: nm,
+              quantity: q,
+              pieces: q,
+              weight: isKgLn ? w : 0,
+              price: r,
+              rate: r,
+              totalCost: amt,
+              totalPrice: amt,
+              unit: isKgLn ? "kg" : "piece",
+            });
+          });
+          updatedPayload.services = Array.isArray(order.services) ? servicesList : servicesMap;
+          updatedPayload.extraServices = [];
+          updatedPayload.serviceRates = serviceRates;
+          updatedPayload.serviceItemCosts = serviceItemCosts;
+          updatedPayload.serviceUnits = serviceUnits;
+          updatedPayload.serviceClothesCount = serviceClothesCount;
+          updatedPayload.servicesConfirmed = true;
         }
       }
 
@@ -578,38 +770,172 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         </div>
 
         {/* Service Breakdown */}
-        {((isEditing ? pricingPreview?.serviceBreakdown : pricedOrder.serviceBreakdown)?.length > 0 || (isB2COrder && Number(editForm.weight) > 0)) && (
+        {((isEditing ? pricingPreview?.serviceBreakdown : pricedOrder.serviceBreakdown)?.length > 0 || (isB2COrder && (isEditing || Number(editForm.weight) > 0))) && (
           <div className="p-6 space-y-3 border-t border-slate-100">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Service Breakdown</span>
-              {isEditing && (
-                <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
-                  Live Recalculation
-                </span>
-              )}
+              <div className="flex items-center gap-2">
+                {isEditing && isB2COrder && (
+                  <button
+                    type="button"
+                    onClick={() => setAddSvcOpen((v) => !v)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10.5px] font-extrabold text-blue-700 hover:bg-blue-100"
+                  >
+                    <FiPlus size={11} /> Add Service
+                  </button>
+                )}
+                {isEditing && (
+                  <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-100">
+                    Live Recalculation
+                  </span>
+                )}
+              </div>
             </div>
-            <div className="space-y-2">
-              {(isEditing && pricingPreview?.serviceBreakdown?.length > 0
-                ? pricingPreview.serviceBreakdown
-                : (pricedOrder.serviceBreakdown || [])
-              ).map((item, idx) => (
-                <div key={`${item.name}-${item.quantity}-${item.amount}-${idx}`} className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded-xl border border-slate-100">
-                  <div>
-                    <p className="text-[13px] font-bold text-slate-700">{humanizeServiceLabel(item.name)}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {item.quantity ? `${item.quantity} pcs` : "—"}
-                      {item.weight !== undefined && Number(item.weight) > 0 ? ` • ${Number(item.weight).toFixed(1)} kg` : ""}
-                      {item.rate ? ` (@ ₹${item.rate}/kg)` : item.unitRate ? ` (@ ₹${item.unitRate}/pc)` : ""}
-                      {item.estimated ? " • estimate" : ""}
-                    </p>
-                  </div>
-                  {item.amount !== undefined ? (
-                    <div className="text-[13px] font-black text-[#172c28]">
-                      <BiRupee size={14} className="inline-block" /> {Number(item.amount).toLocaleString()}
-                    </div>
-                  ) : null}
+
+            {isEditing && isB2COrder && addSvcOpen && (
+              <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2.5">
+                <div className="flex flex-wrap gap-1.5">
+                  {catalogOptions.slice(0, 5).map((opt) => (
+                    <button
+                      key={opt.name}
+                      type="button"
+                      onClick={() => handleAddLine(opt)}
+                      className="rounded-lg border border-blue-200 bg-white px-2 py-1 text-[10.5px] font-bold text-blue-800 hover:bg-blue-100"
+                    >
+                      + {opt.name} (₹{opt.rate}/{opt.isKg ? "kg" : "pc"})
+                    </button>
+                  ))}
                 </div>
-              ))}
+                <input
+                  value={addSvcSearch}
+                  onChange={(e) => setAddSvcSearch(e.target.value)}
+                  placeholder="Search catalog service..."
+                  className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
+                />
+                {addSvcSearch.trim() && (
+                  <div className="max-h-36 overflow-y-auto rounded-lg border border-slate-200 bg-white divide-y divide-slate-100">
+                    {catalogOptions
+                      .filter((o) => o.name.toLowerCase().includes(addSvcSearch.trim().toLowerCase()))
+                      .slice(0, 12)
+                      .map((opt) => (
+                        <button
+                          key={opt.name}
+                          type="button"
+                          onClick={() => handleAddLine(opt)}
+                          className="flex w-full items-center justify-between px-2.5 py-1.5 text-left text-xs hover:bg-blue-50"
+                        >
+                          <span className="font-bold text-slate-800">{opt.name}</span>
+                          <span className="font-bold text-blue-700">₹{opt.rate}/{opt.isKg ? "kg" : "pc"}</span>
+                        </button>
+                      ))}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 pt-1 border-t border-blue-100">
+                  <input
+                    value={customSvcName}
+                    onChange={(e) => setCustomSvcName(e.target.value)}
+                    placeholder="Custom service name"
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-blue-500"
+                  />
+                  <input
+                    type="number"
+                    min="0"
+                    value={customSvcRate}
+                    onChange={(e) => setCustomSvcRate(e.target.value)}
+                    placeholder={`Rate ₹/${customSvcIsKg ? "kg" : "pc"}`}
+                    className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs outline-none focus:border-blue-500"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={customSvcIsKg ? "kg" : "pc"}
+                      onChange={(e) => setCustomSvcIsKg(e.target.value === "kg")}
+                      className="rounded-lg border border-slate-200 bg-white px-1.5 py-1 text-xs font-bold"
+                    >
+                      <option value="pc">Per pc</option>
+                      <option value="kg">Per kg</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={!customSvcName.trim()}
+                      onClick={() => handleAddLine({ name: customSvcName.trim(), rate: Number(customSvcRate) || 0, isKg: customSvcIsKg })}
+                      className="flex-1 rounded-lg bg-blue-600 px-2 py-1 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40"
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-2">
+              {isEditing && isB2COrder && editLines.length > 0 ? (
+                editLines.map((item, idx) => (
+                  <div key={item.id || `${item.name}-${idx}`} className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[13px] font-bold text-slate-800">{item.name}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12.5px] font-black text-[#172c28]">
+                          <BiRupee size={13} className="inline-block" />{Number(item.amount || 0).toLocaleString()}
+                        </span>
+                        {editLines.length > 1 && (
+                          <button type="button" onClick={() => handleRemoveLine(idx)} className="text-slate-400 hover:text-rose-600" title="Remove service">
+                            <FiTrash2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[11px]">
+                      {item.isKg ? (
+                        <label className="font-bold text-slate-500">
+                          Kg
+                          <input type="number" step="0.1" min="0" value={item.weight} onChange={(e) => handleUpdateLine(idx, "weight", e.target.value)} className="mt-0.5 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800" />
+                        </label>
+                      ) : (
+                        <label className="font-bold text-slate-500">
+                          Rate/pc
+                          <input type="number" min="0" value={item.unitRate ?? item.rate} onChange={(e) => handleUpdateLine(idx, "unitRate", e.target.value)} className="mt-0.5 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800" />
+                        </label>
+                      )}
+                      <label className="font-bold text-slate-500">
+                        Pieces
+                        <input type="number" min="0" value={item.quantity} onChange={(e) => handleUpdateLine(idx, "quantity", e.target.value)} className="mt-0.5 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800" />
+                      </label>
+                      {item.isKg ? (
+                        <label className="font-bold text-slate-500">
+                          Rate/kg
+                          <input type="number" min="0" value={item.rate} onChange={(e) => handleUpdateLine(idx, "rate", e.target.value)} className="mt-0.5 w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800" />
+                        </label>
+                      ) : (
+                        <div className="flex items-end pb-1 font-bold text-slate-500">
+                          {item.quantity} × ₹{item.unitRate ?? item.rate}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              ) : (
+                (isEditing && pricingPreview?.serviceBreakdown?.length > 0
+                  ? pricingPreview.serviceBreakdown
+                  : (pricedOrder.serviceBreakdown || [])
+                ).map((item, idx) => (
+                  <div key={`${item.name}-${item.quantity}-${item.amount}-${idx}`} className="flex items-center justify-between px-3 py-2 bg-slate-50 rounded-xl border border-slate-100">
+                    <div>
+                      <p className="text-[13px] font-bold text-slate-700">{humanizeServiceLabel(item.name)}</p>
+                      <p className="text-[11px] text-slate-500">
+                        {item.quantity ? `${item.quantity} pcs` : "—"}
+                        {item.weight !== undefined && Number(item.weight) > 0 ? ` • ${Number(item.weight).toFixed(1)} kg` : ""}
+                        {item.rate ? ` (@ ₹${item.rate}/kg)` : item.unitRate ? ` (@ ₹${item.unitRate}/pc)` : ""}
+                        {item.estimated ? " • estimate" : ""}
+                      </p>
+                    </div>
+                    {item.amount !== undefined ? (
+                      <div className="text-[13px] font-black text-[#172c28]">
+                        <BiRupee size={14} className="inline-block" /> {Number(item.amount).toLocaleString()}
+                      </div>
+                    ) : null}
+                  </div>
+                ))
+              )}
             </div>
           </div>
         )}

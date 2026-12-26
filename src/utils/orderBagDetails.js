@@ -155,18 +155,28 @@ export function resolvePreferredWashBucket(orderDoc = null, verDoc = null, bags 
   const acceptedWinner = pickFromScore();
   if (acceptedWinner) return acceptedWinner;
 
-  // 4. Order service / perKgDetails / services / extraServices
+  // 4. Order perKgDetails / services / extraServices (with top-level service only as fallback)
   if (orderDoc && typeof orderDoc === "object") {
-    const topWb = washBucketFromHint(orderDoc.service);
-    if (topWb) addScore(topWb, 0, 0, 1);
-    if (orderDoc.perKgDetails && typeof orderDoc.perKgDetails === "object") {
+    let hasStructuredLines = false;
+    if (orderDoc.perKgDetails && typeof orderDoc.perKgDetails === "object" && Object.keys(orderDoc.perKgDetails).length > 0) {
+      hasStructuredLines = true;
       for (const [k, v] of Object.entries(orderDoc.perKgDetails)) {
         const wb = washBucketFromHint(k);
         if (wb) addScore(wb, v?.weight ?? v?.kg, v?.count ?? v?.qty ?? v?.quantity, 1);
       }
     }
+    if (orderDoc.services && typeof orderDoc.services === "object" && !Array.isArray(orderDoc.services) && Object.keys(orderDoc.services).length > 0) {
+      hasStructuredLines = true;
+      for (const [k, v] of Object.entries(orderDoc.services)) {
+        if (v && typeof v === "object") continue;
+        if (typeof v === "number" && v <= 0) continue;
+        const wb = washBucketFromHint(k);
+        if (wb) addScore(wb, 0, typeof v === "number" ? v : 0, 1);
+      }
+    }
     for (const arr of [orderDoc.services, orderDoc.extraServices]) {
-      if (!Array.isArray(arr)) continue;
+      if (!Array.isArray(arr) || arr.length === 0) continue;
+      hasStructuredLines = true;
       for (const item of arr) {
         const label = typeof item === "string" ? item : item?.serviceName || item?.name || item?.service || "";
         const wb = washBucketFromHint(label);
@@ -182,6 +192,12 @@ export function resolvePreferredWashBucket(orderDoc = null, verDoc = null, bags 
     }
     const orderWinner = pickFromScore();
     if (orderWinner) return orderWinner;
+    if (!hasStructuredLines) {
+      const topWb = washBucketFromHint(orderDoc.service);
+      if (topWb) addScore(topWb, 0, 0, 1);
+      const topWinner = pickFromScore();
+      if (topWinner) return topWinner;
+    }
   }
 
   // 5. Breakdown fallback
@@ -946,10 +962,12 @@ export function buildBagSyncFieldsFromOrder(
       );
       return { label: canonicalServiceDisplay(resolvedFirstLane), lane: resolvedFirstLane, key: firstKey };
     }
-    const defaultWb = preferredWashFromOrder || "wash_and_fold";
+    const defaultWb = preferredWashFromOrder || "";
     return defaultWb === "wash_and_iron"
       ? { label: "Wash & Iron", lane: "wash_iron", key: "wash_and_iron" }
-      : { label: "Wash & Fold", lane: "wash_fold", key: "wash_and_fold" };
+      : defaultWb === "wash_and_fold"
+        ? { label: "Wash & Fold", lane: "wash_fold", key: "wash_and_fold" }
+        : { label: "Laundry", lane: "other", key: "other" };
   })();
 
   const preferredOrEntry = String(preferredService || matchingOrderBagEntry?.service || "").trim();
@@ -963,7 +981,7 @@ export function buildBagSyncFieldsFromOrder(
       (existingMatchesHint ? existingBagSvc : "") ||
       (effectiveLaneHint ? canonicalServiceDisplay(effectiveLaneHint) : "") ||
       bucketFromBreakdown.label ||
-      "Wash & Fold"
+      "Laundry"
   ).trim();
   const defaultWbForBag = preferredWashFromOrder || (bucketFromBreakdown.key === "wash_and_iron" ? "wash_and_iron" : "wash_and_fold");
   const laneFromSvc = resolveLaneForItem(

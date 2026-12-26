@@ -177,7 +177,39 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
       : `${primaryService} + ${parsedBreakdown.length - 1} more`;
 
     const baseOrder = form.originalOrder || {};
-    const pricingUpdates = recalculateB2COrderTotal(baseOrder, totalWeight, finalAmount);
+    const pricingUpdates = recalculateB2COrderTotal({ ...baseOrder, serviceBreakdown: parsedBreakdown }, totalWeight, finalAmount);
+
+    const isInstant = Boolean(baseOrder.ultraFastDelivery || baseOrder.isInstant);
+    const suffix = isInstant ? "instant" : "regular";
+    const servicesMap = {};
+    const servicesList = [];
+    const serviceRates = {};
+    const serviceItemCosts = {};
+    const serviceUnits = {};
+    parsedBreakdown.forEach((ln) => {
+      const nm = String(ln.name || "Laundry").trim();
+      const lower = nm.toLowerCase();
+      const isKgLn = lower.includes("wash & fold") || lower.includes("wash & iron") || lower.includes("wash and fold") || lower.includes("wash and iron");
+      const key = /_(regular|instant|deal)$/i.test(nm) ? nm : `${nm}_${suffix}`;
+      const r = ln.quantity > 0 && !isKgLn ? Math.round(ln.amount / ln.quantity) : (ln.weight > 0 && isKgLn ? Math.round(ln.amount / ln.weight) : 0);
+      servicesMap[key] = isKgLn ? 1 : ln.quantity;
+      serviceRates[key] = r;
+      serviceItemCosts[key] = ln.amount;
+      serviceUnits[key] = isKgLn ? "kg" : "piece";
+      servicesList.push({
+        service: nm,
+        serviceName: nm,
+        name: nm,
+        quantity: ln.quantity,
+        pieces: ln.quantity,
+        weight: isKgLn ? ln.weight : 0,
+        price: r,
+        rate: r,
+        totalCost: ln.amount,
+        totalPrice: ln.amount,
+        unit: isKgLn ? "kg" : "piece",
+      });
+    });
 
     const nextOrder = {
       ...baseOrder,
@@ -189,13 +221,19 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
       channel: form.channel,
       date: form.pickupDate || new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().split("T")[0],
       deliveryDate: form.deliveryDate || baseOrder.deliveryDate || "",
+      total: finalAmount,
       amount: finalAmount,
       totalCost: finalAmount,
+      totalAmount: finalAmount,
+      finalAmount,
       originalTotalCost: pricingUpdates.originalTotalCost || finalAmount,
       calculatedAmount: finalAmount,
       status: form.status,
       items: Math.max(1, Math.round(totalQuantity)),
       clothesCount: Math.max(1, Math.round(totalQuantity)),
+      clothes: Math.max(1, Math.round(totalQuantity)),
+      totalPieces: Math.max(1, Math.round(totalQuantity)),
+      totalItems: Math.max(1, Math.round(totalQuantity)),
       weight: totalWeight,
       clothesWeightKg: totalWeight,
       customerName: trimmedName,
@@ -204,6 +242,10 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
       deliveryAddress: form.address || "",
       userEnteredAddress: form.address || "",
       service: serviceLabel,
+      services: Array.isArray(baseOrder.services) ? servicesList : servicesMap,
+      serviceRates,
+      serviceItemCosts,
+      serviceUnits,
       notes: form.notes,
       serviceBreakdown: parsedBreakdown,
       serviceBreakdownSummary: summaryParts.join(", "),
