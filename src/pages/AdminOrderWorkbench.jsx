@@ -11,6 +11,7 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  where,
   writeBatch,
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -720,7 +721,6 @@ export default function AdminOrderWorkbench() {
         snap?.docs?.forEach((d) => foundMap.set(`${col}:${d.id}`, { id: d.id, _collection: col, ...d.data() }));
       };
 
-      const { where } = await import("firebase/firestore");
       const tasks = [
         getDoc(doc(db, "cartdetails", stripped)).then((s) => addDocMatch(s, "cartdetails")).catch(() => {}),
         getDoc(doc(db, "hostels_orders", stripped)).then((s) => addDocMatch(s, "hostels_orders")).catch(() => {}),

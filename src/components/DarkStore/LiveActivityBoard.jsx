@@ -37,6 +37,27 @@ import {
 import { STORE_HQ } from "../../utils/puneAreas";
 import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "../../utils/walletExport";
 
+const LOG_LABELS = {
+  check_in: "Checked In",
+  break_start: "Started Break",
+  break_end: "Returned from Break",
+  check_out: "Checked Out",
+  checked_out_stale: "Auto-Closed Stale Shift",
+  block_check_out: "Finished Shift Block",
+  role_switched: "Switched Active Role",
+  self_reopen_shift: "Restarted Shift on App",
+  shift_reopened: "Re-Check-In Allowed",
+  signed_out_while_checked_in: "Signed Out While Checked In",
+  slot_override_rack_full: "Rack Full · Moved Slot",
+  slot_override_undone: "Undid Slot Move",
+  bag_swapped: "Swapped Bag",
+  bag_added_split: "Added Split Bag",
+  bag_moved_order: "Moved Bag to Order",
+  qr_pasted: "Pasted New QR",
+  qr_paste_undone: "Undid QR Paste",
+  bag_code_replaced: "Linked Old -> New QR",
+};
+
 function haversineMeters(lat1, lng1, lat2, lng2) {
   const R = 6371000;
   const toRad = (d) => (d * Math.PI) / 180;
@@ -282,27 +303,6 @@ function workerCanHandleBag(worker, bag) {
   if (roles.has("tagging")) return stage === "at_store_intake";
   return false;
 }
-
-const LOG_LABELS = {
-  check_in: "Checked In",
-  break_start: "Started Break",
-  break_end: "Returned from Break",
-  check_out: "Checked Out",
-  checked_out_stale: "Auto-Closed Stale Shift",
-  block_check_out: "Finished Shift Block",
-  role_switched: "Switched Active Role",
-  self_reopen_shift: "Restarted Shift on App",
-  shift_reopened: "Re-Check-In Allowed",
-  signed_out_while_checked_in: "Signed Out While Checked In",
-  slot_override_rack_full: "Rack Full · Moved Slot",
-  slot_override_undone: "Undid Slot Move",
-  bag_swapped: "Swapped Bag",
-  bag_added_split: "Added Split Bag",
-  bag_moved_order: "Moved Bag to Order",
-  qr_pasted: "Pasted New QR",
-  qr_paste_undone: "Undid QR Paste",
-  bag_code_replaced: "Linked Old -> New QR",
-};
 
 const WORKER_COLUMNS = [
   {

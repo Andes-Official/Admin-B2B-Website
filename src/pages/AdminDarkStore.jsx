@@ -139,6 +139,8 @@ export default function AdminDarkStore() {
   const [boardOrders, setBoardOrders] = useState([]);
   const [boardLoading, setBoardLoading] = useState(false);
   const [priorityOrders, setPriorityOrders] = useState([]);
+  const [extraLinkedOrders, setExtraLinkedOrders] = useState({});
+  const fetchedLinkedRef = useRef(new Set());
   const [pastDaysAlert, setPastDaysAlert] = useState(null);
   const [riderDailyOrderCap, setRiderDailyOrderCap] = useState(20);
   const [breakPolicyWorker, setBreakPolicyWorker] = useState(null);
@@ -1643,6 +1645,41 @@ export default function AdminDarkStore() {
     }
   };
 
+  // Fetch any active bag's linked order doc that isn't already in priorityOrders/boardOrders
+  useEffect(() => {
+    if (!canViewDarkStore) return undefined;
+    const known = new Set([
+      ...(priorityOrders || []).map((o) => o?.id),
+      ...(boardOrders || []).map((o) => o?.id),
+      ...Object.keys(extraLinkedOrders || {}),
+    ].filter(Boolean));
+    const missing = [];
+    for (const b of bags || []) {
+      if (!bagIsInCirculation(b)) continue;
+      const oid = String(b?.current_order_id || "").trim();
+      if (!oid || known.has(oid) || fetchedLinkedRef.current.has(oid)) continue;
+      fetchedLinkedRef.current.add(oid);
+      missing.push(oid);
+    }
+    if (missing.length === 0) return undefined;
+    let alive = true;
+    Promise.all(
+      missing.slice(0, 40).map(async (oid) => {
+        const s = await getDoc(doc(db, "cartdetails", oid)).catch(() => null);
+        if (s?.exists()) return [oid, { id: s.id, _collection: "cartdetails", ...(s.data() || {}) }];
+        const h = await getDoc(doc(db, "hostels_orders", oid)).catch(() => null);
+        if (h?.exists()) return [oid, { id: h.id, _collection: "hostels_orders", ...(h.data() || {}) }];
+        return null;
+      })
+    ).then((pairs) => {
+      if (!alive) return;
+      const add = {};
+      for (const p of pairs) if (p) add[p[0]] = p[1];
+      if (Object.keys(add).length > 0) setExtraLinkedOrders((prev) => ({ ...prev, ...add }));
+    });
+    return () => { alive = false; };
+  }, [canViewDarkStore, bags, priorityOrders, boardOrders, extraLinkedOrders]);
+
   const { visiblePriorityQueue, stalePriorityBags, priorityLanes, computedPastDays } = useMemo(() => {
     const now = Date.now();
     const istToday = todayIstStr(now);
@@ -1768,7 +1805,21 @@ export default function AdminDarkStore() {
         total: overduePickups + overdueDeliveries,
       },
     };
-  }, [bags, priorityOrders, boardOrders, maxStaleHours, showStaleOnly, pqSearch, pqSortBy, pqSortDir, pqStatusFilter, pqLaneFilter]);
+  }, [bags, priorityOrders, boardOrders, extraLinkedOrders, maxStaleHours, showStaleOnly, pqSearch, pqSortBy, pqSortDir, pqStatusFilter, pqLaneFilter]);
+
+  const cancelledBagsInStore = useMemo(() => {
+    const byId = new Map();
+    for (const [id, o] of Object.entries(extraLinkedOrders || {})) if (o) byId.set(id, o);
+    for (const o of boardOrders || []) if (o?.id) byId.set(o.id, o);
+    for (const o of priorityOrders || []) if (o?.id) byId.set(o.id, o);
+    return (bags || []).filter((b) => {
+      if (!bagIsInCirculation(b)) return false;
+      if (b?.order_cancelled === true) return true;
+      const oid = String(b?.current_order_id || "").trim();
+      const ord = oid ? byId.get(oid) : null;
+      return Boolean(ord && (ord.deleted === true || /cancel/i.test(String(ord.status || ord.zoneStatus || ""))));
+    });
+  }, [bags, priorityOrders, boardOrders, extraLinkedOrders]);
 
   const handleBulkFreeStale = () => {
     if (!stalePriorityBags.length) return;
@@ -1852,55 +1903,6 @@ export default function AdminDarkStore() {
       </div>
     );
   }
-
-  const [extraLinkedOrders, setExtraLinkedOrders] = useState({});
-  const fetchedLinkedRef = useRef(new Set());
-  useEffect(() => {
-    const known = new Set([
-      ...(priorityOrders || []).map((o) => o?.id),
-      ...(boardOrders || []).map((o) => o?.id),
-      ...Object.keys(extraLinkedOrders || {}),
-    ].filter(Boolean));
-    const missing = [];
-    for (const b of bags || []) {
-      if (!bagIsInCirculation(b)) continue;
-      const oid = String(b?.current_order_id || "").trim();
-      if (!oid || known.has(oid) || fetchedLinkedRef.current.has(oid)) continue;
-      fetchedLinkedRef.current.add(oid);
-      missing.push(oid);
-    }
-    if (missing.length === 0) return;
-    let alive = true;
-    Promise.all(
-      missing.slice(0, 40).map(async (oid) => {
-        const s = await getDoc(doc(db, "cartdetails", oid)).catch(() => null);
-        if (s?.exists()) return [oid, { id: s.id, _collection: "cartdetails", ...(s.data() || {}) }];
-        const h = await getDoc(doc(db, "hostels_orders", oid)).catch(() => null);
-        if (h?.exists()) return [oid, { id: h.id, _collection: "hostels_orders", ...(h.data() || {}) }];
-        return null;
-      })
-    ).then((pairs) => {
-      if (!alive) return;
-      const add = {};
-      for (const p of pairs) if (p) add[p[0]] = p[1];
-      if (Object.keys(add).length > 0) setExtraLinkedOrders((prev) => ({ ...prev, ...add }));
-    });
-    return () => { alive = false; };
-  }, [bags, priorityOrders, boardOrders, extraLinkedOrders]);
-
-  const cancelledBagsInStore = useMemo(() => {
-    const byId = new Map();
-    for (const [id, o] of Object.entries(extraLinkedOrders || {})) if (o) byId.set(id, o);
-    for (const o of boardOrders || []) if (o?.id) byId.set(o.id, o);
-    for (const o of priorityOrders || []) if (o?.id) byId.set(o.id, o);
-    return (bags || []).filter((b) => {
-      if (!bagIsInCirculation(b)) return false;
-      if (b?.order_cancelled === true) return true;
-      const oid = String(b?.current_order_id || "").trim();
-      const ord = oid ? byId.get(oid) : null;
-      return Boolean(ord && (ord.deleted === true || /cancel/i.test(String(ord.status || ord.zoneStatus || ""))));
-    });
-  }, [bags, priorityOrders, boardOrders, extraLinkedOrders]);
 
   return (
     <div className="min-h-screen bg-[#f5f7f6] lg:pl-[218px]" style={{ fontFamily: "DM Sans, sans-serif" }}>

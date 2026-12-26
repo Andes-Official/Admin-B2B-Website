@@ -1699,15 +1699,6 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
     }
   };
 
-  const toggle = (p) => {
-    const hiding = isActive(p);
-    if (hiding) {
-      setConfirmPlanModal({ kind: "toggle", plan: p });
-      return;
-    }
-    executeToggle(p);
-  };
-
   const executeToggle = async (p) => {
     const hiding = isActive(p);
     setActionError("");
@@ -1721,6 +1712,15 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
     }
     catch (err) { setActionError(err?.message || "Could not update the plan."); }
     finally { setBusyId(null); }
+  };
+
+  const toggle = (p) => {
+    const hiding = isActive(p);
+    if (hiding) {
+      setConfirmPlanModal({ kind: "toggle", plan: p });
+      return;
+    }
+    executeToggle(p);
   };
 
   // Moves a plan to the other section: a copy goes into the other collection

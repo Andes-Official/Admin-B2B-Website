@@ -39,6 +39,9 @@ const safeCsvCell = (val) => {
   return `"${s.replace(/"/g, '""')}"`;
 };
 
+const b2bSlug = (s) =>
+  String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
+
 export default function AdminB2BTab() {
   const { client, isViewer, permissions } = useHostelAuth();
   const canDelete = !isViewer && Boolean(permissions?.canDelete);
@@ -898,9 +901,6 @@ function B2BPropertiesModal({ onClose, canDelete = true }) {
     </div>
   );
 }
-
-const b2bSlug = (s) =>
-  String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
 
 /** Every date from `from` to `to` (inclusive, YYYY-MM-DD). */
 const datesInRange = (from, to) => {

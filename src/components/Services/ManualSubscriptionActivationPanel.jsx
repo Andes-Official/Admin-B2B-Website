@@ -246,15 +246,6 @@ export default function ManualSubscriptionActivationPanel({
     [form.planId, planOptions]
   );
 
-  // Select default active plan when plans load
-  useEffect(() => {
-    if (!form.planId && planOptions.length > 0) {
-      const first = planOptions[0];
-      applyPlanToForm(first);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planOptions.length]);
-
   const applyPlanToForm = useCallback((p) => {
     if (!p) {
       setForm((prev) => ({
@@ -286,6 +277,15 @@ export default function ManualSubscriptionActivationPanel({
       validityDays: String(p.validityDays || 30),
     }));
   }, []);
+
+  // Select default active plan when plans load
+  useEffect(() => {
+    if (!form.planId && planOptions.length > 0) {
+      const first = planOptions[0];
+      applyPlanToForm(first);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planOptions.length]);
 
   const setField = (key) => (e) => {
     const val = e.target.value;

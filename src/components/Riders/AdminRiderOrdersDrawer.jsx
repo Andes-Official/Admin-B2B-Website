@@ -430,6 +430,29 @@ export default function AdminRiderOrdersDrawer({
     }
   };
 
+  const activeOrders = useMemo(() => [...pickups, ...deliveries], [pickups, deliveries]);
+  const rawShownOrders =
+    sectionFilter === "pickups"
+      ? pickups
+      : sectionFilter === "deliveries"
+        ? deliveries
+        : sectionFilter === "in_store"
+          ? inStore
+          : sectionFilter === "upcoming"
+            ? upcoming
+            : sectionFilter === "history"
+              ? historyAll
+              : activeOrders;
+  const shownOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase().replace(/^#/, "");
+    if (!q) return rawShownOrders;
+    const pool = sectionFilter === "all" ? historyAll : rawShownOrders;
+    return pool.filter((o) =>
+      [o.globalOrderNumber, o.id, o.userName, o.customerName, o.userMobile, o.customerNumber, o.area, o.address, ...(o.juteBagIds || [])]
+        .some((v) => String(v || "").toLowerCase().includes(q))
+    );
+  }, [rawShownOrders, historyAll, orderSearch, sectionFilter]);
+
   if (!rider) return null;
 
   const areas = canonicalRiderAreas(rider.assignedAreas);
@@ -502,29 +525,6 @@ export default function AdminRiderOrdersDrawer({
       setSavingShift(false);
     }
   };
-
-  const activeOrders = useMemo(() => [...pickups, ...deliveries], [pickups, deliveries]);
-  const rawShownOrders =
-    sectionFilter === "pickups"
-      ? pickups
-      : sectionFilter === "deliveries"
-        ? deliveries
-        : sectionFilter === "in_store"
-          ? inStore
-          : sectionFilter === "upcoming"
-            ? upcoming
-            : sectionFilter === "history"
-              ? historyAll
-              : activeOrders;
-  const shownOrders = useMemo(() => {
-    const q = orderSearch.trim().toLowerCase().replace(/^#/, "");
-    if (!q) return rawShownOrders;
-    const pool = sectionFilter === "all" ? historyAll : rawShownOrders;
-    return pool.filter((o) =>
-      [o.globalOrderNumber, o.id, o.userName, o.customerName, o.userMobile, o.customerNumber, o.area, o.address, ...(o.juteBagIds || [])]
-        .some((v) => String(v || "").toLowerCase().includes(q))
-    );
-  }, [rawShownOrders, historyAll, orderSearch, sectionFilter]);
 
   return (
     <div

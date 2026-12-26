@@ -199,6 +199,11 @@ export default function AndesAccountTab({ entries: propEntries = [], loading = f
     }
   };
 
+  const showToastMsg = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3000);
+  };
+
   const handleSubmit = useCallback(async () => {
     if (!validate()) return;
     setSubmitting(true);
@@ -314,11 +319,6 @@ export default function AndesAccountTab({ entries: propEntries = [], loading = f
       console.error("Update note error:", err);
       alert("Failed to update note.");
     }
-  };
-
-  const showToastMsg = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 3000);
   };
 
   /* ─── Breakdown helpers ─── */

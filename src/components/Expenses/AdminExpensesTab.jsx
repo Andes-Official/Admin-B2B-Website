@@ -232,6 +232,11 @@ export default function AdminExpensesTab() {
     setShowModal(true);
   };
 
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3000);
+  };
+
   const validate = () => {
     const e = {};
     if (!form.amount || isNaN(Number(form.amount)) || Number(form.amount) <= 0) e.amount = "Enter a valid amount";
@@ -309,11 +314,6 @@ export default function AdminExpensesTab() {
     } catch (err) {
       console.error("Delete error:", err);
     }
-  };
-
-  const showToast = (msg) => {
-    setToast(msg);
-    setTimeout(() => setToast(""), 3000);
   };
 
   const addBreakdownItem = () => setForm(prev => ({ ...prev, breakdown: [...prev.breakdown, { amount: "", to: "", purpose: "" }] }));

@@ -216,6 +216,12 @@ export default function AdminMetaAdsLeads() {
     };
   }, [dailyReports]);
 
+  // ── Show toast helper ───────────────────────────────────────────────────
+  const showToast = (type, message) => {
+    setToast({ type, message });
+    setTimeout(() => setToast(null), 4500);
+  };
+
   // ── Handlers for Adding / Editing Daily Meta Leads ─────────────────────
   const handleOpenAddModal = (existing = null) => {
     if (existing) {
@@ -325,12 +331,6 @@ export default function AdminMetaAdsLeads() {
     if (tab === "dataExport") { navigate("/admin/data-export"); return; }
     navigate("/admin", { state: { initialTab: tab } });
   }, [navigate]);
-
-  // ── Show toast helper ───────────────────────────────────────────────────
-  const showToast = (type, message) => {
-    setToast({ type, message });
-    setTimeout(() => setToast(null), 4500);
-  };
 
   // ── Excel parsing with read-excel-file ──────────────────────────────────
   const handleFileUpload = async (e) => {

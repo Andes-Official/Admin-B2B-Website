@@ -54,6 +54,7 @@ class TabErrorBoundary extends Component {
   }
 }
 
+const MONTH_NAME = (d) => d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 const longDate = () => new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const PAGE_HEADINGS = {
   overview: { title: "Business overview", subtitle: () => `${longDate()} · Today so far` },
@@ -64,7 +65,6 @@ const PAGE_HEADINGS = {
   },
   issues: { title: "Issues", subtitle: "Resolve the highest-priority open issues first." },
 };
-const MONTH_NAME = (d) => d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
