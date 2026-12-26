@@ -868,17 +868,10 @@ export default function AdminOrderWorkbench() {
     const g = item.group || groupFromName(item.name);
     const isKg = Boolean(item.isKg);
     const rate = toNum(item.rate ?? item.fallbackRate) || lookupCatalogRate(item.name, isKg, catalog.byKey);
-    const opposing = g === "wash_fold" ? "wash_iron" : g === "wash_iron" ? "wash_fold" : "";
-    if (opposing && serviceLines.some((l) => l.group === opposing)) {
-      const ok = window.confirm(`This order already has ${opposing === "wash_fold" ? "Wash & Fold" : "Wash & Iron"}. Switch it to ${item.name}?`);
-      if (!ok) return;
-      setServiceLines((prev) =>
-        prev.map((l) =>
-          l.group === opposing
-            ? { ...l, name: item.name, group: g, isKg: true, rate }
-            : l
-        )
-      );
+    // Allow both Wash & Fold and Wash & Iron (and any other services) side-by-side.
+    const dupIdx = serviceLines.findIndex((l) => String(l.name || "").trim().toLowerCase() === String(item.name || "").trim().toLowerCase());
+    if (dupIdx >= 0) {
+      setServiceLines((prev) => prev.map((l, i) => (i === dupIdx ? { ...l, qty: Math.round(toNum(l.qty)) + 1 } : l)));
       markDirty();
       return;
     }
@@ -1254,17 +1247,22 @@ export default function AdminOrderWorkbench() {
         }))
       );
 
-      const activeWashLine = reconciledLines.find((l) => washBucketFromHint(l.group || l.name));
-      const activeWashBucket = activeWashLine ? washBucketFromHint(activeWashLine.group || activeWashLine.name) : "";
-      const opposingWashBucket = activeWashBucket === "wash_and_iron" ? "wash_and_fold" : activeWashBucket === "wash_and_fold" ? "wash_and_iron" : "";
+      const activeWashSet = new Set();
+      reconciledLines.forEach((l) => {
+        const wb = washBucketFromHint(l.group || l.name);
+        if (wb) activeWashSet.add(wb);
+      });
+      const singleWashBucket = activeWashSet.size === 1 ? [...activeWashSet][0] : "";
+      const opposingWashBucket = singleWashBucket === "wash_and_iron" ? "wash_and_fold" : singleWashBucket === "wash_and_fold" ? "wash_and_iron" : "";
+      const singleWashLabel = singleWashBucket === "wash_and_iron" ? "Wash & Iron" : singleWashBucket === "wash_and_fold" ? "Wash & Fold" : "";
 
       const compactBreakdown = buildCompactServiceBreakdown(
         buildOrderServiceBreakdownFromLines(reconciledLines, {
           totalPieces: billSummary.totalServicePcs,
           weightKg: billSummary.totalServiceKg,
-          preferredWashBucket: activeWashBucket,
+          preferredWashBucket: singleWashBucket || null,
         }),
-        activeWashBucket
+        singleWashBucket || null
       );
 
       const serviceBreakdownArr = reconciledLines.map((l) => {
@@ -1294,6 +1292,28 @@ export default function AdminOrderWorkbench() {
       const cleanedExtraServices = (Array.isArray(orderDoc.extraServices) ? orderDoc.extraServices : []).filter(
         (e) => !opposingWashBucket || washBucketFromHint(e?.name || e?.service || e?.serviceName || "") !== opposingWashBucket
       );
+      let nextAcceptedCats;
+      if (Array.isArray(orderDoc.riderAcceptedCategories) && orderDoc.riderAcceptedCategories.length > 0) {
+        const seenCats = new Set();
+        nextAcceptedCats = [];
+        orderDoc.riderAcceptedCategories.forEach((c) => {
+          const rawC = String(c || "").trim();
+          if (!rawC) return;
+          const wb = washBucketFromHint(rawC);
+          const val = opposingWashBucket && wb === opposingWashBucket ? singleWashLabel : rawC;
+          if (val && !seenCats.has(val.toLowerCase())) {
+            seenCats.add(val.toLowerCase());
+            nextAcceptedCats.push(val);
+          }
+        });
+        reconciledLines.forEach((l) => {
+          const catLbl = l.group === "wash_fold" ? "Wash & Fold" : l.group === "wash_iron" ? "Wash & Iron" : l.group === "iron" ? "Iron Only" : l.group === "dry_clean" ? "Dry Clean" : l.group === "shoes" ? "Shoes & Bags" : l.name;
+          if (catLbl && !seenCats.has(catLbl.toLowerCase())) {
+            seenCats.add(catLbl.toLowerCase());
+            nextAcceptedCats.push(catLbl);
+          }
+        });
+      }
 
       const orderBagsArr = bagEdits.map((b) => {
         const wt = String(b.weight_kg).trim() !== "" ? Math.max(0, round1(b.weight_kg)) : null;
@@ -1362,6 +1382,7 @@ export default function AdminOrderWorkbench() {
         perKgDetails,
         serviceBreakdown: serviceBreakdownArr,
         service_breakdown: compactBreakdown,
+        ...(nextAcceptedCats ? { riderAcceptedCategories: nextAcceptedCats } : {}),
         weight: billSummary.totalServiceKg,
         clothesWeightKg: billSummary.totalServiceKg,
         internalWeightKg: billSummary.totalServiceKg,
@@ -2044,16 +2065,43 @@ export default function AdminOrderWorkbench() {
                         return (
                           <tr key={line.uid}>
                             <td className="py-2 pr-2">
-                              <input
-                                disabled={isViewer}
-                                value={line.name}
-                                onChange={(e) => {
-                                  const nm = e.target.value;
-                                  setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, name: nm, group: groupFromName(nm) } : x)));
-                                  markDirty();
-                                }}
-                                className="w-full min-w-[160px] rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-900 disabled:bg-slate-100"
-                              />
+                              <div className="flex items-center gap-1.5 min-w-[210px]">
+                                <input
+                                  disabled={isViewer}
+                                  value={line.name}
+                                  onChange={(e) => {
+                                    const nm = e.target.value;
+                                    setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, name: nm, group: groupFromName(nm) } : x)));
+                                    markDirty();
+                                  }}
+                                  className="w-full min-w-[125px] rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-900 disabled:bg-slate-100"
+                                />
+                                {!isViewer && (
+                                  <select
+                                    aria-label="Change service"
+                                    value=""
+                                    onChange={(e) => {
+                                      const nm = e.target.value;
+                                      if (!nm) return;
+                                      const preset = CORE_QUICK_SERVICES.find((s) => s.name === nm);
+                                      const catHit = catalog.list.find((c) => c.name === nm);
+                                      const picked = preset || catHit;
+                                      if (!picked) return;
+                                      const nextIsKg = Boolean(picked.isKg);
+                                      const nextRate = toNum(picked.rate ?? picked.fallbackRate) || lookupCatalogRate(picked.name, nextIsKg, catalog.byKey);
+                                      setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, name: picked.name, group: picked.group || groupFromName(picked.name), isKg: nextIsKg, rate: nextRate, kg: nextIsKg ? (toNum(x.kg) > 0 ? x.kg : 1) : 0 } : x)));
+                                      markDirty();
+                                    }}
+                                    className="w-[74px] rounded-lg border border-blue-200 bg-blue-50 px-1.5 py-1.5 text-[10.5px] font-extrabold text-blue-700"
+                                  >
+                                    <option value="">Change</option>
+                                    {CORE_QUICK_SERVICES.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+                                    {catalog.list.filter((c) => !CORE_QUICK_SERVICES.some((s) => s.name.toLowerCase() === c.name.toLowerCase())).slice(0, 60).map((c) => (
+                                      <option key={c.id || c.name} value={c.name}>{c.name} (₹{c.rate})</option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
                             </td>
                             <td className="py-2 px-2">
                               <select

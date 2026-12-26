@@ -1643,12 +1643,7 @@ export default function ManualBagOrderEditModal({
         resolvedCurrentService = canonicalServiceDisplay(resolvedServiceLane);
       }
 
-      let resolvedBagBreakdown = syncedOrderFields.service_breakdown;
-      if (resolvedBagBreakdown && washFromLaneSave) {
-        resolvedBagBreakdown = laneExplicitlyChanged
-          ? migrateWashBreakdownBucket(resolvedBagBreakdown, washFromLaneSave)
-          : reconcileExclusiveWashBreakdown(resolvedBagBreakdown, washFromLaneSave);
-      }
+      const resolvedBagBreakdown = syncedOrderFields.service_breakdown || null;
 
       const bagBase = {
         ...(effectiveStatus === "unassigned" ? {} : syncedOrderFields),
@@ -1826,47 +1821,29 @@ export default function ManualBagOrderEditModal({
         const td = targetOrderLoaded.data;
         const winWashBucket = laneExplicitlyChanged ? washBucketFromHint(resolvedServiceLane) : "";
         const winSvcLabel = winWashBucket ? canonicalServiceDisplay(resolvedServiceLane) : "";
-        const winLaneId = winWashBucket ? (winWashBucket === "wash_and_iron" ? "wash_iron" : "wash_fold") : "";
-        let existingBags = upsertOrderBagEntry(td.bags, {
+        const existingBags = upsertOrderBagEntry(td.bags, {
           bagId: activeBag.id,
           service: bagPatch.current_service || "Wash & Fold",
           ...(resolvedServiceLane ? { lane: resolvedServiceLane } : {}),
         });
-        if (winWashBucket) {
-          existingBags = existingBags.map((entry) => {
-            const ew = washBucketFromHint(entry?.lane || entry?.service);
-            if (ew && ew !== winWashBucket) {
-              return { ...entry, service: winSvcLabel, lane: winLaneId };
-            }
-            return entry;
-          });
-        }
         const nextJuteIds = Array.from(
           new Set([...(Array.isArray(td.juteBagIds) ? td.juteBagIds : []), activeBag.id])
         );
         const washSyncPatch = {};
-        if (winWashBucket) {
-          if (td.service_breakdown && typeof td.service_breakdown === "object") {
-            washSyncPatch.service_breakdown = migrateWashBreakdownBucket(td.service_breakdown, winWashBucket);
-          } else if (resolvedBagBreakdown) {
-            washSyncPatch.service_breakdown = resolvedBagBreakdown;
-          }
-          if (Array.isArray(td.riderAcceptedCategories) && td.riderAcceptedCategories.length > 0) {
-            const updatedCats = [];
-            const seenCats = new Set();
-            for (const c of td.riderAcceptedCategories) {
-              const wb = washBucketFromHint(c);
-              const val = wb ? winSvcLabel : String(c || "").trim();
-              if (val && !seenCats.has(val.toLowerCase())) {
-                seenCats.add(val.toLowerCase());
-                updatedCats.push(val);
-              }
+        if (winWashBucket && Array.isArray(td.riderAcceptedCategories) && td.riderAcceptedCategories.length > 0) {
+          const updatedCats = [];
+          const seenCats = new Set();
+          for (const c of td.riderAcceptedCategories) {
+            const val = String(c || "").trim();
+            if (val && !seenCats.has(val.toLowerCase())) {
+              seenCats.add(val.toLowerCase());
+              updatedCats.push(val);
             }
-            washSyncPatch.riderAcceptedCategories = updatedCats;
           }
-          if (washBucketFromHint(td.service)) {
-            washSyncPatch.service = winSvcLabel;
+          if (winSvcLabel && !seenCats.has(winSvcLabel.toLowerCase())) {
+            updatedCats.push(winSvcLabel);
           }
+          washSyncPatch.riderAcceptedCategories = updatedCats;
         }
         const targetPatch = {
           bags: existingBags,
@@ -2475,7 +2452,6 @@ export default function ManualBagOrderEditModal({
                           ? "wash_and_iron"
                           : (parsedContents?.serviceBreakdown?.wash_and_fold?.qty > 0 || parsedContents?.serviceBreakdown?.wash_and_fold?.kg > 0 ? "wash_and_fold" : ""))
                       : orderWash;
-                    const blockedWashLane = activeOrderWash === "wash_and_iron" ? "wash_fold" : activeOrderWash === "wash_and_fold" ? "wash_iron" : "";
                     return (
                     <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2.5">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -2483,25 +2459,21 @@ export default function ManualBagOrderEditModal({
                         {SPLIT_SERVICE_PRESETS.map((preset) => {
                           const active = splitService.trim().toLowerCase() === preset.toLowerCase();
                           const presetLane = inferLaneFromSvc(preset);
-                          const isSwitch = Boolean(blockedWashLane && presetLane === blockedWashLane);
                           return (
                             <button
                               key={preset}
                               type="button"
                               onClick={() => {
-                                if (isSwitch && !window.confirm(`Order currently uses ${activeOrderWash === "wash_and_iron" ? "Wash & Iron" : "Wash & Fold"}. Switch to ${preset}?`)) return;
                                 setSplitService(preset);
                                 setSplitLane(presetLane);
                               }}
                               className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
                                 active
                                   ? "border-emerald-700 bg-emerald-700 text-white"
-                                  : isSwitch
-                                    ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
                               }`}
                             >
-                              {preset}{isSwitch ? " (Switch)" : ""}
+                              {preset}
                             </button>
                           );
                         })}
@@ -2525,9 +2497,6 @@ export default function ManualBagOrderEditModal({
                             value={splitLane}
                             onChange={(e) => {
                               const nl = e.target.value;
-                              if (blockedWashLane && nl === blockedWashLane) {
-                                if (!window.confirm(`Order currently uses ${activeOrderWash === "wash_and_iron" ? "Wash & Iron" : "Wash & Fold"}. Switch lane to ${canonicalServiceDisplay(nl)}?`)) return;
-                              }
                               setSplitLane(nl);
                               setSplitService(canonicalServiceDisplay(nl));
                             }}
@@ -2535,7 +2504,7 @@ export default function ManualBagOrderEditModal({
                           >
                             {WORKFLOW_LANES.map((l) => (
                               <option key={l.id} value={l.id}>
-                                {l.label}{blockedWashLane && l.id === blockedWashLane ? " (Switch wash lane)" : ""}
+                                {l.label}
                               </option>
                             ))}
                           </select>

@@ -12,6 +12,7 @@ import { getOrAssignInvoiceNumber } from "../../utils/invoiceCounter";
 import { generateSingleInvoicePDF } from "../../utils/pdfGenerator";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { isKgService, recalculateB2COrderTotal } from "../../utils/orderPricing";
+import { buildCompactServiceBreakdown, buildOrderServiceBreakdownFromLines, washBucketFromHint } from "../../utils/orderBagDetails";
 import { cleanFirestoreData } from "../../utils/cleanFirestoreData";
 import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
 import { logStaffActivity } from "../../utils/staffActivityLog";
@@ -31,6 +32,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   const [assignNotice, setAssignNotice] = useState("");
   const [editLines, setEditLines] = useState([]);
   const [addSvcOpen, setAddSvcOpen] = useState(false);
+  const [changingLineIdx, setChangingLineIdx] = useState(null);
   const [addSvcSearch, setAddSvcSearch] = useState("");
   const [customSvcName, setCustomSvcName] = useState("");
   const [customSvcRate, setCustomSvcRate] = useState("");
@@ -262,6 +264,29 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
     syncFormFromLines(editLines.filter((_, i) => i !== idx));
   };
 
+  const handleChangeLineService = (idx, opt) => {
+    if (!opt?.name) return;
+    const kgLine = Boolean(opt.isKg);
+    const rate = Math.max(0, Number(opt.rate) || 0);
+    const next = editLines.map((l, i) => {
+      if (i !== idx) return l;
+      const qty = Math.max(1, Number(l.quantity) || 1);
+      const wt = kgLine ? (Number(l.weight) > 0 ? Number(l.weight) : 1) : 0;
+      return {
+        ...l,
+        name: opt.name,
+        isKg: kgLine,
+        quantity: qty,
+        weight: wt,
+        rate,
+        unitRate: rate,
+        amount: Math.round((kgLine ? wt : qty) * rate),
+      };
+    });
+    syncFormFromLines(next);
+    setChangingLineIdx(null);
+  };
+
   // Helper to remove undefined fields recursively which Firestore doesn't support
   const cleanObject = (obj) => cleanFirestoreData(obj);
 
@@ -414,6 +439,59 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           updatedPayload.serviceUnits = serviceUnits;
           updatedPayload.serviceClothesCount = serviceClothesCount;
           updatedPayload.servicesConfirmed = true;
+          const perKgDetails = {};
+          const lineObjs = (pricingUpdates.serviceBreakdown || editLines).map((ln) => {
+            const nm = String(ln.name || "Laundry").trim();
+            const isKgLn = isKgService(nm) || Boolean(ln.isKg);
+            const q = Math.max(0, Number(ln.quantity ?? 0) || 0);
+            const w = Math.max(0, Number(ln.weight ?? 0) || 0);
+            const r = Math.max(0, Number(ln.rate ?? ln.unitRate ?? 0) || 0);
+            const amt = Math.max(0, Number(ln.amount ?? Math.round((isKgLn ? w : q) * r)) || 0);
+            if (isKgLn) perKgDetails[nm] = { weight: w, count: q, rate: r, subtotal: amt };
+            return { name: nm, label: nm, qty: q, kg: isKgLn ? w : 0 };
+          });
+          updatedPayload.perKgDetails = perKgDetails;
+          const washBuckets = new Set();
+          lineObjs.forEach((lo) => {
+            const wb = washBucketFromHint(lo.name);
+            if (wb) washBuckets.add(wb);
+          });
+          const singleWash = washBuckets.size === 1 ? [...washBuckets][0] : "";
+          updatedPayload.service_breakdown = buildCompactServiceBreakdown(
+            buildOrderServiceBreakdownFromLines(lineObjs, {
+              totalPieces: finalQty,
+              weightKg: Number(editForm.weight),
+              preferredWash: singleWash,
+            })
+          );
+          if (singleWash) {
+            updatedPayload.service = singleWash === "wash_and_iron" ? "Wash & Iron" : "Wash & Fold";
+          } else if (lineObjs.length > 0 && !order.service) {
+            updatedPayload.service = lineObjs[0].name;
+          }
+          if (Array.isArray(order.riderAcceptedCategories) && order.riderAcceptedCategories.length > 0) {
+            const seenCats = new Set();
+            const nextCats = [];
+            const oppWash = singleWash === "wash_and_iron" ? "wash_and_fold" : singleWash === "wash_and_fold" ? "wash_and_iron" : "";
+            const singleLbl = singleWash === "wash_and_iron" ? "Wash & Iron" : singleWash === "wash_and_fold" ? "Wash & Fold" : "";
+            order.riderAcceptedCategories.forEach((c) => {
+              const rawC = String(c || "").trim();
+              if (!rawC) return;
+              const wb = washBucketFromHint(rawC);
+              const val = oppWash && wb === oppWash ? singleLbl : rawC;
+              if (val && !seenCats.has(val.toLowerCase())) {
+                seenCats.add(val.toLowerCase());
+                nextCats.push(val);
+              }
+            });
+            lineObjs.forEach((lo) => {
+              if (lo.name && !seenCats.has(lo.name.toLowerCase())) {
+                seenCats.add(lo.name.toLowerCase());
+                nextCats.push(lo.name);
+              }
+            });
+            updatedPayload.riderAcceptedCategories = nextCats;
+          }
         }
       }
 
@@ -874,6 +952,13 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[13px] font-bold text-slate-800">{item.name}</span>
                       <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setChangingLineIdx(changingLineIdx === idx ? null : idx)}
+                          className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700 hover:bg-blue-100"
+                        >
+                          {changingLineIdx === idx ? "Done" : "Change"}
+                        </button>
                         <span className="text-[12.5px] font-black text-[#172c28]">
                           <BiRupee size={13} className="inline-block" />{Number(item.amount || 0).toLocaleString()}
                         </span>
@@ -884,6 +969,23 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                         )}
                       </div>
                     </div>
+                    {changingLineIdx === idx && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const picked = catalogOptions.find((o) => o.name === e.target.value);
+                          if (picked) handleChangeLineService(idx, picked);
+                        }}
+                        className="w-full rounded-lg border border-blue-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                      >
+                        <option value="">Pick replacement service…</option>
+                        {catalogOptions.map((opt) => (
+                          <option key={opt.name} value={opt.name}>
+                            {opt.name} · ₹{opt.rate}/{opt.isKg ? "kg" : "pc"}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                     <div className="grid grid-cols-3 gap-2 text-[11px]">
                       {item.isKg ? (
                         <label className="font-bold text-slate-500">

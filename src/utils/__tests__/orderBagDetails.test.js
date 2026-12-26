@@ -270,9 +270,9 @@ describe("orderBagDetails lookup & workflow derivation", () => {
     expect(keptRackPatch.slot_id).toBe("A-2-1");
   });
 
-  it("enforces exclusive Wash & Fold / Wash & Iron and heals Clothes/Shirts fallback in Wash & Iron orders", () => {
-    const conflictedOrder = {
-      id: "ord_conflict_wash",
+  it("allows Wash & Fold and Wash & Iron together and heals Clothes/Shirts fallback in Wash & Iron orders", () => {
+    const dualWashOrder = {
+      id: "ord_dual_wash",
       globalOrderNumber: 9012,
       userName: "Vikram Joshi",
       clothesCount: 12,
@@ -289,10 +289,11 @@ describe("orderBagDetails lookup & workflow derivation", () => {
       riderAcceptedCategories: ["Wash & Iron", "Wash & Fold"],
     };
 
-    const parsed = parseOrderContents(conflictedOrder, null);
-    expect(parsed.serviceBreakdown.wash_and_iron.qty).toBe(12);
-    expect(parsed.serviceBreakdown.wash_and_iron.kg).toBe(3.4);
-    expect(parsed.serviceBreakdown.wash_and_fold).toEqual({ qty: 0, kg: 0, items: [] });
+    const parsed = parseOrderContents(dualWashOrder, null);
+    expect(parsed.serviceBreakdown.wash_and_iron.qty).toBe(8);
+    expect(parsed.serviceBreakdown.wash_and_iron.kg).toBe(2.2);
+    expect(parsed.serviceBreakdown.wash_and_fold.qty).toBe(4);
+    expect(parsed.serviceBreakdown.wash_and_fold.kg).toBe(1.2);
 
     // Hostel `clothes: "5 Shirts, 3 Pants"` on a Wash & Iron order stays in wash_and_iron
     const hostelWashIron = parseOrderContents({
@@ -306,14 +307,14 @@ describe("orderBagDetails lookup & workflow derivation", () => {
     expect(hostelWashIron.serviceBreakdown.wash_and_iron.kg).toBe(2.5);
     expect(hostelWashIron.serviceBreakdown.wash_and_fold.qty).toBe(0);
 
-    const accepted = getAcceptedPickupBuckets(conflictedOrder);
+    const accepted = getAcceptedPickupBuckets(dualWashOrder);
     expect(accepted.has("wash_and_iron")).toBe(true);
-    expect(accepted.has("wash_and_fold")).toBe(false);
+    expect(accepted.has("wash_and_fold")).toBe(true);
 
-    const synced = buildBagSyncFieldsFromOrder(conflictedOrder, null, {
+    const synced = buildBagSyncFieldsFromOrder(dualWashOrder, null, {
       bag: {
         id: "BAG9",
-        current_order_id: "ord_conflict_wash",
+        current_order_id: "ord_dual_wash",
         service_lane: "wash_iron",
         current_service: "Wash & Fold",
         lane_overridden_by_manager: true,
@@ -322,8 +323,7 @@ describe("orderBagDetails lookup & workflow derivation", () => {
     });
     expect(synced.service_lane).toBe("wash_iron");
     expect(synced.current_service).toBe("Wash & Iron");
-    expect(synced.service_breakdown.wash_and_fold).toEqual({ qty: 0, kg: 0 });
-    expect(synced.service_breakdown.wash_and_iron.qty).toBe(12);
+    expect(synced.service_breakdown.wash_and_iron.qty).toBeGreaterThan(0);
 
     const migrated = migrateWashBreakdownBucket(
       { wash_and_iron: { qty: 6, kg: 2.2 }, wash_and_fold: { qty: 0, kg: 0 }, only_iron: { qty: 1, kg: 0 } },
@@ -333,15 +333,16 @@ describe("orderBagDetails lookup & workflow derivation", () => {
     expect(migrated.wash_and_iron).toEqual({ qty: 0, kg: 0 });
     expect(migrated.only_iron).toEqual({ qty: 1, kg: 0 });
 
-    const dedupedLines = reconcileExclusiveWashLines([
+    const preservedLines = reconcileExclusiveWashLines([
       { name: "Wash & Fold", group: "wash_fold", qty: 4, kg: 1.5 },
       { name: "Wash & Iron", group: "wash_iron", qty: 5, kg: 2.0 },
     ]);
-    expect(dedupedLines).toHaveLength(1);
-    expect(dedupedLines[0].group).toBe("wash_iron");
-    expect(dedupedLines[0].name).toBe("Wash & Iron");
-    expect(dedupedLines[0].qty).toBe(9);
-    expect(dedupedLines[0].kg).toBe(3.5);
+    expect(preservedLines).toHaveLength(2);
+    expect(preservedLines.map((l) => l.group)).toEqual(["wash_fold", "wash_iron"]);
+    expect(preservedLines[0].qty).toBe(4);
+    expect(preservedLines[0].kg).toBe(1.5);
+    expect(preservedLines[1].qty).toBe(5);
+    expect(preservedLines[1].kg).toBe(2.0);
 
     const singleMerged = reconcileExclusiveWashBreakdown({
       wash_and_iron: { qty: 0, kg: 0 },

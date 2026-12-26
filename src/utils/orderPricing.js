@@ -1,6 +1,6 @@
 export const DEFAULT_REGULAR_RATE_MAP = {
-  "Wash & Fold": 79,
-  "Wash & Iron": 99,
+  "Wash & Fold": 59,
+  "Wash & Iron": 89,
   "Wash & Steam Iron": 104,
   "Wash & Fold + Iron": 120,
   "Dry Clean": 150,
@@ -49,10 +49,20 @@ export function isFreeDeliveryCoupon(order = {}) {
  */
 export function getServiceRatePerKg(serviceName = "", order = {}) {
   const normName = String(serviceName).toLowerCase().trim();
+  const orderSvcNorm = String(order.service || "").toLowerCase().trim();
+  const isOrderServiceMatch = !normName || !orderSvcNorm || orderSvcNorm.includes(normName) || normName.includes(orderSvcNorm);
 
-  // 1. Explicit ratePerKg on the order
-  if (typeof order.ratePerKg === "number" && order.ratePerKg > 0) {
-    return order.ratePerKg;
+  // 1. Exact/matching rate in order.serviceRates
+  if (order.serviceRates && typeof order.serviceRates === "object") {
+    for (const [key, rawRate] of Object.entries(order.serviceRates)) {
+      const rate = Number(rawRate);
+      if (rate > 0) {
+        const cleanKey = key.toLowerCase().replace(/_(regular|instant|premium|express|deal)$/i, "").trim();
+        if (!normName || cleanKey === normName || cleanKey.includes(normName) || normName.includes(cleanKey)) {
+          return rate;
+        }
+      }
+    }
   }
 
   // 2. Rate from order.breakdown.perKg.services map
@@ -67,26 +77,25 @@ export function getServiceRatePerKg(serviceName = "", order = {}) {
     }
   }
 
-  // 3. Rate from breakdown.perKg.items
+  // 3. Matching rate from breakdown.perKg.items (never borrow a different service's rate)
   const breakdownItems = order.breakdown?.perKg?.items;
   if (Array.isArray(breakdownItems) && breakdownItems.length > 0) {
     const matched = breakdownItems.find((it) => {
-      const itName = String(it.name || "").toLowerCase();
-      return !normName || itName.includes(normName) || normName.includes(itName);
-    }) || breakdownItems[0];
+      const itName = String(it.name || "").toLowerCase().trim();
+      return !normName || itName === normName || itName.includes(normName) || normName.includes(itName);
+    });
     if (typeof matched?.rate === "number" && matched.rate > 0) {
       return matched.rate;
     }
   }
 
-  // 4. Rate from breakdown.perKg.highestRate
-  if (typeof order.breakdown?.perKg?.highestRate === "number" && order.breakdown.perKg.highestRate > 0) {
-    return order.breakdown.perKg.highestRate;
-  }
-
-  // 5. Rate from serviceBreakdown line items
+  // 4. Matching rate from serviceBreakdown line items
   if (Array.isArray(order.serviceBreakdown) && order.serviceBreakdown.length > 0) {
     for (const line of order.serviceBreakdown) {
+      const ln = String(line.name || line.serviceType || "").toLowerCase().trim();
+      if (normName && ln && ln !== normName && !ln.includes(normName) && !normName.includes(ln)) {
+        continue;
+      }
       if (typeof line.rate === "number" && line.rate > 0) {
         return line.rate;
       }
@@ -99,17 +108,25 @@ export function getServiceRatePerKg(serviceName = "", order = {}) {
     }
   }
 
-  // 6. Inferred from previous total and weight if single service order
-  const orderWeight = Number(order.weight ?? order.clothesWeightKg ?? 0);
-  const orderAmount = Number(order.amount ?? order.totalCost ?? 0);
-  if (orderWeight > 0 && orderAmount > 0) {
-    const candidateRate = Math.round(orderAmount / orderWeight);
-    if (candidateRate >= 30 && candidateRate <= 300) {
-      return candidateRate;
+  // 5. Explicit ratePerKg / highestRate / inferred rate only when matching order.service
+  if (isOrderServiceMatch) {
+    if (typeof order.ratePerKg === "number" && order.ratePerKg > 0) {
+      return order.ratePerKg;
+    }
+    if (typeof order.breakdown?.perKg?.highestRate === "number" && order.breakdown.perKg.highestRate > 0) {
+      return order.breakdown.perKg.highestRate;
+    }
+    const orderWeight = Number(order.weight ?? order.clothesWeightKg ?? 0);
+    const orderAmount = Number(order.amount ?? order.totalCost ?? 0);
+    if (orderWeight > 0 && orderAmount > 0) {
+      const candidateRate = Math.round(orderAmount / orderWeight);
+      if (candidateRate >= 30 && candidateRate <= 300) {
+        return candidateRate;
+      }
     }
   }
 
-  // 7. Catalog / DEFAULT_REGULAR_RATE_MAP fallbacks
+  // 6. Catalog / DEFAULT_REGULAR_RATE_MAP fallbacks
   if (normName.includes("steam") && normName.includes("iron") && normName.includes("wash")) {
     return DEFAULT_REGULAR_RATE_MAP["Wash & Steam Iron"] || 104;
   }
@@ -117,13 +134,13 @@ export function getServiceRatePerKg(serviceName = "", order = {}) {
     if (normName.includes("fold")) {
       return DEFAULT_REGULAR_RATE_MAP["Wash & Fold + Iron"] || 120;
     }
-    return DEFAULT_REGULAR_RATE_MAP["Wash & Iron"] || 99;
+    return DEFAULT_REGULAR_RATE_MAP["Wash & Iron"] || 89;
   }
   if (normName.includes("fold")) {
-    return DEFAULT_REGULAR_RATE_MAP["Wash & Fold"] || 79;
+    return DEFAULT_REGULAR_RATE_MAP["Wash & Fold"] || 59;
   }
 
-  return 79; // Standard default Wash & Fold rate per kg
+  return 59; // Standard default Wash & Fold rate per kg
 }
 
 /**
@@ -166,9 +183,11 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
 
   // Determine which services are per-kg vs per-piece
   let totalKgWeightExisting = 0;
+  let kgLineCount = 0;
   serviceBreakdown.forEach((item) => {
-    if (isKgService(item.name || item.serviceType)) {
-      totalKgWeightExisting += Number(item.weight || 0);
+    if (item.isKg === true || isKgService(item.name || item.serviceType)) {
+      totalKgWeightExisting += Math.max(0, Number(item.weight || 0));
+      kgLineCount += 1;
     }
   });
 
@@ -176,19 +195,28 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
   let kgCost = 0;
   let pieceCost = 0;
   let primaryRatePerKg = 0;
+  let seenKgIdx = 0;
 
   const updatedServiceBreakdown = serviceBreakdown.map((item) => {
     const name = item.name || item.serviceType || "Wash & Fold";
-    if (isKgService(name)) {
-      const rate = getServiceRatePerKg(name, order);
+    if (item.isKg === true || isKgService(name)) {
+      const explicitLineRate = Number(item.rate);
+      const rate = explicitLineRate > 0 ? explicitLineRate : getServiceRatePerKg(name, order);
       if (!primaryRatePerKg) primaryRatePerKg = rate;
 
-      // Assign weight: if single kg service, it gets all newWeight;
-      // if multiple, assign proportionally or to the first
       let assignedWeight = newWeight;
-      if (totalKgWeightExisting > 0 && Number(item.weight) > 0) {
-        assignedWeight = Math.round((Number(item.weight) / totalKgWeightExisting) * newWeight * 10) / 10;
+      if (kgLineCount > 1) {
+        if (totalKgWeightExisting > 0 && Math.abs(totalKgWeightExisting - newWeight) < 0.05) {
+          assignedWeight = Math.max(0, Number(item.weight) || 0);
+        } else if (totalKgWeightExisting > 0) {
+          assignedWeight = Number(item.weight) > 0
+            ? Math.round((Number(item.weight) / totalKgWeightExisting) * newWeight * 10) / 10
+            : 0;
+        } else {
+          assignedWeight = seenKgIdx === 0 ? newWeight : 0;
+        }
       }
+      seenKgIdx += 1;
       const itemAmount = Math.round(assignedWeight * rate);
       kgCost += itemAmount;
 

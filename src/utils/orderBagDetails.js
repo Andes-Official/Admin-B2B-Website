@@ -216,37 +216,17 @@ export function resolvePreferredWashBucket(orderDoc = null, verDoc = null, bags 
 }
 
 export function reconcileExclusiveWashBreakdown(breakdown, preferredWash = "") {
+  // Both wash_and_fold and wash_and_iron may coexist on the same order.
   if (!breakdown || typeof breakdown !== "object") return breakdown;
   const clone = {};
   for (const [k, v] of Object.entries(breakdown)) {
     clone[k] = {
       qty: Math.max(0, Math.round(toNum(v?.qty))),
-      kg: roundKg(v?.kg),
+      kg: Math.max(0, roundKg(v?.kg)),
     };
   }
   if (!clone.wash_and_iron) clone.wash_and_iron = { qty: 0, kg: 0 };
   if (!clone.wash_and_fold) clone.wash_and_fold = { qty: 0, kg: 0 };
-
-  const wiActive = clone.wash_and_iron.qty > 0 || clone.wash_and_iron.kg > 0;
-  const wfActive = clone.wash_and_fold.qty > 0 || clone.wash_and_fold.kg > 0;
-  if (wiActive && wfActive) {
-    let winner = preferredWash === "wash_and_iron" || preferredWash === "wash_and_fold" ? preferredWash : "";
-    if (!winner) {
-      if (clone.wash_and_iron.kg !== clone.wash_and_fold.kg) {
-        winner = clone.wash_and_iron.kg > clone.wash_and_fold.kg ? "wash_and_iron" : "wash_and_fold";
-      } else if (clone.wash_and_iron.qty !== clone.wash_and_fold.qty) {
-        winner = clone.wash_and_iron.qty > clone.wash_and_fold.qty ? "wash_and_iron" : "wash_and_fold";
-      } else {
-        winner = "wash_and_iron";
-      }
-    }
-    const loser = winner === "wash_and_iron" ? "wash_and_fold" : "wash_and_iron";
-    clone[winner] = {
-      qty: clone[winner].qty + clone[loser].qty,
-      kg: roundKg(clone[winner].kg + clone[loser].kg),
-    };
-    clone[loser] = { qty: 0, kg: 0 };
-  }
   return clone;
 }
 
@@ -272,97 +252,9 @@ export function migrateWashBreakdownBucket(breakdown, targetWashBucket = "") {
 }
 
 export function reconcileExclusiveWashLines(lines = [], preferredWash = "") {
+  // Both Wash & Fold and Wash & Iron may coexist on the same order.
   const arr = Array.isArray(lines) ? lines.filter(Boolean) : [];
-  if (arr.length === 0) return [];
-  const lineText = (l) => String(l?.name || l?.label || l?.service || l?.serviceName || "").trim();
-  const washBuckets = new Set();
-  for (const l of arr) {
-    const wb = washBucketFromHint(l?.group || l?.groupId) || washBucketFromHint(lineText(l));
-    if (wb) washBuckets.add(wb);
-  }
-  let winner = preferredWash === "wash_and_iron" || preferredWash === "wash_and_fold" ? preferredWash : "";
-  if (washBuckets.size <= 1 && (!winner || washBuckets.size === 0 || washBuckets.has(winner))) {
-    return arr;
-  }
-  if (!winner) {
-    let wiKg = 0;
-    let wiQty = 0;
-    let wfKg = 0;
-    let wfQty = 0;
-    for (const l of arr) {
-      const wb = washBucketFromHint(l?.group || l?.groupId) || washBucketFromHint(lineText(l));
-      const kg = toNum(l?.kg ?? l?.weight);
-      const qty = toNum(l?.qty ?? l?.quantity ?? l?.count);
-      if (wb === "wash_and_iron") {
-        wiKg += kg;
-        wiQty += qty;
-      } else if (wb === "wash_and_fold") {
-        wfKg += kg;
-        wfQty += qty;
-      }
-    }
-    if (wiKg !== wfKg) winner = wiKg > wfKg ? "wash_and_iron" : "wash_and_fold";
-    else if (wiQty !== wfQty) winner = wiQty > wfQty ? "wash_and_iron" : "wash_and_fold";
-    else winner = "wash_and_iron";
-  }
-
-  const winGroup = winner === "wash_and_iron" ? "wash_iron" : "wash_fold";
-  const winName = winner === "wash_and_iron" ? "Wash & Iron" : "Wash & Fold";
-  const winRate = winner === "wash_and_iron" ? 99 : 69;
-
-  const out = [];
-  let primaryWashIdx = -1;
-  for (const l of arr) {
-    const wb = washBucketFromHint(l?.group || l?.groupId) || washBucketFromHint(lineText(l));
-    if (!wb) {
-      out.push(l);
-      continue;
-    }
-    const rawName = lineText(l);
-    const isGenericWash = /^(wash\s*(&|and)?\s*(fold|iron|dry))(_(regular|instant|premium|express|fast))?$/i.test(rawName);
-    const qtyField = l.qty !== undefined ? "qty" : l.quantity !== undefined ? "quantity" : "qty";
-    const kgField = l.kg !== undefined ? "kg" : l.weight !== undefined ? "weight" : "kg";
-    if (wb === winner) {
-      if (isGenericWash && primaryWashIdx >= 0) {
-        const prev = out[primaryWashIdx];
-        out[primaryWashIdx] = {
-          ...prev,
-          [qtyField]: toNum(prev.qty ?? prev.quantity ?? prev.count) + toNum(l.qty ?? l.quantity ?? l.count),
-          [kgField]: roundKg(toNum(prev.kg ?? prev.weight) + toNum(l.kg ?? l.weight)),
-        };
-      } else {
-        if (isGenericWash) primaryWashIdx = out.length;
-        out.push({ ...l, group: l.group || winGroup });
-      }
-    } else if (isGenericWash) {
-      if (primaryWashIdx >= 0) {
-        const prev = out[primaryWashIdx];
-        out[primaryWashIdx] = {
-          ...prev,
-          [qtyField]: toNum(prev.qty ?? prev.quantity ?? prev.count) + toNum(l.qty ?? l.quantity ?? l.count),
-          [kgField]: roundKg(toNum(prev.kg ?? prev.weight) + toNum(l.kg ?? l.weight)),
-        };
-      } else {
-        primaryWashIdx = out.length;
-        out.push({
-          ...l,
-          ...(l.name !== undefined ? { name: winName } : {}),
-          ...(l.label !== undefined ? { label: winName } : {}),
-          ...(l.rawLabel !== undefined ? { rawLabel: winName } : {}),
-          ...(l.service !== undefined ? { service: winName } : {}),
-          ...(l.serviceName !== undefined ? { serviceName: winName } : {}),
-          group: winGroup,
-          ...(l.rate !== undefined ? { rate: winRate } : {}),
-        });
-      }
-    } else {
-      out.push({
-        ...l,
-        group: winGroup,
-      });
-    }
-  }
-  return out;
+  return arr.map((l) => (l && typeof l === "object" ? { ...l } : l));
 }
 
 export function getAcceptedPickupBuckets(orderDoc, verDoc = null) {
@@ -387,11 +279,6 @@ export function getAcceptedPickupBuckets(orderDoc, verDoc = null) {
         }
       }
     }
-  }
-  if (accepted.has("wash_and_iron") && accepted.has("wash_and_fold")) {
-    const preferred = resolvePreferredWashBucket(orderDoc, verDoc) || "wash_and_iron";
-    const loser = preferred === "wash_and_iron" ? "wash_and_fold" : "wash_and_iron";
-    accepted.delete(loser);
   }
   return accepted;
 }
@@ -1010,11 +897,7 @@ export function buildBagSyncFieldsFromOrder(
     lookupServiceIdFromMap(orderDoc?.serviceIds, serviceName),
     washFromLane || defaultWbForBag
   );
-  if (washFromLane && (bag?.lane_overridden_by_manager === true || preferredLane)) {
-    compactBreakdown = migrateWashBreakdownBucket(compactBreakdown, washFromLane);
-  } else {
-    compactBreakdown = reconcileExclusiveWashBreakdown(compactBreakdown, washFromLane || preferredWashFromOrder);
-  }
+  compactBreakdown = reconcileExclusiveWashBreakdown(compactBreakdown, washFromLane || preferredWashFromOrder);
 
   const linkedOrderBagCount = Array.isArray(orderDoc?.juteBagIds)
     ? Math.max(1, orderDoc.juteBagIds.length)

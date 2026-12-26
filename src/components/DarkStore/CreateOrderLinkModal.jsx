@@ -215,11 +215,8 @@ function syncBagsWithOrderLines(nextLines = [], prevBags = []) {
   if (!primaryLine) return prevBags;
   const targetLane = laneForService(primaryLine.name, primaryLine.group);
   const targetSvc = primaryLine.name || (targetLane === "wash_iron" ? "Wash & Iron" : "Wash & Fold");
-  const lineWash = washBucketFromHint(targetLane);
   return prevBags.map((b) => {
-    const bagWash = washBucketFromHint(b.lane || b.service);
-    const hasWashConflict = Boolean(bagWash && lineWash && bagWash !== lineWash);
-    if (!b.serviceCustom || hasWashConflict) {
+    if (!b.serviceCustom) {
       return {
         ...b,
         service: targetSvc,
@@ -700,29 +697,16 @@ const validateCustomerName = (raw) => {
 
   const updateLine = (idx, field, val) => {
     setLines((prev) => {
-      let next = prev;
-      if (field === "name") {
-        const opt = serviceOptions.find((o) => o.name.toLowerCase() === String(val).toLowerCase());
-        const newGroup = opt ? opt.group : prev[idx]?.group;
-        const isWash = newGroup === "wash_fold" || newGroup === "wash_iron";
-        const opposingWash = newGroup === "wash_fold" ? "wash_iron" : newGroup === "wash_iron" ? "wash_fold" : "";
-        next = prev.map((l, i) => {
-          if (i === idx) {
-            const updated = { ...l, name: val };
-            if (opt) {
-              updated.group = opt.group;
-              updated.rate = opt.rate;
-            }
-            return updated;
-          }
-          if (isWash && opt && l.group === opposingWash) {
-            return { ...l, name: opt.name, group: opt.group, rate: opt.rate };
-          }
-          return l;
-        });
-      } else {
-        next = prev.map((l, i) => (i === idx ? { ...l, [field]: val } : l));
-      }
+      const next = prev.map((l, i) => {
+        if (i !== idx) return l;
+        const opt = field === "name" ? serviceOptions.find((o) => o.name.toLowerCase() === String(val).toLowerCase()) : null;
+        const updated = { ...l, [field]: val };
+        if (opt) {
+          updated.group = opt.group;
+          updated.rate = opt.rate;
+        }
+        return updated;
+      });
       setSelectedBags((prevBags) => syncBagsWithOrderLines(next, prevBags));
       return next;
     });
@@ -766,13 +750,6 @@ const validateCustomerName = (raw) => {
 
     if (assignedRiderId && !address.trim()) {
       setError("Address is required when assigning a Delivery Rider.");
-      return;
-    }
-
-    const hasFold = lines.some((l) => l.group === "wash_fold");
-    const hasIron = lines.some((l) => l.group === "wash_iron");
-    if (hasFold && hasIron) {
-      setError("An order can use either Wash & Fold or Wash & Iron, not both together.");
       return;
     }
 
@@ -820,10 +797,15 @@ const validateCustomerName = (raw) => {
         };
       });
 
+      const activeWashSet = new Set();
+      cleanLines.forEach((l) => {
+        const wb = washBucketFromHint(l.group || l.name);
+        if (wb) activeWashSet.add(wb);
+      });
+      const singleWashBucket = activeWashSet.size === 1 ? [...activeWashSet][0] : "";
       const activeWashLine = cleanLines.find((l) => l.group === "wash_fold" || l.group === "wash_iron");
       const primaryService = activeWashLine?.name || cleanLines[0]?.name || "Wash & Fold";
       const primaryLane = laneForService(primaryService, activeWashLine?.group || cleanLines[0]?.group);
-      const orderWashBucket = washBucketFromHint(primaryLane);
       const compactBreakdown = buildCompactServiceBreakdown(
         buildOrderServiceBreakdownFromLines(
           cleanLines.map((l) => ({ ...l, label: l.name })),
@@ -838,7 +820,7 @@ const validateCustomerName = (raw) => {
                     : "wash_and_fold",
             totalPieces: totalClothes,
             weightKg: totalKg,
-            preferredWash: orderWashBucket,
+            preferredWash: singleWashBucket,
           }
         )
       );
@@ -850,7 +832,7 @@ const validateCustomerName = (raw) => {
         let bagLane = String(sb.lane || primaryLane).trim();
         let bagSvc = String(sb.service || primaryService).trim();
         const bagWb = washBucketFromHint(bagLane || bagSvc);
-        if (orderWashBucket && bagWb && orderWashBucket !== bagWb) {
+        if (singleWashBucket && bagWb && singleWashBucket !== bagWb) {
           bagLane = primaryLane;
           bagSvc = primaryService;
         }
