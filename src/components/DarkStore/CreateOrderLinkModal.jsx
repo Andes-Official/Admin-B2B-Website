@@ -116,7 +116,14 @@ const PAYMENT_METHODS = [
   { id: "cash", label: "Cash" },
 ];
 
-const DELIVERY_SLOTS = ["18:00 - 22:00"];
+const DELIVERY_SLOTS = [
+  "10:00 - 12:00",
+  "12:00 - 14:00",
+  "14:00 - 16:00",
+  "16:00 - 18:00",
+  "18:00 - 22:00",
+  "custom",
+];
 
 const DEFAULT_LINES = [];
 
@@ -381,8 +388,11 @@ export default function CreateOrderLinkModal({
   const [deliverySelected, setDeliverySelected] = useState(true);
   const [dropDate, setDropDate] = useState(() => draft?.dropDate || tomorrowStr());
   const [dropSlot, setDropSlot] = useState(() =>
-    DELIVERY_SLOTS.includes(draft?.dropSlot) ? draft.dropSlot : DELIVERY_SLOTS[0]
+    DELIVERY_SLOTS.includes(draft?.dropSlot) ? draft.dropSlot : "18:00 - 22:00"
   );
+  const [customExactTime, setCustomExactTime] = useState("16:30");
+  const [autoCreateAccount, setAutoCreateAccount] = useState(true);
+  const [walkInPhoneWarn, setWalkInPhoneWarn] = useState(false);
   const [assignedRiderId, setAssignedRiderId] = useState(() => draft?.assignedRiderId || "");
   const [riders, setRiders] = useState([]);
 
@@ -760,9 +770,31 @@ const validateCustomerName = (raw) => {
       return;
     }
 
+    if (orderChannelType === "walk_in" && !cleanPhone && !walkInPhoneWarn) {
+      setWalkInPhoneWarn(true);
+      setError("Ask the walk-in customer for their 10-digit mobile number so we can create or link their Andes account — or click Create again to save without phone.");
+      return;
+    }
+
     setSaving(true);
     try {
       const ch = CHANNEL_META[orderChannelType] || CHANNEL_META.walk_in;
+      let resolvedUid = userId.trim();
+      if (ch.isWalkIn && autoCreateAccount && !resolvedUid && cleanPhone.length >= 10) {
+        try {
+          const ensured = await httpsCallable(functions, "staffEnsureCustomerAccount")({
+            name: trimmedName,
+            phone: cleanPhone,
+            address: address.trim(),
+            area: areaZone || "",
+            latitude: Number.isFinite(Number(pinCoords?.latitude)) ? Number(pinCoords.latitude) : null,
+            longitude: Number.isFinite(Number(pinCoords?.longitude)) ? Number(pinCoords.longitude) : null,
+          });
+          if (ensured?.data?.uid) resolvedUid = String(ensured.data.uid);
+        } catch (accErr) {
+          console.warn("Walk-in account auto-create skipped:", accErr?.message || accErr);
+        }
+      }
       const orderId = ch.isWalkIn
         ? `walkin_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
         : `manual_${ch.source}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -858,7 +890,7 @@ const validateCustomerName = (raw) => {
       const cartPayload = {
         id: orderId,
         globalOrderNumber: orderNum,
-        ...(userId.trim() ? { userId: userId.trim() } : {}),
+        ...(resolvedUid ? { userId: resolvedUid } : {}),
         userName: trimmedName,
         customerName: trimmedName,
         name: trimmedName,
@@ -935,11 +967,15 @@ const validateCustomerName = (raw) => {
         ...(deliverySelected ? {
           dropDate,
           dropDay: dropDate,
-          dropSlot,
-          deliveryTime: dropSlot,
+          dropSlot: dropSlot === "custom" ? (customExactTime || "16:30") : dropSlot,
+          deliveryTime: dropSlot === "custom" ? (customExactTime || "16:30") : dropSlot,
+          ...(ch.isWalkIn ? { walkInRequestedTime: dropSlot === "custom" ? (customExactTime || "16:30") : dropSlot } : {}),
         } : {}),
         riderId: null,
         riderName: null,
+        pickupRiderId: null,
+        deliveryRiderId: null,
+        needsManualAssignment: false,
       };
 
       // Pre-read chosen slots
@@ -1005,7 +1041,7 @@ const validateCustomerName = (raw) => {
 
       await batch.commit();
 
-      if (deliverySelected && selectedRider?.id) {
+      if (!ch.isWalkIn && deliverySelected && selectedRider?.id) {
         const leg = resolvedStatus === "ready for delivery" ? "delivery" : "pickup";
         await httpsCallable(functions, "adminAssignOrder")({
           orderId,
@@ -1172,8 +1208,11 @@ const validateCustomerName = (raw) => {
                     type="button"
                     onClick={() => {
                       setOrderChannelType(opt.id);
-                      if (opt.id === "walk_in") setInitialOrderStatus("reached laundry facility");
-                      else if (selectedBags.length === 0) setInitialOrderStatus("pending");
+                      setWalkInPhoneWarn(false);
+                      if (opt.id === "walk_in") {
+                        setInitialOrderStatus("reached laundry facility");
+                        setAssignedRiderId("");
+                      } else if (selectedBags.length === 0) setInitialOrderStatus("pending");
                     }}
                     className={`rounded-xl border p-2 text-left transition ${
                       active
@@ -1220,8 +1259,26 @@ const validateCustomerName = (raw) => {
             <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
               <FiUser size={13} /> Customer &amp; Subscription Backlink
             </h3>
-            <span className="text-[11px] font-semibold text-slate-400">Phone optional for walk-ins</span>
+            <span className="text-[11px] font-semibold text-slate-400">
+              {orderChannelType === "walk_in" ? "Ask for full name + 10-digit phone" : "Phone optional"}
+            </span>
           </div>
+
+          {orderChannelType === "walk_in" && (
+            <div className="rounded-xl border border-blue-200 bg-blue-50/80 p-2.5 text-[11.5px] text-blue-950 space-y-1.5">
+              <p className="font-bold">
+                Ask the walk-in customer for their full name and 10-digit mobile number — we will link or create their Andes account automatically.
+              </p>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold">
+                <input
+                  type="checkbox"
+                  checked={autoCreateAccount}
+                  onChange={(e) => setAutoCreateAccount(e.target.checked)}
+                />
+                Auto-create Andes customer account (if phone not registered)
+              </label>
+            </div>
+          )}
 
           {/* Search box */}
           <div className="relative">
@@ -1716,21 +1773,37 @@ const validateCustomerName = (raw) => {
                   onChange={(e) => setDropSlot(e.target.value)}
                   className="rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold"
                 >
-                  {DELIVERY_SLOTS.map((s) => <option key={s} value={s}>{s}</option>)}
+                  {DELIVERY_SLOTS.map((s) => (
+                    <option key={s} value={s}>{s === "custom" ? "Custom exact time" : s}</option>
+                  ))}
                 </select>
               </div>
-              <select
-                value={assignedRiderId}
-                onChange={(e) => setAssignedRiderId(e.target.value)}
-                className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold"
-              >
-                <option value="">Assign delivery rider later</option>
-                {riders.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name} {r.onDuty ? "(On Duty)" : "(Off Duty)"}
-                  </option>
-                ))}
-              </select>
+              {dropSlot === "custom" && (
+                <input
+                  type="time"
+                  value={customExactTime}
+                  onChange={(e) => setCustomExactTime(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold"
+                />
+              )}
+              {orderChannelType === "walk_in" ? (
+                <div className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-2 text-[11px] font-bold text-blue-900">
+                  Walk-in orders cannot be assigned to a rider. Only managers are notified when ready or when collection/delivery time approaches.
+                </div>
+              ) : (
+                <select
+                  value={assignedRiderId}
+                  onChange={(e) => setAssignedRiderId(e.target.value)}
+                  className="w-full rounded-lg border border-slate-200 px-2 py-1.5 text-xs font-semibold"
+                >
+                  <option value="">Assign delivery rider later</option>
+                  {riders.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.name} {r.onDuty ? "(On Duty)" : "(Off Duty)"}
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
 

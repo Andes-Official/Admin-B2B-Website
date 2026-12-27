@@ -2026,29 +2026,43 @@ export default function AdminOrderWorkbench() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
-                      <FiTruck size={14} className="text-slate-500" />
-                      Pickup: <b>{pickupRiderName || "Unassigned"}</b> · Delivery: <b>{deliveryRiderName || "Unassigned"}</b>
-                    </span>
-                    {!isViewer && (
+                    {orderDoc.isWalkIn || String(orderDoc.source || orderDoc.orderSource || "").toLowerCase() === "walk_in" || String(orderDoc.id || "").startsWith("walkin_") ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-extrabold text-blue-900">
+                        Walk-in · Store Only (No Rider)
+                      </span>
+                    ) : (
                       <>
-                        <button
-                          type="button"
-                          onClick={() => setAssignModalOpen(true)}
-                          className="rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337]"
-                        >
-                          {orderDoc.riderId || orderDoc.deliveryRiderId ? "Reassign Rider" : "Assign Rider"}
-                        </button>
-                        {(orderDoc.riderId || orderDoc.pickupRiderId || orderDoc.deliveryRiderId) && (
-                          <button
-                            type="button"
-                            disabled={unassignBusy}
-                            onClick={handleUnassignRider}
-                            className="rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
-                          >
-                            Unassign
-                          </button>
-                        )}
+                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+                          <FiTruck size={14} className="text-slate-500" />
+                          Pickup: <b>{pickupRiderName || "Unassigned"}</b> · Delivery: <b>{deliveryRiderName || "Unassigned"}</b>
+                        </span>
+                        {!isViewer && (() => {
+                          const stNorm = String(orderDoc.status || "").toLowerCase().trim();
+                          const blockedNotReady = ["reached laundry facility", "reached store", "processing", "washing", "drying", "ironing", "folding"].includes(stNorm) || orderDoc.readyOnRack === false;
+                          return (
+                            <>
+                              <button
+                                type="button"
+                                disabled={blockedNotReady}
+                                title={blockedNotReady ? "Bags must be Ready on Rack before assigning a delivery rider" : undefined}
+                                onClick={() => setAssignModalOpen(true)}
+                                className="rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:cursor-not-allowed disabled:opacity-45"
+                              >
+                                {orderDoc.riderId || orderDoc.deliveryRiderId ? "Reassign Rider" : "Assign Rider"}
+                              </button>
+                              {(orderDoc.riderId || orderDoc.pickupRiderId || orderDoc.deliveryRiderId) && (
+                                <button
+                                  type="button"
+                                  disabled={unassignBusy}
+                                  onClick={handleUnassignRider}
+                                  className="rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                >
+                                  Unassign
+                                </button>
+                              )}
+                            </>
+                          );
+                        })()}
                       </>
                     )}
                   </div>
