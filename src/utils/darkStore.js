@@ -1040,6 +1040,15 @@ export function evaluateOrderFullDelivery({
   }
 
   // Also account for bag IDs referenced on the order doc that aren't in the loaded `bags` array
+  // (skipping ghost refs whose live jute_bags doc is already unassigned/detached)
+  const knownByKey = new Map();
+  for (const b of bags || []) {
+    if (!b) continue;
+    for (const k of [b.id, b.short_code, b.pending_short_code]) {
+      const norm = String(k || "").trim().toUpperCase();
+      if (norm) knownByKey.set(norm, b);
+    }
+  }
   const readySet = new Set(Array.isArray(orderDoc?.readyBagIds) ? orderDoc.readyBagIds : []);
   const orderBagIds = [
     ...(Array.isArray(orderDoc?.juteBagIds) ? orderDoc.juteBagIds : []),
@@ -1048,6 +1057,8 @@ export function evaluateOrderFullDelivery({
   for (const rawId of orderBagIds) {
     const id = String(rawId).trim();
     if (!id || seenIds.has(id)) continue;
+    const knownDoc = knownByKey.get(id.toUpperCase());
+    if (knownDoc && !bagIsInCirculation(knownDoc) && knownDoc.id !== overrideBagId && id !== overrideBagId) continue;
     seenIds.add(id);
     if (id === overrideBagId && overrideStage !== undefined) {
       activeBags.push({ id, stage: overrideStage, ready: isBagReadyStage(overrideStage) });
@@ -1064,6 +1075,93 @@ export function evaluateOrderFullDelivery({
     allReady: totalCount > 0 && readyCount === totalCount,
     activeBags,
   };
+}
+
+export function expandBagAliasSet(rawAliases = []) {
+  const out = new Set();
+  for (const raw of rawAliases || []) {
+    const s = String(raw || "").trim();
+    if (!s) continue;
+    const upper = s.toUpperCase();
+    out.add(upper);
+    const compact = upper.replace(/\s+/g, "");
+    if (compact) out.add(compact);
+    const m = compact.match(/^(?:JB-)?0*(\d+)$/i);
+    if (m && m[1]) {
+      const n = String(Number(m[1]));
+      if (n && n !== "NaN") {
+        out.add(n);
+        out.add(`JB-${n}`);
+        out.add(`JB-${n.padStart(7, "0")}`);
+      }
+    }
+  }
+  return out;
+}
+
+export function stripBagAliasesFromOrderDoc(orderDoc = {}, rawAliases = []) {
+  const aliasSet = expandBagAliasSet(rawAliases);
+  if (aliasSet.size === 0 || !orderDoc || typeof orderDoc !== "object") {
+    return { changed: false, patch: {} };
+  }
+  const matches = (val) => {
+    const s = String(val || "").trim().toUpperCase();
+    if (!s) return false;
+    const compact = s.replace(/\s+/g, "");
+    if (aliasSet.has(s) || aliasSet.has(compact)) return true;
+    const m = compact.match(/^(?:JB-)?0*(\d+)$/i);
+    if (m && m[1]) {
+      const n = String(Number(m[1]));
+      if (aliasSet.has(n) || aliasSet.has(`JB-${n}`) || aliasSet.has(`JB-${n.padStart(7, "0")}`)) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const patch = {};
+  let changed = false;
+
+  if (Array.isArray(orderDoc.bags)) {
+    let bagsChanged = false;
+    const kept = orderDoc.bags.filter((entry) => {
+      if (entry && typeof entry === "object") {
+        const idVal = entry.bagId || entry.bag_id || entry.id || "";
+        if (matches(idVal)) {
+          bagsChanged = true;
+          return false;
+        }
+        return true;
+      }
+      if (typeof entry === "string" && matches(entry)) {
+        bagsChanged = true;
+        return false;
+      }
+      return true;
+    });
+    if (bagsChanged) {
+      patch.bags = kept;
+      changed = true;
+    }
+  }
+
+  for (const field of ["juteBagIds", "deliveryJuteBagIds", "readyBagIds", "receivedJuteBagIds", "conflictBagIds"]) {
+    if (!Array.isArray(orderDoc[field])) continue;
+    let fieldChanged = false;
+    const kept = orderDoc[field].filter((x) => {
+      if (matches(x)) {
+        fieldChanged = true;
+        return false;
+      }
+      return true;
+    });
+    if (fieldChanged) {
+      patch[field] = kept;
+      changed = true;
+    }
+  }
+
+  return { changed, patch };
 }
 
 /**

@@ -43,7 +43,7 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { db, functions } from "../firebase";
 import { CANCELLATION_REASONS } from "../constants/cancellationReasons";
 import { ALL_AREA_NAMES, extractOrderCoordinates, resolveActivatedArea } from "../utils/puneAreas";
-import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, parseBagCode, WORKFLOW_LANES } from "../utils/darkStore";
+import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, parseBagCode, stripBagAliasesFromOrderDoc, WORKFLOW_LANES } from "../utils/darkStore";
 import {
   buildCompactServiceBreakdown,
   buildOrderServiceBreakdownFromLines,
@@ -632,14 +632,25 @@ export default function AdminOrderWorkbench() {
         query(collection(db, "jute_bags"), limit(600)),
         (snap) => {
           if (!alive) return;
-          const matches = snap.docs
-            .map((d) => ({ id: d.id, ...d.data() }))
-            .filter((b) => String(b.current_order_id || "").trim() === targetId);
+          const allDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          const byKey = new Map();
+          for (const d of allDocs) {
+            for (const k of [d.id, d.short_code, d.pending_short_code]) {
+              const norm = String(k || "").trim().toUpperCase();
+              if (norm) byKey.set(norm, d);
+            }
+          }
+          const matches = allDocs.filter((b) => String(b.current_order_id || "").trim() === targetId);
           currentBags = matches;
           setLinkedBagDocs(matches);
           if (initializedKeyRef.current === `${resolvedCol}:${targetId}` && !dirty) {
-            setBagEdits(
-              matches.map((b) => ({
+            const seenKeys = new Set();
+            const rows = matches.map((b) => {
+              for (const k of [b.id, b.short_code, b.pending_short_code]) {
+                const norm = String(k || "").trim().toUpperCase();
+                if (norm) seenKeys.add(norm);
+              }
+              return {
                 id: b.id,
                 code: bagDisplayCode(b) || b.id,
                 status: b.status || "at_store",
@@ -652,8 +663,37 @@ export default function AdminOrderWorkbench() {
                 orig_slot_id: String(b.slot_id || "").trim(),
                 bag_stage: String(b.bag_stage || "at_store_intake"),
                 conflict_flag: Boolean(b.conflict_flag),
-              }))
-            );
+                is_orphan: false,
+              };
+            });
+            const addOrphan = (rawId, svcHint = "") => {
+              const bid = String(rawId || "").trim();
+              if (!bid || seenKeys.has(bid.toUpperCase())) return;
+              seenKeys.add(bid.toUpperCase());
+              const liveDoc = byKey.get(bid.toUpperCase());
+              rows.push({
+                id: bid,
+                code: liveDoc ? (bagDisplayCode(liveDoc) || bid) : bid,
+                status: liveDoc?.status || "unassigned",
+                service_lane: liveDoc?.service_lane || "wash_fold",
+                current_service: String(svcHint || liveDoc?.current_service || ""),
+                split_note: "",
+                weight_kg: "",
+                cloth_count: "",
+                slot_id: "",
+                orig_slot_id: "",
+                bag_stage: "",
+                conflict_flag: Boolean(liveDoc?.conflict_flag),
+                is_orphan: true,
+              });
+            };
+            if (Array.isArray(currentOrder?.bags)) {
+              currentOrder.bags.forEach((e) => addOrphan(e?.bagId || e?.bag_id || e?.id, e?.service || ""));
+            }
+            if (Array.isArray(currentOrder?.juteBagIds)) {
+              currentOrder.juteBagIds.forEach((id) => addOrphan(id, ""));
+            }
+            setBagEdits(rows);
           }
         },
         () => {}
@@ -1114,35 +1154,44 @@ export default function AdminOrderWorkbench() {
 
   const handleReleaseBag = async (bagRow) => {
     if (!orderDoc || isViewer) return;
-    if (!window.confirm(`Release bag ${bagRow.code} from Order #${orderDoc.globalOrderNumber || orderDoc.id}? It will become Free / Unassigned.`)) return;
+    if (!window.confirm(`${bagRow.is_orphan ? "Remove stale bag reference" : "Release bag"} ${bagRow.code} from Order #${orderDoc.globalOrderNumber || orderDoc.id}?`)) return;
     try {
       const col = orderForm?.collection || "cartdetails";
       const batch = writeBatch(db);
-      batch.set(
-        doc(db, "jute_bags", bagRow.id),
-        {
-          status: "unassigned",
-          bag_stage: "",
-          service_lane: null,
-          slot_id: null,
-          current_order_id: null,
-          current_collection: null,
-          current_customer_name: null,
-          current_service: null,
-          order_global_number: null,
-          cloth_count: null,
-          cloth_count_verified: null,
-          verified_cloth_count: null,
-          weight_kg: null,
-          order_total_kg: null,
-          order_total_pieces: null,
-          service_breakdown: null,
-          split_note: "",
-          awaiting_crate_return: true,
-          updated_at: serverTimestamp(),
-        },
-        { merge: true }
-      );
+      const bagSnap = await getDoc(doc(db, "jute_bags", bagRow.id)).catch(() => null);
+      const liveBag = bagSnap?.exists() ? bagSnap.data() || {} : null;
+      const bagBelongsHere = liveBag && (!liveBag.current_order_id || String(liveBag.current_order_id).trim() === orderDoc.id);
+      if (bagBelongsHere && !bagRow.is_orphan) {
+        batch.set(
+          doc(db, "jute_bags", bagRow.id),
+          {
+            status: "unassigned",
+            bag_stage: "",
+            service_lane: null,
+            slot_id: null,
+            current_order_id: null,
+            current_collection: null,
+            current_customer_name: null,
+            current_service: null,
+            order_global_number: null,
+            cloth_count: null,
+            cloth_count_verified: null,
+            verified_cloth_count: null,
+            weight_kg: null,
+            order_total_kg: null,
+            order_total_pieces: null,
+            service_breakdown: null,
+            split_note: "",
+            conflict_flag: false,
+            conflict_reason: null,
+            conflict_slot_id: null,
+            conflict_order_id: null,
+            awaiting_crate_return: true,
+            updated_at: serverTimestamp(),
+          },
+          { merge: true }
+        );
+      }
       if (bagRow.orig_slot_id) {
         const sl = slots.find((s) => s.slotId === bagRow.orig_slot_id);
         if (sl) {
@@ -1150,9 +1199,8 @@ export default function AdminOrderWorkbench() {
           batch.set(doc(db, "dark_store_slots", bagRow.orig_slot_id), { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() }, { merge: true });
         }
       }
-      const nextBags = (Array.isArray(orderDoc.bags) ? orderDoc.bags : []).filter((b) => (b?.bagId || b?.bag_id) !== bagRow.id);
-      const nextJuteIds = (Array.isArray(orderDoc.juteBagIds) ? orderDoc.juteBagIds : []).filter((id) => id !== bagRow.id);
-      batch.set(doc(db, col, orderDoc.id), { bags: nextBags, juteBagIds: nextJuteIds, updatedAt: serverTimestamp() }, { merge: true });
+      const { patch: stripPatch } = stripBagAliasesFromOrderDoc(orderDoc, [bagRow.id, bagRow.code]);
+      batch.set(doc(db, col, orderDoc.id), { ...stripPatch, updatedAt: serverTimestamp() }, { merge: true });
       await batch.commit();
 
       await addDoc(collection(db, "bag_assignment_history"), {
@@ -1445,6 +1493,7 @@ export default function AdminOrderWorkbench() {
       // Update every linked jute_bag + dark_store_slots diffs
       const slotChanges = new Map();
       bagEdits.forEach((b) => {
+        if (b.is_orphan) return;
         const wt = String(b.weight_kg).trim() !== "" ? Math.max(0, round1(b.weight_kg)) : null;
         const pcs = String(b.cloth_count).trim() !== "" ? Math.max(0, Math.round(toNum(b.cloth_count))) : null;
         const nextSlot = String(b.slot_id || "").trim().toUpperCase();
@@ -2403,6 +2452,9 @@ export default function AdminOrderWorkbench() {
                         <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
                             <span className="rounded-lg bg-[#112d25] px-2.5 py-0.5 font-mono text-xs font-black text-[#bceb90]">{b.code}</span>
+                            {b.is_orphan && (
+                              <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black uppercase text-white">Detached / Stale</span>
+                            )}
                             {b.conflict_flag && (
                               <span className="rounded bg-red-600 px-2 py-0.5 text-[10px] font-black uppercase text-white">Conflict</span>
                             )}
