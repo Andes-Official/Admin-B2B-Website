@@ -5,6 +5,7 @@ import AdminRoute from "./components/Auth/AdminRoute";
 import ClientProtectedRoute from "./components/Auth/ClientProtectedRoute";
 import Login from "./pages/Login";
 import DeployUpdateBanner from "./components/Shared/DeployUpdateBanner";
+import PreviewEnvBadge from "./components/Shared/PreviewEnvBadge";
 import { lazyWithRetry } from "./utils/lazyWithRetry";
 
 // Code-split every admin & client page so initial load stays fast and switching tabs stays snappy.
@@ -104,6 +105,7 @@ export default function App() {
           </Routes>
         </Suspense>
         <DeployUpdateBanner />
+        <PreviewEnvBadge />
       </HostelAuthProvider>
     </BrowserRouter>
   );
