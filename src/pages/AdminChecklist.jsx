@@ -15,6 +15,7 @@ import {
 import {
   FiAlertCircle,
   FiAlertTriangle,
+  FiArrowRight,
   FiCalendar,
   FiCheckCircle,
   FiChevronDown,
@@ -25,8 +26,10 @@ import {
   FiDownload,
   FiPhone,
   FiRefreshCw,
+  FiSearch,
   FiStar,
   FiTruck,
+  FiX,
   FiZap,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
@@ -96,7 +99,7 @@ function PendingTag({ label }) {
   );
 }
 
-function MiniStat({ label, value, sub, tone = "default" }) {
+function MiniStat({ label, value, sub, tone = "default", onClick }) {
   const valCls =
     tone === "bad"
       ? "text-rose-700"
@@ -105,8 +108,25 @@ function MiniStat({ label, value, sub, tone = "default" }) {
         : tone === "good"
           ? "text-emerald-700"
           : "text-[#172c28]";
+  const cls = `rounded-xl border border-[#dfe8e2] bg-[#f8faf8] px-3.5 py-3 text-left transition ${
+    onClick ? "cursor-pointer hover:border-[#16654e] hover:bg-[#eff6f2] hover:shadow-sm active:scale-[0.99]" : ""
+  }`;
+  if (onClick) {
+    return (
+      <button type="button" onClick={onClick} className={`w-full ${cls}`}>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[#58706a]">{label}</p>
+          <FiArrowRight size={12} className="shrink-0 text-[#16654e] opacity-70" />
+        </div>
+        <p className={`mt-1 text-[20px] font-extrabold leading-tight tracking-tight tabular-nums ${valCls}`}>
+          {value}
+        </p>
+        {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[#58706a]">{sub}</p>}
+      </button>
+    );
+  }
   return (
-    <div className="rounded-xl border border-[#dfe8e2] bg-[#f8faf8] px-3.5 py-3">
+    <div className={cls}>
       <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[#58706a]">{label}</p>
       <p className={`mt-1 text-[20px] font-extrabold leading-tight tracking-tight tabular-nums ${valCls}`}>
         {value}
@@ -116,7 +136,7 @@ function MiniStat({ label, value, sub, tone = "default" }) {
   );
 }
 
-function LedgerRow({ label, value, sub, badge, strong, valueTone = "default" }) {
+function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", onClick }) {
   const valCls =
     valueTone === "good"
       ? "text-emerald-700"
@@ -125,13 +145,9 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default" }) 
         : valueTone === "muted"
           ? "text-[#839690]"
           : "text-[#172c28]";
-  return (
-    <div
-      className={`flex items-start justify-between gap-3 border-b border-[#eaf0ec] py-2.5 last:border-b-0 ${
-        strong ? "font-extrabold" : ""
-      }`}
-    >
-      <div className="min-w-0">
+  const inner = (
+    <>
+      <div className="min-w-0 text-left">
         <div className="flex flex-wrap items-center gap-2">
           <span className={`text-[13px] ${strong ? "font-extrabold text-[#172c28]" : "font-medium text-[#2d433e]"}`}>
             {label}
@@ -140,7 +156,191 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default" }) 
         </div>
         {sub && <p className="mt-0.5 text-[11px] text-[#6d827c]">{sub}</p>}
       </div>
-      <span className={`shrink-0 text-[13.5px] font-bold tabular-nums ${valCls}`}>{value}</span>
+      <span className={`inline-flex shrink-0 items-center gap-1.5 text-[13.5px] font-bold tabular-nums ${valCls}`}>
+        {value}
+        {onClick && <FiChevronRight size={14} className="text-[#16654e] opacity-70" />}
+      </span>
+    </>
+  );
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        className={`flex w-full items-start justify-between gap-3 rounded-lg border-b border-[#eaf0ec] px-2 py-2.5 transition last:border-b-0 hover:bg-[#eff6f2] ${
+          strong ? "font-extrabold" : ""
+        }`}
+      >
+        {inner}
+      </button>
+    );
+  }
+  return (
+    <div
+      className={`flex items-start justify-between gap-3 border-b border-[#eaf0ec] py-2.5 last:border-b-0 ${
+        strong ? "font-extrabold" : ""
+      }`}
+    >
+      {inner}
+    </div>
+  );
+}
+
+function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    setQ("");
+  }, [drilldown?.title]);
+
+  useEffect(() => {
+    if (!drilldown) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drilldown, onClose]);
+
+  const filtered = useMemo(() => {
+    const items = drilldown?.items || [];
+    const term = q.trim().toLowerCase().replace(/^#/, "");
+    if (!term) return items;
+    return items.filter((it) =>
+      `${it.orderNumber || ""} ${it.customerName || ""} ${it.customerPhone || it.phone || ""} ${it.area || ""} ${it.note || ""} ${it.reason || ""} ${it.paymentLabel || ""}`
+        .toLowerCase()
+        .includes(term)
+    );
+  }, [drilldown, q]);
+
+  if (!drilldown) return null;
+
+  const totalAmount = filtered.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-end justify-end bg-[#0f1f1a]/45 backdrop-blur-[1px] sm:items-stretch">
+      <button
+        type="button"
+        aria-label="Close details drawer"
+        className="fixed inset-0 cursor-default"
+        onClick={onClose}
+      />
+      <div className="relative z-10 flex max-h-[88vh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-h-screen sm:w-[460px] sm:rounded-none">
+        <div className="flex items-start justify-between gap-3 border-b border-[#dfe8e2] bg-[#112d25] px-5 py-4 text-white">
+          <div className="min-w-0">
+            <h3 className="text-[17px] font-extrabold leading-snug">{drilldown.title}</h3>
+            {drilldown.subtitle && (
+              <p className="mt-0.5 text-[12px] text-white/75">{drilldown.subtitle}</p>
+            )}
+            <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold">
+              <span className="rounded-full bg-white/15 px-2.5 py-0.5 tabular-nums">
+                {filtered.length} record{filtered.length === 1 ? "" : "s"}
+              </span>
+              {drilldown.showAmount !== false && totalAmount > 0 && (
+                <span className="rounded-full bg-[#bceb90] px-2.5 py-0.5 text-[#112d25] tabular-nums">
+                  Total: {inr(totalAmount)}
+                </span>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close drawer"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+          >
+            <FiX size={16} />
+          </button>
+        </div>
+
+        <div className="border-b border-[#eaf0ec] bg-[#f8faf8] px-4 py-3">
+          <div className="relative">
+            <FiSearch size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#58706a]" />
+            <input
+              type="text"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search #order, customer, phone..."
+              className="w-full rounded-xl border border-[#dfe8e2] bg-white py-2 pl-9 pr-3 text-[12.5px] font-medium text-[#172c28] outline-none focus:border-[#16654e]"
+            />
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-2 overflow-y-auto p-4">
+          {filtered.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#cfdcd5] bg-[#fbfcfb] px-4 py-10 text-center text-[13px] font-medium text-[#58706a]">
+              No matching records.
+            </div>
+          ) : (
+            filtered.map((item, idx) => {
+              const phone = item.customerPhone || item.phone || "";
+              const canOpenOrder = item.isOrder !== false && Boolean(item.orderId || item.id);
+              const targetOrderId = item.orderId || item.id;
+              return (
+                <div
+                  key={`${item.id || idx}_${item.note || ""}`}
+                  className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-3"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[13px] font-extrabold text-[#172c28]">
+                          {item.orderNumber ? `#${String(item.orderNumber).replace(/^#/, "")}` : "Entry"}
+                        </span>
+                        <span className="truncate text-[13px] font-bold text-[#2d433e]">
+                          {item.customerName || "Customer"}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                        {item.status && (
+                          <span className="rounded-full bg-[#e7f3ec] px-2 py-0.5 font-bold capitalize text-[#16654e]">
+                            {item.status}
+                          </span>
+                        )}
+                        {item.paymentLabel && (
+                          <span className="rounded-full border border-[#dfe8e2] bg-white px-2 py-0.5 font-semibold text-[#49615b]">
+                            {item.paymentLabel}
+                          </span>
+                        )}
+                        {item.area && (
+                          <span className="font-semibold text-[#58706a]">{item.area}</span>
+                        )}
+                      </div>
+                    </div>
+                    {drilldown.showAmount !== false && Number(item.amount) > 0 && (
+                      <span className="shrink-0 text-[13.5px] font-extrabold text-[#172c28] tabular-nums">
+                        {inr(item.amount)}
+                      </span>
+                    )}
+                  </div>
+                  {(item.note || item.reason) && (
+                    <p className="mt-1.5 text-[11.5px] text-[#58706a]">{item.note || item.reason}</p>
+                  )}
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#eaf0ec] pt-2">
+                    {phone && (
+                      <a
+                        href={`tel:${phone}`}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#dfe8e2] bg-white px-2.5 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
+                      >
+                        <FiPhone size={11} /> {phone}
+                      </a>
+                    )}
+                    {canOpenOrder && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenOrder(targetOrderId)}
+                        className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#1a4337]"
+                      >
+                        Order Editor <FiArrowRight size={11} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -234,6 +434,20 @@ export default function AdminChecklist() {
   const [showUnpaidList, setShowUnpaidList] = useState(false);
   const [showUnassignedList, setShowUnassignedList] = useState(false);
   const [evElectricityInput, setEvElectricityInput] = useState("");
+  const [drilldown, setDrilldown] = useState(null);
+
+  const openDrilldown = useCallback((title, subtitle, items, showAmount = true) => {
+    setDrilldown({ title, subtitle, items: Array.isArray(items) ? items : [], showAmount });
+  }, []);
+
+  const openOrderEditor = useCallback(
+    (orderId) => {
+      if (!orderId) return;
+      setDrilldown(null);
+      navigate(`/admin/order-editor/${orderId}`);
+    },
+    [navigate]
+  );
 
   const loadSecondaryData = useCallback(
     async (forceCallables = false) => {
@@ -720,35 +934,94 @@ export default function AdminChecklist() {
                   subtitle="Individual customer orders only. Business / B2B plan orders are excluded."
                   statusTone={tones.orders}
                   badge={
-                    <span className="rounded-full border border-[#dfe8e2] bg-[#f3f6f2] px-3 py-1 text-[11px] font-bold text-[#16654e]">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openDrilldown(
+                          `Booked on ${formatDayShort(selectedDate)}`,
+                          "Individual B2C orders created on this date (click to open Order Editor)",
+                          metrics.orders.counts.bookedItems
+                        )
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-[#dfe8e2] bg-[#f3f6f2] px-3 py-1 text-[11px] font-bold text-[#16654e] transition hover:bg-[#e1efe7]"
+                    >
                       {metrics.orders.counts.individualBookedToday} booked on {formatDayShort(selectedDate)}
-                    </span>
+                      <FiChevronRight size={12} />
+                    </button>
                   }
                 >
-                  <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
                     <MiniStat
-                      label="Pickups on time"
-                      value={`${metrics.orders.pickups.completedOnTime} / ${metrics.orders.pickups.planned}`}
-                      sub={`${metrics.orders.pickups.completedTotal} completed total`}
+                      label="Pickups done"
+                      value={metrics.orders.pickups.completedTotal}
+                      sub={`${metrics.orders.pickups.completedOnTime} / ${metrics.orders.pickups.planned} on time`}
                       tone={metrics.orders.pickups.delayed > 0 ? "warn" : "good"}
+                      onClick={() =>
+                        openDrilldown(
+                          `Pickups on ${formatDayShort(selectedDate)}`,
+                          `${metrics.orders.pickups.completedTotal} completed · ${metrics.orders.pickups.planned} planned`,
+                          metrics.orders.pickups.completedItems?.length
+                            ? metrics.orders.pickups.completedItems
+                            : metrics.orders.pickups.plannedItems
+                        )
+                      }
                     />
                     <MiniStat
                       label="Pickups delayed"
                       value={metrics.orders.pickups.delayed}
                       sub={`${metrics.orders.pickups.missedOrRescheduled} missed / rescheduled`}
                       tone={metrics.orders.pickups.delayed > 0 ? "bad" : "default"}
+                      onClick={() =>
+                        openDrilldown(
+                          "Pickups delayed",
+                          "Overdue or late pickups for this date",
+                          metrics.orders.pickups.delayedItems
+                        )
+                      }
                     />
                     <MiniStat
-                      label="Deliveries on time"
-                      value={`${metrics.orders.deliveries.deliveredOnTime} / ${metrics.orders.deliveries.planned}`}
-                      sub={`${metrics.orders.deliveries.deliveredTotal} delivered · ${metrics.orders.deliveries.delayedOrFailed} delayed/failed`}
-                      tone={metrics.orders.deliveries.delayedOrFailed > 0 ? "warn" : "good"}
+                      label="Total Delivered"
+                      value={metrics.orders.deliveries.deliveredTotal}
+                      sub={`${metrics.orders.deliveries.deliveredOnTime} on time · ${metrics.orders.deliveries.planned} planned${metrics.orders.deliveries.manualCleanupsCount > 0 ? ` · ${metrics.orders.deliveries.manualCleanupsCount} old cleanups` : ""}`}
+                      tone={metrics.orders.deliveries.deliveredTotal > 0 ? "good" : "default"}
+                      onClick={() =>
+                        openDrilldown(
+                          `Total Delivered (${formatDayShort(selectedDate)})`,
+                          `${metrics.orders.deliveries.deliveredTotal} actual deliveries (${metrics.orders.deliveries.deliveredOnTime} on time)${metrics.orders.deliveries.manualCleanupsCount > 0 ? ` · ${metrics.orders.deliveries.manualCleanupsCount} historical cleanups excluded` : ""}`,
+                          metrics.orders.deliveries.deliveredItems
+                        )
+                      }
+                    />
+                    <MiniStat
+                      label="Deliveries delayed"
+                      value={metrics.orders.deliveries.delayedOrFailed}
+                      sub={`${metrics.orders.deliveries.readyOnRackForDispatch} ready on rack`}
+                      tone={metrics.orders.deliveries.delayedOrFailed > 0 ? "warn" : "default"}
+                      onClick={() =>
+                        openDrilldown(
+                          "Deliveries delayed / failed",
+                          "Late deliveries, overdue delivery legs, or failed attempts",
+                          metrics.orders.deliveries.delayedItems
+                        )
+                      }
                     />
                     <MiniStat
                       label="Cancelled orders"
                       value={metrics.orders.counts.cancelledToday}
                       sub={`Stuck >24h: ${metrics.orders.darkStore.stuckOver24h.count}`}
                       tone={metrics.orders.counts.cancelledToday > 0 ? "warn" : "default"}
+                      onClick={() =>
+                        openDrilldown(
+                          `Cancelled on ${formatDayShort(selectedDate)}`,
+                          "Orders cancelled on this date with recorded reason",
+                          metrics.orders.counts.cancelledOrders.map((c) => ({
+                            ...c,
+                            status: "Cancelled",
+                            note: c.reason,
+                            isOrder: true,
+                          }))
+                        )
+                      }
                     />
                   </div>
 
@@ -803,9 +1076,11 @@ export default function AdminChecklist() {
                       {showStuckList && metrics.orders.darkStore.stuckOver24h.items.length > 0 && (
                         <div className="mt-3 max-h-56 space-y-1.5 overflow-y-auto pr-1">
                           {metrics.orders.darkStore.stuckOver24h.items.map((item) => (
-                            <div
+                            <button
+                              type="button"
                               key={`${item.orderId}_${item.bagCode}`}
-                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-[12px]"
+                              onClick={() => openOrderEditor(item.orderId)}
+                              className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-left text-[12px] transition hover:bg-rose-100/70"
                             >
                               <div>
                                 <span className="font-extrabold text-[#172c28]">#{item.orderNumber}</span>{" "}
@@ -817,7 +1092,7 @@ export default function AdminChecklist() {
                               <span className="rounded-full bg-rose-600 px-2 py-0.5 text-[10.5px] font-bold text-white tabular-nums">
                                 {item.dwellLabel}
                               </span>
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -888,8 +1163,12 @@ export default function AdminChecklist() {
                             </thead>
                             <tbody className="divide-y divide-[#eaf0ec]">
                               {metrics.orders.counts.cancelledOrders.map((co) => (
-                                <tr key={co.id}>
-                                  <td className="py-2 pr-3 font-bold text-[#172c28]">#{co.orderNumber}</td>
+                                <tr
+                                  key={co.id}
+                                  onClick={() => openOrderEditor(co.id)}
+                                  className="cursor-pointer transition hover:bg-[#eff6f2]"
+                                >
+                                  <td className="py-2 pr-3 font-bold text-[#16654e] underline-offset-2 hover:underline">#{co.orderNumber}</td>
                                   <td className="py-2 pr-3 text-[#3d5450]">{co.customerName}</td>
                                   <td className="py-2 pr-3 text-[#58706a]">{co.reason}</td>
                                   <td className="py-2 text-right font-bold tabular-nums text-[#172c28]">
@@ -973,18 +1252,53 @@ export default function AdminChecklist() {
                         value={inr(metrics.money.inflow.bookedValueToday)}
                         sub="Total booked orders (reference, not cash received yet)"
                         valueTone="muted"
+                        onClick={() =>
+                          openDrilldown(
+                            `Booked value (${formatDayShort(selectedDate)})`,
+                            "Reference total of all individual orders placed on this date",
+                            metrics.money.inflow.bookedItems
+                          )
+                        }
                       />
                       <LedgerRow
                         label="PhonePe payment gateway"
                         value={inr(metrics.money.inflow.phonePeToday.amount)}
-                        sub={`${metrics.money.inflow.phonePeToday.count} paid orders`}
+                        sub={`${metrics.money.inflow.phonePeToday.count} verified PhonePe payment${metrics.money.inflow.phonePeToday.count === 1 ? "" : "s"}`}
+                        onClick={() =>
+                          openDrilldown(
+                            `PhonePe Gateway (${formatDayShort(selectedDate)})`,
+                            "Settled on this IST date via PhonePe payment gateway timestamp",
+                            metrics.money.inflow.phonePeToday.items
+                          )
+                        }
                       />
                       <LedgerRow
-                        label="Direct UPI payments"
+                        label="Direct UPI / doorstep online"
                         badge={<PendingTag label="Auto-feed soon" />}
                         value={inr(metrics.money.inflow.directUpiToday.amount)}
-                        sub={`${metrics.money.inflow.directUpiToday.count} rider QR/UPI collections logged`}
+                        sub={`${metrics.money.inflow.directUpiToday.count} rider QR / pay-online-on-delivery collections`}
+                        onClick={() =>
+                          openDrilldown(
+                            `Direct UPI / Doorstep Online (${formatDayShort(selectedDate)})`,
+                            "UPI, QR, and Pay-online-on-delivery collections (not PhonePe gateway)",
+                            metrics.money.inflow.directUpiToday.items
+                          )
+                        }
                       />
+                      {metrics.money.inflow.otherOnlineToday?.amount > 0 && (
+                        <LedgerRow
+                          label="Other online / manual"
+                          value={inr(metrics.money.inflow.otherOnlineToday.amount)}
+                          sub={`${metrics.money.inflow.otherOnlineToday.count} untagged online payment${metrics.money.inflow.otherOnlineToday.count === 1 ? "" : "s"}`}
+                          onClick={() =>
+                            openDrilldown(
+                              `Other Online / Manual (${formatDayShort(selectedDate)})`,
+                              "Paid orders without a specific gateway tag",
+                              metrics.money.inflow.otherOnlineToday.items
+                            )
+                          }
+                        />
+                      )}
                       <LedgerRow
                         label="Zoho Payments"
                         badge={<PendingTag label="Not implemented" />}
@@ -996,16 +1310,37 @@ export default function AdminChecklist() {
                         label="Cash collected & wallet applied"
                         value={inr(metrics.money.inflow.walletAndCashToday.cashAmount)}
                         sub={`${metrics.money.inflow.walletAndCashToday.cashCount} cash · ${inr(metrics.money.inflow.walletAndCashToday.walletAmount)} wallet balance used`}
+                        onClick={() =>
+                          openDrilldown(
+                            `Cash & Wallet (${formatDayShort(selectedDate)})`,
+                            "Cash collections and wallet-only orders on this date",
+                            metrics.money.inflow.walletAndCashToday.items
+                          )
+                        }
                       />
                       <LedgerRow
                         label="Subscriptions"
                         value={inr(metrics.money.inflow.subscriptionsToday.amount)}
                         sub={`${metrics.money.inflow.subscriptionsToday.count} new today · ${metrics.money.inflow.subscriptionsToday.activeTotal} active`}
+                        onClick={() =>
+                          openDrilldown(
+                            `Subscriptions (${formatDayShort(selectedDate)})`,
+                            "Subscription activations recorded on this date",
+                            metrics.money.inflow.subscriptionsToday.items
+                          )
+                        }
                       />
                       <LedgerRow
                         label="Andes Pass"
                         value={inr(metrics.money.inflow.andesPassToday.amount)}
                         sub={`${metrics.money.inflow.andesPassToday.count} new today · ${metrics.money.inflow.andesPassToday.activeTotal} active`}
+                        onClick={() =>
+                          openDrilldown(
+                            `Andes Pass (${formatDayShort(selectedDate)})`,
+                            "Pass purchases recorded on this date",
+                            metrics.money.inflow.andesPassToday.items
+                          )
+                        }
                       />
                       <LedgerRow
                         label="Total received today"
@@ -1098,12 +1433,26 @@ export default function AdminChecklist() {
                           value={inr(metrics.money.pendingPayments.unpaidDeliveriesToday.amount)}
                           sub={`${metrics.money.pendingPayments.unpaidDeliveriesToday.count} deliveries`}
                           tone={metrics.money.pendingPayments.unpaidDeliveriesToday.count > 0 ? "warn" : "good"}
+                          onClick={() =>
+                            openDrilldown(
+                              `Unpaid Deliveries (${formatDayShort(selectedDate)})`,
+                              "Orders delivered or ready on this date with pending payment",
+                              metrics.money.pendingPayments.unpaidDeliveriesToday.items
+                            )
+                          }
                         />
                         <MiniStat
                           label="Open 30-day due"
                           value={inr(metrics.money.pendingPayments.unpaidDeliveriesOpen.amount)}
                           sub={`${metrics.money.pendingPayments.unpaidDeliveriesOpen.count} delivered unpaid`}
                           tone={metrics.money.pendingPayments.unpaidDeliveriesOpen.count > 0 ? "warn" : "good"}
+                          onClick={() =>
+                            openDrilldown(
+                              "Open 30-day Unpaid Deliveries",
+                              "Delivered orders in the last 30 days still awaiting payment",
+                              metrics.money.pendingPayments.unpaidDeliveriesOpen.items
+                            )
+                          }
                         />
                       </div>
                       <p className="mt-3 text-[11.5px] leading-relaxed text-[#58706a]">
@@ -1122,19 +1471,21 @@ export default function AdminChecklist() {
                           {showUnpaidList && (
                             <div className="mt-2 max-h-44 space-y-1.5 overflow-y-auto pr-1">
                               {metrics.money.pendingPayments.unpaidDeliveriesOpen.items.map((u) => (
-                                <div
+                                <button
+                                  type="button"
                                   key={u.id}
-                                  className="flex items-center justify-between gap-2 rounded-lg border border-[#dfe8e2] bg-white px-3 py-2 text-[12px]"
+                                  onClick={() => openOrderEditor(u.id)}
+                                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#dfe8e2] bg-white px-3 py-2 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
                                 >
                                   <div className="min-w-0 truncate">
-                                    <span className="font-bold text-[#172c28]">#{u.orderNumber}</span>{" "}
+                                    <span className="font-bold text-[#16654e]">#{u.orderNumber}</span>{" "}
                                     <span className="text-[#49615b]">{u.customerName}</span>
                                     <span className="ml-1.5 text-[10.5px] text-[#6d827c]">{u.deliveredDay}</span>
                                   </div>
                                   <span className="shrink-0 font-extrabold text-amber-700 tabular-nums">
                                     {inr(u.amount)}
                                   </span>
-                                </div>
+                                </button>
                               ))}
                             </div>
                           )}
@@ -1202,24 +1553,54 @@ export default function AdminChecklist() {
                           />
                         </div>
                         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                          <div className="rounded-lg bg-emerald-50 p-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDrilldown(
+                                "Delivered within 48h",
+                                `Orders completed within target SLA on ${formatDayShort(selectedDate)}`,
+                                metrics.darkStoreWork.sla48h.within48hItems
+                              )
+                            }
+                            className="rounded-lg bg-emerald-50 p-2 transition hover:ring-1 hover:ring-emerald-400"
+                          >
                             <p className="text-[18px] font-extrabold text-emerald-700 tabular-nums">
                               {metrics.darkStoreWork.sla48h.finishedWithin48h}
                             </p>
                             <p className="text-[10.5px] font-semibold text-emerald-900">Within 48h</p>
-                          </div>
-                          <div className="rounded-lg bg-amber-50 p-2">
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDrilldown(
+                                "Late delivered (>48h)",
+                                `Orders completed past SLA on ${formatDayShort(selectedDate)}`,
+                                metrics.darkStoreWork.sla48h.crossed48hDeliveredItems
+                              )
+                            }
+                            className="rounded-lg bg-amber-50 p-2 transition hover:ring-1 hover:ring-amber-400"
+                          >
                             <p className="text-[18px] font-extrabold text-amber-700 tabular-nums">
                               {metrics.darkStoreWork.sla48h.crossed48hDelivered}
                             </p>
                             <p className="text-[10.5px] font-semibold text-amber-900">Late delivered</p>
-                          </div>
-                          <div className="rounded-lg bg-rose-50 p-2">
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openDrilldown(
+                                "Open >48h",
+                                "Active orders currently past their 48h / 24h SLA",
+                                metrics.darkStoreWork.sla48h.crossed48hOpenItems
+                              )
+                            }
+                            className="rounded-lg bg-rose-50 p-2 transition hover:ring-1 hover:ring-rose-400"
+                          >
                             <p className="text-[18px] font-extrabold text-rose-700 tabular-nums">
                               {metrics.darkStoreWork.sla48h.crossed48hOpen}
                             </p>
                             <p className="text-[10.5px] font-semibold text-rose-900">Open &gt;48h</p>
-                          </div>
+                          </button>
                         </div>
                       </div>
 
@@ -1322,6 +1703,13 @@ export default function AdminChecklist() {
                       value={metrics.riders.attendance.unassignedOrdersCount}
                       sub="Active legs waiting for a rider"
                       tone={metrics.riders.attendance.unassignedOrdersCount > 0 ? "bad" : "good"}
+                      onClick={() =>
+                        openDrilldown(
+                          "Unassigned active orders",
+                          "Orders waiting for pickup or delivery rider assignment",
+                          metrics.riders.attendance.unassignedOrders
+                        )
+                      }
                     />
                     <MiniStat
                       label="Completed stops"
@@ -1405,18 +1793,20 @@ export default function AdminChecklist() {
                       {showUnassignedList && (
                         <div className="mt-2.5 grid gap-1.5 sm:grid-cols-2">
                           {metrics.riders.attendance.unassignedOrders.map((u) => (
-                            <div
+                            <button
+                              type="button"
                               key={u.id}
-                              className="flex items-center justify-between gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-[12px]"
+                              onClick={() => openOrderEditor(u.id)}
+                              className="flex w-full items-center justify-between gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-left text-[12px] transition hover:bg-rose-50"
                             >
                               <div className="min-w-0 truncate">
-                                <span className="font-bold text-[#172c28]">#{u.orderNumber}</span>{" "}
+                                <span className="font-bold text-[#16654e]">#{u.orderNumber}</span>{" "}
                                 <span className="text-[#49615b]">{u.customerName}</span>
                               </div>
                               <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
                                 {u.leg}
                               </span>
-                            </div>
+                            </button>
                           ))}
                         </div>
                       )}
@@ -1513,8 +1903,18 @@ export default function AdminChecklist() {
                           </thead>
                           <tbody className="divide-y divide-[#eaf0ec]">
                             {metrics.riders.perRider.map((r) => (
-                              <tr key={r.id} className="hover:bg-[#f8faf8]">
-                                <td className="px-4 py-2.5 font-bold text-[#172c28]">{r.name}</td>
+                              <tr
+                                key={r.id}
+                                onClick={() =>
+                                  openDrilldown(
+                                    `${r.name} · Orders (${formatDayShort(selectedDate)})`,
+                                    `${r.pickupsDone} pickup(s) · ${r.deliveriesDone} delivery(s) · ${r.activePending} open`,
+                                    r.orders
+                                  )
+                                }
+                                className="cursor-pointer transition hover:bg-[#eff6f2]"
+                              >
+                                <td className="px-4 py-2.5 font-bold text-[#16654e]">{r.name}</td>
                                 <td className="px-4 py-2.5">
                                   <span
                                     className={`inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
@@ -1544,7 +1944,18 @@ export default function AdminChecklist() {
 
                       <div className="grid gap-2 md:hidden">
                         {metrics.riders.perRider.map((r) => (
-                          <div key={r.id} className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-3">
+                          <button
+                            type="button"
+                            key={r.id}
+                            onClick={() =>
+                              openDrilldown(
+                                `${r.name} · Orders (${formatDayShort(selectedDate)})`,
+                                `${r.pickupsDone} pickup(s) · ${r.deliveriesDone} delivery(s) · ${r.activePending} open`,
+                                r.orders
+                              )
+                            }
+                            className="w-full rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-3 text-left transition active:scale-[0.99] hover:border-[#16654e]"
+                          >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[13.5px] font-extrabold text-[#172c28]">{r.name}</span>
                               <span
@@ -1575,7 +1986,7 @@ export default function AdminChecklist() {
                                 <p className="text-[9.5px] text-[#58706a]">Late</p>
                               </div>
                             </div>
-                          </div>
+                          </button>
                         ))}
                       </div>
                     </div>
@@ -1675,18 +2086,20 @@ export default function AdminChecklist() {
                           </p>
                           <div className="space-y-1.5">
                             {metrics.customerIssues.refundsAndCreditsToday.items.map((rf) => (
-                              <div
+                              <button
+                                type="button"
                                 key={rf.id}
-                                className="flex items-center justify-between gap-2 rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-[12px]"
+                                onClick={() => openOrderEditor(rf.id)}
+                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
                               >
                                 <span className="truncate text-[#2d433e]">
-                                  <b>#{rf.orderNumber}</b> · {rf.customerName}{" "}
+                                  <b className="text-[#16654e]">#{rf.orderNumber}</b> · {rf.customerName}{" "}
                                   <span className="text-[11px] text-[#6d827c]">({rf.channel})</span>
                                 </span>
                                 <span className="shrink-0 font-extrabold text-rose-700 tabular-nums">
                                   {inr(rf.amount)}
                                 </span>
-                              </div>
+                              </button>
                             ))}
                           </div>
                         </div>
@@ -1743,14 +2156,25 @@ export default function AdminChecklist() {
                                   <p className="mt-1 line-clamp-2 text-[12px] text-[#49615b]">{cb.comment}</p>
                                   <p className="mt-0.5 text-[10.5px] text-[#6d827c]">{cb.date}</p>
                                 </div>
-                                {cb.phone && (
-                                  <a
-                                    href={`tel:${cb.phone}`}
-                                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#16654e] px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#114f3d]"
-                                  >
-                                    <FiPhone size={12} /> Call
-                                  </a>
-                                )}
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  {cb.source === "review" && String(cb.id).startsWith("rev_") && (
+                                    <button
+                                      type="button"
+                                      onClick={() => openOrderEditor(String(cb.id).slice(4))}
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[#dfe8e2] bg-white px-2 py-1.5 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
+                                    >
+                                      Order <FiArrowRight size={11} />
+                                    </button>
+                                  )}
+                                  {cb.phone && (
+                                    <a
+                                      href={`tel:${cb.phone}`}
+                                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#16654e] px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#114f3d]"
+                                    >
+                                      <FiPhone size={12} /> Call
+                                    </a>
+                                  )}
+                                </div>
                               </div>
                             </div>
                           ))}
@@ -1764,6 +2188,11 @@ export default function AdminChecklist() {
           )}
         </div>
       </main>
+      <ChecklistDrilldownDrawer
+        drilldown={drilldown}
+        onClose={() => setDrilldown(null)}
+        onOpenOrder={openOrderEditor}
+      />
     </div>
   );
 }

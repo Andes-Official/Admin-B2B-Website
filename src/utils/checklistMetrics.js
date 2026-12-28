@@ -192,14 +192,118 @@ function isOrderCancelled(order) {
 function isOrderDelivered(order) {
   if (!order || isOrderCancelled(order)) return false;
   const st = lower(order.rawStatus || order.status || order.orderStatus);
+  const zs = lower(order.zoneStatus);
   return (
     order.status === "Delivered" ||
     order.status === "Completed" ||
     st === "delivered" ||
     st === "delivered_at_next_door" ||
     st === "completed" ||
+    zs === "delivered" ||
+    zs === "delivered_at_next_door" ||
+    zs === "completed" ||
     Boolean(tsValueToMs(order.deliveredAt || order.deliveryOtpVerifiedAt || order.completedAt))
   );
+}
+
+function dayDiffIst(fromDay, toDay) {
+  if (!fromDay || !toDay) return 0;
+  const a = Date.parse(`${String(fromDay).slice(0, 10)}T12:00:00+05:30`);
+  const b = Date.parse(`${String(toDay).slice(0, 10)}T12:00:00+05:30`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.round((b - a) / DAY_MS);
+}
+
+function isManualBackdatedCleanup(order, deliveredDay, dropDay, bookedDay) {
+  if (!order) return false;
+  if (order.manualDeliveredBackdated === true || order.deliverySource === "manual_cleanup") {
+    return true;
+  }
+  if (
+    !order.deliverySource &&
+    !order.deliveredMarkedBy &&
+    !order.deliveryOtpVerified &&
+    !order.deliveryOtpVerifiedAt &&
+    deliveredDay
+  ) {
+    const baseline = dropDay || bookedDay;
+    if (baseline && dayDiffIst(baseline, deliveredDay) >= 3) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function extractPhonePeSettlement(order) {
+  const pmLower = lower(order?.paymentMethod || order?.payment_method || "");
+  const gwLower = lower(order?.paymentGateway || order?.payment_gateway || "");
+  const payId = String(order?.paymentId || order?.phonepeTransactionId || order?.phonePeTransactionId || "").trim();
+  const hasPhonePeSignal =
+    pmLower.includes("phonepe") ||
+    gwLower.includes("phonepe") ||
+    Boolean(order?.phonepeTransactionId || order?.phonePeTransactionId) ||
+    /^(OMO|OM|MT|ANDES_)/i.test(payId);
+
+  const rawPd = order?.paymentData;
+  const entries = Array.isArray(rawPd)
+    ? rawPd.filter((e) => e && typeof e === "object")
+    : rawPd && typeof rawPd === "object"
+      ? [rawPd]
+      : [];
+
+  let chosen = entries.find((e) => lower(e.state || e.status) === "completed");
+  if (!chosen && hasPhonePeSignal && entries.length > 0) {
+    chosen = entries.find((e) => tsValueToMs(e.timestamp || e.paidAt || e.verifiedAt || e.completedAt));
+  }
+
+  const paidAtMs = chosen
+    ? tsValueToMs(chosen.timestamp || chosen.paidAt || chosen.verifiedAt || chosen.completedAt)
+    : null;
+
+  let gatewayAmountRupees = 0;
+  if (chosen) {
+    const rawAmt = Number(chosen.payableAmount ?? chosen.amount ?? 0);
+    if (Number.isFinite(rawAmt) && rawAmt > 0) {
+      const ordAmt = safeAmount(order);
+      const isPaise =
+        String(chosen.currency || chosen.payableCurrency || "").toUpperCase() === "INR" ||
+        chosen.payableAmount != null ||
+        (rawAmt >= 100 && ordAmt > 0 && Math.abs(rawAmt / 100 - ordAmt) <= Math.max(10, ordAmt * 0.25));
+      gatewayAmountRupees = round2(isPaise ? rawAmt / 100 : rawAmt);
+    }
+  }
+
+  const txnId = String(chosen?.transactionId || chosen?.merchantTransactionId || payId || "").trim();
+  const hasPhonePeEntryShape = Boolean(
+    chosen && (chosen.transactionId || chosen.rail?.type || chosen.splitInstruments || chosen.paymentMode)
+  );
+  const isPhonePe = Boolean(hasPhonePeSignal || (hasPhonePeEntryShape && !gwLower.includes("zoho") && !pmLower.includes("zoho")));
+
+  return {
+    isPhonePe,
+    paidAtMs,
+    gatewayAmountRupees,
+    transactionId: txnId,
+  };
+}
+
+function toDrillItem(order, extra = {}) {
+  const pay = order?.payment || resolvePaymentInfo(order);
+  const delivered = isOrderDelivered(order);
+  return {
+    id: String(order?.id || extra.id || ""),
+    orderNumber: safeOrderNumber(order),
+    customerName: safeCustomerName(order),
+    customerPhone: safeCustomerPhone(order),
+    amount: round2(extra.amount ?? safeAmount(order)),
+    status: delivered ? "Delivered" : String(order?.rawStatus || order?.status || "pending").trim(),
+    paymentLabel: extra.paymentLabel || pay?.paymentMethodLabel || String(order?.paymentMethod || "Pending"),
+    area: String(order?.area || order?.areaKey || order?.location?.area || "").trim(),
+    note: extra.note || "",
+    timeMs: extra.timeMs || null,
+    isOrder: extra.isOrder !== false,
+    ...extra,
+  };
 }
 
 function getZoneTimeMs(order, matchKeys = []) {
@@ -285,16 +389,20 @@ function resolveCancelReason(order) {
   return "No reason recorded";
 }
 
-function resolveOrderPaymentMs(order, payInfo) {
-  return (
-    tsValueToMs(payInfo?.paymentRecordedAt) ||
-    tsValueToMs(order?.paymentData?.paidAt) ||
-    tsValueToMs(order?.paymentData?.verifiedAt) ||
-    tsValueToMs(order?.paidAt) ||
-    resolveDeliveredMs(order) ||
-    resolveBookedMs(order) ||
-    null
-  );
+function resolveOrderPaymentMs(order, payInfo, ppSettlement = null) {
+  const pp = ppSettlement || extractPhonePeSettlement(order);
+  if (pp.paidAtMs) return pp.paidAtMs;
+  const directMs =
+    tsValueToMs(payInfo?.paymentRecordedAt || order?.paymentRecordedAt || order?.payment_recorded_at) ||
+    tsValueToMs(order?.paidAt || order?.paymentCompletedAt);
+  if (directMs) return directMs;
+  const gw = lower(payInfo?.paymentGateway || "");
+  const lbl = lower(payInfo?.paymentMethodLabel || "");
+  const isGatewayPrepaid = pp.isPhonePe || gw === "phonepe" || lbl.includes("phonepe") || gw === "zoho" || lbl.includes("zoho");
+  if (!isGatewayPrepaid) {
+    return resolveDeliveredMs(order) || resolveBookedMs(order) || null;
+  }
+  return resolveBookedMs(order) || null;
 }
 
 function hasPickupCompleted(order) {
@@ -602,10 +710,22 @@ export function computeDailyChecklistMetrics({
     let deliveriesCompleted = 0;
     let deliveriesOnTime = 0;
     let deliveriesDelayedOrFailed = 0;
+    let manualCleanupsCount = 0;
 
     let bookedCount = 0;
     let bookedValue = 0;
     const cancelledList = [];
+
+    const bookedItems = [];
+    const pickupPlannedItems = [];
+    const pickupCompletedItems = [];
+    const pickupOnTimeItems = [];
+    const pickupDelayedItems = [];
+    const deliveryPlannedItems = [];
+    const deliveryDoneItems = [];
+    const deliveryOnTimeItems = [];
+    const deliveryDelayedItems = [];
+    const manualCleanupItems = [];
 
     for (const o of b2cOrders) {
       const bookedMs = resolveBookedMs(o);
@@ -620,10 +740,12 @@ export function computeDailyChecklistMetrics({
       const deliveredMs = resolveDeliveredMs(o);
       const deliveredDay = deliveredMs ? msToIstDay(deliveredMs) : "";
       const delayInfo = delayById.get(String(o.id));
+      const isCleanup = delivered && isManualBackdatedCleanup(o, deliveredDay, dropDay, bookedDay);
 
       if (!cancelled && bookedDay === targetDay) {
         bookedCount += 1;
         bookedValue += safeAmount(o);
+        bookedItems.push(toDrillItem(o, { timeMs: bookedMs, note: `Booked ${formatDayShort(bookedDay)}` }));
       }
 
       if (cancelled) {
@@ -634,6 +756,7 @@ export function computeDailyChecklistMetrics({
             id: String(o.id),
             orderNumber: safeOrderNumber(o),
             customerName: safeCustomerName(o),
+            customerPhone: safeCustomerPhone(o),
             amount: round2(safeAmount(o)),
             reason: resolveCancelReason(o),
             cancelledAtMs: cMs,
@@ -646,42 +769,59 @@ export function computeDailyChecklistMetrics({
       const isPickupForDay = pickupDay === targetDay;
       if (isPickupForDay) {
         pickupsPlanned += 1;
+        pickupPlannedItems.push(toDrillItem(o, { timeMs: pickupDoneMs || bookedMs, note: `Pickup: ${formatDayShort(pickupDay)}` }));
         if (pickedUp) {
           pickupsCompleted += 1;
+          pickupCompletedItems.push(toDrillItem(o, { timeMs: pickupDoneMs, note: pickupDoneDay ? `Picked ${formatDayShort(pickupDoneDay)}` : "Picked up" }));
           if (!pickupDoneDay || pickupDoneDay <= pickupDay) {
             pickupsOnTime += 1;
+            pickupOnTimeItems.push(toDrillItem(o, { timeMs: pickupDoneMs, note: "Picked on time" }));
           } else {
             pickupsDelayed += 1;
+            pickupDelayedItems.push(toDrillItem(o, { timeMs: pickupDoneMs, note: `Picked late (${formatDayShort(pickupDoneDay)} vs ${formatDayShort(pickupDay)})` }));
           }
         } else if (delayInfo?.category === "pickup_delay") {
           pickupsDelayed += 1;
+          pickupDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo.delayText || "Pickup overdue" }));
         }
         if (isPickupMissedOrRescheduled(o)) {
           pickupsMissedOrRescheduled += 1;
         }
       } else if (targetDay === day && delayInfo?.category === "pickup_delay") {
         pickupsDelayed += 1;
+        pickupDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo.delayText || "Pickup overdue" }));
       }
 
-      // Deliveries
-      const isDeliveryForDay = dropDay === targetDay || (delivered && deliveredDay === targetDay);
-      if (isDeliveryForDay) {
-        deliveriesPlanned += 1;
-        if (delivered) {
-          deliveriesCompleted += 1;
-          const slaMs = tsValueToMs(o.slaDeadline);
-          const onTimeByDay = !dropDay || !deliveredDay || deliveredDay <= dropDay;
-          const onTimeBySla = !slaMs || !deliveredMs || deliveredMs <= slaMs;
-          if (onTimeByDay && onTimeBySla) {
-            deliveriesOnTime += 1;
-          } else {
+      // Deliveries (exclude manual old-order cleanups from rider delivery totals)
+      if (isCleanup && deliveredDay === targetDay) {
+        manualCleanupsCount += 1;
+        manualCleanupItems.push(toDrillItem(o, { timeMs: deliveredMs, note: `Old order cleanup (due ${formatDayShort(dropDay || bookedDay)})` }));
+      } else {
+        const isDeliveryForDay = dropDay === targetDay || (delivered && deliveredDay === targetDay);
+        if (isDeliveryForDay) {
+          deliveriesPlanned += 1;
+          deliveryPlannedItems.push(toDrillItem(o, { timeMs: deliveredMs || bookedMs, note: `Drop: ${formatDayShort(dropDay || deliveredDay)}` }));
+          if (delivered) {
+            deliveriesCompleted += 1;
+            deliveryDoneItems.push(toDrillItem(o, { timeMs: deliveredMs, note: deliveredDay ? `Delivered ${formatDayShort(deliveredDay)}` : "Delivered" }));
+            const slaMs = tsValueToMs(o.slaDeadline);
+            const onTimeByDay = !dropDay || !deliveredDay || deliveredDay <= dropDay;
+            const onTimeBySla = !slaMs || !deliveredMs || deliveredMs <= slaMs;
+            if (onTimeByDay && onTimeBySla) {
+              deliveriesOnTime += 1;
+              deliveryOnTimeItems.push(toDrillItem(o, { timeMs: deliveredMs, note: "Delivered on time" }));
+            } else {
+              deliveriesDelayedOrFailed += 1;
+              deliveryDelayedItems.push(toDrillItem(o, { timeMs: deliveredMs, note: `Delivered late (${formatDayShort(deliveredDay)} vs ${formatDayShort(dropDay)})` }));
+            }
+          } else if (delayInfo?.category === "delivery_delay" || isDeliveryFailedOrHeld(o)) {
             deliveriesDelayedOrFailed += 1;
+            deliveryDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo?.delayText || "Delivery delayed / held" }));
           }
-        } else if (delayInfo?.category === "delivery_delay" || isDeliveryFailedOrHeld(o)) {
+        } else if (targetDay === day && (delayInfo?.category === "delivery_delay" || (resolveOrderPhase(o) === "delivery" && isDeliveryFailedOrHeld(o)))) {
           deliveriesDelayedOrFailed += 1;
+          deliveryDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo?.delayText || "Delivery delayed / held" }));
         }
-      } else if (targetDay === day && (delayInfo?.category === "delivery_delay" || (resolveOrderPhase(o) === "delivery" && isDeliveryFailedOrHeld(o)))) {
-        deliveriesDelayedOrFailed += 1;
       }
     }
 
@@ -695,9 +835,20 @@ export function computeDailyChecklistMetrics({
       deliveriesCompleted,
       deliveriesOnTime,
       deliveriesDelayedOrFailed,
+      manualCleanupsCount,
       bookedCount,
       bookedValue: round2(bookedValue),
       cancelledList,
+      bookedItems,
+      pickupPlannedItems,
+      pickupCompletedItems,
+      pickupOnTimeItems,
+      pickupDelayedItems,
+      deliveryPlannedItems,
+      deliveryDoneItems,
+      deliveryOnTimeItems,
+      deliveryDelayedItems,
+      manualCleanupItems,
     };
   };
 
@@ -731,6 +882,7 @@ export function computeDailyChecklistMetrics({
   let inDryCleaning = 0;
   let readyOnRackForDispatch = 0;
   const stuckOrders = [];
+  const readyItems = [];
   const countedOrderIdsInStore = new Set();
   const countedOrderIdsReady = new Set();
 
@@ -746,7 +898,12 @@ export function computeDailyChecklistMetrics({
 
     if (stage === "ready_for_dispatch" || (["G", "H", "I", "J"].includes(rackCode) && stage !== "out_for_delivery")) {
       readyOnRackForDispatch += 1;
-      if (oid) countedOrderIdsReady.add(oid);
+      if (oid) {
+        if (!countedOrderIdsReady.has(oid) && order) {
+          readyItems.push(toDrillItem(order, { note: `Bag ${bagDisplayCode(b)} · Slot ${slotId || "—"}` }));
+        }
+        countedOrderIdsReady.add(oid);
+      }
     } else if (stage === "at_store_intake" || stage === "ready_for_finishing") {
       onRacksWaiting += 1;
       if (oid) countedOrderIdsInStore.add(oid);
@@ -787,6 +944,7 @@ export function computeDailyChecklistMetrics({
     if (phase === "delivery" && !raw.includes("out for delivery") && !raw.includes("partner on the way")) {
       if (!countedOrderIdsReady.has(oid)) {
         readyOnRackForDispatch += 1;
+        readyItems.push(toDrillItem(o, { note: "Ready for dispatch" }));
         countedOrderIdsReady.add(oid);
       }
       continue;
@@ -843,48 +1001,103 @@ export function computeDailyChecklistMetrics({
     let zohoCount = 0;
     let directUpiAmt = 0;
     let directUpiCount = 0;
+    let otherOnlineAmt = 0;
+    let otherOnlineCount = 0;
     let cashAmt = 0;
     let cashCount = 0;
     let walletAmt = 0;
     let bookedValue = 0;
+
+    const moneyBookedItems = [];
+    const phonePeItems = [];
+    const directUpiItems = [];
+    const otherOnlineItems = [];
+    const cashWalletItems = [];
+    const subscriptionItems = [];
+    const andesPassItems = [];
 
     for (const o of b2cOrders) {
       if (isOrderCancelled(o)) continue;
       const bMs = resolveBookedMs(o);
       if (bMs && msToIstDay(bMs) === targetDay) {
         bookedValue += safeAmount(o);
+        moneyBookedItems.push(toDrillItem(o, { timeMs: bMs, note: `Booked ${formatDayShort(targetDay)}` }));
       }
 
       const pay = o.payment || resolvePaymentInfo(o);
       if (!pay?.isPaid) continue;
-      const pMs = resolveOrderPaymentMs(o, pay);
+      const pp = extractPhonePeSettlement(o);
+      const pMs = resolveOrderPaymentMs(o, pay, pp);
       if (!pMs || msToIstDay(pMs) !== targetDay) continue;
 
       const amt = safeAmount(o);
       const walletUsed = Math.min(amt, Math.max(0, Number(o.walletAmountUsed || 0)));
       const externalAmt = Math.max(0, amt - walletUsed);
       walletAmt += walletUsed;
+      if (walletUsed > 0 && externalAmt <= 0) {
+        cashWalletItems.push(toDrillItem(o, { amount: walletUsed, paymentLabel: "Wallet", timeMs: pMs, note: "Paid via wallet" }));
+      }
 
       if (externalAmt <= 0) continue;
 
       const gw = lower(pay.paymentGateway || "");
       const lbl = lower(pay.paymentMethodLabel || "");
-      if (gw === "zoho" || lbl.includes("zoho")) {
+      const rawMethod = lower(o.paymentMethod || o.paymentMethodOnDelivery || "");
+      const isZoho = gw === "zoho" || lbl.includes("zoho");
+      const isPhonePe =
+        !isZoho &&
+        (pp.isPhonePe ||
+          gw === "phonepe" ||
+          lbl.includes("phonepe") ||
+          /^(OMO|OM|MT|ANDES_)/i.test(pay.paymentId || "") ||
+          Boolean(o.phonepeTransactionId || o.phonePeTransactionId));
+      const isDoorstepOnline =
+        lbl.includes("upi") ||
+        lbl.includes("qr") ||
+        rawMethod.includes("pay online on delivery") ||
+        rawMethod.includes("doorstep") ||
+        (pay.isRiderPayment && pay.isOnlinePayment);
+
+      if (isZoho) {
         zohoAmt += externalAmt;
         zohoCount += 1;
-      } else if (gw === "phonepe" || lbl.includes("phonepe")) {
-        phonePeAmt += externalAmt;
+      } else if (isPhonePe) {
+        const settledAmt = pp.gatewayAmountRupees > 0 ? pp.gatewayAmountRupees : externalAmt;
+        phonePeAmt += settledAmt;
         phonePeCount += 1;
-      } else if (lbl.includes("upi") || lbl.includes("qr")) {
+        phonePeItems.push(toDrillItem(o, {
+          amount: settledAmt,
+          paymentLabel: "PhonePe",
+          timeMs: pMs,
+          note: pp.transactionId ? `Txn: ${pp.transactionId}` : "PhonePe gateway",
+        }));
+      } else if (isDoorstepOnline) {
         directUpiAmt += externalAmt;
         directUpiCount += 1;
+        directUpiItems.push(toDrillItem(o, {
+          amount: externalAmt,
+          paymentLabel: "Direct UPI / Doorstep",
+          timeMs: pMs,
+          note: o.paymentMethodOnDelivery || o.paymentMethod || "Rider QR / UPI",
+        }));
       } else if (pay.isCashPayment) {
         cashAmt += externalAmt;
         cashCount += 1;
+        cashWalletItems.push(toDrillItem(o, {
+          amount: externalAmt,
+          paymentLabel: walletUsed > 0 ? "Cash + Wallet" : "Cash",
+          timeMs: pMs,
+          note: walletUsed > 0 ? `Cash ₹${round2(externalAmt)} · Wallet ₹${round2(walletUsed)}` : "Cash collected",
+        }));
       } else {
-        // Default online app gateway (PhonePe unless tagged otherwise)
-        phonePeAmt += externalAmt;
-        phonePeCount += 1;
+        otherOnlineAmt += externalAmt;
+        otherOnlineCount += 1;
+        otherOnlineItems.push(toDrillItem(o, {
+          amount: externalAmt,
+          paymentLabel: pay.paymentMethodLabel || "Other Online",
+          timeMs: pMs,
+          note: o.paymentMethod || "Manual / untagged online",
+        }));
       }
     }
 
@@ -904,6 +1117,19 @@ export function computeDailyChecklistMetrics({
           subAmt += amt;
           subCount += 1;
           seenSubKeys.add(String(s.uid || s.phone || ""));
+          subscriptionItems.push({
+            id: String(s.uid || `sub_${subCount}`),
+            orderNumber: "SUB",
+            customerName: String(s.name || "Subscriber").trim(),
+            customerPhone: String(s.phone || s.mobile || "").trim(),
+            amount: round2(amt),
+            status: "Active",
+            paymentLabel: String(s.planLabel || s.planId || "Subscription"),
+            area: "",
+            note: "Subscription activated",
+            timeMs: sMs,
+            isOrder: false,
+          });
         }
       }
     }
@@ -916,6 +1142,19 @@ export function computeDailyChecklistMetrics({
       if (amt > 0) {
         subAmt += amt;
         subCount += 1;
+        subscriptionItems.push({
+          id: String(act.id || act.uid || `msub_${subCount}`),
+          orderNumber: "SUB",
+          customerName: String(act.name || act.customerName || "Subscriber").trim(),
+          customerPhone: String(act.phone || act.mobile || "").trim(),
+          amount: round2(amt),
+          status: "Manual",
+          paymentLabel: String(act.planLabel || act.planId || "Manual Subscription"),
+          area: "",
+          note: "Manual activation",
+          timeMs: aMs,
+          isOrder: false,
+        });
       }
     }
 
@@ -935,11 +1174,24 @@ export function computeDailyChecklistMetrics({
         if (amt > 0) {
           passAmt += amt;
           passCount += 1;
+          andesPassItems.push({
+            id: String(h.uid || `pass_${passCount}`),
+            orderNumber: "PASS",
+            customerName: String(h.name || h.displayName || "Pass Holder").trim(),
+            customerPhone: String(h.phone || h.mobile || "").trim(),
+            amount: round2(amt),
+            status: "Active",
+            paymentLabel: String(pass.planLabel || pass.planId || "Andes Pass"),
+            area: "",
+            note: "Andes Pass purchased",
+            timeMs: pMs,
+            isOrder: false,
+          });
         }
       }
     }
 
-    const totalReceived = round2(phonePeAmt + zohoAmt + directUpiAmt + cashAmt + subAmt + passAmt);
+    const totalReceived = round2(phonePeAmt + zohoAmt + directUpiAmt + otherOnlineAmt + cashAmt + subAmt + passAmt);
 
     // Expenses on targetDay
     let riderExpLogged = 0;
@@ -1020,6 +1272,8 @@ export function computeDailyChecklistMetrics({
       zohoCount,
       directUpiAmt: round2(directUpiAmt),
       directUpiCount,
+      otherOnlineAmt: round2(otherOnlineAmt),
+      otherOnlineCount,
       cashAmt: round2(cashAmt),
       cashCount,
       walletAmt: round2(walletAmt),
@@ -1030,6 +1284,13 @@ export function computeDailyChecklistMetrics({
       passCount,
       activePassTotal,
       totalReceived,
+      moneyBookedItems,
+      phonePeItems,
+      directUpiItems,
+      otherOnlineItems,
+      cashWalletItems,
+      subscriptionItems,
+      andesPassItems,
       riderExpLogged: round2(riderExpLogged),
       riderPaidToday: round2(riderPaidToday),
       riderAccruedToday: round2(riderAccruedToday),
@@ -1058,6 +1319,7 @@ export function computeDailyChecklistMetrics({
   // Pending unpaid customer deliveries
   let unpaidDeliveriesTodayCount = 0;
   let unpaidDeliveriesTodayAmt = 0;
+  const unpaidTodayItems = [];
   const unpaidOpenItems = [];
   const unpaidFloorDay = shiftIstDay(day, -30);
 
@@ -1075,16 +1337,26 @@ export function computeDailyChecklistMetrics({
     if ((delivered || phase === "delivery") && dDay === day) {
       unpaidDeliveriesTodayCount += 1;
       unpaidDeliveriesTodayAmt += payable;
+      unpaidTodayItems.push(toDrillItem(o, {
+        amount: payable,
+        deliveredDay: dDay,
+        paymentLabel: pay?.paymentMethodLabel || "Pending",
+        note: delivered ? `Delivered ${formatDayShort(dDay)} · Unpaid` : "Out / Ready · Unpaid",
+      }));
     }
     if (delivered && dDay && dDay >= unpaidFloorDay && dDay <= day) {
       unpaidOpenItems.push({
         id: String(o.id),
         orderNumber: safeOrderNumber(o),
         customerName: safeCustomerName(o),
+        customerPhone: safeCustomerPhone(o),
         phone: safeCustomerPhone(o),
         amount: round2(payable),
+        status: "Delivered · Unpaid",
         deliveredDay: dDay,
         paymentLabel: pay?.paymentMethodLabel || "Pending",
+        note: `Delivered ${formatDayShort(dDay)}`,
+        isOrder: true,
       });
     }
   }
@@ -1097,6 +1369,9 @@ export function computeDailyChecklistMetrics({
   let finishedWithin48h = 0;
   let crossed48hDelivered = 0;
   let crossed48hOpen = 0;
+  const within48hItems = [];
+  const crossed48hDeliveredItems = [];
+  const crossed48hOpenItems = [];
   let rewashReironToday = 0;
   let rewashReironOpen = 0;
 
@@ -1125,13 +1400,19 @@ export function computeDailyChecklistMetrics({
 
     if (delivered && dDay === day && bMs && dMs) {
       const elapsedHrs = (dMs - bMs) / 3600e3;
-      if (elapsedHrs <= slaHrs) finishedWithin48h += 1;
-      else crossed48hDelivered += 1;
+      if (elapsedHrs <= slaHrs) {
+        finishedWithin48h += 1;
+        within48hItems.push(toDrillItem(o, { timeMs: dMs, note: `${round1(elapsedHrs)}h (SLA ${slaHrs}h)` }));
+      } else {
+        crossed48hDelivered += 1;
+        crossed48hDeliveredItems.push(toDrillItem(o, { timeMs: dMs, note: `${round1(elapsedHrs)}h (Late vs ${slaHrs}h)` }));
+      }
     }
 
     const delayInfo = delayById.get(oid);
     if (!delivered && bMs && nowMs - bMs > slaHrs * 3600e3 && !delayInfo?.isFutureStop && !delayInfo?.isCustomerHold) {
       crossed48hOpen += 1;
+      crossed48hOpenItems.push(toDrillItem(o, { timeMs: bMs, note: `Open ${round1((nowMs - bMs) / 3600e3)}h` }));
     }
 
     if (!delivered && resolveOrderPhase(o) === "processing" && laneCounts[laneKey]) {
@@ -1378,6 +1659,7 @@ export function computeDailyChecklistMetrics({
       deliveriesDone: 0,
       activePending: 0,
       lateOrMissedSlots: 0,
+      orders: [],
     });
   }
 
@@ -1394,6 +1676,7 @@ export function computeDailyChecklistMetrics({
         deliveriesDone: 0,
         activePending: 0,
         lateOrMissedSlots: 0,
+        orders: [],
       });
     }
     return riderStatsMap.get(rid);
@@ -1413,15 +1696,23 @@ export function computeDailyChecklistMetrics({
         id: String(o.id),
         orderNumber: safeOrderNumber(o),
         customerName: safeCustomerName(o),
+        customerPhone: safeCustomerPhone(o),
+        amount: round2(safeAmount(o)),
+        status: String(o.rawStatus || o.status || "pending"),
         leg: activeLeg,
         scheduledDay: activeLeg === "delivery" ? resolveDropDay(o) : resolvePickupDay(o),
         area: String(o.area || o.areaKey || o.location?.area || "").trim(),
+        note: `${activeLeg === "delivery" ? "Delivery" : "Pickup"} unassigned`,
+        isOrder: true,
       });
     }
 
     if (activeRid) {
       const rs = ensureRiderStat(activeRid, o.riderName || o.pickupRiderName || "Rider");
-      if (activeLeg) rs.activePending += 1;
+      if (activeLeg) {
+        rs.activePending += 1;
+        rs.orders.push(toDrillItem(o, { note: `Open ${activeLeg}` }));
+      }
       if (delayInfo?.category === "pickup_delay" || delayInfo?.category === "delivery_delay" || isPickupMissedOrRescheduled(o) || isDeliveryFailedOrHeld(o)) {
         rs.lateOrMissedSlots += 1;
       }
@@ -1432,16 +1723,23 @@ export function computeDailyChecklistMetrics({
       totalCompletedLegsToday += 1;
       const pRid = String(o.pickupRiderId || o.riderId || "").trim();
       if (pRid) {
-        ensureRiderStat(pRid, o.pickupRiderName || o.riderName || "Rider").pickupsDone += 1;
+        const rs = ensureRiderStat(pRid, o.pickupRiderName || o.riderName || "Rider");
+        rs.pickupsDone += 1;
+        rs.orders.push(toDrillItem(o, { timeMs: pMs, note: "Pickup completed" }));
       }
     }
 
     const dMs = resolveDeliveredMs(o);
     if (dMs && msToIstDay(dMs) === day) {
-      totalCompletedLegsToday += 1;
-      const dRid = String(o.deliveryRiderId || o.riderId || "").trim();
-      if (dRid) {
-        ensureRiderStat(dRid, o.deliveryRiderName || o.riderName || "Rider").deliveriesDone += 1;
+      const isCleanup = isManualBackdatedCleanup(o, day, resolveDropDay(o), resolveBookedMs(o) ? msToIstDay(resolveBookedMs(o)) : "");
+      if (!isCleanup) {
+        totalCompletedLegsToday += 1;
+        const dRid = String(o.deliveryRiderId || o.riderId || "").trim();
+        if (dRid) {
+          const rs = ensureRiderStat(dRid, o.deliveryRiderName || o.riderName || "Rider");
+          rs.deliveriesDone += 1;
+          rs.orders.push(toDrillItem(o, { timeMs: dMs, note: "Delivery completed" }));
+        }
       }
     }
   }
@@ -1516,6 +1814,10 @@ export function computeDailyChecklistMetrics({
         completedOnTime: todaySlice.pickupsOnTime,
         delayed: todaySlice.pickupsDelayed,
         missedOrRescheduled: todaySlice.pickupsMissedOrRescheduled,
+        plannedItems: todaySlice.pickupPlannedItems,
+        completedItems: todaySlice.pickupCompletedItems,
+        onTimeItems: todaySlice.pickupOnTimeItems,
+        delayedItems: todaySlice.pickupDelayedItems,
       },
       darkStore: {
         receivedToday: receivedOrderIds.size,
@@ -1537,10 +1839,18 @@ export function computeDailyChecklistMetrics({
         deliveredOnTime: todaySlice.deliveriesOnTime,
         delayedOrFailed: todaySlice.deliveriesDelayedOrFailed,
         readyOnRackForDispatch,
+        manualCleanupsCount: todaySlice.manualCleanupsCount,
+        plannedItems: todaySlice.deliveryPlannedItems,
+        deliveredItems: todaySlice.deliveryDoneItems,
+        onTimeItems: todaySlice.deliveryOnTimeItems,
+        delayedItems: todaySlice.deliveryDelayedItems,
+        readyItems,
+        manualCleanupItems: todaySlice.manualCleanupItems,
       },
       counts: {
         individualBookedToday: todaySlice.bookedCount,
         businessOrdersExcluded: true,
+        bookedItems: todaySlice.bookedItems,
         cancelledToday: todaySlice.cancelledList.length,
         cancelledOrders: todaySlice.cancelledList,
         cancelReasonSummary,
@@ -1550,23 +1860,28 @@ export function computeDailyChecklistMetrics({
     money: {
       inflow: {
         bookedValueToday: moneyToday.bookedValue,
-        phonePeToday: { amount: moneyToday.phonePeAmt, count: moneyToday.phonePeCount },
-        zohoToday: { amount: moneyToday.zohoAmt, count: moneyToday.zohoCount, implemented: false },
-        directUpiToday: { amount: moneyToday.directUpiAmt, count: moneyToday.directUpiCount, integrationPending: true },
+        bookedItems: moneyToday.moneyBookedItems,
+        phonePeToday: { amount: moneyToday.phonePeAmt, count: moneyToday.phonePeCount, items: moneyToday.phonePeItems },
+        zohoToday: { amount: moneyToday.zohoAmt, count: moneyToday.zohoCount, implemented: false, items: [] },
+        directUpiToday: { amount: moneyToday.directUpiAmt, count: moneyToday.directUpiCount, integrationPending: true, items: moneyToday.directUpiItems },
+        otherOnlineToday: { amount: moneyToday.otherOnlineAmt, count: moneyToday.otherOnlineCount, items: moneyToday.otherOnlineItems },
         walletAndCashToday: {
           walletAmount: moneyToday.walletAmt,
           cashAmount: moneyToday.cashAmt,
           cashCount: moneyToday.cashCount,
+          items: moneyToday.cashWalletItems,
         },
         subscriptionsToday: {
           amount: moneyToday.subAmt,
           count: moneyToday.subCount,
           activeTotal: moneyToday.activeSubsTotal,
+          items: moneyToday.subscriptionItems,
         },
         andesPassToday: {
           amount: moneyToday.passAmt,
           count: moneyToday.passCount,
           activeTotal: moneyToday.activePassTotal,
+          items: moneyToday.andesPassItems,
         },
         totalReceivedToday: moneyToday.totalReceived,
       },
@@ -1574,11 +1889,12 @@ export function computeDailyChecklistMetrics({
         unpaidDeliveriesToday: {
           count: unpaidDeliveriesTodayCount,
           amount: round2(unpaidDeliveriesTodayAmt),
+          items: unpaidTodayItems,
         },
         unpaidDeliveriesOpen: {
           count: unpaidOpenItems.length,
           amount: unpaidOpenAmt,
-          items: unpaidOpenItems.slice(0, 15),
+          items: unpaidOpenItems,
         },
       },
       expenses: {
@@ -1641,6 +1957,9 @@ export function computeDailyChecklistMetrics({
         crossed48hDelivered,
         crossed48hOpen,
         slaRatePct,
+        within48hItems,
+        crossed48hDeliveredItems,
+        crossed48hOpenItems,
         laneBreakdown: Object.values(laneCounts),
       },
       quality: {

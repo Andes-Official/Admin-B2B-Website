@@ -373,4 +373,117 @@ describe("computeDailyChecklistMetrics", () => {
     expect(m.money.balance.netToday).toBe(-1000); // 500 received - 1500 daily wage
     expect(m.riders.deliveryCost.riderCostPerOrder).toBe(500); // 1000 / 2 legs
   });
+
+  test("Dec 27 PhonePe accuracy: uses paymentData settlement timestamp and excludes doorstep UPI/online", () => {
+    const selectedDate = "2026-12-27";
+    const orders = [
+      // #3630: booked Dec 23, PhonePe paid Dec 27 (28900 paise = ₹289) -> MUST be PhonePe Dec 27!
+      {
+        id: "hNgQY2Y5GVSRglJIIjTU",
+        source: "cartdetails",
+        type: "regular",
+        category: "B2C_RETAIL",
+        globalOrderNumber: 3630,
+        customerName: "Real PhonePe Dec 27",
+        customerNumber: "9000000001",
+        status: "reached laundry facility",
+        rawStatus: "reached laundry facility",
+        createdAt: "2026-12-23T17:33:49.376Z",
+        pickupDate: "2026-12-24",
+        dropDate: "2026-12-25",
+        totalCost: 289,
+        amount: 289,
+        walletAmountUsed: 0,
+        paymentMethod: "phonepe",
+        paymentStatus: "completed",
+        paymentId: "OMO2612270939173662319817W",
+        paymentData: [
+          {
+            transactionId: "OM2612270939381320393859W",
+            paymentMode: "UPI_COLLECT",
+            timestamp: 1798344578177, // 2026-12-27 IST
+            currency: "INR",
+            amount: 28900,
+            payableAmount: 28900,
+            state: "COMPLETED",
+          },
+        ],
+      },
+      // #3653: PhonePe paid Dec 26 (2300 paise = ₹23), delivered Dec 27 -> MUST NOT count on Dec 27!
+      {
+        id: "7hnrWOElKW9A7QafL2TI",
+        source: "cartdetails",
+        type: "regular",
+        category: "B2C_RETAIL",
+        globalOrderNumber: 3653,
+        customerName: "Aryan",
+        status: "delivered",
+        rawStatus: "delivered",
+        createdAt: "2026-12-25T05:51:53.073Z",
+        deliveredAt: "2026-12-27T12:33:13.253Z",
+        totalCost: 23,
+        amount: 23,
+        walletAmountUsed: 7,
+        paymentMethod: "phonepe",
+        paymentStatus: "completed",
+        paymentId: "OMO2612262125186395090966W",
+        paymentData: [
+          {
+            transactionId: "OM2612262125270235793593W",
+            paymentMode: "UPI_INTENT",
+            timestamp: 1798300527053, // 2026-12-26 IST
+            currency: "INR",
+            amount: 2300,
+            payableAmount: 2300,
+            state: "COMPLETED",
+          },
+        ],
+      },
+      // #3672: ₹1,539 "Pay online on delivery", zoneStatus: delivered, status: ready for delivery -> MUST be Direct UPI, NOT PhonePe, AND counted as Delivered!
+      {
+        id: "NO62tbY0TsdKUj5YVwpR",
+        source: "cartdetails",
+        type: "regular",
+        category: "B2C_RETAIL",
+        globalOrderNumber: 3672,
+        customerName: "Omkar",
+        status: "ready for delivery",
+        rawStatus: "ready for delivery",
+        zoneStatus: "delivered",
+        createdAt: "2026-12-26T08:42:06.575Z",
+        dropDate: "2026-12-28",
+        deliveredAt: "2026-12-27T14:13:14.904Z",
+        deliveredMarkedBy: "rider_1",
+        totalCost: 1539,
+        amount: 1539,
+        walletAmountUsed: 0,
+        paymentMethod: "Pay online on delivery",
+        paymentStatus: "completed",
+      },
+    ];
+
+    const m = computeDailyChecklistMetrics({
+      selectedDate,
+      nowMs: Date.parse("2026-12-27T20:00:00+05:30"),
+      orders,
+      bags: [],
+      riders: [],
+      riderShifts: [],
+      expenses: [],
+      salaryWorkers: [],
+      salaryAttendance: [],
+      salaryPayments: [],
+      subscribers: [],
+      passHolders: [],
+    });
+
+    expect(m.money.inflow.phonePeToday.amount).toBe(289);
+    expect(m.money.inflow.phonePeToday.count).toBe(1);
+    expect(m.money.inflow.phonePeToday.items[0].orderNumber).toBe("3630");
+    expect(m.money.inflow.directUpiToday.amount).toBe(1539);
+    expect(m.money.inflow.directUpiToday.count).toBe(1);
+    expect(m.money.inflow.directUpiToday.items[0].orderNumber).toBe("3672");
+    expect(m.orders.deliveries.deliveredTotal).toBe(2); // #3653 + #3672
+    expect(m.orders.deliveries.deliveredItems.length).toBe(2);
+  });
 });
