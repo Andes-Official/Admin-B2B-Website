@@ -10,6 +10,7 @@ import { lazyWithRetry } from "./utils/lazyWithRetry";
 
 // Code-split every admin & client page so initial load stays fast and switching tabs stays snappy.
 const AdminDashboard = lazyWithRetry(() => import("./pages/AdminDashboard"));
+const AdminChecklist = lazyWithRetry(() => import("./pages/AdminChecklist"));
 const AdminRegularOrders = lazyWithRetry(() => import("./pages/AdminRegularOrders"));
 const AdminOrderWorkbench = lazyWithRetry(() => import("./pages/AdminOrderWorkbench"));
 const AdminB2BOrders = lazyWithRetry(() => import("./pages/AdminB2BOrders"));
@@ -64,6 +65,7 @@ export default function App() {
 
             {/* Admin */}
             <Route path="/admin" element={<AdminRoute tabKey="overview"><AdminDashboard /></AdminRoute>} />
+            <Route path="/admin/checklist" element={<AdminRoute tabKey="checklist"><AdminChecklist /></AdminRoute>} />
             <Route path="/admin/b2b-orders" element={<AdminRoute tabKey="b2b"><AdminB2BOrders /></AdminRoute>} />
             <Route path="/admin/regular-orders" element={<AdminRoute tabKey="regular"><AdminRegularOrders /></AdminRoute>} />
             <Route path="/admin/order-editor" element={<AdminRoute tabKey="orderEditor"><AdminOrderWorkbench /></AdminRoute>} />

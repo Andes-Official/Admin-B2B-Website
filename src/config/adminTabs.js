@@ -1,4 +1,4 @@
-import { FiActivity, FiAlertCircle, FiBriefcase, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiActivity, FiAlertCircle, FiBriefcase, FiCheckSquare, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -13,6 +13,17 @@ export const ADMIN_TAB_CONFIG = {
     showHeaderActions: false,
     showKpis: false,
     kpiColumnsClass: "lg:grid-cols-4",
+  },
+  checklist: {
+    key: "checklist",
+    title: "Daily Operations Checklist",
+    navLabel: "Checklist",
+    navIcon: FiCheckSquare,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+    adminOrDeveloperOnly: true,
   },
   b2b: {
     key: "b2b",
@@ -313,7 +324,7 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 
 // The menu, in the order and groups the admin sees it.
 export const ADMIN_NAV_GROUPS = [
-  { label: "Workspace", items: [["overview", "Overview"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
+  { label: "Workspace", items: [["overview", "Overview"], ["checklist", "Checklist"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
   { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"], ["orderEditor", "Order Editor"]] },
   { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
   { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
@@ -323,6 +334,7 @@ export const ADMIN_NAV_GROUPS = [
 
 // Pages with their own address. Everything else is a tab inside /admin.
 export const ADMIN_TAB_ROUTES = {
+  checklist: "/admin/checklist",
   b2b: "/admin/b2b-orders",
   regular: "/admin/regular-orders",
   orderEditor: "/admin/order-editor",
@@ -354,7 +366,7 @@ export function getAdminTabConfig(tabKey) {
 const ROLE_ALLOWED_TABS = {
   admin: null, // all tabs
   developer: new Set([
-    "overview", "analytics", "kpis",
+    "overview", "checklist", "analytics", "kpis",
     "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "activityLog", "staffs", "staff",
     "salaries", "investors",
@@ -390,7 +402,7 @@ const ROLE_ALLOWED_TABS = {
 
 export const ALL_GRANULAR_TABS = ADMIN_NAV_GROUPS.flatMap((g) =>
   g.items
-    .filter(([key]) => !ADMIN_TAB_CONFIG[key]?.developerAdminOnly)
+    .filter(([key]) => !ADMIN_TAB_CONFIG[key]?.developerAdminOnly && !ADMIN_TAB_CONFIG[key]?.adminOrDeveloperOnly)
     .map(([key, label]) => ({ key, label, group: g.label }))
 );
 
@@ -575,10 +587,17 @@ export function isDeveloperWithAdminAccess(user) {
   return String(user.role || "").trim() === "developer" && Boolean(user.adminPermissions);
 }
 
+export function isAdminOrDeveloperUser(user) {
+  if (!user || user.disabled === true) return false;
+  const role = String(user.role || "").trim();
+  return isSuperAdminEmail(user) || role === "admin" || role === "dashboardAdmin" || role === "developer";
+}
+
 export function getEffectiveAllowedTabs(user) {
   if (!user) return [];
   const role = String(user.role || "").trim();
   const devAdmin = isDeveloperWithAdminAccess(user);
+  const adminOrDev = isAdminOrDeveloperUser(user);
   let tabs;
   if (Array.isArray(user.allowedTabs) && user.allowedTabs.length > 0) {
     tabs = [...user.allowedTabs];
@@ -588,7 +607,11 @@ export function getEffectiveAllowedTabs(user) {
     const set = ROLE_ALLOWED_TABS[role];
     tabs = set ? Array.from(set) : [];
   }
-  tabs = tabs.filter((key) => !ADMIN_TAB_CONFIG[key]?.developerAdminOnly || devAdmin);
+  tabs = tabs.filter((key) => {
+    if (ADMIN_TAB_CONFIG[key]?.developerAdminOnly && !devAdmin) return false;
+    if (ADMIN_TAB_CONFIG[key]?.adminOrDeveloperOnly && !adminOrDev) return false;
+    return true;
+  });
   if ((tabs.includes("darkStore") || tabs.includes("riders")) && !tabs.includes("liveTracking")) {
     tabs.push("liveTracking");
   }
@@ -615,6 +638,9 @@ export function getEffectiveAllowedTabs(user) {
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("websiteEnhancements")) {
     tabs.push("websiteEnhancements");
   }
+  if (adminOrDev && !tabs.includes("checklist")) {
+    tabs.push("checklist");
+  }
   if (devAdmin && !tabs.includes("devTierTesting")) {
     tabs.push("devTierTesting");
   }
@@ -637,6 +663,9 @@ export function canAccessTab(user, tabKey) {
   if (!tabKey) return true;
   if (ADMIN_TAB_CONFIG[tabKey]?.developerAdminOnly) {
     return isDeveloperWithAdminAccess(user);
+  }
+  if (ADMIN_TAB_CONFIG[tabKey]?.adminOrDeveloperOnly) {
+    return isAdminOrDeveloperUser(user);
   }
   if (ADMIN_TAB_CONFIG[tabKey]?.adminOnly) {
     return isStrictAdminUser(user);
@@ -674,12 +703,17 @@ export function getFirstAllowedRouteForUser(user) {
 
 export function getNavGroupsForUser(user) {
   const devAdmin = isDeveloperWithAdminAccess(user);
+  const adminOrDev = isAdminOrDeveloperUser(user);
   if (isSuperAdminEmail(user)) {
     return ADMIN_NAV_GROUPS
       .map((group) => ({
         ...group,
         items: group.items.filter(([key]) =>
-          ADMIN_TAB_CONFIG[key]?.developerAdminOnly ? devAdmin : true
+          ADMIN_TAB_CONFIG[key]?.developerAdminOnly
+            ? devAdmin
+            : ADMIN_TAB_CONFIG[key]?.adminOrDeveloperOnly
+              ? adminOrDev
+              : true
         ),
       }))
       .filter((group) => group.items.length > 0);
@@ -692,9 +726,11 @@ export function getNavGroupsForUser(user) {
       items: group.items.filter(([key]) =>
         ADMIN_TAB_CONFIG[key]?.developerAdminOnly
           ? devAdmin
-          : ADMIN_TAB_CONFIG[key]?.adminOnly
-            ? strictAdmin
-            : allowed.has(key)
+          : ADMIN_TAB_CONFIG[key]?.adminOrDeveloperOnly
+            ? adminOrDev
+            : ADMIN_TAB_CONFIG[key]?.adminOnly
+              ? strictAdmin
+              : allowed.has(key)
       ),
     }))
     .filter((group) => group.items.length > 0);
