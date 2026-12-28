@@ -26,6 +26,7 @@ import { logStaffActivity } from "../utils/staffActivityLog";
 
 const DEFAULT_ENV_CONFIG = {
   winter_christmas_enabled: true,
+  new_year_enabled: false,
   active_seasonal_theme: "winter_christmas",
   snowfall: true,
   snow_intensity: "normal",
@@ -36,9 +37,20 @@ const DEFAULT_ENV_CONFIG = {
   winter_wear_filter: true,
   festive_accents: true,
   visitor_toggle: true,
+  ny_confetti_sparkles: true,
+  ny_intensity: "normal",
+  ny_gala_lights: true,
+  ny_logo_crown: true,
+  ny_footer_scene: true,
+  ny_mascot: true,
+  ny_party_wear_filter: true,
+  ny_festive_accents: true,
+  ny_visitor_toggle: true,
 };
 
 const VALID_INTENSITIES = ["gentle", "normal", "blizzard"];
+const VALID_NY_INTENSITIES = ["gentle", "normal", "celebration"];
+const VALID_THEMES = ["none", "winter_christmas", "new_year"];
 
 const EFFECT_OPTIONS = [
   { key: "snowfall", label: "Falling Snow & Card Pile-Up", description: "Drifting flakes across pages with settled snow caps on cards and pills." },
@@ -51,8 +63,24 @@ const EFFECT_OPTIONS = [
   { key: "visitor_toggle", label: "Visitor Pause Button", description: "Allow visitors to pause snow locally with the corner snowflake button." },
 ];
 
+const NEW_YEAR_EFFECT_OPTIONS = [
+  { key: "ny_confetti_sparkles", label: "Champagne Confetti & Sparkles", description: "Rising effervescent bubbles, metallic gold/ivory confetti ribbons, and star glints." },
+  { key: "ny_gala_lights", label: "Champagne Gala String Lights", description: "Warm ivory, champagne gold, and amber globe lights draped below the navbar." },
+  { key: "ny_logo_crown", label: "2027 Party-Hat Logo & Fireworks", description: "Midnight-navy and gold striped hat with starburst topper plus 10-click sky fireworks." },
+  { key: "ny_footer_scene", label: "Midnight Skyline & 2027 Footer", description: "Layered city skyline, lit windows, interactive 2027 crest, and fireworks flutes." },
+  { key: "ny_mascot", label: "2027 Champagne Toast Mascot", description: "Animated clinking flutes mascot on Contact Us and the Shreya chat welcome card." },
+  { key: "ny_party_wear_filter", label: "Party & Gala Wear Filter", description: "Seasonal gold category pill for blazers, sarees, lehengas, suits, and shoes on Services." },
+  { key: "ny_festive_accents", label: "Live Countdown & Special Screens", description: "IST countdown to 2027 in hero, sunburst download banner, 2027 orb 404, and gold stars." },
+  { key: "ny_visitor_toggle", label: "Visitor Pause Button", description: "Allow visitors to pause New Year effects locally with the corner sparkle button." },
+];
+
+const THEME_LABELS = {
+  none: "OFF",
+  winter_christmas: "Christmas",
+  new_year: "New Year",
+};
+
 const UPCOMING_THEMES = [
-  { key: "new_year", name: "New Year's Eve", window: "Dec 31 to Jan 2", icon: FiStar },
   { key: "holi", name: "Holi: Festival of Colors", window: "March", icon: FiZap },
   { key: "monsoon", name: "Monsoon: Rainy Pune", window: "June to September", icon: FiCloudRain },
   { key: "diwali", name: "Diwali: Festival of Lights", window: "October to November", icon: FiStar },
@@ -66,6 +94,7 @@ const MOBILE_PRESETS = {
   christmas: {
     label: "Christmas / Winter",
     websiteOn: true,
+    websiteTheme: "winter_christmas",
     festive: {
       enabled: true,
       greeting: "Merry Christmas 🎄",
@@ -81,11 +110,12 @@ const MOBILE_PRESETS = {
     },
   },
   new_year: {
-    label: "New Year",
+    label: "New Year 2027",
     websiteOn: true,
+    websiteTheme: "new_year",
     festive: {
       enabled: true,
-      greeting: "Happy New Year ✨",
+      greeting: "Happy New Year 2027 ✨",
       greetingBg: "#33F59E0B",
       greetingColor: "#FFFFFF",
       particles: ["🎉", "✨", "🥂"],
@@ -194,17 +224,23 @@ function parseBool(primary, fallback, defVal = true) {
 function normalizeEnvConfig(node, fallbackNode = null) {
   const src = node && typeof node === "object" ? node : {};
   const fb = fallbackNode && typeof fallbackNode === "object" ? fallbackNode : {};
-  const activeRaw = String(src.active_seasonal_theme ?? fb.active_seasonal_theme ?? "").trim();
-  const winterEnabled =
-    typeof src.winter_christmas_enabled === "boolean"
-      ? src.winter_christmas_enabled
-      : typeof fb.winter_christmas_enabled === "boolean"
-        ? fb.winter_christmas_enabled
-        : activeRaw ? activeRaw !== "none" : true;
+  const activeRaw = String(src.active_seasonal_theme ?? fb.active_seasonal_theme ?? "").toLowerCase().trim();
+  let activeTheme = "winter_christmas";
+  if (VALID_THEMES.includes(activeRaw)) {
+    activeTheme = activeRaw;
+  } else if (typeof src.new_year_enabled === "boolean" && src.new_year_enabled) {
+    activeTheme = "new_year";
+  } else if (typeof src.winter_christmas_enabled === "boolean") {
+    activeTheme = src.winter_christmas_enabled ? "winter_christmas" : "none";
+  } else if (typeof fb.winter_christmas_enabled === "boolean") {
+    activeTheme = fb.winter_christmas_enabled ? "winter_christmas" : "none";
+  }
   const rawIntensity = String(src.snow_intensity ?? fb.snow_intensity ?? "normal").toLowerCase().trim();
+  const rawNyIntensity = String(src.ny_intensity ?? fb.ny_intensity ?? "normal").toLowerCase().trim();
   return {
-    winter_christmas_enabled: winterEnabled,
-    active_seasonal_theme: activeRaw || (winterEnabled ? "winter_christmas" : "none"),
+    winter_christmas_enabled: activeTheme === "winter_christmas",
+    new_year_enabled: activeTheme === "new_year",
+    active_seasonal_theme: activeTheme,
     snowfall: parseBool(src.snowfall, fb.snowfall, true),
     snow_intensity: VALID_INTENSITIES.includes(rawIntensity) ? rawIntensity : "normal",
     fairy_lights: parseBool(src.fairy_lights, fb.fairy_lights, true),
@@ -214,15 +250,33 @@ function normalizeEnvConfig(node, fallbackNode = null) {
     winter_wear_filter: parseBool(src.winter_wear_filter, fb.winter_wear_filter, true),
     festive_accents: parseBool(src.festive_accents, fb.festive_accents, true),
     visitor_toggle: parseBool(src.visitor_toggle, fb.visitor_toggle, true),
+    ny_confetti_sparkles: parseBool(src.ny_confetti_sparkles, fb.ny_confetti_sparkles, true),
+    ny_intensity: VALID_NY_INTENSITIES.includes(rawNyIntensity) ? rawNyIntensity : "normal",
+    ny_gala_lights: parseBool(src.ny_gala_lights, fb.ny_gala_lights, true),
+    ny_logo_crown: parseBool(src.ny_logo_crown, fb.ny_logo_crown, true),
+    ny_footer_scene: parseBool(src.ny_footer_scene, fb.ny_footer_scene, true),
+    ny_mascot: parseBool(src.ny_mascot, fb.ny_mascot, true),
+    ny_party_wear_filter: parseBool(src.ny_party_wear_filter, fb.ny_party_wear_filter, true),
+    ny_festive_accents: parseBool(src.ny_festive_accents, fb.ny_festive_accents, true),
+    ny_visitor_toggle: parseBool(src.ny_visitor_toggle, fb.ny_visitor_toggle, true),
     updatedAt: src.updated_at_ms || src.updated_at || fb.updated_at_ms || fb.updated_at || null,
     updatedBy: String(src.updated_by_name || src.updated_by_email || fb.updated_by_name || fb.updated_by_email || "").trim(),
   };
 }
 
 function pickWritableFields(cfg) {
+  const rawTheme = String(cfg?.active_seasonal_theme || "").toLowerCase().trim();
+  const activeTheme = VALID_THEMES.includes(rawTheme)
+    ? rawTheme
+    : cfg?.new_year_enabled
+    ? "new_year"
+    : cfg?.winter_christmas_enabled
+    ? "winter_christmas"
+    : "none";
   return {
-    winter_christmas_enabled: Boolean(cfg.winter_christmas_enabled),
-    active_seasonal_theme: cfg.winter_christmas_enabled ? "winter_christmas" : "none",
+    winter_christmas_enabled: activeTheme === "winter_christmas",
+    new_year_enabled: activeTheme === "new_year",
+    active_seasonal_theme: activeTheme,
     snowfall: Boolean(cfg.snowfall),
     snow_intensity: VALID_INTENSITIES.includes(cfg.snow_intensity) ? cfg.snow_intensity : "normal",
     fairy_lights: Boolean(cfg.fairy_lights),
@@ -232,6 +286,15 @@ function pickWritableFields(cfg) {
     winter_wear_filter: Boolean(cfg.winter_wear_filter),
     festive_accents: Boolean(cfg.festive_accents),
     visitor_toggle: Boolean(cfg.visitor_toggle),
+    ny_confetti_sparkles: cfg.ny_confetti_sparkles !== false,
+    ny_intensity: VALID_NY_INTENSITIES.includes(cfg.ny_intensity) ? cfg.ny_intensity : "normal",
+    ny_gala_lights: cfg.ny_gala_lights !== false,
+    ny_logo_crown: cfg.ny_logo_crown !== false,
+    ny_footer_scene: cfg.ny_footer_scene !== false,
+    ny_mascot: cfg.ny_mascot !== false,
+    ny_party_wear_filter: cfg.ny_party_wear_filter !== false,
+    ny_festive_accents: cfg.ny_festive_accents !== false,
+    ny_visitor_toggle: cfg.ny_visitor_toggle !== false,
   };
 }
 
@@ -402,7 +465,12 @@ export default function AdminWebsiteEnhancements() {
     const nowMs = Date.now();
     const payload = { ...clean, updated_at: serverTimestamp(), updated_at_ms: nowMs, updated_by_email: actorEmail, updated_by_name: actorName };
     const writeBody = targetEnv === "production"
-      ? { winter_christmas_enabled: clean.winter_christmas_enabled, active_seasonal_theme: clean.active_seasonal_theme, production: payload }
+      ? {
+          winter_christmas_enabled: clean.winter_christmas_enabled,
+          new_year_enabled: clean.new_year_enabled,
+          active_seasonal_theme: clean.active_seasonal_theme,
+          production: payload,
+        }
       : { preview: payload };
     setSavingKey(changeKey);
     setErrorMsg("");
@@ -475,20 +543,24 @@ export default function AdminWebsiteEnhancements() {
     }
   };
 
-  const allPlatformsOn = Boolean(configs.production.winter_christmas_enabled) && Boolean(mobileFestive.enabled);
+  const prodThemeOn = configs.production.active_seasonal_theme !== "none";
+  const previewThemeOn = configs.preview.active_seasonal_theme !== "none";
+  const allPlatformsOn = prodThemeOn && Boolean(mobileFestive.enabled);
 
   const handleOneSwitchAll = async () => {
     if (!canEditProduction || savingKey) return;
     const nextOn = !allPlatformsOn;
+    const nextTheme = nextOn ? "winter_christmas" : "none";
     setSavingKey("all_switch");
     setErrorMsg("");
     try {
       await Promise.all([
         setDoc(doc(db, "store_settings", "config"), {
           website_enhancements: {
-            winter_christmas_enabled: nextOn,
-            active_seasonal_theme: nextOn ? "winter_christmas" : "none",
-            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextOn, active_seasonal_theme: nextOn ? "winter_christmas" : "none", updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+            winter_christmas_enabled: nextTheme === "winter_christmas",
+            new_year_enabled: false,
+            active_seasonal_theme: nextTheme,
+            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextTheme === "winter_christmas", new_year_enabled: false, active_seasonal_theme: nextTheme, updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
           },
         }, { merge: true }),
         setDoc(doc(db, "home_config", "layout"), {
@@ -516,8 +588,9 @@ export default function AdminWebsiteEnhancements() {
           setDoc(doc(db, "store_settings", "config"), {
             website_enhancements: {
               winter_christmas_enabled: false,
+              new_year_enabled: false,
               active_seasonal_theme: "none",
-              production: { ...pickWritableFields(configs.production), winter_christmas_enabled: false, active_seasonal_theme: "none", updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+              production: { ...pickWritableFields(configs.production), winter_christmas_enabled: false, new_year_enabled: false, active_seasonal_theme: "none", updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
             },
           }, { merge: true }),
           setDoc(doc(db, "home_config", "layout"), { theme: { festive: { enabled: false } }, updatedAt: serverTimestamp() }, { merge: true }),
@@ -537,14 +610,16 @@ export default function AdminWebsiteEnhancements() {
     if (!preset) return;
     setSavingKey(`preset_${presetKey}`);
     setErrorMsg("");
+    const targetWebTheme = preset.websiteTheme || "winter_christmas";
     try {
       await Promise.all([
         setDoc(doc(db, "home_config", "layout"), { theme: { festive: preset.festive }, updatedAt: serverTimestamp() }, { merge: true }),
         ...(preset.websiteOn ? [setDoc(doc(db, "store_settings", "config"), {
           website_enhancements: {
-            winter_christmas_enabled: true,
-            active_seasonal_theme: "winter_christmas",
-            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: true, active_seasonal_theme: "winter_christmas", updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+            winter_christmas_enabled: targetWebTheme === "winter_christmas",
+            new_year_enabled: targetWebTheme === "new_year",
+            active_seasonal_theme: targetWebTheme,
+            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: targetWebTheme === "winter_christmas", new_year_enabled: targetWebTheme === "new_year", active_seasonal_theme: targetWebTheme, updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
           },
         }, { merge: true })] : []),
       ]);
@@ -590,8 +665,19 @@ export default function AdminWebsiteEnhancements() {
   const activeEnv = tab === "preview" ? "preview" : "production";
   const activeMeta = ENV_META[activeEnv];
   const activeConfig = configs[activeEnv];
-  const isMasterOn = Boolean(activeConfig.winter_christmas_enabled);
-  const isDirtyVsDefault = !areConfigsEqual(activeConfig, DEFAULT_ENV_CONFIG);
+  const activeTheme = activeConfig.active_seasonal_theme || (activeConfig.winter_christmas_enabled ? "winter_christmas" : "none");
+  const isWinterActive = activeTheme === "winter_christmas";
+  const isNewYearActive = activeTheme === "new_year";
+  const activeEffectsList = isNewYearActive ? NEW_YEAR_EFFECT_OPTIONS : EFFECT_OPTIONS;
+  const isDirtyVsDefault = !areConfigsEqual(
+    activeConfig,
+    {
+      ...DEFAULT_ENV_CONFIG,
+      active_seasonal_theme: activeTheme,
+      winter_christmas_enabled: isWinterActive,
+      new_year_enabled: isNewYearActive,
+    }
+  );
   const previewDiffersFromProd = !areConfigsEqual(configs.preview, configs.production);
   const inputCls = "w-full rounded-xl border border-[#d6e0d9] bg-white px-3 py-2 text-xs text-[#112d25] outline-none focus:border-[#112d25]";
   const labelCls = "mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-[#557066]";
@@ -646,14 +732,14 @@ export default function AdminWebsiteEnhancements() {
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h2 className="text-sm font-bold text-[#112d25]">One-Switch All Platforms</h2>
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${configs.production.winter_christmas_enabled ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-500"}`}>
-                    Web {configs.production.winter_christmas_enabled ? "ON" : "OFF"}
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${prodThemeOn ? (configs.production.active_seasonal_theme === "new_year" ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-emerald-50 text-emerald-700") : "bg-slate-100 text-slate-500"}`}>
+                    Web: {THEME_LABELS[configs.production.active_seasonal_theme] || "OFF"}
                   </span>
                   <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${mobileFestive.enabled ? "bg-sky-50 text-sky-700" : "bg-slate-100 text-slate-500"}`}>
                     App {mobileFestive.enabled ? "ON" : "OFF"}
                   </span>
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${configs.preview.winter_christmas_enabled ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-500"}`}>
-                    Preview {configs.preview.winter_christmas_enabled ? "ON" : "OFF"}
+                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${previewThemeOn ? (configs.preview.active_seasonal_theme === "new_year" ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-indigo-50 text-indigo-700") : "bg-slate-100 text-slate-500"}`}>
+                    Preview: {THEME_LABELS[configs.preview.active_seasonal_theme] || "OFF"}
                   </span>
                 </div>
                 <p className="text-xs text-[#5d776d]">
@@ -693,10 +779,10 @@ export default function AdminWebsiteEnhancements() {
           {/* 3-Tab Switcher */}
           <div role="tablist" className="grid grid-cols-3 gap-1 rounded-xl border border-[#d9e3dc] bg-white p-1 sm:inline-flex">
             {[
-              ["production", "Production", configs.production.winter_christmas_enabled, !canEditProduction],
-              ["mobile", "Mobile App", mobileFestive.enabled, !canEditProduction],
-              ["preview", "Preview", configs.preview.winter_christmas_enabled, !canEditPreview],
-            ].map(([k, lbl, on, locked]) => (
+              ["production", "Production", prodThemeOn, configs.production.active_seasonal_theme === "new_year", !canEditProduction],
+              ["mobile", "Mobile App", mobileFestive.enabled, false, !canEditProduction],
+              ["preview", "Preview", previewThemeOn, configs.preview.active_seasonal_theme === "new_year", !canEditPreview],
+            ].map(([k, lbl, on, isNy, locked]) => (
               <button
                 key={k}
                 type="button"
@@ -707,7 +793,7 @@ export default function AdminWebsiteEnhancements() {
                   tab === k ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:bg-[#f3f6f2] hover:text-[#112d25]"
                 }`}
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${on ? (k === "preview" ? "bg-sky-400" : k === "mobile" ? "bg-amber-400" : "bg-emerald-400") : "bg-slate-300"}`} />
+                <span className={`h-1.5 w-1.5 rounded-full ${on ? (isNy ? "bg-amber-400" : k === "preview" ? "bg-sky-400" : k === "mobile" ? "bg-amber-400" : "bg-emerald-400") : "bg-slate-300"}`} />
                 <span>{lbl}</span>
                 {locked && <FiLock size={11} className={tab === k ? "text-white/75" : "text-slate-400"} />}
               </button>
@@ -747,21 +833,102 @@ export default function AdminWebsiteEnhancements() {
               </div>
 
               <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs divide-y divide-[#edf2ee]">
-                <div className="flex items-center justify-between gap-4 px-5 py-4 sm:px-6 sm:py-5">
-                  <div className="flex min-w-0 items-center gap-3.5">
-                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${isMasterOn ? (tab === "preview" ? "border-sky-200 bg-sky-50 text-sky-600" : "border-[#cde0d3] bg-[#eef7eb] text-[#112d25]") : "border-[#e2e9e4] bg-[#f7faf7] text-slate-400"}`}>
-                      <FaSnowflake size={16} />
-                    </span>
-                    <div className="min-w-0">
-                      <h2 className="text-[15px] font-bold text-[#112d25]">Winter / Christmas ({activeMeta.domain})</h2>
-                      <p className="mt-0.5 truncate text-xs text-[#5d776d]">Seasonal snowfall, lights, logo hat, footer scene, and catalog filter.</p>
+                <div className="space-y-4 px-5 py-4 sm:px-6 sm:py-5">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 items-center gap-3.5">
+                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${isNewYearActive ? "border-amber-300 bg-amber-50 text-amber-700" : isWinterActive ? (tab === "preview" ? "border-sky-200 bg-sky-50 text-sky-600" : "border-[#cde0d3] bg-[#eef7eb] text-[#112d25]") : "border-[#e2e9e4] bg-[#f7faf7] text-slate-400"}`}>
+                        {isNewYearActive ? <FiStar size={16} /> : <FaSnowflake size={16} />}
+                      </span>
+                      <div className="min-w-0">
+                        <h2 className="text-[15px] font-bold text-[#112d25]">Active Seasonal Theme ({activeMeta.domain})</h2>
+                        <p className="mt-0.5 text-xs text-[#5d776d]">
+                          {isNewYearActive
+                            ? "New Year 2027 Midnight Champagne & Gold theme active. Individual toggles are saved separately from Winter."
+                            : isWinterActive
+                            ? "Winter / Christmas theme active. Seasonal snowfall, lights, logo hat, footer scene, and catalog filter."
+                            : "No seasonal theme active. Standard clean Andes storefront look is shown."}
+                        </p>
+                      </div>
                     </div>
                   </div>
-                  <ToggleSwitch checked={isMasterOn} disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, winter_christmas_enabled: !isMasterOn, active_seasonal_theme: !isMasterOn ? "winter_christmas" : "none" }, { changeKey: "winter_christmas_enabled", summary: `Turned ${!isMasterOn ? "ON" : "OFF"} Winter / Christmas on ${activeMeta.domain}` })} label="Toggle Winter / Christmas" />
+
+                  {/* 3-way Theme Selector */}
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {[
+                      { key: "none", label: "Off (Standard)", desc: "Clean default site", icon: FiX, tone: "slate" },
+                      { key: "winter_christmas", label: "Winter / Christmas", desc: "Snowfall, lights & sleigh", icon: FaSnowflake, tone: "sky" },
+                      { key: "new_year", label: "New Year 2027", desc: "Champagne gold & fireworks", icon: FiStar, tone: "amber", badge: tab === "production" ? "Preview first" : "Live on preview" },
+                    ].map((opt) => {
+                      const Icon = opt.icon;
+                      const selected = activeTheme === opt.key;
+                      const activeCls =
+                        opt.tone === "amber"
+                          ? "border-amber-400 bg-amber-50/70 ring-1 ring-amber-300/60"
+                          : opt.tone === "sky"
+                          ? "border-[#112d25] bg-[#eef7eb] ring-1 ring-[#112d25]/15"
+                          : "border-[#112d25] bg-[#f4f7f5] ring-1 ring-[#112d25]/15";
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
+                          onClick={() => {
+                            if (selected) return;
+                            saveEnvState(
+                              activeEnv,
+                              {
+                                ...activeConfig,
+                                active_seasonal_theme: opt.key,
+                                winter_christmas_enabled: opt.key === "winter_christmas",
+                                new_year_enabled: opt.key === "new_year",
+                              },
+                              {
+                                changeKey: `theme_${opt.key}`,
+                                summary: `Switched ${activeMeta.domain} theme to ${opt.label}`,
+                              }
+                            );
+                          }}
+                          className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                            selected ? activeCls : "border-[#dfe8e2] bg-white hover:border-[#b9cbc0]"
+                          }`}
+                        >
+                          <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
+                            selected
+                              ? opt.tone === "amber"
+                                ? "bg-amber-500 text-white"
+                                : opt.tone === "sky"
+                                ? "bg-[#112d25] text-white"
+                                : "bg-slate-700 text-white"
+                              : "bg-[#f3f6f2] text-[#5e776d]"
+                          }`}>
+                            <Icon size={13} />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-xs font-bold text-[#112d25]">{opt.label}</span>
+                              {opt.badge && (
+                                <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
+                                  tab === "production"
+                                    ? "bg-amber-100 text-amber-800"
+                                    : "bg-[#081B33] text-[#FDE68A]"
+                                }`}>
+                                  {opt.badge}
+                                </span>
+                              )}
+                            </span>
+                            <span className="mt-0.5 block text-[11px] text-[#657f75]">{opt.desc}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
 
-                {isMasterOn ? EFFECT_OPTIONS.map((opt) => {
+                {activeTheme !== "none" ? activeEffectsList.map((opt) => {
                   const checked = Boolean(activeConfig[opt.key]);
+                  const isIntensityRow = opt.key === "snowfall" || opt.key === "ny_confetti_sparkles";
+                  const intensityField = opt.key === "ny_confetti_sparkles" ? "ny_intensity" : "snow_intensity";
+                  const intensityLevels = opt.key === "ny_confetti_sparkles" ? VALID_NY_INTENSITIES : VALID_INTENSITIES;
                   return (
                     <div key={opt.key} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                       <div className="min-w-0 flex-1 space-y-0.5">
@@ -769,10 +936,10 @@ export default function AdminWebsiteEnhancements() {
                         <p className="text-xs text-[#657f75]">{opt.description}</p>
                       </div>
                       <div className="flex items-center justify-between gap-3 sm:justify-end">
-                        {opt.key === "snowfall" && checked && (
+                        {isIntensityRow && checked && (
                           <div className="inline-flex rounded-lg border border-[#dfe8e2] bg-[#f6f9f6] p-0.5">
-                            {VALID_INTENSITIES.map((level) => (
-                              <button key={level} type="button" disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, snow_intensity: level }, { changeKey: "snow_intensity", summary: `Set snow intensity to ${level} on ${activeMeta.domain}` })} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize ${activeConfig.snow_intensity === level ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]" : "text-[#5f786e]"}`}>
+                            {intensityLevels.map((level) => (
+                              <button key={level} type="button" disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, [intensityField]: level }, { changeKey: intensityField, summary: `Set ${opt.key === "ny_confetti_sparkles" ? "New Year sparkle" : "snow"} intensity to ${level} on ${activeMeta.domain}` })} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize ${activeConfig[intensityField] === level ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]" : "text-[#5f786e]"}`}>
                                 {level}
                               </button>
                             ))}
@@ -783,14 +950,14 @@ export default function AdminWebsiteEnhancements() {
                     </div>
                   );
                 }) : (
-                  <div className="px-5 py-5 text-xs text-[#5d776d] sm:px-6">Turn Winter / Christmas on above to customize individual effects.</div>
+                  <div className="px-5 py-5 text-xs text-[#5d776d] sm:px-6">Choose Winter / Christmas or New Year 2027 above to customize individual effects.</div>
                 )}
 
                 {canEditActiveEnv && isDirtyVsDefault && (
                   <div className="flex items-center justify-between bg-[#fafcfa] px-5 py-3 sm:px-6">
                     <span className="text-[11px] text-[#657f75]">Changes apply on reload or tab focus.</span>
-                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveEnvState(activeEnv, DEFAULT_ENV_CONFIG, { changeKey: "reset_defaults", summary: `Reset settings on ${activeMeta.domain}` })} className="inline-flex items-center gap-1.5 text-[11px] font-semibold hover:text-[#112d25]">
-                      <FiRotateCcw size={11} /> Reset to defaults
+                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveEnvState(activeEnv, { ...DEFAULT_ENV_CONFIG, active_seasonal_theme: activeTheme, winter_christmas_enabled: isWinterActive, new_year_enabled: isNewYearActive }, { changeKey: "reset_defaults", summary: `Reset ${THEME_LABELS[activeTheme] || "theme"} effect settings on ${activeMeta.domain}` })} className="inline-flex items-center gap-1.5 text-[11px] font-semibold hover:text-[#112d25]">
+                      <FiRotateCcw size={11} /> Reset effects to defaults
                     </button>
                   </div>
                 )}
