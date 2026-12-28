@@ -20,9 +20,11 @@ import {
 import { FaSnowflake } from "react-icons/fa6";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import ParticleCalibrationPanel, {
+  DEFAULT_NY_DAILY_SCHEDULE,
   NY_CALIBRATION_PRESETS,
   SNOW_CALIBRATION_PRESETS,
   normalizeNyCalibration,
+  normalizeNyDailySchedule,
   normalizeSnowCalibration,
 } from "../components/ParticleCalibrationPanel";
 import { isDeveloperWithAdminAccess, isStrictAdminUser } from "../config/adminTabs";
@@ -45,6 +47,9 @@ const DEFAULT_ENV_CONFIG = {
   festive_accents: true,
   visitor_toggle: true,
   ny_confetti_sparkles: true,
+  ny_snow_enabled: true,
+  ny_snow_pct: 45,
+  ny_daily_schedule: { ...DEFAULT_NY_DAILY_SCHEDULE, days: DEFAULT_NY_DAILY_SCHEDULE.days.map((d) => ({ ...d })) },
   ny_intensity: "normal",
   ny_style: "champagne_gold",
   ny_calibration: { ...NY_CALIBRATION_PRESETS.normal },
@@ -96,6 +101,7 @@ const EFFECT_OPTIONS = [
 
 const NEW_YEAR_EFFECT_OPTIONS = [
   { key: "ny_confetti_sparkles", label: "Champagne Confetti & Sparkles", description: "Rising effervescent bubbles, metallic gold/ivory confetti ribbons, and star glints." },
+  { key: "ny_snow_enabled", label: "Snowflakes in New Year", description: "Layer gentle falling snowflakes alongside New Year confetti (tuned in Daily Snow -> NY below)." },
   { key: "ny_gala_lights", label: "Champagne Gala String Lights", description: "Warm ivory, champagne gold, and amber globe lights draped below the navbar." },
   { key: "ny_logo_crown", label: "2027 Party-Hat Logo & 3D Globe", description: "Midnight-navy and gold hat plus 10-click 3D New Year globe with wish & fireworks explosion." },
   { key: "ny_footer_scene", label: "Midnight Skyline & 2027 Footer", description: "Layered city skyline, lit windows, interactive 2027 crest, and fireworks flutes." },
@@ -287,6 +293,9 @@ function normalizeEnvConfig(node, fallbackNode = null) {
     festive_accents: parseBool(src.festive_accents, fb.festive_accents, true),
     visitor_toggle: parseBool(src.visitor_toggle, fb.visitor_toggle, true),
     ny_confetti_sparkles: parseBool(src.ny_confetti_sparkles, fb.ny_confetti_sparkles, true),
+    ny_snow_enabled: parseBool(src.ny_snow_enabled, fb.ny_snow_enabled, true),
+    ny_snow_pct: Math.min(100, Math.max(0, Math.round(Number(src.ny_snow_pct ?? fb.ny_snow_pct ?? 45) || 0))),
+    ny_daily_schedule: normalizeNyDailySchedule(src.ny_daily_schedule, fb.ny_daily_schedule),
     ny_intensity: nyIntensity,
     ny_style: nyStyle,
     ny_calibration: normalizeNyCalibration(src.ny_calibration, fb.ny_calibration, nyIntensity),
@@ -329,6 +338,9 @@ function pickWritableFields(cfg) {
     festive_accents: Boolean(cfg.festive_accents),
     visitor_toggle: Boolean(cfg.visitor_toggle),
     ny_confetti_sparkles: cfg.ny_confetti_sparkles !== false,
+    ny_snow_enabled: cfg.ny_snow_enabled !== false,
+    ny_snow_pct: Math.min(100, Math.max(0, Math.round(Number(cfg.ny_snow_pct ?? 45) || 0))),
+    ny_daily_schedule: normalizeNyDailySchedule(cfg.ny_daily_schedule),
     ny_intensity: nyIntensity,
     ny_style: nyStyle,
     ny_calibration: normalizeNyCalibration(cfg.ny_calibration, null, nyIntensity),
@@ -355,6 +367,9 @@ function areConfigsEqual(a, b) {
   return Object.keys(x).every((k) => {
     if (k === "snow_calibration" || k === "ny_calibration") {
       return areObjectsEqual(x[k], y[k]);
+    }
+    if (k === "ny_daily_schedule") {
+      return JSON.stringify(x[k]) === JSON.stringify(y[k]);
     }
     return x[k] === y[k];
   });
@@ -1103,6 +1118,9 @@ export default function AdminWebsiteEnhancements() {
                 domain={activeMeta.domain}
                 savedSnow={activeConfig.snow_calibration}
                 savedNy={activeConfig.ny_calibration}
+                savedNySnowEnabled={activeConfig.ny_snow_enabled !== false}
+                savedNySnowPct={activeConfig.ny_snow_pct ?? 45}
+                savedDailySchedule={activeConfig.ny_daily_schedule}
                 canEdit={canEditActiveEnv}
                 saving={Boolean(savingKey)}
                 onSave={(modeKey, nextCal, matchedPreset) => {
@@ -1120,6 +1138,21 @@ export default function AdminWebsiteEnhancements() {
                   saveEnvState(activeEnv, patch, {
                     changeKey: calField,
                     actionName: "website_particle_calibration_update",
+                    summary: detail,
+                  });
+                }}
+                onSaveSchedule={({ ny_snow_pct, ny_daily_schedule }) => {
+                  const patch = {
+                    ...activeConfig,
+                    ny_snow_pct,
+                    ny_daily_schedule,
+                  };
+                  const detail = ny_daily_schedule.enabled
+                    ? `Enabled Daily Snow -> NY ramp (${ny_daily_schedule.days.length} days) on ${activeMeta.domain}`
+                    : `Set manual New Year snow blend to ${ny_snow_pct}% on ${activeMeta.domain}`;
+                  saveEnvState(activeEnv, patch, {
+                    changeKey: "ny_daily_schedule",
+                    actionName: "website_ny_daily_schedule_update",
                     summary: detail,
                   });
                 }}
