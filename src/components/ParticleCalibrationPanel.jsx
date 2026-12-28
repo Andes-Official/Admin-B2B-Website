@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FiCheck, FiRotateCcw, FiSliders, FiStar } from "react-icons/fi";
+import { FiCalendar, FiCheck, FiPlus, FiRotateCcw, FiSliders, FiStar, FiTrash2, FiTrendingDown } from "react-icons/fi";
 import { FaSnowflake } from "react-icons/fa6";
 
 export const SNOW_CALIBRATION_PRESETS = {
@@ -14,11 +14,44 @@ export const NY_CALIBRATION_PRESETS = {
   celebration: { confetti_count: 68, mobile_confetti_count: 34, bubbles_count: 26, speed: 1.25, size: 1.1, sway: 1.25, opacity: 0.96 },
 };
 
+export const DEFAULT_NY_DAILY_SCHEDULE = {
+  enabled: false,
+  days: [
+    { date: "2026-12-28", snow_pct: 65, confetti_pct: 55, label: "Winter meets New Year" },
+    { date: "2026-12-29", snow_pct: 50, confetti_pct: 70, label: "Sparkles rising" },
+    { date: "2026-12-30", snow_pct: 35, confetti_pct: 85, label: "Countdown building" },
+    { date: "2026-12-31", snow_pct: 20, confetti_pct: 100, label: "New Year's Eve peak" },
+    { date: "2027-01-01", snow_pct: 15, confetti_pct: 100, label: "New Year's Day 2027" },
+    { date: "2027-01-02", snow_pct: 10, confetti_pct: 65, label: "Fresh start glow" },
+  ],
+};
+
 function clampVal(v, min, max, fallback) {
   if (v === "" || v === null || v === undefined) return fallback;
   const n = Number(v);
   if (!Number.isFinite(n)) return fallback;
   return Math.min(max, Math.max(min, n));
+}
+
+function getTodayIstKey() {
+  const ist = new Date(Date.now() + 5.5 * 3600000);
+  const y = ist.getUTCFullYear();
+  const m = String(ist.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(ist.getUTCDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}
+
+function nextDateKey(isoDate) {
+  const ms = Date.parse(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(ms)) return getTodayIstKey();
+  const next = new Date(ms + 86400000);
+  return next.toISOString().slice(0, 10);
+}
+
+function shortDateLabel(isoDate) {
+  const ms = Date.parse(`${isoDate}T00:00:00Z`);
+  if (Number.isNaN(ms)) return isoDate;
+  return new Date(ms).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });
 }
 
 export function normalizeSnowCalibration(raw, fallback = null, intensity = "normal") {
@@ -54,11 +87,53 @@ export function normalizeNyCalibration(raw, fallback = null, intensity = "normal
   };
 }
 
+export function normalizeNyDailySchedule(raw, fallback = null) {
+  const base = fallback && typeof fallback === "object" ? fallback : DEFAULT_NY_DAILY_SCHEDULE;
+  const src = raw && typeof raw === "object" ? raw : base;
+  const enabled = typeof src.enabled === "boolean" ? src.enabled : Boolean(base.enabled);
+  const rawDays = Array.isArray(src.days) ? src.days : Array.isArray(base.days) ? base.days : DEFAULT_NY_DAILY_SCHEDULE.days;
+  const byDate = new Map();
+  for (const entry of rawDays) {
+    if (!entry || typeof entry !== "object") continue;
+    const date = String(entry.date || "").trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+    const snowRaw = entry.snow_pct !== undefined ? entry.snow_pct : entry.snowPct;
+    const confRaw = entry.confetti_pct !== undefined ? entry.confetti_pct : entry.confettiPct;
+    byDate.set(date, {
+      date,
+      snow_pct: Math.round(clampVal(snowRaw, 0, 100, 45)),
+      confetti_pct: Math.round(clampVal(confRaw, 0, 100, 100)),
+      label: String(entry.label || "").trim().slice(0, 60),
+    });
+  }
+  const days = Array.from(byDate.values())
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 31);
+  return {
+    enabled,
+    days: days.length > 0 ? days : DEFAULT_NY_DAILY_SCHEDULE.days.map((d) => ({ ...d })),
+  };
+}
+
 function shallowCalEqual(a, b) {
   if (!a || !b) return false;
   const keys = Object.keys(a);
   if (keys.length !== Object.keys(b).length) return false;
   return keys.every((k) => Math.abs(Number(a[k]) - Number(b[k])) < 0.001);
+}
+
+function schedulesEqual(a, b) {
+  const na = normalizeNyDailySchedule(a);
+  const nb = normalizeNyDailySchedule(b);
+  if (na.enabled !== nb.enabled) return false;
+  if (na.days.length !== nb.days.length) return false;
+  return na.days.every(
+    (d, i) =>
+      d.date === nb.days[i].date &&
+      d.snow_pct === nb.days[i].snow_pct &&
+      d.confetti_pct === nb.days[i].confetti_pct &&
+      d.label === nb.days[i].label
+  );
 }
 
 function findMatchingPreset(cal, presets) {
@@ -101,7 +176,7 @@ const PREVIEW_NY_PALETTES = {
   },
 };
 
-function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
+function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", snowCal, nyCal, snowPct = 100, confettiPct = 100 }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -122,22 +197,41 @@ function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
     };
 
     let { w, h } = resize();
-    const isSnow = mode === "snow";
-    const fallTarget = isSnow ? cal.count : cal.confetti_count;
-    // Scale preview proportionally so changing 24 -> 48 -> 95 visibly transforms the canvas
-    const drawFallCount = fallTarget <= 0 ? 0 : Math.min(120, Math.max(1, Math.round(fallTarget * 0.65)));
-    const drawBubbleCount = isSnow || cal.bubbles_count <= 0 ? 0 : Math.min(48, Math.max(1, Math.round(cal.bubbles_count * 0.65)));
+    const showSnow = mode === "snow" || mode === "blend";
+    const showNy = mode === "new_year" || mode === "blend";
+    const sScale = mode === "blend" ? Math.max(0, Math.min(1, snowPct / 100)) : 1;
+    const cScale = mode === "blend" ? Math.max(0, Math.min(1, confettiPct / 100)) : 1;
 
-    const particles = Array.from({ length: drawFallCount }, () => {
+    const snowTarget = showSnow ? Math.round((snowCal.count || 0) * sScale * 0.65) : 0;
+    const confTarget = showNy ? Math.round((nyCal.confetti_count || 0) * cScale * 0.65) : 0;
+    const bubTarget = showNy ? Math.round((nyCal.bubbles_count || 0) * cScale * 0.65) : 0;
+
+    const snowParticles = Array.from({ length: Math.min(110, Math.max(0, snowTarget)) }, () => {
       const z = 0.3 + Math.random() * 0.7;
-      const roll = Math.random();
-      const kind = isSnow ? (roll > 0.78 ? "crystal" : "dot") : roll > 0.85 ? "sapphire" : roll > 0.62 ? "star" : roll > 0.35 ? "ivory" : "gold";
       return {
         x: Math.random() * w,
         y: Math.random() * h,
         z,
-        vy: (isSnow ? 22 + Math.random() * 28 : 20 + Math.random() * 28) * (0.55 + z * 0.7) * cal.speed,
-        size: (kind === "crystal" || kind === "star" ? 6 + z * 6 : 2.5 + z * 3.8) * cal.size,
+        vy: (22 + Math.random() * 28) * (0.55 + z * 0.7) * snowCal.speed,
+        size: (Math.random() > 0.78 ? 6 + z * 6 : 2.5 + z * 3.8) * snowCal.size,
+        crystal: Math.random() > 0.76,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI * 2,
+        rotSpeed: (Math.random() - 0.5) * 1.4,
+        alpha: 0.45 + z * 0.5,
+      };
+    });
+
+    const nyParticles = Array.from({ length: Math.min(100, Math.max(0, confTarget)) }, () => {
+      const z = 0.3 + Math.random() * 0.7;
+      const roll = Math.random();
+      const kind = roll > 0.85 ? "sapphire" : roll > 0.62 ? "star" : roll > 0.35 ? "ivory" : "gold";
+      return {
+        x: Math.random() * w,
+        y: Math.random() * h,
+        z,
+        vy: (20 + Math.random() * 28) * (0.55 + z * 0.7) * nyCal.speed,
+        size: (kind === "star" ? 6 + z * 6 : 2.5 + z * 3.8) * nyCal.size,
         phase: Math.random() * Math.PI * 2,
         rot: Math.random() * Math.PI * 2,
         rotSpeed: (Math.random() - 0.5) * 2.2,
@@ -147,23 +241,22 @@ function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
       };
     });
 
-    const bubbles = Array.from({ length: drawBubbleCount }, () => {
+    const bubbles = Array.from({ length: Math.min(48, Math.max(0, bubTarget)) }, () => {
       const z = 0.3 + Math.random() * 0.6;
       return {
         x: Math.random() * w,
         y: Math.random() * h,
-        vy: -(16 + Math.random() * 18) * cal.speed,
-        r: (1.2 + z * 2.0) * cal.size,
+        vy: -(16 + Math.random() * 18) * nyCal.speed,
+        r: (1.2 + z * 2.0) * nyCal.size,
         phase: Math.random() * Math.PI * 2,
         alpha: 0.25 + z * 0.35,
       };
     });
 
+    const nyp = PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold;
     let rafId = null;
     let last = performance.now();
     let elapsed = 0;
-
-    const swayFactor = isSnow ? cal.wind : cal.sway;
 
     const tick = (now) => {
       const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
@@ -171,30 +264,65 @@ function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
       elapsed += dt;
       ctx.clearRect(0, 0, w, h);
 
-      // Rising champagne bubbles (New Year only)
+      // Rising champagne bubbles
       for (let i = 0; i < bubbles.length; i++) {
         const b = bubbles[i];
         b.y += b.vy * dt;
-        b.x += Math.sin(elapsed * 1.4 + b.phase) * 8 * swayFactor * dt;
+        b.x += Math.sin(elapsed * 1.4 + b.phase) * 8 * nyCal.sway * dt;
         if (b.y < -6) {
           b.y = h + 6;
           b.x = Math.random() * w;
         }
-        ctx.globalAlpha = Math.min(1, b.alpha * cal.opacity);
-        ctx.strokeStyle = (PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold).bubbleStroke;
+        ctx.globalAlpha = Math.min(1, b.alpha * nyCal.opacity);
+        ctx.strokeStyle = nyp.bubbleStroke;
         ctx.lineWidth = 0.8;
-        ctx.fillStyle = (PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold).bubbleFill;
+        ctx.fillStyle = nyp.bubbleFill;
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
 
-      // Falling flakes or confetti/stars
-      for (let i = 0; i < particles.length; i++) {
-        const p = particles[i];
+      // Snowflakes
+      for (let i = 0; i < snowParticles.length; i++) {
+        const p = snowParticles[i];
         p.y += p.vy * dt;
-        p.x += Math.sin(elapsed * 1.3 + p.phase) * 18 * swayFactor * p.z * dt;
+        p.x += Math.sin(elapsed * 1.3 + p.phase) * 18 * snowCal.wind * p.z * dt;
+        p.rot += p.rotSpeed * dt;
+        if (p.x < -10) p.x = w + 10;
+        else if (p.x > w + 10) p.x = -10;
+        if (p.y > h + 10) {
+          p.y = -10;
+          p.x = Math.random() * w;
+        }
+        ctx.globalAlpha = Math.min(1, p.alpha * snowCal.opacity);
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        if (p.crystal) {
+          ctx.strokeStyle = "#E0F2FE";
+          ctx.lineWidth = 1.1;
+          for (let k = 0; k < 3; k++) {
+            ctx.rotate(Math.PI / 3);
+            ctx.beginPath();
+            ctx.moveTo(0, -p.size * 0.55);
+            ctx.lineTo(0, p.size * 0.55);
+            ctx.stroke();
+          }
+        } else {
+          ctx.fillStyle = "#FFFFFF";
+          ctx.beginPath();
+          ctx.arc(0, 0, p.size * 0.52, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // New Year confetti ribbons & stars
+      for (let i = 0; i < nyParticles.length; i++) {
+        const p = nyParticles[i];
+        p.y += p.vy * dt;
+        p.x += Math.sin(elapsed * 1.3 + p.phase) * 18 * nyCal.sway * p.z * dt;
         p.rot += p.rotSpeed * dt;
         p.tilt += 2.2 * dt;
         if (p.x < -10) p.x = w + 10;
@@ -203,30 +331,11 @@ function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
           p.y = -10;
           p.x = Math.random() * w;
         }
-
-        ctx.globalAlpha = Math.min(1, p.alpha * cal.opacity);
+        ctx.globalAlpha = Math.min(1, p.alpha * nyCal.opacity);
         ctx.save();
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
-
-        if (isSnow) {
-          if (p.kind === "crystal") {
-            ctx.strokeStyle = "#E0F2FE";
-            ctx.lineWidth = 1.1;
-            for (let k = 0; k < 3; k++) {
-              ctx.rotate(Math.PI / 3);
-              ctx.beginPath();
-              ctx.moveTo(0, -p.size * 0.55);
-              ctx.lineTo(0, p.size * 0.55);
-              ctx.stroke();
-            }
-          } else {
-            ctx.fillStyle = "#FFFFFF";
-            ctx.beginPath();
-            ctx.arc(0, 0, p.size * 0.52, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        } else if (p.kind === "star") {
+        if (p.kind === "star") {
           ctx.fillStyle = "#FFFBEB";
           ctx.beginPath();
           for (let k = 0; k < 8; k++) {
@@ -238,13 +347,13 @@ function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
           ctx.closePath();
           ctx.fill();
         } else {
-          const nyp = PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold;
           ctx.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(p.tilt)));
           ctx.fillStyle = p.kind === "sapphire" ? nyp.ribbonC : p.kind === "ivory" ? nyp.ribbonB : nyp.ribbonA;
           ctx.fillRect(-p.size * 0.65, -p.size * 0.28, p.size * 1.3, p.size * 0.56);
         }
         ctx.restore();
       }
+
       ctx.globalAlpha = 1;
       rafId = window.requestAnimationFrame(tick);
     };
@@ -261,12 +370,12 @@ function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
     };
-  }, [mode, nyStyle, cal]);
+  }, [mode, nyStyle, snowCal, nyCal, snowPct, confettiPct]);
 
   return (
     <canvas
       ref={canvasRef}
-      aria-label={mode === "snow" ? "Live snowflake calibration preview" : "Live confetti calibration preview"}
+      aria-label="Live particle calibration preview"
       className="block h-36 w-full sm:h-40"
     />
   );
@@ -329,18 +438,20 @@ export default function ParticleCalibrationPanel({
   domain,
   savedSnow,
   savedNy,
+  savedNySnowEnabled = true,
+  savedNySnowPct = 45,
+  savedDailySchedule,
   canEdit,
   saving,
   onSave,
+  onSaveSchedule,
 }) {
-  const [mode, setMode] = useState(activeTheme === "new_year" ? "new_year" : "snow");
+  const [mode, setMode] = useState(activeTheme === "new_year" ? "blend" : "snow");
   const [snowDraft, setSnowDraft] = useState(() => normalizeSnowCalibration(savedSnow));
   const [nyDraft, setNyDraft] = useState(() => normalizeNyCalibration(savedNy));
-
-  useEffect(() => {
-    if (activeTheme === "new_year") setMode("new_year");
-    else if (activeTheme === "winter_christmas") setMode("snow");
-  }, [activeTheme]);
+  const [manualSnowPctDraft, setManualSnowPctDraft] = useState(() => Math.round(clampVal(savedNySnowPct, 0, 100, 45)));
+  const [schedDraft, setSchedDraft] = useState(() => normalizeNyDailySchedule(savedDailySchedule));
+  const [previewDayKey, setPreviewDayKey] = useState("manual");
 
   useEffect(() => {
     setSnowDraft(normalizeSnowCalibration(savedSnow));
@@ -350,7 +461,22 @@ export default function ParticleCalibrationPanel({
     setNyDraft(normalizeNyCalibration(savedNy));
   }, [savedNy?.confetti_count, savedNy?.mobile_confetti_count, savedNy?.bubbles_count, savedNy?.speed, savedNy?.size, savedNy?.sway, savedNy?.opacity]);
 
+  useEffect(() => {
+    setManualSnowPctDraft(Math.round(clampVal(savedNySnowPct, 0, 100, 45)));
+  }, [savedNySnowPct]);
+
+  const savedSchedNorm = useMemo(() => normalizeNyDailySchedule(savedDailySchedule), [savedDailySchedule]);
+  const savedSchedKey = JSON.stringify(savedSchedNorm);
+  useEffect(() => {
+    setSchedDraft(normalizeNyDailySchedule(savedDailySchedule));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedSchedKey]);
+
+  const todayIst = getTodayIstKey();
   const isSnow = mode === "snow";
+  const isBlend = mode === "blend";
+  const nyp = PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold;
+
   const currentDraft = isSnow ? snowDraft : nyDraft;
   const currentSaved = useMemo(
     () => (isSnow ? normalizeSnowCalibration(savedSnow) : normalizeNyCalibration(savedNy)),
@@ -358,7 +484,17 @@ export default function ParticleCalibrationPanel({
   );
   const presets = isSnow ? SNOW_CALIBRATION_PRESETS : NY_CALIBRATION_PRESETS;
   const activePreset = findMatchingPreset(currentDraft, presets);
-  const isDirty = !shallowCalEqual(currentDraft, currentSaved);
+  const isCalDirty = !shallowCalEqual(currentDraft, currentSaved);
+  const isBlendDirty =
+    manualSnowPctDraft !== Math.round(clampVal(savedNySnowPct, 0, 100, 45)) ||
+    !schedulesEqual(schedDraft, savedSchedNorm);
+
+  const selectedDayObj =
+    previewDayKey === "manual"
+      ? null
+      : schedDraft.days.find((d) => d.date === previewDayKey) || null;
+  const previewSnowPct = selectedDayObj ? selectedDayObj.snow_pct : manualSnowPctDraft;
+  const previewConfettiPct = selectedDayObj ? selectedDayObj.confetti_pct : 100;
 
   const updateField = (key, val) => {
     if (isSnow) setSnowDraft((p) => ({ ...p, [key]: val }));
@@ -372,30 +508,99 @@ export default function ParticleCalibrationPanel({
     else setNyDraft({ ...p });
   };
 
+  const updateDay = (idx, patch) => {
+    setSchedDraft((prev) => {
+      const nextDays = prev.days.map((d, i) => (i === idx ? { ...d, ...patch } : d));
+      return { ...prev, days: nextDays };
+    });
+  };
+
+  const handleAutoRamp = () => {
+    setSchedDraft((prev) => {
+      const count = prev.days.length;
+      if (count === 0) return prev;
+      const startSnow = 70;
+      const endSnow = 10;
+      const startConf = 50;
+      const endConf = 100;
+      const days = prev.days.map((d, i) => {
+        const t = count === 1 ? 1 : i / (count - 1);
+        return {
+          ...d,
+          snow_pct: Math.round(startSnow + (endSnow - startSnow) * t),
+          confetti_pct: Math.round(startConf + (endConf - startConf) * t),
+        };
+      });
+      return { ...prev, days };
+    });
+  };
+
+  const handleAddDay = () => {
+    setSchedDraft((prev) => {
+      if (prev.days.length >= 31) return prev;
+      const lastDate = prev.days.length > 0 ? prev.days[prev.days.length - 1].date : todayIst;
+      const nd = nextDateKey(lastDate);
+      const last = prev.days[prev.days.length - 1] || { snow_pct: 40, confetti_pct: 80 };
+      return {
+        ...prev,
+        days: [
+          ...prev.days,
+          {
+            date: nd,
+            snow_pct: Math.max(0, last.snow_pct - 10),
+            confetti_pct: Math.min(100, last.confetti_pct + 10),
+            label: "",
+          },
+        ],
+      };
+    });
+  };
+
+  const handleRemoveDay = (idx) => {
+    setSchedDraft((prev) => {
+      if (prev.days.length <= 1) return prev;
+      const removed = prev.days[idx];
+      if (removed && removed.date === previewDayKey) setPreviewDayKey("manual");
+      return { ...prev, days: prev.days.filter((_, i) => i !== idx) };
+    });
+  };
+
   const handleSave = () => {
-    if (!canEdit || saving || !isDirty) return;
+    if (!canEdit || saving) return;
+    if (isBlend) {
+      if (!isBlendDirty || !onSaveSchedule) return;
+      onSaveSchedule({
+        ny_snow_pct: manualSnowPctDraft,
+        ny_daily_schedule: normalizeNyDailySchedule(schedDraft),
+      });
+      return;
+    }
+    if (!isCalDirty) return;
     const matchedPreset = findMatchingPreset(currentDraft, presets);
     onSave(mode, currentDraft, matchedPreset === "custom" ? null : matchedPreset);
   };
 
+  const effectiveSnowDesktop = Math.round(snowDraft.count * (previewSnowPct / 100));
+  const effectiveConfDesktop = Math.round(nyDraft.confetti_count * (previewConfettiPct / 100));
+
   return (
     <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs">
-      <div className="flex flex-col gap-3 border-b border-[#edf2ee] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+      <div className="flex flex-col gap-3 border-b border-[#edf2ee] px-5 py-4 lg:flex-row lg:items-center lg:justify-between sm:px-6">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#dfe8e2] bg-[#f4f7f5] text-[#112d25]">
             <FiSliders size={15} />
           </span>
           <div>
             <h2 className="text-[15px] font-bold text-[#112d25]">
-              Particle Calibration ({domain})
+              Particle Calibration &amp; Daily Snow → NY ({domain})
             </h2>
             <p className="mt-0.5 text-xs text-[#5d776d]">
-              Dial in exact snowflake and confetti density, speed, size, drift, and opacity. Preview updates live right after saving.
+              Keep snow falling during New Year, tune exact flake and confetti counts, or ramp gradually day by day in IST.
             </p>
           </div>
         </div>
 
-        <div className="inline-flex shrink-0 rounded-xl border border-[#d9e3dc] bg-[#f6f9f6] p-1">
+        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#d9e3dc] bg-[#f6f9f6] p-1">
           <button
             type="button"
             onClick={() => setMode("snow")}
@@ -410,287 +615,518 @@ export default function ParticleCalibrationPanel({
             type="button"
             onClick={() => setMode("new_year")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              !isSnow ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:text-[#112d25]"
+              mode === "new_year" ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:text-[#112d25]"
             }`}
           >
             <FiStar size={11} />
             <span>Confetti &amp; Sparkles</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("blend")}
+            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+              isBlend ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:text-[#112d25]"
+            }`}
+          >
+            <FiCalendar size={11} />
+            <span>Daily Snow → NY</span>
           </button>
         </div>
       </div>
 
       <div className="space-y-4 px-5 py-4 sm:px-6 sm:py-5">
         {/* Live Mini Canvas Preview */}
-        {(() => {
-          const nyp = PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold;
-          return (
-            <div
-              className={`relative overflow-hidden rounded-xl border ${
-                isSnow
-                  ? "border-sky-200/60 bg-gradient-to-b from-[#0A2540] via-[#123A63] to-[#1E5080]"
-                  : nyp.bg
-              }`}
-            >
-              <MiniParticleCanvas mode={mode} nyStyle={nyStyle} cal={currentDraft} />
-              <div className="pointer-events-none absolute inset-x-3 top-2.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur-sm">
-                  <span className={`h-1.5 w-1.5 rounded-full ${isSnow ? "bg-sky-300" : nyp.dot}`} />
-                  Live Preview · {isSnow ? "Winter Snow" : nyp.label}
-                </span>
-                <span className="rounded-full bg-black/35 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-white/95 backdrop-blur-sm">
-                  {isSnow
-                    ? `${snowDraft.count} desktop · ${snowDraft.mobile_count} mobile`
-                    : `${nyDraft.confetti_count} confetti · ${nyDraft.mobile_confetti_count} mobile · ${nyDraft.bubbles_count} bubbles`}
-                </span>
-              </div>
-              {((isSnow && snowDraft.count === 0) || (!isSnow && nyDraft.confetti_count === 0 && nyDraft.bubbles_count === 0)) && (
-                <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                  <span className="rounded-full bg-black/50 px-3 py-1 text-xs font-semibold text-white/90">
-                    0 particles (completely clear)
-                  </span>
-                </div>
-              )}
-            </div>
-          );
-        })()}
-
-        {/* Preset Chips */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-[#647a72]">Presets:</span>
-            {isSnow
-              ? [
-                  ["gentle", "Gentle (24)"],
-                  ["normal", "Balanced (48)"],
-                  ["blizzard", "Blizzard (95)"],
-                ].map(([k, lbl]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    disabled={!canEdit || saving}
-                    onClick={() => applyPreset(k)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                      activePreset === k
-                        ? "border-[#112d25] bg-[#112d25] text-white"
-                        : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))
-              : [
-                  ["gentle", "Gentle (18+8)"],
-                  ["normal", "Balanced (34+14)"],
-                  ["celebration", "Celebration (68+26)"],
-                ].map(([k, lbl]) => (
-                  <button
-                    key={k}
-                    type="button"
-                    disabled={!canEdit || saving}
-                    onClick={() => applyPreset(k)}
-                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                      activePreset === k
-                        ? "border-[#112d25] bg-[#112d25] text-white"
-                        : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
-                    }`}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-            {activePreset === "custom" && (
-              <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800">
-                Custom
-              </span>
-            )}
+        <div
+          className={`relative overflow-hidden rounded-xl border ${
+            isSnow
+              ? "border-sky-200/60 bg-gradient-to-b from-[#0A2540] via-[#123A63] to-[#1E5080]"
+              : nyp.bg
+          }`}
+        >
+          <MiniParticleCanvas
+            mode={mode}
+            nyStyle={nyStyle}
+            snowCal={snowDraft}
+            nyCal={nyDraft}
+            snowPct={previewSnowPct}
+            confettiPct={previewConfettiPct}
+          />
+          <div className="pointer-events-none absolute inset-x-3 top-2.5 flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur-sm">
+              <span className={`h-1.5 w-1.5 rounded-full ${isSnow ? "bg-sky-300" : nyp.dot}`} />
+              {isBlend
+                ? selectedDayObj
+                  ? `${shortDateLabel(selectedDayObj.date)} · Snow ${selectedDayObj.snow_pct}% / NY ${selectedDayObj.confetti_pct}%`
+                  : `Manual Blend · Snow ${manualSnowPctDraft}% / NY 100%`
+                : `Live Preview · ${isSnow ? "Winter Snow" : nyp.label}`}
+            </span>
+            <span className="rounded-full bg-black/35 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-white/95 backdrop-blur-sm">
+              {isBlend
+                ? `~${effectiveSnowDesktop} flakes · ~${effectiveConfDesktop} confetti`
+                : isSnow
+                ? `${snowDraft.count} desktop · ${snowDraft.mobile_count} mobile`
+                : `${nyDraft.confetti_count} confetti · ${nyDraft.mobile_confetti_count} mobile · ${nyDraft.bubbles_count} bubbles`}
+            </span>
           </div>
+          {((isSnow && snowDraft.count === 0) ||
+            (mode === "new_year" && nyDraft.confetti_count === 0 && nyDraft.bubbles_count === 0) ||
+            (isBlend && effectiveSnowDesktop === 0 && effectiveConfDesktop === 0)) && (
+            <div className="pointer-events-none absolute inset-0 grid place-items-center">
+              <span className="rounded-full bg-black/50 px-3 py-1 text-xs font-semibold text-white/90">
+                0 particles (completely clear)
+              </span>
+            </div>
+          )}
         </div>
 
-        {/* Sliders + Exact Number Inputs */}
-        {isSnow ? (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {/* MODE: DAILY SNOW -> NEW YEAR BLEND & SCHEDULE */}
+        {isBlend ? (
+          <div className="space-y-4">
+            {/* Scrubber chips */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-[#647a72]">Preview:</span>
+              <button
+                type="button"
+                onClick={() => setPreviewDayKey("manual")}
+                className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                  previewDayKey === "manual"
+                    ? "border-[#112d25] bg-[#112d25] text-white"
+                    : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                }`}
+              >
+                Manual ({manualSnowPctDraft}%)
+              </button>
+              {schedDraft.days.map((d) => (
+                <button
+                  key={d.date}
+                  type="button"
+                  onClick={() => setPreviewDayKey(d.date)}
+                  className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    previewDayKey === d.date
+                      ? "border-[#112d25] bg-[#112d25] text-white"
+                      : d.date === todayIst
+                      ? "border-sky-300 bg-sky-50 text-sky-900 hover:border-sky-500"
+                      : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                  }`}
+                >
+                  {shortDateLabel(d.date)}{d.date === todayIst ? " · Today" : ""} ({d.snow_pct}% / {d.confetti_pct}%)
+                </button>
+              ))}
+            </div>
+
+            {!savedNySnowEnabled && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+                Note: &quot;Snowflakes in New Year&quot; toggle above is currently OFF, so live snow stays at 0% until you flip it ON.
+              </div>
+            )}
+
+            {/* Manual Snow-in-New-Year Blend Slider */}
             <CalibrationRow
-              label="Desktop Flakes"
-              hint="Exact snowflakes on screens ≥ 768px (0 to disable)"
-              value={snowDraft.count}
+              label="Manual Snow Amount in New Year"
+              hint={
+                schedDraft.enabled
+                  ? "Used only when the Daily Schedule below is switched OFF"
+                  : `Active now: ~${Math.round(snowDraft.count * (manualSnowPctDraft / 100))} desktop / ~${Math.round(snowDraft.mobile_count * (manualSnowPctDraft / 100))} mobile flakes alongside 100% confetti`
+              }
+              value={manualSnowPctDraft}
               min={0}
-              max={160}
-              step={1}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("count", v)}
-            />
-            <CalibrationRow
-              label="Mobile Flakes"
-              hint="Exact snowflakes on phones & narrow screens"
-              value={snowDraft.mobile_count}
-              min={0}
-              max={90}
-              step={1}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("mobile_count", v)}
-            />
-            <CalibrationRow
-              label="Fall Speed"
-              hint="Vertical drift multiplier"
-              value={snowDraft.speed}
-              min={0.25}
-              max={2.5}
-              step={0.05}
-              unit="x"
-              formatValue={(v) => `${Number(v).toFixed(2)}x`}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("speed", v)}
-            />
-            <CalibrationRow
-              label="Flake Size"
-              hint="Scale dots, pellets, and frost crystals"
-              value={snowDraft.size}
-              min={0.4}
-              max={2.0}
-              step={0.05}
-              unit="x"
-              formatValue={(v) => `${Number(v).toFixed(2)}x`}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("size", v)}
-            />
-            <CalibrationRow
-              label="Wind & Sway"
-              hint="Horizontal breeze and side-to-side drift"
-              value={snowDraft.wind}
-              min={0}
-              max={2.0}
-              step={0.05}
-              unit="x"
-              formatValue={(v) => `${Number(v).toFixed(2)}x`}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("wind", v)}
-            />
-            <CalibrationRow
-              label="Opacity"
-              hint="Subtle background feel vs crisp foreground"
-              value={Math.round(snowDraft.opacity * 100)}
-              min={15}
               max={100}
               step={5}
               unit="%"
               disabled={!canEdit || saving}
-              onChange={(v) => updateField("opacity", Number((v / 100).toFixed(2)))}
+              onChange={(v) => {
+                setManualSnowPctDraft(v);
+                setPreviewDayKey("manual");
+              }}
             />
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <CalibrationRow
-              label="Desktop Confetti & Stars"
-              hint="Exact ribbons & glints on screens ≥ 768px"
-              value={nyDraft.confetti_count}
-              min={0}
-              max={140}
-              step={1}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("confetti_count", v)}
-            />
-            <CalibrationRow
-              label="Mobile Confetti & Stars"
-              hint="Exact ribbons & glints on phones"
-              value={nyDraft.mobile_confetti_count}
-              min={0}
-              max={80}
-              step={1}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("mobile_confetti_count", v)}
-            />
-            <CalibrationRow
-              label="Rising Bubbles"
-              hint="Slow champagne effervescence bubbles (desktop)"
-              value={nyDraft.bubbles_count}
-              min={0}
-              max={60}
-              step={1}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("bubbles_count", v)}
-            />
-            <CalibrationRow
-              label="Drift Speed"
-              hint="Speed of confetti falling & bubbles rising"
-              value={nyDraft.speed}
-              min={0.25}
-              max={2.5}
-              step={0.05}
-              unit="x"
-              formatValue={(v) => `${Number(v).toFixed(2)}x`}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("speed", v)}
-            />
-            <CalibrationRow
-              label="Particle Size"
-              hint="Scale metallic ribbons, stars, and bubbles"
-              value={nyDraft.size}
-              min={0.4}
-              max={2.0}
-              step={0.05}
-              unit="x"
-              formatValue={(v) => `${Number(v).toFixed(2)}x`}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("size", v)}
-            />
-            <CalibrationRow
-              label="Breeze & Sway"
-              hint="Side-to-side flutter of tumbling ribbons"
-              value={nyDraft.sway}
-              min={0}
-              max={2.0}
-              step={0.05}
-              unit="x"
-              formatValue={(v) => `${Number(v).toFixed(2)}x`}
-              disabled={!canEdit || saving}
-              onChange={(v) => updateField("sway", v)}
-            />
-            <div className="sm:col-span-2">
-              <CalibrationRow
-                label="Opacity"
-                hint="Keep sparkles understated behind copy or dial up for midnight"
-                value={Math.round(nyDraft.opacity * 100)}
-                min={15}
-                max={100}
-                step={5}
-                unit="%"
-                disabled={!canEdit || saving}
-                onChange={(v) => updateField("opacity", Number((v / 100).toFixed(2)))}
-              />
+
+            {/* Daily Gradual Schedule Controls */}
+            <div className="space-y-3 rounded-2xl border border-[#dfe8e2] bg-[#f8faf8] p-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5">
+                  <p className="text-xs font-bold text-[#112d25]">Daily Gradual Transition Schedule (IST)</p>
+                  <p className="text-[11px] text-[#647a72]">
+                    Automatically swaps snow &amp; confetti ratio at midnight India time each day (interpolates between dates).
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(schedDraft.enabled)}
+                  aria-label="Enable daily gradual snow transition"
+                  disabled={!canEdit || saving}
+                  onClick={() => setSchedDraft((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-45 ${
+                    schedDraft.enabled ? "border-[#112d25] bg-[#112d25]" : "border-slate-300 bg-slate-200"
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+                      schedDraft.enabled ? "translate-x-6" : "translate-x-1"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={!canEdit || saving}
+                  onClick={handleAutoRamp}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#112d25] hover:border-[#112d25] disabled:opacity-45"
+                >
+                  <FiTrendingDown size={12} /> Auto-Ramp (Snow ↓ · NY ↑)
+                </button>
+                <button
+                  type="button"
+                  disabled={!canEdit || saving || schedDraft.days.length >= 31}
+                  onClick={handleAddDay}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#112d25] hover:border-[#112d25] disabled:opacity-45"
+                >
+                  <FiPlus size={12} /> Add Day
+                </button>
+              </div>
+
+              <div className="space-y-2">
+                {schedDraft.days.map((day, idx) => {
+                  const isToday = day.date === todayIst;
+                  const snowCountEst = Math.round(snowDraft.count * (day.snow_pct / 100));
+                  const confCountEst = Math.round(nyDraft.confetti_count * (day.confetti_pct / 100));
+                  return (
+                    <div
+                      key={`${day.date}-${idx}`}
+                      className={`grid grid-cols-1 gap-3 rounded-xl border bg-white p-3 sm:grid-cols-12 sm:items-center ${
+                        isToday ? "border-sky-300 ring-1 ring-sky-200/70" : "border-[#dfe8e2]"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 sm:col-span-3">
+                        <input
+                          type="date"
+                          disabled={!canEdit || saving}
+                          value={day.date}
+                          onChange={(e) => updateDay(idx, { date: e.target.value })}
+                          className="w-full rounded-lg border border-[#d6e0d9] bg-white px-2 py-1.5 text-xs font-semibold text-[#112d25] outline-none focus:border-[#112d25] disabled:opacity-50"
+                        />
+                        {isToday && (
+                          <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[9.5px] font-bold text-sky-800">
+                            Today
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="space-y-1 sm:col-span-4">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-sky-800">Snow ({snowCountEst} flakes)</span>
+                          <span className="font-mono font-bold text-[#112d25]">{day.snow_pct}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          disabled={!canEdit || saving}
+                          value={day.snow_pct}
+                          onChange={(e) => {
+                            updateDay(idx, { snow_pct: Number(e.target.value) });
+                            setPreviewDayKey(day.date);
+                          }}
+                          className="h-1.5 w-full cursor-pointer accent-sky-600 disabled:opacity-50"
+                        />
+                      </div>
+
+                      <div className="space-y-1 sm:col-span-4">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="font-semibold text-amber-800">New Year ({confCountEst} confetti)</span>
+                          <span className="font-mono font-bold text-[#112d25]">{day.confetti_pct}%</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={5}
+                          disabled={!canEdit || saving}
+                          value={day.confetti_pct}
+                          onChange={(e) => {
+                            updateDay(idx, { confetti_pct: Number(e.target.value) });
+                            setPreviewDayKey(day.date);
+                          }}
+                          className="h-1.5 w-full cursor-pointer accent-amber-500 disabled:opacity-50"
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-end gap-1 sm:col-span-1">
+                        <button
+                          type="button"
+                          disabled={!canEdit || saving || schedDraft.days.length <= 1}
+                          onClick={() => handleRemoveDay(idx)}
+                          aria-label={`Remove ${day.date}`}
+                          className="grid h-7 w-7 place-items-center rounded-lg border border-[#e5ece7] text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-35"
+                        >
+                          <FiTrash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
+        ) : (
+          <>
+            {/* Preset Chips */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-[#647a72]">Presets:</span>
+                {isSnow
+                  ? [
+                      ["gentle", "Gentle (24)"],
+                      ["normal", "Balanced (48)"],
+                      ["blizzard", "Blizzard (95)"],
+                    ].map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        disabled={!canEdit || saving}
+                        onClick={() => applyPreset(k)}
+                        className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                          activePreset === k
+                            ? "border-[#112d25] bg-[#112d25] text-white"
+                            : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))
+                  : [
+                      ["gentle", "Gentle (18+8)"],
+                      ["normal", "Balanced (34+14)"],
+                      ["celebration", "Celebration (68+26)"],
+                    ].map(([k, lbl]) => (
+                      <button
+                        key={k}
+                        type="button"
+                        disabled={!canEdit || saving}
+                        onClick={() => applyPreset(k)}
+                        className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                          activePreset === k
+                            ? "border-[#112d25] bg-[#112d25] text-white"
+                            : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                {activePreset === "custom" && (
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800">
+                    Custom
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Sliders + Exact Number Inputs */}
+            {isSnow ? (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <CalibrationRow
+                  label="Desktop Flakes"
+                  hint="Exact snowflakes on screens ≥ 768px (0 to disable)"
+                  value={snowDraft.count}
+                  min={0}
+                  max={160}
+                  step={1}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("count", v)}
+                />
+                <CalibrationRow
+                  label="Mobile Flakes"
+                  hint="Exact snowflakes on phones & narrow screens"
+                  value={snowDraft.mobile_count}
+                  min={0}
+                  max={90}
+                  step={1}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("mobile_count", v)}
+                />
+                <CalibrationRow
+                  label="Fall Speed"
+                  hint="Vertical drift multiplier"
+                  value={snowDraft.speed}
+                  min={0.25}
+                  max={2.5}
+                  step={0.05}
+                  unit="x"
+                  formatValue={(v) => `${Number(v).toFixed(2)}x`}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("speed", v)}
+                />
+                <CalibrationRow
+                  label="Flake Size"
+                  hint="Scale dots, pellets, and frost crystals"
+                  value={snowDraft.size}
+                  min={0.4}
+                  max={2.0}
+                  step={0.05}
+                  unit="x"
+                  formatValue={(v) => `${Number(v).toFixed(2)}x`}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("size", v)}
+                />
+                <CalibrationRow
+                  label="Wind & Sway"
+                  hint="Horizontal breeze and side-to-side drift"
+                  value={snowDraft.wind}
+                  min={0}
+                  max={2.0}
+                  step={0.05}
+                  unit="x"
+                  formatValue={(v) => `${Number(v).toFixed(2)}x`}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("wind", v)}
+                />
+                <CalibrationRow
+                  label="Opacity"
+                  hint="Subtle background feel vs crisp foreground"
+                  value={Math.round(snowDraft.opacity * 100)}
+                  min={15}
+                  max={100}
+                  step={5}
+                  unit="%"
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("opacity", Number((v / 100).toFixed(2)))}
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                <CalibrationRow
+                  label="Desktop Confetti & Stars"
+                  hint="Exact ribbons & glints on screens ≥ 768px"
+                  value={nyDraft.confetti_count}
+                  min={0}
+                  max={140}
+                  step={1}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("confetti_count", v)}
+                />
+                <CalibrationRow
+                  label="Mobile Confetti & Stars"
+                  hint="Exact ribbons & glints on phones"
+                  value={nyDraft.mobile_confetti_count}
+                  min={0}
+                  max={80}
+                  step={1}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("mobile_confetti_count", v)}
+                />
+                <CalibrationRow
+                  label="Rising Bubbles"
+                  hint="Slow champagne effervescence bubbles (desktop)"
+                  value={nyDraft.bubbles_count}
+                  min={0}
+                  max={60}
+                  step={1}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("bubbles_count", v)}
+                />
+                <CalibrationRow
+                  label="Drift Speed"
+                  hint="Speed of confetti falling & bubbles rising"
+                  value={nyDraft.speed}
+                  min={0.25}
+                  max={2.5}
+                  step={0.05}
+                  unit="x"
+                  formatValue={(v) => `${Number(v).toFixed(2)}x`}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("speed", v)}
+                />
+                <CalibrationRow
+                  label="Particle Size"
+                  hint="Scale metallic ribbons, stars, and bubbles"
+                  value={nyDraft.size}
+                  min={0.4}
+                  max={2.0}
+                  step={0.05}
+                  unit="x"
+                  formatValue={(v) => `${Number(v).toFixed(2)}x`}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("size", v)}
+                />
+                <CalibrationRow
+                  label="Breeze & Sway"
+                  hint="Side-to-side flutter of tumbling ribbons"
+                  value={nyDraft.sway}
+                  min={0}
+                  max={2.0}
+                  step={0.05}
+                  unit="x"
+                  formatValue={(v) => `${Number(v).toFixed(2)}x`}
+                  disabled={!canEdit || saving}
+                  onChange={(v) => updateField("sway", v)}
+                />
+                <div className="sm:col-span-2">
+                  <CalibrationRow
+                    label="Opacity"
+                    hint="Keep sparkles understated behind copy or dial up for midnight"
+                    value={Math.round(nyDraft.opacity * 100)}
+                    min={15}
+                    max={100}
+                    step={5}
+                    unit="%"
+                    disabled={!canEdit || saving}
+                    onChange={(v) => updateField("opacity", Number((v / 100).toFixed(2)))}
+                  />
+                </div>
+              </div>
+            )}
+          </>
         )}
 
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#edf2ee] pt-3">
           <div className="flex items-center gap-2 text-[11px] text-[#657f75]">
-            {isDirty ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800 border border-amber-200">
+            {(isBlend ? isBlendDirty : isCalDirty) ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
                 Unsaved changes
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
+              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                 <FiCheck size={12} /> Synced with {domain}
               </span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
+            {isBlend ? (
+              <button
+                type="button"
+                disabled={!canEdit || saving}
+                onClick={() => {
+                  setManualSnowPctDraft(45);
+                  setSchedDraft(normalizeNyDailySchedule(DEFAULT_NY_DAILY_SCHEDULE));
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4dfd7] bg-white px-3 py-2 text-xs font-semibold text-[#112d25] hover:border-[#112d25] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <FiRotateCcw size={12} />
+                Reset Default Ramp
+              </button>
+            ) : (
+              <button
+                type="button"
+                disabled={!canEdit || saving || activePreset === "normal"}
+                onClick={() => applyPreset("normal")}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4dfd7] bg-white px-3 py-2 text-xs font-semibold text-[#112d25] hover:border-[#112d25] disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <FiRotateCcw size={12} />
+                Reset to Balanced
+              </button>
+            )}
             <button
               type="button"
-              disabled={!canEdit || saving || activePreset === "normal"}
-              onClick={() => applyPreset("normal")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4dfd7] bg-white px-3 py-2 text-xs font-semibold text-[#112d25] hover:border-[#112d25] disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              <FiRotateCcw size={12} />
-              Reset to Balanced
-            </button>
-            <button
-              type="button"
-              disabled={!canEdit || saving || !isDirty}
+              disabled={!canEdit || saving || !(isBlend ? isBlendDirty : isCalDirty)}
               onClick={handleSave}
               className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:cursor-not-allowed disabled:opacity-45"
             >
-              {saving ? "Saving…" : "Save Calibration"}
+              {saving ? "Saving…" : isBlend ? "Save Blend & Schedule" : "Save Calibration"}
             </button>
           </div>
         </div>
