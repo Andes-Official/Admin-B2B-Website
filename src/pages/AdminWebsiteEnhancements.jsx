@@ -46,6 +46,7 @@ const DEFAULT_ENV_CONFIG = {
   visitor_toggle: true,
   ny_confetti_sparkles: true,
   ny_intensity: "normal",
+  ny_style: "champagne_gold",
   ny_calibration: { ...NY_CALIBRATION_PRESETS.normal },
   ny_gala_lights: true,
   ny_logo_crown: true,
@@ -58,7 +59,29 @@ const DEFAULT_ENV_CONFIG = {
 
 const VALID_INTENSITIES = ["gentle", "normal", "blizzard"];
 const VALID_NY_INTENSITIES = ["gentle", "normal", "celebration"];
+const VALID_NY_STYLES = ["champagne_gold", "sapphire_silver", "firework_carnival"];
 const VALID_THEMES = ["none", "winter_christmas", "new_year"];
+
+const NEW_YEAR_STYLE_OPTIONS = [
+  {
+    key: "champagne_gold",
+    label: "Midnight Champagne & Gold",
+    desc: "Warm ivory, brushed gold & amber gala glow",
+    swatches: ["#081B33", "#FDE68A", "#D4AF37"],
+  },
+  {
+    key: "sapphire_silver",
+    label: "Midnight Sapphire & Silver",
+    desc: "Cool starlight blue, platinum & diamond white",
+    swatches: ["#0A1E3F", "#93C5FD", "#E2E8F0"],
+  },
+  {
+    key: "firework_carnival",
+    label: "Firework Carnival",
+    desc: "Bold gold, rose-magenta & electric cyan bursts",
+    swatches: ["#111834", "#F472B6", "#67E8F9"],
+  },
+];
 
 const EFFECT_OPTIONS = [
   { key: "snowfall", label: "Falling Snow & Card Pile-Up", description: "Drifting flakes across pages with settled snow caps on cards and pills." },
@@ -76,7 +99,7 @@ const NEW_YEAR_EFFECT_OPTIONS = [
   { key: "ny_gala_lights", label: "Champagne Gala String Lights", description: "Warm ivory, champagne gold, and amber globe lights draped below the navbar." },
   { key: "ny_logo_crown", label: "2027 Party-Hat Logo & 3D Globe", description: "Midnight-navy and gold hat plus 10-click 3D New Year globe with wish & fireworks explosion." },
   { key: "ny_footer_scene", label: "Midnight Skyline & 2027 Footer", description: "Layered city skyline, lit windows, interactive 2027 crest, and fireworks flutes." },
-  { key: "ny_mascot", label: "2027 Champagne Toast Mascot", description: "Animated clinking flutes mascot on Contact Us and the Shreya chat welcome card." },
+  { key: "ny_mascot", label: "2027 Seasonal Icons", description: "Midnight clock on Meet Shreya, confetti popper on Order Help, and crystal ball in Shreya chat." },
   { key: "ny_party_wear_filter", label: "Party & Gala Wear Filter", description: "Seasonal gold category pill for blazers, sarees, lehengas, suits, and shoes on Services." },
   { key: "ny_festive_accents", label: "Live Countdown & Special Screens", description: "IST countdown to 2027 in hero, sunburst download banner, 2027 orb 404, and gold stars." },
   { key: "ny_visitor_toggle", label: "Visitor Pause Button", description: "Allow visitors to pause New Year effects locally with the corner sparkle button." },
@@ -247,6 +270,8 @@ function normalizeEnvConfig(node, fallbackNode = null) {
   const snowIntensity = VALID_INTENSITIES.includes(rawIntensity) ? rawIntensity : "normal";
   const rawNyIntensity = String(src.ny_intensity ?? fb.ny_intensity ?? "normal").toLowerCase().trim();
   const nyIntensity = VALID_NY_INTENSITIES.includes(rawNyIntensity) ? rawNyIntensity : "normal";
+  const rawNyStyle = String(src.ny_style ?? fb.ny_style ?? "champagne_gold").toLowerCase().trim();
+  const nyStyle = VALID_NY_STYLES.includes(rawNyStyle) ? rawNyStyle : "champagne_gold";
   return {
     winter_christmas_enabled: activeTheme === "winter_christmas",
     new_year_enabled: activeTheme === "new_year",
@@ -263,6 +288,7 @@ function normalizeEnvConfig(node, fallbackNode = null) {
     visitor_toggle: parseBool(src.visitor_toggle, fb.visitor_toggle, true),
     ny_confetti_sparkles: parseBool(src.ny_confetti_sparkles, fb.ny_confetti_sparkles, true),
     ny_intensity: nyIntensity,
+    ny_style: nyStyle,
     ny_calibration: normalizeNyCalibration(src.ny_calibration, fb.ny_calibration, nyIntensity),
     ny_gala_lights: parseBool(src.ny_gala_lights, fb.ny_gala_lights, true),
     ny_logo_crown: parseBool(src.ny_logo_crown, fb.ny_logo_crown, true),
@@ -287,6 +313,7 @@ function pickWritableFields(cfg) {
     : "none";
   const snowIntensity = VALID_INTENSITIES.includes(cfg?.snow_intensity) ? cfg.snow_intensity : "normal";
   const nyIntensity = VALID_NY_INTENSITIES.includes(cfg?.ny_intensity) ? cfg.ny_intensity : "normal";
+  const nyStyle = VALID_NY_STYLES.includes(cfg?.ny_style) ? cfg.ny_style : "champagne_gold";
   return {
     winter_christmas_enabled: activeTheme === "winter_christmas",
     new_year_enabled: activeTheme === "new_year",
@@ -303,6 +330,7 @@ function pickWritableFields(cfg) {
     visitor_toggle: Boolean(cfg.visitor_toggle),
     ny_confetti_sparkles: cfg.ny_confetti_sparkles !== false,
     ny_intensity: nyIntensity,
+    ny_style: nyStyle,
     ny_calibration: normalizeNyCalibration(cfg.ny_calibration, null, nyIntensity),
     ny_gala_lights: cfg.ny_gala_lights !== false,
     ny_logo_crown: cfg.ny_logo_crown !== false,
@@ -950,6 +978,68 @@ export default function AdminWebsiteEnhancements() {
                       );
                     })}
                   </div>
+
+                  {/* New Year Visual Style Selector */}
+                  {isNewYearActive && (
+                    <div className="space-y-2 border-t border-[#edf2ee] pt-3.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#557066]">
+                          New Year Visual Style
+                        </p>
+                        <span className="text-[10.5px] text-[#6b8279]">
+                          Updates lights, confetti, icons, 3D globe &amp; fireworks live
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {NEW_YEAR_STYLE_OPTIONS.map((st) => {
+                          const currentStyle = activeConfig.ny_style || "champagne_gold";
+                          const selected = currentStyle === st.key;
+                          return (
+                            <button
+                              key={st.key}
+                              type="button"
+                              disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
+                              onClick={() => {
+                                if (selected) return;
+                                saveEnvState(
+                                  activeEnv,
+                                  { ...activeConfig, ny_style: st.key },
+                                  {
+                                    changeKey: `ny_style_${st.key}`,
+                                    summary: `Switched New Year visual style to ${st.label} on ${activeMeta.domain}`,
+                                  }
+                                );
+                              }}
+                              className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                                selected
+                                  ? "border-[#112d25] bg-[#f4f7f5] ring-1 ring-[#112d25]/20"
+                                  : "border-[#dfe8e2] bg-white hover:border-[#b9cbc0]"
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-1">
+                                  {st.swatches.map((hex) => (
+                                    <span
+                                      key={hex}
+                                      className="h-3.5 w-3.5 rounded-full border border-black/10"
+                                      style={{ backgroundColor: hex }}
+                                    />
+                                  ))}
+                                </div>
+                                {selected && (
+                                  <span className="rounded-full bg-[#112d25] px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                                    Active
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-xs font-bold text-[#112d25]">{st.label}</span>
+                              <span className="text-[11px] leading-snug text-[#657f75]">{st.desc}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {activeTheme !== "none" ? activeEffectsList.map((opt) => {
@@ -1009,6 +1099,7 @@ export default function AdminWebsiteEnhancements() {
 
               <ParticleCalibrationPanel
                 activeTheme={activeTheme}
+                nyStyle={activeConfig.ny_style || "champagne_gold"}
                 domain={activeMeta.domain}
                 savedSnow={activeConfig.snow_calibration}
                 savedNy={activeConfig.ny_calibration}
