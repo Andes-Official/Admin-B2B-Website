@@ -33,6 +33,7 @@ import {
   buildBagSyncFieldsFromOrder,
   buildOrderLookupFormPatch,
   deriveBagStageAndStatusFromOrder,
+  detectOrderBagBillMismatch,
   migrateWashBreakdownBucket,
   parseOrderContents,
   reconcileExclusiveWashBreakdown,
@@ -355,6 +356,34 @@ export default function ManualBagOrderEditModal({
   const linkedBags = useMemo(
     () => resolveOrderLinkedBags(displayOrderId, orderDoc, bags),
     [displayOrderId, orderDoc, bags]
+  );
+  const bagBillMismatch = useMemo(
+    () =>
+      detectOrderBagBillMismatch(orderDoc, linkedBags, {
+        bagId: activeBag?.id,
+        bagCode: activeBag ? bagDisplayCode(activeBag) : "",
+        status: form.status,
+        bag_stage: form.bag_stage,
+        service_lane: form.service_lane,
+        current_service: form.current_service,
+        slot_id: form.slot_id,
+        cloth_count: form.cloth_count,
+        orderStatus: form.orderStatus,
+        orderZoneStatus: form.orderZoneStatus,
+      }),
+    [
+      orderDoc,
+      linkedBags,
+      activeBag?.id,
+      form.status,
+      form.bag_stage,
+      form.service_lane,
+      form.current_service,
+      form.slot_id,
+      form.cloth_count,
+      form.orderStatus,
+      form.orderZoneStatus,
+    ]
   );
 
   const sortedSlots = useMemo(
@@ -1968,7 +1997,10 @@ export default function ManualBagOrderEditModal({
         details: `Manual override on bag ${bagDisplayCode(activeBag)}${nextOrderId ? ` (Order ${nextOrderId})` : ""}: stage=${bagPatch.bag_stage || "none"}, slot=${bagPatch.slot_id || "none"}${bagPatch.assigned_worker_name ? `, worker=${bagPatch.assigned_worker_name}` : ""}${orderChanges.status ? `, orderStatus=${orderChanges.status}` : ""} · Reason: ${reason}`,
       });
 
-      onSaved?.(`Saved manual override for bag ${bagDisplayCode(activeBag)}`);
+      const laneChangedNote = laneExplicitlyChanged
+        ? " · Reminder: bag edits do not auto-reprice the customer bill, open Order Workbench to sync."
+        : "";
+      onSaved?.(`Saved manual override for bag ${bagDisplayCode(activeBag)}${laneChangedNote}`);
       onClose?.();
     } catch (err) {
       setError(err?.message || "Could not save override.");
@@ -2034,6 +2066,43 @@ export default function ManualBagOrderEditModal({
             <FiX size={18} />
           </button>
         </div>
+
+        {bagBillMismatch.hasMismatch && (
+          <div className="rounded-xl border-2 border-amber-400 bg-amber-50 p-3.5 space-y-2">
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div className="space-y-1">
+                <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wide text-amber-950">
+                  <FiAlertTriangle size={15} className="text-amber-700 shrink-0" />
+                  Bill &amp; Bag Sync Warning
+                </div>
+                <ul className="space-y-1 text-xs text-amber-900">
+                  {bagBillMismatch.issues.map((iss) => (
+                    <li key={iss.code}>
+                      <span className={iss.severity === "critical" ? "font-extrabold text-red-800" : "font-bold"}>
+                        {iss.title}
+                      </span>
+                      {iss.detail ? <span className="text-amber-800"> · {iss.detail}</span> : null}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const qNum = orderDoc?.globalOrderNumber || displayOrderId;
+                  onClose?.();
+                  navigate(`/admin/order-workbench?q=${encodeURIComponent(String(qNum || ""))}`);
+                }}
+                className="shrink-0 rounded-lg bg-amber-900 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-amber-950"
+              >
+                Open Order &amp; Sync Bill
+              </button>
+            </div>
+            <p className="text-[10.5px] font-semibold text-amber-800">
+              Note: changing a bag&apos;s service lane or count here does not automatically reprice the customer bill.
+            </p>
+          </div>
+        )}
 
         {activeBag?.conflict_flag && (
           <div

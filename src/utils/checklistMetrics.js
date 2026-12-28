@@ -1004,8 +1004,10 @@ export function computeDailyChecklistMetrics({
       else workerAccruedToday += res.cost;
     }
 
-    const riderTotalOut = round2(riderExpLogged + riderPaidToday + (riderPaidToday === 0 ? riderAccruedToday : 0));
-    const workerTotalOut = round2(workerExpLogged + workerPaidToday + (workerPaidToday === 0 ? workerAccruedToday : 0));
+    // Daily Balance always uses daily wage accrual (Thursday = Weekly Off rule),
+    // keeping actual salaryPayments cash payouts as reference only.
+    const riderTotalOut = round2(riderExpLogged + riderAccruedToday);
+    const workerTotalOut = round2(workerExpLogged + workerAccruedToday);
     const totalSpent = round2(
       riderTotalOut + workerTotalOut + consumablesAmt + smallRepairsAmt + otherExpAmt
     );
@@ -1459,7 +1461,7 @@ export function computeDailyChecklistMetrics({
   const presentRiders = perRider.filter((r) => r.present);
   const absentRiders = perRider.filter((r) => !r.present);
 
-  const riderWagePool = moneyToday.riderPaidToday > 0 ? moneyToday.riderPaidToday : moneyToday.riderAccruedToday;
+  const riderWagePool = moneyToday.riderAccruedToday;
   const riderCostPerOrder =
     totalCompletedLegsToday > 0 && riderWagePool > 0
       ? round2(riderWagePool / totalCompletedLegsToday)

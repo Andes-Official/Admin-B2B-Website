@@ -941,7 +941,7 @@ export default function AdminChecklist() {
                         {inr(metrics.money.expenses.totalSpentToday)}
                       </p>
                       <p className="mt-1.5 text-[11.5px] text-white/70">
-                        Riders + workers + logged expenses
+                        Daily wage accrual (riders + workers) + logged expenses
                       </p>
                     </div>
                     <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
@@ -1018,14 +1018,14 @@ export default function AdminChecklist() {
                     <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
                       <h3 className="mb-2 text-[13.5px] font-extrabold text-[#172c28]">Daily expense &amp; team cost</h3>
                       <LedgerRow
-                        label="Rider payouts & daily cost"
+                        label="Rider daily wage cost"
                         value={inr(metrics.money.expenses.riderPayouts.total)}
-                        sub={`Cash paid: ${inr(metrics.money.expenses.riderPayouts.paidToday)} · Daily accrual: ${inr(metrics.money.expenses.riderPayouts.accruedToday)}`}
+                        sub={`Daily wage accrual: ${inr(metrics.money.expenses.riderPayouts.accruedToday)} · Cash paid ref: ${inr(metrics.money.expenses.riderPayouts.paidToday)}`}
                       />
                       <LedgerRow
-                        label="Store worker salary cost"
+                        label="Store worker daily wage cost"
                         value={inr(metrics.money.expenses.workerCostToday.total)}
-                        sub={`Paid: ${inr(metrics.money.expenses.workerCostToday.paidToday)} · Accrued: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} worked)`}
+                        sub={`Daily wage accrual: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} worked) · Cash paid ref: ${inr(metrics.money.expenses.workerCostToday.paidToday)}`}
                       />
                       <LedgerRow
                         label="Detergent, chemical & packaging"

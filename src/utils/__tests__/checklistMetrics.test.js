@@ -309,4 +309,68 @@ describe("computeDailyChecklistMetrics", () => {
     expect(m.customerIssues.callbackQueue[0].stars).toBe(2);
     expect(m.customerIssues.callbackQueue[0].comment).toBe("Shirt collar missed");
   });
+
+  test("locks Daily Balance and rider cost per stop to daily wage accrual even when lump-sum payouts are logged", () => {
+    const selectedDate = "2026-12-24";
+    const nowMs = Date.parse("2026-12-24T12:00:00.000Z");
+    const orders = [
+      {
+        id: "o1",
+        source: "cartdetails",
+        type: "regular",
+        category: "B2C_RETAIL",
+        date: selectedDate,
+        pickupDate: selectedDate,
+        dropDate: selectedDate,
+        status: "delivered",
+        createdAt: "2026-12-24T04:00:00.000Z",
+        deliveredAt: "2026-12-24T10:00:00.000Z",
+        pickupOtpVerified: true,
+        pickedUpAt: "2026-12-24T05:00:00.000Z",
+        pickupRiderId: "r1",
+        deliveryRiderId: "r1",
+        totalCost: 500,
+        amount: 500,
+        payment: { isPaid: true, paymentGateway: "phonepe", paymentRecordedAt: "2026-12-24T10:00:00.000Z" },
+      },
+    ];
+    const salaryWorkers = [
+      { id: "w_r1", name: "Vinay", role: "Pickup & Delivery", currentMonthlySalary: 26000, status: "active" },
+      { id: "w_s1", name: "Neeraj", role: "Washer", currentMonthlySalary: 13000, status: "active" },
+    ];
+    const salaryAttendance = [
+      { workerId: "w_r1", date: selectedDate, status: "thursday_worked" },
+      { workerId: "w_s1", date: selectedDate, status: "thursday_worked" },
+    ];
+    const salaryPayments = [
+      { id: "p1", workerId: "w_r1", date: selectedDate, amount: 26000 },
+      { id: "p2", workerId: "w_s1", date: selectedDate, amount: 13000 },
+    ];
+
+    const m = computeDailyChecklistMetrics({
+      selectedDate,
+      nowMs,
+      orders,
+      bags: [],
+      riders: [{ id: "r1", name: "Vinay" }],
+      riderShifts: [],
+      expenses: [],
+      salaryWorkers,
+      salaryAttendance,
+      salaryPayments,
+      subscribers: [],
+      passHolders: [],
+    });
+
+    // Daily accrual = 1000 (rider) + 500 (worker) = 1500, NOT lump-sum 39000
+    expect(m.money.expenses.riderPayouts.paidToday).toBe(26000);
+    expect(m.money.expenses.riderPayouts.accruedToday).toBe(1000);
+    expect(m.money.expenses.riderPayouts.total).toBe(1000);
+    expect(m.money.expenses.workerCostToday.paidToday).toBe(13000);
+    expect(m.money.expenses.workerCostToday.accruedToday).toBe(500);
+    expect(m.money.expenses.workerCostToday.total).toBe(500);
+    expect(m.money.expenses.totalSpentToday).toBe(1500);
+    expect(m.money.balance.netToday).toBe(-1000); // 500 received - 1500 daily wage
+    expect(m.riders.deliveryCost.riderCostPerOrder).toBe(500); // 1000 / 2 legs
+  });
 });
