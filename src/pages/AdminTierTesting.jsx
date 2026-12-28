@@ -9,7 +9,6 @@ import {
   FiChevronUp,
   FiClock,
   FiLayers,
-  FiMenu,
   FiRefreshCw,
   FiRotateCcw,
   FiSearch,
@@ -20,6 +19,8 @@ import {
   FiX,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { SlidingTabs, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db, functions } from "../firebase";
 import { logStaffActivity } from "../utils/staffActivityLog";
@@ -118,6 +119,7 @@ function TierPill({ tier, expired = false, small = false }) {
   const meta = tierMetaOf(tier);
   return (
     <span
+      data-preserve-theme="true"
       className={`inline-flex shrink-0 items-center gap-1 rounded-full border font-semibold ${
         small ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"
       } ${expired ? "border-amber-300 bg-amber-50 text-amber-800" : meta.pill}`}
@@ -163,7 +165,16 @@ function normalizeSelectedFromCustomer(c, selfUid) {
 function PassBadge({ pass, small = false }) {
   if (!pass?.active && !pass?.expired) {
     return (
-      <span className={`inline-flex shrink-0 items-center rounded-full border border-slate-200 bg-slate-50 font-semibold text-slate-500 ${small ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"}`}>
+      <span
+        className={`inline-flex shrink-0 items-center rounded-full border font-semibold ${
+          small ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"
+        }`}
+        style={{
+          backgroundColor: "var(--sem-slate-bg)",
+          borderColor: "var(--sem-slate-bd)",
+          color: "var(--sem-slate-fg)",
+        }}
+      >
         No Pass
       </span>
     );
@@ -181,7 +192,12 @@ function PassBadge({ pass, small = false }) {
         ? "Pass (Exp)"
         : "Andes Pass";
   return (
-    <span className={`inline-flex shrink-0 items-center rounded-full border font-semibold ${small ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"} ${cls}`}>
+    <span
+      data-preserve-theme="true"
+      className={`inline-flex shrink-0 items-center rounded-full border font-semibold ${
+        small ? "px-2 py-0.5 text-[10px]" : "px-2.5 py-0.5 text-[11px]"
+      } ${cls}`}
+    >
       {lbl}
     </span>
   );
@@ -329,7 +345,6 @@ export default function AdminTierTesting() {
         setStaffList(nextStaff);
         setRecentSwitches(nextRecent);
 
-        // Keep currently selected account hydrated with fresh snapshot
         setSelected((prev) => {
           if (prev) {
             if (nextSelf?.uid === prev.uid) {
@@ -375,7 +390,6 @@ export default function AdminTierTesting() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  // Debounced customer search
   const runCustomerSearch = useCallback(
     async (queryStr, isSelfBox = false) => {
       const q = String(queryStr || "").trim();
@@ -708,10 +722,7 @@ export default function AdminTierTesting() {
   };
 
   return (
-    <div
-      className="min-h-screen bg-[#f3f6f2] text-[#112d25]"
-      style={{ fontFamily: "DM Sans, sans-serif" }}
-    >
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="devTierTesting"
         user={client}
@@ -720,110 +731,69 @@ export default function AdminTierTesting() {
         setIsMobileOpen={setIsMobileOpen}
       />
 
-      {/* Sticky mobile header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#dde6df] bg-[#f3f6f2]/95 px-4 py-3 backdrop-blur-md lg:hidden">
-        <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setIsMobileOpen(true)}
-            aria-label="Open menu"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#d6e0d9] bg-white text-[#112d25]"
-          >
-            <FiMenu size={18} />
-          </button>
-          <h1 className="truncate text-[16px] font-bold tracking-tight text-[#112d25]">
-            Tier Testing
-          </h1>
-        </div>
-        <button
-          type="button"
-          onClick={() => loadOverview()}
-          disabled={loadingOverview}
-          aria-label="Refresh"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#d6e0d9] bg-white text-[#112d25] disabled:opacity-50"
-        >
-          <FiRefreshCw size={15} className={loadingOverview ? "animate-spin" : ""} />
-        </button>
-      </header>
-
-      <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[calc(var(--admin-rail-w,212px)+24px)] lg:pr-8 lg:pb-14 lg:pt-9">
-        <div className="mx-auto max-w-6xl space-y-5">
-          {/* Header */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div className="space-y-1">
-              <div className="hidden items-center gap-2 lg:flex">
-                <h1 className="text-[26px] font-bold leading-tight tracking-tight text-[#112d25]">
-                  Tier Testing
-                </h1>
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#cde0d3] bg-white px-2.5 py-0.5 text-[10.5px] font-bold text-[#1d5137]">
-                  <FiShield size={11} /> Dev + Admin only
-                </span>
-              </div>
-              <p className="text-sm text-[#546e64]">
-                Switch yourself, staff, or a searched customer between subscription tiers for live testing. Original plans are backed up for 1-click restore.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => loadOverview()}
-              disabled={loadingOverview}
-              className="hidden items-center gap-1.5 rounded-xl border border-[#d9e3dc] bg-white px-3.5 py-2 text-xs font-semibold text-[#112d25] transition hover:border-[#112d25] disabled:opacity-50 lg:inline-flex"
-            >
-              <FiRefreshCw size={13} className={loadingOverview ? "animate-spin" : ""} />
-              Refresh
-            </button>
-          </div>
-
-          {/* Feedback */}
-          {errorMsg && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-              <span className="flex items-center gap-2">
-                <FiAlertCircle size={14} className="shrink-0 text-rose-600" />
-                {errorMsg}
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-24 lg:pb-12 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Tier Testing"
+          subtitle="Switch yourself, staff, or a searched customer between subscription tiers for live testing. Original plans are backed up for 1-click restore."
+          hideStoreSwitcher
+          onMenuClick={() => setIsMobileOpen(true)}
+          actions={
+            <div className="flex items-center gap-1.5">
+              <span className="hidden sm:inline-flex">
+                <StatusPill
+                  tone="violet"
+                  label={<span className="inline-flex items-center gap-1"><FiShield size={11} /> Dev + Admin only</span>}
+                  size="xs"
+                />
               </span>
-              <button type="button" onClick={() => setErrorMsg("")} className="text-rose-500 hover:text-rose-700">
-                <FiX size={14} />
+              <button
+                type="button"
+                onClick={() => loadOverview()}
+                disabled={loadingOverview}
+                className="console-btn-secondary h-8 px-2.5 text-[12px]"
+              >
+                <FiRefreshCw size={12.5} className={loadingOverview ? "animate-spin" : ""} />
+                <span className="hidden sm:inline">Refresh</span>
               </button>
             </div>
-          )}
-          {notice && (
-            <div className="flex items-center gap-2 rounded-xl border border-[#cde0d3] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1b4a36] shadow-2xs">
-              <FiCheck size={14} className="shrink-0 text-emerald-600" />
-              <span>{notice}</span>
-            </div>
-          )}
+          }
+        />
 
-          {/* Pinned "Your Account" Strip */}
-          <section className="rounded-2xl border border-[#dfe8e2] bg-white p-4 shadow-2xs sm:px-5 sm:py-4">
+        {/* Pinned "Your Account" Hero Band */}
+        <section className="console-band console-hero-aura hairline-t">
+          <div className="mx-auto max-w-6xl px-4 py-4 lg:px-6">
             {selfEntry?.uid ? (
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 items-center gap-3">
-                  <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-[#cde0d3] bg-[#eef7eb] text-[#112d25]">
+                  <span
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent-border)",
+                      color: "var(--accent-ink)",
+                    }}
+                  >
                     <FiUser size={16} />
                   </span>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#557066]">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                         Your Account
                       </span>
-                      <span className="rounded-full bg-[#112d25] px-2 py-0.5 text-[10px] font-bold text-[#bceb90]">
-                        You
-                      </span>
+                      <StatusPill tone="blue" label="You" size="xs" />
                       {selfEntry.subscription?.sandboxActive && (
-                        <span className="rounded-full border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                          Test override
-                        </span>
+                        <StatusPill tone="amber" label="Test override" size="xs" />
                       )}
                     </div>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm font-bold text-[#112d25]">
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[14px] font-semibold text-[var(--text-primary)]">
                       <span className="truncate">{selfEntry.name || client?.name || client?.email}</span>
                       {selfEntry.customerPhone && (
-                        <span className="text-xs font-medium text-[#5d776d]">{selfEntry.customerPhone}</span>
+                        <span className="tabular text-[12px] font-medium text-[var(--text-muted)]">{selfEntry.customerPhone}</span>
                       )}
                       <TierPill tier={selfEntry.subscription} expired={selfEntry.subscription?.expired} small />
                       <PassBadge pass={selfEntry.pass} small />
                     </div>
-                    <p className="text-[11px] text-[#657f75]">
+                    <p className="tabular mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                       {formatSubSummary(selfEntry.subscription)}
                       {selfEntry.subscription?.expiryMs && !selfEntry.subscription?.employeeBenefit
                         ? ` · Expires ${formatIst(selfEntry.subscription.expiryMs)}`
@@ -837,9 +807,14 @@ export default function AdminTierTesting() {
                       type="button"
                       disabled={Boolean(switchingKey)}
                       onClick={() => executeSwitch({ mode: "restore", target: normalizeSelectedFromStaff(selfEntry) })}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
+                      className="rounded-lg border px-3 py-1.5 text-[12px] font-semibold transition disabled:opacity-50"
+                      style={{
+                        backgroundColor: "var(--sem-amber-bg)",
+                        borderColor: "var(--sem-amber-bd)",
+                        color: "var(--sem-amber-fg)",
+                      }}
                     >
-                      <FiRotateCcw size={12} />
+                      <FiRotateCcw size={12} className="mr-1.5 inline" />
                       Restore {selfEntry.subscription.backupLabel || "Original"}
                     </button>
                   )}
@@ -849,11 +824,11 @@ export default function AdminTierTesting() {
                       setPendingCustomerAction(null);
                       setSelected(normalizeSelectedFromStaff(selfEntry));
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                    className={
                       selected?.uid === selfEntry.uid
-                        ? "bg-[#112d25] text-white"
-                        : "border border-[#d4dfd7] bg-white text-[#112d25] hover:border-[#112d25]"
-                    }`}
+                        ? "console-btn-primary h-8 px-3 text-[12px]"
+                        : "console-btn-secondary h-8 px-3 text-[12px]"
+                    }
                   >
                     <FiSliders size={12} />
                     {selected?.uid === selfEntry.uid ? "Selected" : "Select to Switch"}
@@ -862,40 +837,40 @@ export default function AdminTierTesting() {
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold uppercase tracking-wider text-[#557066]">Pin Your Personal Account</p>
-                    <p className="text-xs text-[#657f75]">
-                      Link your personal Andes customer phone once so you can switch your own tier in one tap.
-                    </p>
-                  </div>
+                <div>
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Pin Your Personal Account
+                  </p>
+                  <p className="text-[12px] text-[var(--text-secondary)]">
+                    Link your personal Andes customer phone once so you can switch your own tier in one tap.
+                  </p>
                 </div>
                 <div className="relative max-w-md">
-                  <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#6a8178]" />
+                  <FiSearch size={13.5} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
                   <input
                     type="text"
                     value={selfSearchQuery}
                     onChange={(e) => setSelfSearchQuery(e.target.value)}
                     placeholder="Search your 10-digit phone or email…"
-                    className="w-full rounded-xl border border-[#d9e3dc] bg-[#f8faf8] py-2 pl-9 pr-3 text-xs text-[#112d25] outline-none focus:border-[#112d25] focus:bg-white"
+                    className="console-input pl-8 text-[12.5px]"
                   />
                 </div>
-                {selfSearching && <p className="text-[11px] text-[#657f75]">Searching…</p>}
+                {selfSearching && <p className="text-[11.5px] text-[var(--text-muted)]">Searching…</p>}
                 {selfSearchResults.length > 0 && (
-                  <div className="max-w-xl divide-y divide-[#edf2ee] overflow-hidden rounded-xl border border-[#dfe8e2] bg-white">
+                  <div className="console-card max-w-xl divide-y divide-[var(--border-hairline)] overflow-hidden">
                     {selfSearchResults.slice(0, 5).map((c) => (
-                      <div key={c.uid} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-xs">
+                      <div key={c.uid} className="flex items-center justify-between gap-3 px-3.5 py-2.5 text-[12px]">
                         <div className="min-w-0">
-                          <p className="truncate font-semibold text-[#112d25]">
-                            {c.name || "(no name)"} <span className="font-normal text-[#657f75]">{c.phone}</span>
+                          <p className="truncate font-semibold text-[var(--text-primary)]">
+                            {c.name || "(no name)"} <span className="tabular font-normal text-[var(--text-muted)]">{c.phone}</span>
                           </p>
-                          <p className="truncate text-[11px] text-[#657f75]">{c.email || c.uid}</p>
+                          <p className="truncate text-[11px] text-[var(--text-muted)]">{c.email || c.uid}</p>
                         </div>
                         <button
                           type="button"
                           disabled={pinningUid === c.uid}
                           onClick={() => pinAsSelf(c)}
-                          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-[#1a4337] disabled:opacity-50"
+                          className="console-btn-primary h-7 shrink-0 px-2.5 text-[11px]"
                         >
                           <FiBookmark size={11} />
                           {pinningUid === c.uid ? "Pinning…" : "Pin as Mine"}
@@ -906,47 +881,68 @@ export default function AdminTierTesting() {
                 )}
               </div>
             )}
-          </section>
+          </div>
+        </section>
+
+        <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-5 lg:px-6">
+          {/* Feedback */}
+          {errorMsg && (
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <FiAlertCircle size={14} className="shrink-0" />
+                {errorMsg}
+              </span>
+              <button type="button" onClick={() => setErrorMsg("")} className="opacity-75 hover:opacity-100">
+                <FiX size={14} />
+              </button>
+            </div>
+          )}
+          {notice && (
+            <div
+              className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
+              <FiCheck size={14} className="shrink-0" />
+              <span>{notice}</span>
+            </div>
+          )}
 
           {/* Two-column Workspace */}
           <div className="grid gap-5 lg:grid-cols-12">
             {/* Left: Account Picker */}
-            <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs lg:col-span-5">
-              <div className="border-b border-[#edf2ee] p-3">
-                <div className="grid grid-cols-2 gap-1 rounded-xl border border-[#d9e3dc] bg-[#f6f9f6] p-1">
-                  <button
-                    type="button"
-                    onClick={() => setPickerTab("staff")}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
-                      pickerTab === "staff"
-                        ? "bg-[#112d25] text-white"
-                        : "text-[#4c675d] hover:text-[#112d25]"
-                    }`}
-                  >
-                    <FiUsers size={13} /> Team &amp; Staff
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPickerTab("search")}
-                    className={`inline-flex items-center justify-center gap-1.5 rounded-lg py-2 text-xs font-semibold transition ${
-                      pickerTab === "search"
-                        ? "bg-[#112d25] text-white"
-                        : "text-[#4c675d] hover:text-[#112d25]"
-                    }`}
-                  >
-                    <FiSearch size={13} /> Search Customer
-                  </button>
-                </div>
+            <section className="console-card overflow-hidden lg:col-span-5">
+              <div className="space-y-3 border-b border-[var(--border-hairline)] p-3">
+                <SlidingTabs
+                  layoutId="tier-picker-tabs"
+                  activeId={pickerTab}
+                  onChange={setPickerTab}
+                  className="grid w-full grid-cols-2"
+                  tabs={[
+                    { id: "staff", label: "Team & Staff", icon: FiUsers },
+                    { id: "search", label: "Search Customer", icon: FiSearch },
+                  ]}
+                />
 
-                <div className="relative mt-3">
-                  <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#6a8178]" />
+                <div className="relative">
+                  <FiSearch size={13.5} className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
                   {pickerTab === "staff" ? (
                     <input
                       type="text"
                       value={staffFilter}
                       onChange={(e) => setStaffFilter(e.target.value)}
                       placeholder="Filter team by name, role, or phone…"
-                      className="w-full rounded-xl border border-[#d9e3dc] bg-[#f8faf8] py-2 pl-9 pr-3 text-xs outline-none focus:border-[#112d25] focus:bg-white"
+                      className="console-input pl-8 text-[12.5px]"
                     />
                   ) : (
                     <input
@@ -954,18 +950,18 @@ export default function AdminTierTesting() {
                       value={custQuery}
                       onChange={(e) => setCustQuery(e.target.value)}
                       placeholder="Search by phone, name, email, or UID…"
-                      className="w-full rounded-xl border border-[#d9e3dc] bg-[#f8faf8] py-2 pl-9 pr-3 text-xs outline-none focus:border-[#112d25] focus:bg-white"
+                      className="console-input pl-8 text-[12.5px]"
                     />
                   )}
                 </div>
               </div>
 
               {pickerTab === "staff" ? (
-                <div className="max-h-[520px] overflow-y-auto divide-y divide-[#edf2ee]">
+                <div className="console-scroll max-h-[520px] divide-y divide-[var(--border-hairline)] overflow-y-auto">
                   {loadingOverview && staffList.length === 0 ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#657f75]">Loading staff directory…</div>
+                    <div className="px-4 py-10 text-center text-[12px] text-[var(--text-muted)]">Loading staff directory…</div>
                   ) : linkedStaff.length === 0 ? (
-                    <div className="px-4 py-8 text-center text-xs text-[#657f75]">
+                    <div className="px-4 py-8 text-center text-[12px] text-[var(--text-muted)]">
                       No linked staff accounts match that filter.
                     </div>
                   ) : (
@@ -979,8 +975,8 @@ export default function AdminTierTesting() {
                             setPendingCustomerAction(null);
                             setSelected(normalizeSelectedFromStaff(s));
                           }}
-                          className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition ${
-                            isSel ? "bg-[#eef5ef]" : "hover:bg-[#f8faf8]"
+                          className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors ${
+                            isSel ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--bg-surface-hover)]"
                           }`}
                         >
                           <div className="min-w-0">
@@ -991,16 +987,12 @@ export default function AdminTierTesting() {
                                   title="Test tier override active"
                                 />
                               )}
-                              <p className="truncate text-[13px] font-semibold text-[#112d25]">
+                              <p className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                                 {s.name || s.customerPhone}
                               </p>
-                              {s.isSelf && (
-                                <span className="shrink-0 rounded bg-[#112d25] px-1.5 py-0.5 text-[9px] font-bold text-[#bceb90]">
-                                  You
-                                </span>
-                              )}
+                              {s.isSelf && <StatusPill tone="blue" label="You" size="xs" />}
                             </div>
-                            <p className="mt-0.5 truncate text-[11px] text-[#657f75]">
+                            <p className="tabular mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
                               {[s.designation || s.role, s.customerPhone].filter(Boolean).join(" · ") || s.uid}
                             </p>
                           </div>
@@ -1014,25 +1006,25 @@ export default function AdminTierTesting() {
                   )}
 
                   {unlinkedStaff.length > 0 && (
-                    <div className="bg-[#fafcfa]">
+                    <div className="bg-[var(--bg-surface-2)]">
                       <button
                         type="button"
                         onClick={() => setShowUnlinkedStaff((v) => !v)}
-                        className="flex w-full items-center justify-between px-4 py-2.5 text-[11px] font-semibold text-[#557066] hover:text-[#112d25]"
+                        className="flex w-full items-center justify-between px-4 py-2.5 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       >
                         <span>No customer account linked ({unlinkedStaff.length})</span>
                         {showUnlinkedStaff ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
                       </button>
                       {showUnlinkedStaff && (
-                        <div className="divide-y divide-[#edf2ee] border-t border-[#edf2ee]">
+                        <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
                           {unlinkedStaff.map((s) => (
                             <div
                               key={s.staffId}
-                              className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
+                              className="flex items-center justify-between gap-2 px-4 py-2.5 text-[12px]"
                             >
                               <div className="min-w-0">
-                                <p className="truncate font-semibold text-[#314b42]">{s.name}</p>
-                                <p className="truncate text-[11px] text-[#6b8279]">
+                                <p className="truncate font-semibold text-[var(--text-primary)]">{s.name}</p>
+                                <p className="truncate text-[11px] text-[var(--text-muted)]">
                                   {s.designation || s.role || "Staff"}
                                   {s.staffPhone ? ` · ${s.staffPhone}` : ""}
                                 </p>
@@ -1043,7 +1035,7 @@ export default function AdminTierTesting() {
                                   setPickerTab("search");
                                   setCustQuery(s.staffPhone || s.name || "");
                                 }}
-                                className="shrink-0 rounded-lg border border-[#d4dfd7] bg-white px-2 py-1 text-[10.5px] font-semibold text-[#112d25] hover:border-[#112d25]"
+                                className="console-btn-secondary h-7 shrink-0 px-2 text-[11px]"
                               >
                                 Find
                               </button>
@@ -1055,36 +1047,32 @@ export default function AdminTierTesting() {
                   )}
                 </div>
               ) : (
-                <div className="max-h-[520px] overflow-y-auto divide-y divide-[#edf2ee]">
+                <div className="console-scroll max-h-[520px] divide-y divide-[var(--border-hairline)] overflow-y-auto">
                   {custSearching ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#657f75]">Searching customers…</div>
+                    <div className="px-4 py-10 text-center text-[12px] text-[var(--text-muted)]">Searching customers…</div>
                   ) : custQuery.trim().length < 2 ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#657f75]">
+                    <div className="px-4 py-10 text-center text-[12px] text-[var(--text-muted)]">
                       Type at least 2 characters (phone, name, email, or UID).
                     </div>
                   ) : custResults.length === 0 ? (
-                    <div className="px-4 py-10 text-center text-xs text-[#657f75]">No matching customer accounts found.</div>
+                    <div className="px-4 py-10 text-center text-[12px] text-[var(--text-muted)]">No matching customer accounts found.</div>
                   ) : (
                     custResults.map((c) => {
                       const isSel = selected?.uid === c.uid;
                       return (
                         <div
                           key={c.uid}
-                          className={`space-y-2 px-4 py-3 ${isSel ? "bg-[#eef5ef]" : "hover:bg-[#f8faf8]"}`}
+                          className={`space-y-2 px-4 py-3 ${isSel ? "bg-[var(--accent-soft)]" : "hover:bg-[var(--bg-surface-hover)]"}`}
                         >
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <p className="truncate text-[13px] font-semibold text-[#112d25]">
+                                <p className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                                   {c.name || "(no name)"}
                                 </p>
-                                {c.staffMatch && (
-                                  <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-bold text-indigo-700">
-                                    Staff
-                                  </span>
-                                )}
+                                {c.staffMatch && <StatusPill tone="violet" label="Staff" size="xs" />}
                               </div>
-                              <p className="mt-0.5 truncate text-[11px] text-[#657f75]">
+                              <p className="tabular mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
                                 {[c.phone, c.email].filter(Boolean).join(" · ") || c.uid}
                               </p>
                             </div>
@@ -1100,11 +1088,7 @@ export default function AdminTierTesting() {
                                 setPendingCustomerAction(null);
                                 setSelected(normalizeSelectedFromCustomer(c, selfEntry?.uid || selfPinnedUid));
                               }}
-                              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                                isSel
-                                  ? "bg-[#112d25] text-white"
-                                  : "border border-[#d4dfd7] bg-white text-[#112d25] hover:border-[#112d25]"
-                              }`}
+                              className={isSel ? "console-btn-primary h-7 px-2.5 text-[11px]" : "console-btn-secondary h-7 px-2.5 text-[11px]"}
                             >
                               {isSel ? "Selected" : "Select"}
                             </button>
@@ -1112,7 +1096,7 @@ export default function AdminTierTesting() {
                               type="button"
                               disabled={pinningUid === c.uid}
                               onClick={() => pinAsSelf(c)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-transparent px-2 py-1 text-[11px] font-semibold text-[#4c675d] hover:bg-[#e7efe9] hover:text-[#112d25] disabled:opacity-50"
+                              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)] disabled:opacity-50"
                             >
                               <FiBookmark size={11} />
                               {selfEntry?.uid === c.uid ? "Pinned" : "Pin as Mine"}
@@ -1129,50 +1113,46 @@ export default function AdminTierTesting() {
             {/* Right: Tier Switcher Panel */}
             <section className="space-y-4 lg:col-span-7">
               {!selected ? (
-                <div className="flex min-h-[300px] flex-col items-center justify-center rounded-2xl border border-dashed border-[#cfdcd3] bg-white p-8 text-center">
-                  <span className="mb-3 grid h-11 w-11 place-items-center rounded-xl bg-[#f3f6f2] text-[#557066]">
+                <div className="console-card flex min-h-[300px] flex-col items-center justify-center border-dashed p-8 text-center">
+                  <span className="mb-3 grid h-11 w-11 place-items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]">
                     <FiLayers size={20} />
                   </span>
-                  <h2 className="text-sm font-bold text-[#112d25]">Select an account to test tiers</h2>
-                  <p className="mt-1 max-w-sm text-xs text-[#657f75]">
+                  <h2 className="text-[14px] font-semibold text-[var(--text-primary)]">Select an account to test tiers</h2>
+                  <p className="mt-1 max-w-sm text-[12px] text-[var(--text-muted)]">
                     Choose yourself, any staff member, or search for a customer on the left to switch their live subscription tier.
                   </p>
                 </div>
               ) : (
                 <>
                   {/* Selected Account Header Card */}
-                  <div className="rounded-2xl border border-[#dfe8e2] bg-white p-5 shadow-2xs">
+                  <div className="console-card p-5">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <h2 className="text-lg font-bold text-[#112d25]">{selected.name}</h2>
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide ${
-                              selected.kind === "self"
-                                ? "bg-[#112d25] text-[#bceb90]"
-                                : selected.kind === "staff"
-                                  ? "bg-indigo-50 text-indigo-700"
-                                  : "bg-amber-50 text-amber-800"
-                            }`}
-                          >
-                            {selected.kind === "self" ? "You" : selected.kind === "staff" ? "Staff" : "Customer"}
-                          </span>
+                          <h2 className="font-display text-[18px] font-semibold tracking-[-0.02em] text-[var(--text-primary)]">
+                            {selected.name}
+                          </h2>
+                          <StatusPill
+                            tone={selected.kind === "self" ? "blue" : selected.kind === "staff" ? "violet" : "amber"}
+                            label={selected.kind === "self" ? "You" : selected.kind === "staff" ? "Staff" : "Customer"}
+                            size="xs"
+                          />
                         </div>
-                        <p className="mt-0.5 text-xs text-[#5d776d]">
+                        <p className="tabular mt-0.5 text-[12px] text-[var(--text-secondary)]">
                           {[selected.designation, selected.phone, selected.email].filter(Boolean).join(" · ")}
                         </p>
-                        <p className="mt-1 font-mono text-[10.5px] text-[#7c9289]">UID: {selected.uid}</p>
+                        <p className="mt-1 font-mono text-[10.5px] text-[var(--text-muted)]">UID: {selected.uid}</p>
                       </div>
-                      <div className="text-right space-y-1">
+                      <div className="space-y-1 text-right">
                         <div className="flex flex-wrap justify-end gap-1.5">
                           <TierPill tier={selectedSub} expired={selectedSub?.expired} />
                           <PassBadge pass={selectedPass} />
                         </div>
-                        <p className="text-[11px] font-medium text-[#5d776d]">
+                        <p className="text-[11.5px] font-medium text-[var(--text-secondary)]">
                           {formatSubSummary(selectedSub)}
                         </p>
                         {selectedSub?.expiryMs && !selectedSub?.employeeBenefit && (
-                          <p className="text-[10.5px] text-[#7c9289]">
+                          <p className="tabular text-[10.5px] text-[var(--text-muted)]">
                             {selectedSub.expired ? "Expired" : "Expires"} {formatIst(selectedSub.expiryMs)}
                           </p>
                         )}
@@ -1181,9 +1161,16 @@ export default function AdminTierTesting() {
 
                     {/* Active Backup / Restore Banner */}
                     {selectedSub?.sandboxActive && selectedSub?.hasBackup && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5">
-                        <div className="text-xs text-amber-950">
-                          <span className="font-bold">Test override active.</span>{" "}
+                      <div
+                        className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
+                        style={{
+                          backgroundColor: "var(--sem-amber-bg)",
+                          borderColor: "var(--sem-amber-bd)",
+                          color: "var(--sem-amber-fg)",
+                        }}
+                      >
+                        <div className="text-[12px]">
+                          <span className="font-semibold">Test override active.</span>{" "}
                           Original plan: <span className="font-semibold">{selectedSub.backupLabel || "Previous Plan"}</span>
                           {selectedSub.sandbox?.switchedAtMs
                             ? ` · switched ${formatIst(selectedSub.sandbox.switchedAtMs)}`
@@ -1193,7 +1180,7 @@ export default function AdminTierTesting() {
                           type="button"
                           disabled={Boolean(switchingKey)}
                           onClick={() => executeSwitch({ mode: "restore", target: selected })}
-                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-amber-950 disabled:opacity-50"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-amber-800 disabled:opacity-50"
                         >
                           <FiRotateCcw size={11} />
                           {switchingKey === "restore" ? "Restoring…" : "Restore Original Plan"}
@@ -1203,10 +1190,17 @@ export default function AdminTierTesting() {
 
                     {/* Inline Confirmation Bar for Non-Staff Customers */}
                     {pendingCustomerAction && (
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5">
-                        <p className="text-xs font-medium text-rose-900">
-                          Confirm changing <span className="font-bold">{selected.name}</span> (customer account) to{" "}
-                          <span className="font-bold">
+                      <div
+                        className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5"
+                        style={{
+                          backgroundColor: "var(--sem-rose-bg)",
+                          borderColor: "var(--sem-rose-bd)",
+                          color: "var(--sem-rose-fg)",
+                        }}
+                      >
+                        <p className="text-[12px] font-medium">
+                          Confirm changing <span className="font-semibold">{selected.name}</span> (customer account) to{" "}
+                          <span className="font-semibold">
                             {pendingCustomerAction.mode === "none"
                               ? "No Subscription (Free)"
                               : pendingCustomerAction.mode === "employee"
@@ -1219,7 +1213,7 @@ export default function AdminTierTesting() {
                           <button
                             type="button"
                             onClick={() => setPendingCustomerAction(null)}
-                            className="rounded-lg border border-rose-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100"
+                            className="console-btn-secondary h-7 px-2.5 text-[11px]"
                           >
                             Cancel
                           </button>
@@ -1227,7 +1221,7 @@ export default function AdminTierTesting() {
                             type="button"
                             disabled={Boolean(switchingKey)}
                             onClick={() => executeSwitch({ ...pendingCustomerAction, target: selected })}
-                            className="rounded-lg bg-rose-700 px-3 py-1 text-[11px] font-semibold text-white hover:bg-rose-800 disabled:opacity-50"
+                            className="console-btn-danger h-7 px-3 text-[11px]"
                           >
                             {switchingKey ? "Applying…" : "Confirm Switch"}
                           </button>
@@ -1237,21 +1231,27 @@ export default function AdminTierTesting() {
                   </div>
 
                   {/* Independent Andes Pass Sandbox Controls */}
-                  <div className="rounded-2xl border border-[#cde0f5] bg-[#f8fbff] p-5 shadow-2xs space-y-3">
+                  <div
+                    className="console-card space-y-3 p-5"
+                    style={{ borderColor: "var(--accent-border)" }}
+                  >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <h3 className="text-xs font-bold uppercase tracking-[0.09em] text-[#0a4e9b]">
+                        <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--accent-ink)]">
                           Independent Andes Pass Sandbox
                         </h3>
-                        <p className="text-[11px] text-[#526071] mt-0.5">
-                          Tests the separate <code className="font-mono text-[10px]">pass*</code> slot without touching this account&apos;s Subscription.
+                        <p className="mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
+                          Tests the separate <code className="font-mono text-[10.5px]">pass*</code> slot without touching this account&apos;s Subscription.
                         </p>
                       </div>
                       <PassBadge pass={selectedPass} />
                     </div>
 
                     {selectedPass?.inheritedFromEmployeeBenefit ? (
-                      <p className="rounded-xl border border-[#d6be8a]/40 bg-[#0d0f13] px-3.5 py-2.5 text-xs text-[#e7d4aa]">
+                      <p
+                        data-preserve-theme="true"
+                        className="rounded-xl border border-[#d6be8a]/40 bg-[#0d0f13] px-3.5 py-2.5 text-[12px] text-[#e7d4aa]"
+                      >
                         Employee Benefit automatically inherits all Andes Pass perks at ₹0. Switch off Employee Benefit to test standalone Pass states.
                       </p>
                     ) : (
@@ -1260,7 +1260,7 @@ export default function AdminTierTesting() {
                           type="button"
                           disabled={Boolean(passSwitchingKey)}
                           onClick={() => executePassSwitch({ mode: "pass", preset: "active", label: "Activate Andes Pass (30d)" })}
-                          className="rounded-xl bg-[#0a6fd8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#085bb3] disabled:opacity-50"
+                          className="console-btn-primary h-8 px-3 text-[12px]"
                         >
                           {passSwitchingKey === "pass:active" ? "Applying…" : "Activate Andes Pass (30d)"}
                         </button>
@@ -1268,7 +1268,7 @@ export default function AdminTierTesting() {
                           type="button"
                           disabled={Boolean(passSwitchingKey)}
                           onClick={() => executePassSwitch({ mode: "pass", preset: "expiring_soon", label: "Andes Pass Expiring (2d)" })}
-                          className="rounded-xl border border-[#b7d6f7] bg-white px-3.5 py-2 text-xs font-semibold text-[#0a4e9b] hover:bg-[#eaf4ff] disabled:opacity-50"
+                          className="console-btn-secondary h-8 px-3 text-[12px]"
                         >
                           Expiring (2d)
                         </button>
@@ -1276,7 +1276,12 @@ export default function AdminTierTesting() {
                           type="button"
                           disabled={Boolean(passSwitchingKey)}
                           onClick={() => executePassSwitch({ mode: "pass", preset: "expired", label: "Andes Pass Expired" })}
-                          className="rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-50"
+                          className="rounded-lg border px-3 py-1.5 text-[12px] font-semibold transition disabled:opacity-50"
+                          style={{
+                            backgroundColor: "var(--sem-amber-bg)",
+                            borderColor: "var(--sem-amber-bd)",
+                            color: "var(--sem-amber-fg)",
+                          }}
                         >
                           Expired
                         </button>
@@ -1284,7 +1289,7 @@ export default function AdminTierTesting() {
                           type="button"
                           disabled={Boolean(passSwitchingKey)}
                           onClick={() => executePassSwitch({ mode: "none", label: "Remove Andes Pass" })}
-                          className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                          className="console-btn-secondary h-8 px-3 text-[12px]"
                         >
                           Remove Pass
                         </button>
@@ -1293,7 +1298,7 @@ export default function AdminTierTesting() {
                             type="button"
                             disabled={Boolean(passSwitchingKey)}
                             onClick={() => executePassSwitch({ mode: "restore", label: "Restore Original Pass" })}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-950 disabled:opacity-50"
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                           >
                             <FiRotateCcw size={11} /> Restore Original Pass
                           </button>
@@ -1302,20 +1307,20 @@ export default function AdminTierTesting() {
                     )}
                   </div>
 
-                  {/* Quick Tier Switcher Grid */}
-                  <div className="rounded-2xl border border-[#dfe8e2] bg-white p-5 shadow-2xs">
+                  {/* Quick Tier Switcher Grid (keep intentional tier badge colors meaningful) */}
+                  <div className="console-card p-5">
                     <div className="mb-3 flex items-center justify-between gap-2">
-                      <h3 className="text-xs font-bold uppercase tracking-[0.09em] text-[#557066]">
+                      <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                         Quick Tier Switcher
                       </h3>
-                      <span className="text-[11px] text-[#6b8279]">
+                      <span className="text-[11px] text-[var(--text-muted)]">
                         {selected.kind === "customer" ? "Asks confirmation before applying" : "Switches instantly"}
                       </span>
                     </div>
 
                     <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                       {quickCards.map((card) => {
-                        const isDark = ["plus", "premium", "employee"].includes(card.tierKey);
+                        const isDarkTier = ["plus", "premium", "employee"].includes(card.tierKey);
                         const isBusy =
                           switchingKey === card.key ||
                           (card.action?.mode === "plan" &&
@@ -1324,29 +1329,30 @@ export default function AdminTierTesting() {
                           <button
                             key={card.key}
                             type="button"
+                            data-preserve-theme={isDarkTier ? "true" : undefined}
                             disabled={card.disabled || Boolean(switchingKey)}
                             onClick={() =>
                               card.action &&
                               requestSwitch({ ...card.action, label: card.title })
                             }
                             className={`relative flex flex-col justify-between rounded-xl border p-3.5 text-left transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                              isDark
+                              isDarkTier
                                 ? card.tierKey === "employee"
                                   ? "border-[#d6be8a]/40 bg-[#0d0f13] text-[#f7f5f0] hover:border-[#d6be8a]"
                                   : card.tierKey === "premium"
                                     ? "border-[#c7a664]/45 bg-[#0a1324] text-[#faf8f3] hover:border-[#c7a664]"
                                     : "border-[#214566] bg-[#0c253d] text-[#f8fafc] hover:border-[#7cc4ff]"
-                                : "border-[#d9e3dc] bg-[#fdfcfa] text-[#112d25] hover:border-[#112d25]"
-                            } ${card.active ? "ring-2 ring-emerald-500 ring-offset-1" : ""}`}
+                                : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                            } ${card.active ? "ring-2 ring-emerald-500 ring-offset-1 ring-offset-[var(--bg-surface)]" : ""}`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span
                                 className={`text-[9.5px] font-bold tracking-[0.12em] ${
-                                  isDark
+                                  isDarkTier
                                     ? card.tierKey === "plus"
                                       ? "text-[#89c8ff]"
                                       : "text-[#e6cfa0]"
-                                    : "text-[#557066]"
+                                    : "text-[var(--text-muted)]"
                                 }`}
                               >
                                 {card.code}
@@ -1358,10 +1364,10 @@ export default function AdminTierTesting() {
                               )}
                             </div>
                             <div className="mt-2">
-                              <p className="text-[13px] font-bold leading-snug">{isBusy ? "Switching…" : card.title}</p>
+                              <p className="text-[13px] font-semibold leading-snug">{isBusy ? "Switching…" : card.title}</p>
                               <p
                                 className={`mt-0.5 text-[10.5px] leading-snug ${
-                                  isDark ? "text-white/70" : "text-[#657f75]"
+                                  isDarkTier ? "text-white/75" : "text-[var(--text-muted)]"
                                 }`}
                               >
                                 {card.desc}
@@ -1374,20 +1380,20 @@ export default function AdminTierTesting() {
                   </div>
 
                   {/* All Catalog Plans & Test State */}
-                  <div className="rounded-2xl border border-[#dfe8e2] bg-white p-5 shadow-2xs space-y-4">
-                    <h3 className="text-xs font-bold uppercase tracking-[0.09em] text-[#557066]">
+                  <div className="console-card space-y-4 p-5">
+                    <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                       All Catalog Plans &amp; Test State
                     </h3>
 
                     <div className="grid gap-3 sm:grid-cols-12 sm:items-end">
                       <div className="sm:col-span-7">
-                        <label className="mb-1 block text-[11px] font-semibold text-[#557066]">
+                        <label className="mb-1.5 block text-[11px] font-semibold text-[var(--text-secondary)]">
                           Specific plan (Regular, Student, Society)
                         </label>
                         <select
                           value={customPlanKey}
                           onChange={(e) => setCustomPlanKey(e.target.value)}
-                          className="w-full rounded-xl border border-[#d9e3dc] bg-[#f8faf8] px-3 py-2 text-xs font-medium text-[#112d25] outline-none focus:border-[#112d25] focus:bg-white"
+                          className="console-input text-[12px]"
                         >
                           {allCatalogPlans.map((p) => (
                             <option key={`${p._col}:${p.id}`} value={`${p._col}:${p.id}`}>
@@ -1402,7 +1408,7 @@ export default function AdminTierTesting() {
                           type="button"
                           disabled={!customPlanKey || Boolean(switchingKey)}
                           onClick={handleApplyCustomPlan}
-                          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#1a4337] disabled:opacity-50"
+                          className="console-btn-primary w-full py-2"
                         >
                           <FiSliders size={13} />
                           Apply Selected Plan
@@ -1411,17 +1417,17 @@ export default function AdminTierTesting() {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-[11px] font-semibold text-[#557066]">State:</span>
-                      <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#dfe8e2] bg-[#f6f9f6] p-1">
+                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">State:</span>
+                      <div className="inline-flex flex-wrap gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-1">
                         {STATE_PRESETS.map((st) => (
                           <button
                             key={st.key}
                             type="button"
                             onClick={() => setStatePreset(st.key)}
-                            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                            className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
                               statePreset === st.key
-                                ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]"
-                                : "text-[#5f786e] hover:text-[#112d25]"
+                                ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)]"
+                                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                             }`}
                           >
                             {st.label}
@@ -1430,7 +1436,7 @@ export default function AdminTierTesting() {
                       </div>
                     </div>
 
-                    <p className="border-t border-[#edf2ee] pt-3 text-[11px] text-[#657f75]">
+                    <p className="border-t border-[var(--border-hairline)] pt-3 text-[11.5px] text-[var(--text-muted)]">
                       Changes apply live on andes.co.in, preview.andes.co.in, and the mobile apps (reload or reopen to refresh). Never modifies billing or manual activation records.
                     </p>
                   </div>
@@ -1440,39 +1446,39 @@ export default function AdminTierTesting() {
           </div>
 
           {/* Recent Tier Switches */}
-          <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs">
-            <div className="flex items-center justify-between border-b border-[#edf2ee] px-5 py-3.5">
-              <h2 className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.09em] text-[#557066]">
+          <section className="console-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-3">
+              <h2 className="flex items-center gap-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                 <FiClock size={13} /> Recent Tier Switches
               </h2>
-              <span className="text-[11px] text-[#6b8279]">{recentSwitches.length} logged</span>
+              <span className="tabular text-[11px] text-[var(--text-muted)]">{recentSwitches.length} logged</span>
             </div>
             {recentSwitches.length === 0 ? (
-              <div className="px-5 py-6 text-xs text-[#657f75]">
+              <div className="px-5 py-6 text-[12px] text-[var(--text-muted)]">
                 No tier test switches recorded yet.
               </div>
             ) : (
-              <div className="divide-y divide-[#edf2ee]">
+              <div className="divide-y divide-[var(--border-hairline)]">
                 {recentSwitches.slice(0, 12).map((sw) => (
                   <div
                     key={sw.id}
-                    className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs"
+                    className="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-[12px] hover:bg-[var(--bg-surface-hover)]"
                   >
                     <div className="min-w-0 space-y-0.5">
-                      <p className="truncate font-semibold text-[#112d25]">
+                      <p className="truncate font-semibold text-[var(--text-primary)]">
                         {sw.targetName || sw.targetPhone || sw.targetUid}
-                        <span className="ml-2 font-normal text-[#657f75]">
+                        <span className="ml-2 font-normal text-[var(--text-secondary)]">
                           {sw.beforeLabel} &rarr; {sw.afterLabel}
                         </span>
                       </p>
-                      <p className="text-[11px] text-[#7c9289]">
+                      <p className="tabular text-[11px] text-[var(--text-muted)]">
                         {formatIst(sw.atMs)} · by {sw.byName || sw.byEmail || "Developer"}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => inspectAndSelectUid(sw.targetUid)}
-                      className="shrink-0 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#112d25] hover:border-[#112d25]"
+                      className="console-btn-secondary h-7 shrink-0 px-2.5 text-[11px]"
                     >
                       Select
                     </button>

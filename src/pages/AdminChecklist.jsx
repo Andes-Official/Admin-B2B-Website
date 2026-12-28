@@ -34,6 +34,8 @@ import {
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
+import { useTheme } from "../context/ThemeContext";
 import { useHostelOrders } from "../context/HostelAuthContext";
 import { db, functions } from "../firebase";
 import {
@@ -44,14 +46,11 @@ import {
 import { todayIstDay } from "../utils/delayClassification";
 import { downloadCsvFile } from "../utils/walletExport";
 
-const FOREST = "#112d25";
-const EMERALD = "#16654e";
-const EMERALD_MID = "#258a73";
-const LIME = "#bceb90";
-const AMBER = "#d97706";
-const ROSE = "#be123c";
-const SLATE = "#58706a";
-const PAPER_BORDER = "#dfe8e2";
+const ACCENT_BLUE = "#1390f1";
+const ACCENT_SKY = "#38bdf8";
+const EMERALD = "#10b981";
+const AMBER = "#f59e0b";
+const ROSE = "#f43f5e";
 
 const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
 const inrExact = (n) => {
@@ -93,32 +92,39 @@ function StatusDot({ tone = "ok" }) {
 
 function PendingTag({ label }) {
   return (
-    <span className="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-800">
+    <span
+      className="inline-flex items-center rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em]"
+      style={{
+        borderColor: "var(--sem-amber-bd)",
+        backgroundColor: "var(--sem-amber-bg)",
+        color: "var(--sem-amber-fg)",
+      }}
+    >
       {label}
     </span>
   );
 }
 
 function MiniStat({ label, value, sub, tone = "default", onClick }) {
-  const valCls =
+  const valStyle =
     tone === "bad"
-      ? "text-rose-700"
+      ? { color: "var(--sem-rose-fg)" }
       : tone === "warn"
-        ? "text-amber-700"
+        ? { color: "var(--sem-amber-fg)" }
         : tone === "good"
-          ? "text-emerald-700"
-          : "text-[var(--text-primary)]";
-  const cls = `rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-3 text-left transition ${
-    onClick ? "cursor-pointer hover:border-[#16654e] hover:bg-[#eff6f2] hover:shadow-sm active:scale-[0.99]" : ""
+          ? { color: "var(--sem-emerald-fg)" }
+          : { color: "var(--text-primary)" };
+  const cls = `rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-3 text-left transition-colors ${
+    onClick ? "cursor-pointer hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)]/50 active:scale-[0.99]" : ""
   }`;
   if (onClick) {
     return (
       <button type="button" onClick={onClick} className={`w-full ${cls}`}>
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[var(--text-muted)]">{label}</p>
-          <FiArrowRight size={12} className="shrink-0 text-[#16654e] opacity-70" />
+          <p className="text-[11px] font-medium text-[var(--text-muted)]">{label}</p>
+          <FiArrowRight size={12} className="shrink-0 opacity-75" style={{ color: "var(--accent-ink)" }} />
         </div>
-        <p className={`mt-1 text-[20px] font-extrabold leading-tight tracking-tight tabular-nums ${valCls}`}>
+        <p className="mt-1.5 font-display text-[20px] font-bold leading-tight tracking-[-0.025em] tabular" style={valStyle}>
           {value}
         </p>
         {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">{sub}</p>}
@@ -127,8 +133,8 @@ function MiniStat({ label, value, sub, tone = "default", onClick }) {
   }
   return (
     <div className={cls}>
-      <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[var(--text-muted)]">{label}</p>
-      <p className={`mt-1 text-[20px] font-extrabold leading-tight tracking-tight tabular-nums ${valCls}`}>
+      <p className="text-[11px] font-medium text-[var(--text-muted)]">{label}</p>
+      <p className="mt-1.5 font-display text-[20px] font-bold leading-tight tracking-[-0.025em] tabular" style={valStyle}>
         {value}
       </p>
       {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">{sub}</p>}
@@ -137,28 +143,28 @@ function MiniStat({ label, value, sub, tone = "default", onClick }) {
 }
 
 function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", onClick }) {
-  const valCls =
+  const valStyle =
     valueTone === "good"
-      ? "text-emerald-700"
+      ? { color: "var(--sem-emerald-fg)" }
       : valueTone === "bad"
-        ? "text-rose-700"
+        ? { color: "var(--sem-rose-fg)" }
         : valueTone === "muted"
-          ? "text-[var(--text-muted)]"
-          : "text-[var(--text-primary)]";
+          ? { color: "var(--text-muted)" }
+          : { color: "var(--text-primary)" };
   const inner = (
     <>
       <div className="min-w-0 text-left">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`text-[13px] ${strong ? "font-extrabold text-[var(--text-primary)]" : "font-medium text-[var(--text-secondary)]"}`}>
+          <span className={`text-[13px] ${strong ? "font-semibold text-[var(--text-primary)]" : "font-medium text-[var(--text-secondary)]"}`}>
             {label}
           </span>
           {badge}
         </div>
-        {sub && <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{sub}</p>}
+        {sub && <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">{sub}</p>}
       </div>
-      <span className={`inline-flex shrink-0 items-center gap-1.5 text-[13.5px] font-bold tabular-nums ${valCls}`}>
+      <span className="inline-flex shrink-0 items-center gap-1.5 text-[13px] font-semibold tabular" style={valStyle}>
         {value}
-        {onClick && <FiChevronRight size={14} className="text-[#16654e] opacity-70" />}
+        {onClick && <FiChevronRight size={14} className="opacity-70" style={{ color: "var(--accent-ink)" }} />}
       </span>
     </>
   );
@@ -167,8 +173,8 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", on
       <button
         type="button"
         onClick={onClick}
-        className={`flex w-full items-start justify-between gap-3 rounded-lg border-b border-[var(--border-hairline)] px-2 py-2.5 transition last:border-b-0 hover:bg-[#eff6f2] ${
-          strong ? "font-extrabold" : ""
+        className={`flex w-full items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-2 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--bg-surface-hover)] ${
+          strong ? "font-semibold" : ""
         }`}
       >
         {inner}
@@ -177,8 +183,8 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", on
   }
   return (
     <div
-      className={`flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] py-2.5 last:border-b-0 ${
-        strong ? "font-extrabold" : ""
+      className={`flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-2 py-2.5 last:border-b-0 ${
+        strong ? "font-semibold" : ""
       }`}
     >
       {inner}
@@ -218,26 +224,43 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
   const totalAmount = filtered.reduce((sum, it) => sum + (Number(it.amount) || 0), 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end bg-[#0f1f1a]/45 backdrop-blur-[1px] sm:items-stretch">
+    <div
+      className="fixed inset-0 z-50 flex items-end justify-end backdrop-blur-[3px] sm:items-stretch"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+      role="dialog"
+      aria-modal="true"
+    >
       <button
         type="button"
         aria-label="Close details drawer"
         className="fixed inset-0 cursor-default"
         onClick={onClose}
       />
-      <div className="relative z-10 flex max-h-[88vh] w-full flex-col rounded-t-2xl bg-[var(--bg-surface)] shadow-2xl sm:max-h-screen sm:w-[460px] sm:rounded-none">
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] bg-[#112d25] px-5 py-4 text-white">
+      <div
+        className="relative z-10 flex max-h-[88vh] w-full flex-col rounded-t-2xl border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] sm:max-h-screen sm:w-[460px] sm:rounded-none"
+        style={{ boxShadow: "var(--shadow-lg)" }}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] bg-[var(--bg-surface)] px-5 py-4 console-surface-sheen">
           <div className="min-w-0">
-            <h3 className="text-[17px] font-extrabold leading-snug">{drilldown.title}</h3>
+            <h3 className="font-display text-[16px] font-bold leading-snug tracking-[-0.015em] text-[var(--text-primary)]">
+              {drilldown.title}
+            </h3>
             {drilldown.subtitle && (
-              <p className="mt-0.5 text-[12px] text-white/75">{drilldown.subtitle}</p>
+              <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">{drilldown.subtitle}</p>
             )}
-            <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-bold">
-              <span className="rounded-full bg-white/15 px-2.5 py-0.5 tabular-nums">
+            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-[var(--text-secondary)]">
                 {filtered.length} record{filtered.length === 1 ? "" : "s"}
               </span>
               {drilldown.showAmount !== false && totalAmount > 0 && (
-                <span className="rounded-full bg-[#bceb90] px-2.5 py-0.5 text-[#112d25] tabular-nums">
+                <span
+                  className="tabular rounded-full border px-2.5 py-0.5"
+                  style={{
+                    borderColor: "var(--accent-border)",
+                    backgroundColor: "var(--accent-soft)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
                   Total: {inr(totalAmount)}
                 </span>
               )}
@@ -247,7 +270,7 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-[var(--bg-surface)]/20"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
           >
             <FiX size={16} />
           </button>
@@ -255,20 +278,20 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
 
         <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-4 py-3">
           <div className="relative">
-            <FiSearch size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
+            <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
             <input
               type="text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search #order, customer, phone..."
-              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[12.5px] font-medium text-[var(--text-primary)] outline-none focus:border-[#16654e]"
+              className="console-input !pl-9"
             />
           </div>
         </div>
 
-        <div className="flex-1 space-y-2 overflow-y-auto p-4">
+        <div className="console-scroll flex-1 space-y-2 overflow-y-auto p-4">
           {filtered.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#cfdcd5] bg-[var(--bg-surface-2)]/70 px-4 py-10 text-center text-[13px] font-medium text-[var(--text-muted)]">
+            <div className="rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface-2)]/70 px-4 py-10 text-center text-[12.5px] text-[var(--text-muted)]">
               No matching records.
             </div>
           ) : (
@@ -279,36 +302,43 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
               return (
                 <div
                   key={`${item.id || idx}_${item.note || ""}`}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-3"
+                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/60 p-3 transition-colors hover:border-[var(--border-strong)]"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-extrabold text-[var(--text-primary)]">
+                        <span className="tabular text-[13px] font-semibold text-[var(--text-primary)]">
                           {item.orderNumber ? `#${String(item.orderNumber).replace(/^#/, "")}` : "Entry"}
                         </span>
-                        <span className="truncate text-[13px] font-bold text-[var(--text-secondary)]">
+                        <span className="truncate text-[13px] font-medium text-[var(--text-secondary)]">
                           {item.customerName || "Customer"}
                         </span>
                       </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
                         {item.status && (
-                          <span className="rounded-full bg-[#e7f3ec] px-2 py-0.5 font-bold capitalize text-[#16654e]">
+                          <span
+                            className="rounded-full border px-2 py-0.5 font-semibold capitalize"
+                            style={{
+                              borderColor: "var(--accent-border)",
+                              backgroundColor: "var(--accent-soft)",
+                              color: "var(--accent-ink)",
+                            }}
+                          >
                             {item.status}
                           </span>
                         )}
                         {item.paymentLabel && (
-                          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-semibold text-[var(--text-secondary)]">
+                          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--text-secondary)]">
                             {item.paymentLabel}
                           </span>
                         )}
                         {item.area && (
-                          <span className="font-semibold text-[var(--text-muted)]">{item.area}</span>
+                          <span className="font-medium text-[var(--text-muted)]">{item.area}</span>
                         )}
                       </div>
                     </div>
                     {drilldown.showAmount !== false && Number(item.amount) > 0 && (
-                      <span className="shrink-0 text-[13.5px] font-extrabold text-[var(--text-primary)] tabular-nums">
+                      <span className="shrink-0 text-[13px] font-semibold text-[var(--text-primary)] tabular">
                         {inr(item.amount)}
                       </span>
                     )}
@@ -320,7 +350,7 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
                     {phone && (
                       <a
                         href={`tel:${phone}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
+                        className="console-btn-secondary !px-2.5 !py-1 !text-[11px]"
                       >
                         <FiPhone size={11} /> {phone}
                       </a>
@@ -329,7 +359,7 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
                       <button
                         type="button"
                         onClick={() => onOpenOrder(targetOrderId)}
-                        className="ml-auto inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#1a4337]"
+                        className="console-btn-primary ml-auto !px-2.5 !py-1 !text-[11px]"
                       >
                         Order Editor <FiArrowRight size={11} />
                       </button>
@@ -349,16 +379,23 @@ function PillarShell({ index, id, title, subtitle, statusTone, badge, children }
   return (
     <section
       id={id}
-      className="scroll-mt-24 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-[0_1px_2px_rgba(17,45,37,0.03)] lg:p-6"
+      className="scroll-mt-24 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 console-surface-sheen lg:p-6"
     >
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#112d25] text-[12px] font-extrabold text-[#bceb90] tabular-nums">
+          <span
+            className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[11.5px] font-bold tabular"
+            style={{
+              borderColor: "var(--accent-border)",
+              backgroundColor: "var(--accent-soft)",
+              color: "var(--accent-ink)",
+            }}
+          >
             {String(index).padStart(2, "0")}
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[19px] font-extrabold tracking-tight text-[var(--text-primary)] lg:text-[21px]">
+              <h2 className="font-display text-[17px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] lg:text-[19px]">
                 {title}
               </h2>
               <StatusDot tone={statusTone} />
@@ -376,15 +413,18 @@ function PillarShell({ index, id, title, subtitle, statusTone, badge, children }
 function ChartTooltip({ active, payload, label, formatter }) {
   if (!active || !payload || !payload.length) return null;
   return (
-    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[12px] shadow-lg">
-      <p className="mb-1 font-extrabold text-[var(--text-primary)]">{label}</p>
+    <div
+      className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[12px]"
+      style={{ boxShadow: "var(--shadow-sm)" }}
+    >
+      <p className="mb-1 font-semibold text-[var(--text-primary)]">{label}</p>
       {payload.map((entry) => (
         <div key={entry.dataKey || entry.name} className="flex items-center justify-between gap-4 py-0.5">
           <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
             {entry.name}
           </span>
-          <span className="font-bold text-[var(--text-primary)] tabular-nums">
+          <span className="font-semibold text-[var(--text-primary)] tabular">
             {formatter ? formatter(entry.value, entry.name) : entry.value}
           </span>
         </div>
@@ -405,6 +445,11 @@ const PILLAR_TABS = [
 export default function AdminChecklist() {
   const navigate = useNavigate();
   const { client, orders, logout, isDataLoaded, isIssuesLoaded } = useHostelOrders();
+  const { isDark } = useTheme();
+  const chartPrimary = isDark ? ACCENT_SKY : ACCENT_BLUE;
+  const chartGridColor = isDark ? "rgba(148,163,184,0.12)" : "#e6e5e0";
+  const chartTickColor = isDark ? "#78849a" : "#767982";
+  const chartTickPrimary = isDark ? "#cbd5e1" : "#3b3e47";
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => todayIstDay());
@@ -702,7 +747,7 @@ export default function AdminChecklist() {
     metrics.darkStoreWork.sla48h.slaRatePct !== null ? metrics.darkStoreWork.sla48h.slaRatePct : 0;
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="checklist"
         user={client}
@@ -711,9 +756,8 @@ export default function AdminChecklist() {
         setIsMobileOpen={setIsMobileOpen}
       />
 
-      <main className="ml-0 flex min-h-screen flex-1 flex-col pb-24 lg:ml-[var(--admin-rail-w,212px)] lg:pb-12">
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-24 lg:pb-12 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
-          eyebrow="Operations workspace · Admins & Developers"
           title="Daily operations checklist"
           subtitle={`${longIstDate(selectedDate)} · Individual B2C orders, cashflow, dark store SLA, riders, and customer care`}
           onMenuClick={() => setIsMobileOpen(true)}
@@ -723,201 +767,220 @@ export default function AdminChecklist() {
                 type="button"
                 onClick={() => setRefreshTick((t) => t + 1)}
                 disabled={loadingSecondary}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[#e7f3ec] disabled:opacity-50"
+                className="console-btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px]"
               >
                 <FiRefreshCw size={13} className={loadingSecondary ? "animate-spin" : ""} />
-                Refresh
+                <span className="hidden sm:inline">Refresh</span>
               </button>
               <button
                 type="button"
                 onClick={handleExportCsv}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#112d25] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[#1a4337]"
+                className="console-btn-primary inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px]"
               >
                 <FiDownload size={13} />
-                Export CSV
+                <span className="hidden sm:inline">Export CSV</span>
               </button>
             </>
           }
         />
 
-        <div className="space-y-5 px-4 pt-3 lg:px-10">
-          {/* Date Controls & Status Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 shadow-[0_1px_2px_rgba(17,45,37,0.03)]">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5">
-                <button
-                  type="button"
-                  aria-label="Previous day"
-                  onClick={() => setSelectedDate((d) => shiftIstDay(d, -1))}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
-                >
-                  <FiChevronLeft size={16} />
-                </button>
-                <div className="flex items-center gap-1.5 px-2">
-                  <FiCalendar size={14} className="text-[#16654e]" />
-                  <input
-                    type="date"
-                    value={selectedDate}
-                    onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                    className="bg-transparent text-[13px] font-bold text-[var(--text-primary)] outline-none"
-                  />
+        <StoreScopeGate>
+          <div className="space-y-5 px-4 pt-3 lg:px-6">
+            {/* Date Controls & Status Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 console-surface-sheen">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5">
+                  <button
+                    type="button"
+                    aria-label="Previous day"
+                    onClick={() => setSelectedDate((d) => shiftIstDay(d, -1))}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface)]"
+                  >
+                    <FiChevronLeft size={16} />
+                  </button>
+                  <div className="flex items-center gap-1.5 px-2">
+                    <FiCalendar size={14} style={{ color: "var(--accent)" }} />
+                    <input
+                      type="date"
+                      value={selectedDate}
+                      onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+                      className="bg-transparent text-[12.5px] font-semibold text-[var(--text-primary)] outline-none"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Next day"
+                    disabled={selectedDate >= todayStr}
+                    onClick={() => setSelectedDate((d) => shiftIstDay(d, 1))}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-surface)] disabled:opacity-30"
+                  >
+                    <FiChevronRight size={16} />
+                  </button>
                 </div>
                 <button
                   type="button"
-                  aria-label="Next day"
-                  disabled={selectedDate >= todayStr}
-                  onClick={() => setSelectedDate((d) => shiftIstDay(d, 1))}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-surface)] disabled:opacity-30"
+                  onClick={() => setSelectedDate(todayStr)}
+                  className={
+                    selectedDate === todayStr
+                      ? "console-btn-primary !px-3 !py-1.5 !text-[12px]"
+                      : "console-btn-secondary !px-3 !py-1.5 !text-[12px]"
+                  }
                 >
-                  <FiChevronRight size={16} />
+                  Today
                 </button>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedDate(todayStr)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  selectedDate === todayStr
-                    ? "bg-[#112d25] text-[#bceb90]"
-                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
-                }`}
-              >
-                Today
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedDate(yesterdayStr)}
-                className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
-                  selectedDate === yesterdayStr
-                    ? "bg-[#112d25] text-[#bceb90]"
-                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
-                }`}
-              >
-                Yesterday
-              </button>
-              {metrics.isThursdayOff && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-bold text-indigo-800">
-                  <FiClock size={12} /> Thursday weekly off
-                </span>
-              )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-[var(--text-muted)]">
-              {sourceWarnings.length > 0 && (
-                <span
-                  title={`Could not load: ${sourceWarnings.join(", ")}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-800"
-                >
-                  <FiAlertTriangle size={12} />
-                  Partial feed ({sourceWarnings.length} unavailable)
-                </span>
-              )}
-              {lastSyncedAt && (
-                <span>
-                  Updated{" "}
-                  {lastSyncedAt.toLocaleTimeString("en-IN", {
-                    timeZone: "Asia/Kolkata",
-                    hour: "2-digit",
-                    minute: "2-digit",
-                    hour12: true,
-                  })}{" "}
-                  IST
-                </span>
-              )}
-            </div>
-          </div>
-
-          {/* 5-Pillar Pulse Strip */}
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-5">
-            {[
-              {
-                key: "orders",
-                num: "01",
-                title: "Orders",
-                value: `${metrics.orders.pickups.completedOnTime}/${metrics.orders.pickups.planned}`,
-                sub: `${metrics.orders.darkStore.stuckOver24h.count} stuck >24h · ${metrics.orders.counts.cancelledToday} cancelled`,
-              },
-              {
-                key: "money",
-                num: "02",
-                title: "Money & Balance",
-                value: inr(metrics.money.balance.netToday),
-                sub: `${inr(metrics.money.inflow.totalReceivedToday)} in · ${inr(metrics.money.expenses.totalSpentToday)} out`,
-              },
-              {
-                key: "darkstore",
-                num: "03",
-                title: "Dark Store & SLA",
-                value:
-                  metrics.darkStoreWork.sla48h.slaRatePct !== null
-                    ? `${metrics.darkStoreWork.sla48h.slaRatePct}%`
-                    : `${metrics.darkStoreWork.workload.garmentsProcessedToday} pcs`,
-                sub: `${kgFmt(metrics.darkStoreWork.workload.weightProcessedTodayKg)} · ${metrics.darkStoreWork.sla48h.crossed48hOpen} open >48h`,
-              },
-              {
-                key: "riders",
-                num: "04",
-                title: "Riders & Fleet",
-                value: `${metrics.riders.attendance.presentCount}/${metrics.riders.attendance.totalActive}`,
-                sub: `${metrics.riders.attendance.unassignedOrdersCount} unassigned orders`,
-              },
-              {
-                key: "issues",
-                num: "05",
-                title: "Issues & Feedback",
-                value: `${metrics.customerIssues.totals.openAtEod} open`,
-                sub: `${metrics.customerIssues.callbackQueue.length} callbacks · ${inr(metrics.customerIssues.refundsAndCreditsToday.totalAmount)} refunded`,
-              },
-            ].map((card) => {
-              const selected = activePillar === card.key;
-              return (
                 <button
-                  key={card.key}
                   type="button"
-                  onClick={() => setActivePillar((p) => (p === card.key ? "all" : card.key))}
-                  className={`rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
-                    selected
-                      ? "border-[#112d25] bg-[#112d25] text-white shadow-md"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[#9eb9ae]"
-                  }`}
+                  onClick={() => setSelectedDate(yesterdayStr)}
+                  className={
+                    selectedDate === yesterdayStr
+                      ? "console-btn-primary !px-3 !py-1.5 !text-[12px]"
+                      : "console-btn-secondary !px-3 !py-1.5 !text-[12px]"
+                  }
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`text-[10px] font-extrabold uppercase tracking-[0.12em] ${
-                        selected ? "text-[#bceb90]" : "text-[var(--text-muted)]"
+                  Yesterday
+                </button>
+                {metrics.isThursdayOff && (
+                  <span
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                    style={{
+                      borderColor: "var(--sem-violet-bd)",
+                      backgroundColor: "var(--sem-violet-bg)",
+                      color: "var(--sem-violet-fg)",
+                    }}
+                  >
+                    <FiClock size={12} /> Thursday weekly off
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-[var(--text-muted)]">
+                {sourceWarnings.length > 0 && (
+                  <span
+                    title={`Could not load: ${sourceWarnings.join(", ")}`}
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                    style={{
+                      borderColor: "var(--sem-amber-bd)",
+                      backgroundColor: "var(--sem-amber-bg)",
+                      color: "var(--sem-amber-fg)",
+                    }}
+                  >
+                    <FiAlertTriangle size={12} />
+                    Partial feed ({sourceWarnings.length} unavailable)
+                  </span>
+                )}
+                {lastSyncedAt && (
+                  <span className="tabular">
+                    Updated{" "}
+                    {lastSyncedAt.toLocaleTimeString("en-IN", {
+                      timeZone: "Asia/Kolkata",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                      hour12: true,
+                    })}{" "}
+                    IST
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* 5-Pillar Pulse Strip */}
+            <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-3 lg:grid-cols-5">
+              {[
+                {
+                  key: "orders",
+                  num: "01",
+                  title: "Orders",
+                  value: `${metrics.orders.pickups.completedOnTime}/${metrics.orders.pickups.planned}`,
+                  sub: `${metrics.orders.darkStore.stuckOver24h.count} stuck >24h · ${metrics.orders.counts.cancelledToday} cancelled`,
+                },
+                {
+                  key: "money",
+                  num: "02",
+                  title: "Money & Balance",
+                  value: inr(metrics.money.balance.netToday),
+                  sub: `${inr(metrics.money.inflow.totalReceivedToday)} in · ${inr(metrics.money.expenses.totalSpentToday)} out`,
+                },
+                {
+                  key: "darkstore",
+                  num: "03",
+                  title: "Dark Store & SLA",
+                  value:
+                    metrics.darkStoreWork.sla48h.slaRatePct !== null
+                      ? `${metrics.darkStoreWork.sla48h.slaRatePct}%`
+                      : `${metrics.darkStoreWork.workload.garmentsProcessedToday} pcs`,
+                  sub: `${kgFmt(metrics.darkStoreWork.workload.weightProcessedTodayKg)} · ${metrics.darkStoreWork.sla48h.crossed48hOpen} open >48h`,
+                },
+                {
+                  key: "riders",
+                  num: "04",
+                  title: "Riders & Fleet",
+                  value: `${metrics.riders.attendance.presentCount}/${metrics.riders.attendance.totalActive}`,
+                  sub: `${metrics.riders.attendance.unassignedOrdersCount} unassigned orders`,
+                },
+                {
+                  key: "issues",
+                  num: "05",
+                  title: "Issues & Feedback",
+                  value: `${metrics.customerIssues.totals.openAtEod} open`,
+                  sub: `${metrics.customerIssues.callbackQueue.length} callbacks · ${inr(metrics.customerIssues.refundsAndCreditsToday.totalAmount)} refunded`,
+                },
+              ].map((card, idx) => {
+                const selected = activePillar === card.key;
+                return (
+                  <button
+                    key={card.key}
+                    type="button"
+                    onClick={() => setActivePillar((p) => (p === card.key ? "all" : card.key))}
+                    className={`border-b border-r border-[var(--border-hairline)] p-4 text-left transition-colors active:scale-[0.99] lg:border-b-0 ${
+                      idx === 4 ? "col-span-2 sm:col-span-1 lg:border-r-0" : ""
+                    } ${
+                      selected
+                        ? "bg-[var(--accent-soft)] shadow-[inset_0_-2px_0_var(--accent)]"
+                        : "hover:bg-[var(--bg-surface-hover)]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span
+                        className="text-[10.5px] font-semibold uppercase tracking-[0.06em]"
+                        style={{ color: selected ? "var(--accent-ink)" : "var(--text-muted)" }}
+                      >
+                        {card.num} · {card.title}
+                      </span>
+                      <StatusDot tone={tones[card.key]} />
+                    </div>
+                    <p className="mt-2 font-display text-[21px] font-bold leading-none tracking-[-0.025em] text-[var(--text-primary)] tabular">
+                      {card.value}
+                    </p>
+                    <p className="mt-1.5 truncate text-[11px] text-[var(--text-muted)]">
+                      {card.sub}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Sticky Filter Strip */}
+            <div className="sticky top-[49px] z-20 -mx-4 flex items-center gap-1.5 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 py-2 backdrop-blur-md lg:static lg:mx-0 lg:border-b-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
+              <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5">
+                {PILLAR_TABS.map((t) => {
+                  const active = activePillar === t.key;
+                  return (
+                    <button
+                      key={t.key}
+                      type="button"
+                      onClick={() => setActivePillar(t.key)}
+                      className={`shrink-0 rounded-md px-3 py-1 text-[12px] font-semibold transition-colors whitespace-nowrap ${
+                        active
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      {card.num} · {card.title}
-                    </span>
-                    <StatusDot tone={tones[card.key]} />
-                  </div>
-                  <p className="mt-2 text-[22px] font-extrabold leading-none tracking-tight tabular-nums">
-                    {card.value}
-                  </p>
-                  <p className={`mt-1.5 truncate text-[11px] ${selected ? "text-white/75" : "text-[var(--text-muted)]"}`}>
-                    {card.sub}
-                  </p>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Sticky Filter Strip */}
-          <div className="sticky top-[57px] z-20 -mx-4 flex items-center gap-1.5 overflow-x-auto bg-[var(--bg-canvas)]/95 px-4 py-2 backdrop-blur-sm lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:py-0">
-            {PILLAR_TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={() => setActivePillar(t.key)}
-                className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-bold transition ${
-                  activePillar === t.key
-                    ? "bg-[#16654e] text-white"
-                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[#e7f3ec]"
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
           {pageLoading ? (
             <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center text-sm font-semibold text-[var(--text-muted)]">
@@ -943,7 +1006,8 @@ export default function AdminChecklist() {
                           metrics.orders.counts.bookedItems
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[#16654e] transition hover:bg-[#e1efe7]"
+                      className="console-btn-secondary inline-flex items-center gap-1 rounded-full !px-3 !py-1 !text-[11px]"
+                      style={{ color: "var(--accent-ink)" }}
                     >
                       {metrics.orders.counts.individualBookedToday} booked on {formatDayShort(selectedDate)}
                       <FiChevronRight size={12} />
@@ -1040,7 +1104,7 @@ export default function AdminChecklist() {
                         {stagePipeline.map((stage) => (
                           <div key={stage.label} className="grid grid-cols-[128px_1fr_32px] items-center gap-2.5">
                             <span className="truncate text-[12px] font-semibold text-[var(--text-secondary)]">{stage.label}</span>
-                            <div className="h-2.5 overflow-hidden rounded-full bg-[#e6eeea]">
+                            <div className="h-2.5 overflow-hidden rounded-full bg-[var(--bg-surface)]">
                               <div
                                 className="h-full rounded-full transition-all duration-500"
                                 style={{
@@ -1049,16 +1113,20 @@ export default function AdminChecklist() {
                                 }}
                               />
                             </div>
-                            <span className="text-right text-[12.5px] font-extrabold text-[var(--text-primary)] tabular-nums">
+                            <span className="text-right text-[12.5px] font-semibold text-[var(--text-primary)] tabular">
                               {stage.count}
                             </span>
                           </div>
                         ))}
                       </div>
-                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e6eeea] pt-3">
-                        <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
+                        <span className="text-[12px] font-medium text-[var(--text-secondary)]">
                           Stuck more than 24 hours:{" "}
-                          <b className={metrics.orders.darkStore.stuckOver24h.count > 0 ? "text-rose-700" : "text-emerald-700"}>
+                          <b
+                            style={{
+                              color: metrics.orders.darkStore.stuckOver24h.count > 0 ? "var(--sem-rose-fg)" : "var(--sem-emerald-fg)",
+                            }}
+                          >
                             {metrics.orders.darkStore.stuckOver24h.count}
                           </b>
                         </span>
@@ -1066,7 +1134,8 @@ export default function AdminChecklist() {
                           <button
                             type="button"
                             onClick={() => setShowStuckList((v) => !v)}
-                            className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[#16654e] hover:underline"
+                            className="inline-flex items-center gap-1 text-[11.5px] font-semibold hover:underline"
+                            style={{ color: "var(--accent-ink)" }}
                           >
                             {showStuckList ? "Hide stuck orders" : "Inspect stuck orders"}
                             {showStuckList ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
@@ -1080,7 +1149,11 @@ export default function AdminChecklist() {
                               type="button"
                               key={`${item.orderId}_${item.bagCode}`}
                               onClick={() => openOrderEditor(item.orderId)}
-                              className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-left text-[12px] transition hover:bg-rose-100/70"
+                              className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-[12px] transition-opacity hover:opacity-90"
+                              style={{
+                                borderColor: "var(--sem-rose-bd)",
+                                backgroundColor: "var(--sem-rose-bg)",
+                              }}
                             >
                               <div>
                                 <span className="font-extrabold text-[var(--text-primary)]">#{item.orderNumber}</span>{" "}
@@ -1106,13 +1179,13 @@ export default function AdminChecklist() {
                       <div className="h-[230px] w-full min-w-0">
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart data={metrics.orders.trend7d} margin={{ top: 6, right: 8, left: -20, bottom: 0 }}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#dfe8e2" />
-                            <XAxis dataKey="label" tick={{ fontSize: 11, fill: SLATE }} axisLine={false} tickLine={false} />
-                            <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: SLATE }} axisLine={false} tickLine={false} />
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
+                            <XAxis dataKey="label" tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} />
+                            <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} />
                             <Tooltip content={<ChartTooltip />} />
                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                            <Bar dataKey="pickupsDone" name="Pickups done" fill={EMERALD} radius={[4, 4, 0, 0]} />
-                            <Bar dataKey="deliveriesDone" name="Deliveries done" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                            <Bar dataKey="pickupsDone" name="Pickups done" fill={chartPrimary} radius={[4, 4, 0, 0]} />
+                            <Bar dataKey="deliveriesDone" name="Deliveries done" fill={EMERALD} radius={[4, 4, 0, 0]} />
                             <Bar dataKey="cancelled" name="Cancelled" fill={ROSE} radius={[4, 4, 0, 0]} />
                           </BarChart>
                         </ResponsiveContainer>
@@ -1140,7 +1213,8 @@ export default function AdminChecklist() {
                         <button
                           type="button"
                           onClick={() => setShowCancelledList((v) => !v)}
-                          className="inline-flex items-center gap-1 text-[11.5px] font-bold text-[#16654e] hover:underline"
+                          className="inline-flex items-center gap-1 text-[11.5px] font-semibold hover:underline"
+                          style={{ color: "var(--accent-ink)" }}
                         >
                           {showCancelledList ? "Hide list" : "Show list"}
                           {showCancelledList ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
@@ -1155,23 +1229,25 @@ export default function AdminChecklist() {
                           <table className="w-full min-w-[480px] text-left text-[12.5px]">
                             <thead>
                               <tr className="border-b border-[var(--border-hairline)] text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
-                                <th className="py-2 pr-3 font-bold">Order</th>
-                                <th className="py-2 pr-3 font-bold">Customer</th>
-                                <th className="py-2 pr-3 font-bold">Reason</th>
-                                <th className="py-2 text-right font-bold">Value</th>
+                                <th className="py-2 pr-3 font-semibold">Order</th>
+                                <th className="py-2 pr-3 font-semibold">Customer</th>
+                                <th className="py-2 pr-3 font-semibold">Reason</th>
+                                <th className="py-2 text-right font-semibold">Value</th>
                               </tr>
                             </thead>
-                            <tbody className="divide-y divide-[#eaf0ec]">
+                            <tbody className="divide-y divide-[var(--border-hairline)]">
                               {metrics.orders.counts.cancelledOrders.map((co) => (
                                 <tr
                                   key={co.id}
                                   onClick={() => openOrderEditor(co.id)}
-                                  className="cursor-pointer transition hover:bg-[#eff6f2]"
+                                  className="cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)]"
                                 >
-                                  <td className="py-2 pr-3 font-bold text-[#16654e] underline-offset-2 hover:underline">#{co.orderNumber}</td>
+                                  <td className="py-2 pr-3 font-semibold underline-offset-2 hover:underline tabular" style={{ color: "var(--accent-ink)" }}>
+                                    #{co.orderNumber}
+                                  </td>
                                   <td className="py-2 pr-3 text-[var(--text-secondary)]">{co.customerName}</td>
                                   <td className="py-2 pr-3 text-[var(--text-muted)]">{co.reason}</td>
-                                  <td className="py-2 text-right font-bold tabular-nums text-[var(--text-primary)]">
+                                  <td className="py-2 text-right font-semibold tabular text-[var(--text-primary)]">
                                     {inr(co.amount)}
                                   </td>
                                 </tr>
@@ -1199,43 +1275,44 @@ export default function AdminChecklist() {
                     </span>
                   }
                 >
-                  {/* Deep Forest Daily Balance Hero */}
-                  <div className="mb-5 grid gap-3 rounded-2xl bg-[#112d25] p-5 text-white sm:grid-cols-3">
-                    <div>
-                      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#bceb90]">
+                  {/* Luminous Hero Daily Balance Band */}
+                  <div className="console-hero-aura mb-5 grid overflow-hidden rounded-xl border border-[var(--border-hairline)] sm:grid-cols-3 console-surface-sheen">
+                    <div className="p-5">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
                         Money received today
                       </p>
-                      <p className="mt-1.5 text-[28px] font-extrabold leading-none tracking-tight tabular-nums">
+                      <p className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular">
                         {inr(metrics.money.inflow.totalReceivedToday)}
                       </p>
-                      <p className="mt-1.5 text-[11.5px] text-white/70">
+                      <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
                         Paid orders + Subscriptions + Andes Pass
                       </p>
                     </div>
-                    <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
-                      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-amber-300">
+                    <div className="border-t border-[var(--border-hairline)] p-5 sm:border-l sm:border-t-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-amber-fg)" }}>
                         Spent &amp; daily payroll
                       </p>
-                      <p className="mt-1.5 text-[28px] font-extrabold leading-none tracking-tight tabular-nums">
+                      <p className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular">
                         {inr(metrics.money.expenses.totalSpentToday)}
                       </p>
-                      <p className="mt-1.5 text-[11.5px] text-white/70">
+                      <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
                         Daily wage accrual (riders + workers) + logged expenses
                       </p>
                     </div>
-                    <div className="border-t border-white/10 pt-3 sm:border-l sm:border-t-0 sm:pl-5 sm:pt-0">
-                      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-white/75">
+                    <div className="border-t border-[var(--border-hairline)] p-5 sm:border-l sm:border-t-0">
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                         Daily net balance
                       </p>
                       <p
-                        className={`mt-1.5 text-[28px] font-extrabold leading-none tracking-tight tabular-nums ${
-                          metrics.money.balance.netToday >= 0 ? "text-[#bceb90]" : "text-rose-300"
-                        }`}
+                        className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.03em] tabular"
+                        style={{
+                          color: metrics.money.balance.netToday >= 0 ? "var(--sem-emerald-fg)" : "var(--sem-rose-fg)",
+                        }}
                       >
                         {metrics.money.balance.netToday >= 0 ? "+" : ""}
                         {inr(metrics.money.balance.netToday)}
                       </p>
-                      <p className="mt-1.5 text-[11.5px] text-white/70">
+                      <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
                         {metrics.money.balance.isThursdayOff
                           ? "Thursday off day (lower accrual)"
                           : "Received minus spent today"}
@@ -1387,10 +1464,18 @@ export default function AdminChecklist() {
                         valueTone="bad"
                         strong
                       />
-                      <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50/70 px-3 py-2.5 text-[12px] text-indigo-950">
-                        <strong className="font-bold">Holiday rule:</strong> {metrics.money.balance.holidayPolicyNote}.
+                      <div
+                        className="mt-3 rounded-xl border px-3 py-2.5 text-[12px]"
+                        style={{
+                          borderColor: "var(--accent-border)",
+                          backgroundColor: "var(--accent-soft)",
+                          color: "var(--text-primary)",
+                        }}
+                      >
+                        <strong className="font-semibold" style={{ color: "var(--accent-ink)" }}>Holiday rule:</strong>{" "}
+                        {metrics.money.balance.holidayPolicyNote}.
                         {metrics.money.balance.isThursdayOff && (
-                          <span className="ml-1 font-semibold">
+                          <span className="ml-1 font-medium">
                             Today: {metrics.money.expenses.workerCostToday.thursdayOffCount} off,{" "}
                             {metrics.money.expenses.workerCostToday.thursdayWorkedCount} worked overtime.
                           </span>
@@ -1408,12 +1493,12 @@ export default function AdminChecklist() {
                       <div className="h-[230px] w-full min-w-0">
                         <ResponsiveContainer width="100%" height="100%">
                           <BarChart data={metrics.money.trend7d} margin={{ top: 6, right: 8, left: -6, bottom: 0 }}>
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#dfe8e2" />
-                            <XAxis dataKey="label" tick={{ fontSize: 11, fill: SLATE }} axisLine={false} tickLine={false} />
-                            <YAxis tick={{ fontSize: 11, fill: SLATE }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
+                            <XAxis dataKey="label" tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} />
+                            <YAxis tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} tickFormatter={(v) => `₹${v >= 1000 ? `${Math.round(v / 1000)}k` : v}`} />
                             <Tooltip content={<ChartTooltip formatter={(v) => inr(v)} />} />
                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                            <Bar dataKey="received" name="Received" fill={EMERALD} radius={[4, 4, 0, 0]} />
+                            <Bar dataKey="received" name="Received" fill={chartPrimary} radius={[4, 4, 0, 0]} />
                             <Bar dataKey="spent" name="Spent + Payroll" fill={AMBER} radius={[4, 4, 0, 0]} />
                           </BarChart>
                         </ResponsiveContainer>
@@ -1423,7 +1508,14 @@ export default function AdminChecklist() {
                     <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <h3 className="text-[13.5px] font-extrabold text-[var(--text-primary)]">Unpaid customer deliveries</h3>
-                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 tabular-nums">
+                        <span
+                          className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular"
+                          style={{
+                            borderColor: "var(--sem-amber-bd)",
+                            backgroundColor: "var(--sem-amber-bg)",
+                            color: "var(--sem-amber-fg)",
+                          }}
+                        >
                           {metrics.money.pendingPayments.unpaidDeliveriesOpen.count} open (30d)
                         </span>
                       </div>
@@ -1463,7 +1555,8 @@ export default function AdminChecklist() {
                           <button
                             type="button"
                             onClick={() => setShowUnpaidList((v) => !v)}
-                            className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-bold text-[#16654e] hover:underline"
+                            className="mt-2 inline-flex items-center gap-1 text-[11.5px] font-semibold hover:underline"
+                            style={{ color: "var(--accent-ink)" }}
                           >
                             {showUnpaidList ? "Hide unpaid orders" : "View unpaid orders"}
                             {showUnpaidList ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
@@ -1475,14 +1568,16 @@ export default function AdminChecklist() {
                                   type="button"
                                   key={u.id}
                                   onClick={() => openOrderEditor(u.id)}
-                                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
+                                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-left text-[12px] transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--bg-surface-hover)]"
                                 >
                                   <div className="min-w-0 truncate">
-                                    <span className="font-bold text-[#16654e]">#{u.orderNumber}</span>{" "}
+                                    <span className="font-semibold tabular" style={{ color: "var(--accent-ink)" }}>
+                                      #{u.orderNumber}
+                                    </span>{" "}
                                     <span className="text-[var(--text-secondary)]">{u.customerName}</span>
                                     <span className="ml-1.5 text-[10.5px] text-[var(--text-muted)]">{u.deliveredDay}</span>
                                   </div>
-                                  <span className="shrink-0 font-extrabold text-amber-700 tabular-nums">
+                                  <span className="shrink-0 font-semibold tabular" style={{ color: "var(--sem-amber-fg)" }}>
                                     {inr(u.amount)}
                                   </span>
                                 </button>
@@ -1539,17 +1634,17 @@ export default function AdminChecklist() {
                     <div className="space-y-4">
                       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[13.5px] font-extrabold text-[var(--text-primary)]">48-hour delivery time</h3>
-                          <span className="text-[18px] font-extrabold tabular-nums text-[#16654e]">
+                          <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">48-hour delivery time</h3>
+                          <span className="text-[18px] font-bold tabular" style={{ color: "var(--accent-ink)" }}>
                             {metrics.darkStoreWork.sla48h.slaRatePct !== null
                               ? `${metrics.darkStoreWork.sla48h.slaRatePct}%`
                               : "—"}
                           </span>
                         </div>
-                        <div className="mt-3 h-3 overflow-hidden rounded-full bg-[#e6eeea]">
+                        <div className="mt-3 h-2.5 overflow-hidden rounded-full bg-[var(--bg-surface)]">
                           <div
-                            className="h-full rounded-full bg-[#16654e] transition-all duration-500"
-                            style={{ width: `${slaTotalDelivered > 0 ? slaWidthPct : 0}%` }}
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{ width: `${slaTotalDelivered > 0 ? slaWidthPct : 0}%`, backgroundColor: "var(--accent)" }}
                           />
                         </div>
                         <div className="mt-3 grid grid-cols-3 gap-2 text-center">
@@ -1562,12 +1657,16 @@ export default function AdminChecklist() {
                                 metrics.darkStoreWork.sla48h.within48hItems
                               )
                             }
-                            className="rounded-lg bg-emerald-50 p-2 transition hover:ring-1 hover:ring-emerald-400"
+                            className="rounded-lg border p-2 transition-opacity hover:opacity-90"
+                            style={{
+                              borderColor: "var(--sem-emerald-bd)",
+                              backgroundColor: "var(--sem-emerald-bg)",
+                            }}
                           >
-                            <p className="text-[18px] font-extrabold text-emerald-700 tabular-nums">
+                            <p className="text-[18px] font-bold tabular" style={{ color: "var(--sem-emerald-fg)" }}>
                               {metrics.darkStoreWork.sla48h.finishedWithin48h}
                             </p>
-                            <p className="text-[10.5px] font-semibold text-emerald-900">Within 48h</p>
+                            <p className="text-[10.5px] font-medium" style={{ color: "var(--sem-emerald-fg)" }}>Within 48h</p>
                           </button>
                           <button
                             type="button"
@@ -1578,12 +1677,16 @@ export default function AdminChecklist() {
                                 metrics.darkStoreWork.sla48h.crossed48hDeliveredItems
                               )
                             }
-                            className="rounded-lg bg-amber-50 p-2 transition hover:ring-1 hover:ring-amber-400"
+                            className="rounded-lg border p-2 transition-opacity hover:opacity-90"
+                            style={{
+                              borderColor: "var(--sem-amber-bd)",
+                              backgroundColor: "var(--sem-amber-bg)",
+                            }}
                           >
-                            <p className="text-[18px] font-extrabold text-amber-700 tabular-nums">
+                            <p className="text-[18px] font-bold tabular" style={{ color: "var(--sem-amber-fg)" }}>
                               {metrics.darkStoreWork.sla48h.crossed48hDelivered}
                             </p>
-                            <p className="text-[10.5px] font-semibold text-amber-900">Late delivered</p>
+                            <p className="text-[10.5px] font-medium" style={{ color: "var(--sem-amber-fg)" }}>Late delivered</p>
                           </button>
                           <button
                             type="button"
@@ -1594,12 +1697,16 @@ export default function AdminChecklist() {
                                 metrics.darkStoreWork.sla48h.crossed48hOpenItems
                               )
                             }
-                            className="rounded-lg bg-rose-50 p-2 transition hover:ring-1 hover:ring-rose-400"
+                            className="rounded-lg border p-2 transition-opacity hover:opacity-90"
+                            style={{
+                              borderColor: "var(--sem-rose-bd)",
+                              backgroundColor: "var(--sem-rose-bg)",
+                            }}
                           >
-                            <p className="text-[18px] font-extrabold text-rose-700 tabular-nums">
+                            <p className="text-[18px] font-bold tabular" style={{ color: "var(--sem-rose-fg)" }}>
                               {metrics.darkStoreWork.sla48h.crossed48hOpen}
                             </p>
-                            <p className="text-[10.5px] font-semibold text-rose-900">Open &gt;48h</p>
+                            <p className="text-[10.5px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>Open &gt;48h</p>
                           </button>
                         </div>
                       </div>
@@ -1630,11 +1737,12 @@ export default function AdminChecklist() {
                                 <div className="flex items-center justify-between gap-2">
                                   <span className="font-bold text-[var(--text-primary)]">{inc.type}</span>
                                   <span
-                                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                    className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                                    style={
                                       inc.resolved
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : "bg-rose-50 text-rose-700"
-                                    }`}
+                                        ? { borderColor: "var(--sem-emerald-bd)", backgroundColor: "var(--sem-emerald-bg)", color: "var(--sem-emerald-fg)" }
+                                        : { borderColor: "var(--sem-rose-bd)", backgroundColor: "var(--sem-rose-bg)", color: "var(--sem-rose-fg)" }
+                                    }
                                   >
                                     {inc.resolved ? "Resolved" : "Open"}
                                   </span>
@@ -1659,12 +1767,12 @@ export default function AdminChecklist() {
                             data={metrics.darkStoreWork.sla48h.laneBreakdown}
                             margin={{ top: 6, right: 8, left: -20, bottom: 0 }}
                           >
-                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#dfe8e2" />
-                            <XAxis dataKey="label" tick={{ fontSize: 10.5, fill: SLATE }} axisLine={false} tickLine={false} />
-                            <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: SLATE }} axisLine={false} tickLine={false} />
+                            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
+                            <XAxis dataKey="label" tick={{ fontSize: 10.5, fill: chartTickColor }} axisLine={false} tickLine={false} />
+                            <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} />
                             <Tooltip content={<ChartTooltip />} />
                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                            <Bar dataKey="processedToday" name="Processed today" fill={EMERALD} radius={[4, 4, 0, 0]} />
+                            <Bar dataKey="processedToday" name="Processed today" fill={chartPrimary} radius={[4, 4, 0, 0]} />
                             <Bar dataKey="active" name="Active in store" fill="#64748b" radius={[4, 4, 0, 0]} />
                           </BarChart>
                         </ResponsiveContainer>
@@ -1685,7 +1793,8 @@ export default function AdminChecklist() {
                   badge={
                     <Link
                       to="/admin/riders"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e1efe7]"
+                      className="console-btn-secondary inline-flex items-center gap-1.5 rounded-full !px-3 !py-1 !text-[11px]"
+                      style={{ color: "var(--accent-ink)" }}
                     >
                       <FiTruck size={12} /> Open Riders
                     </Link>
@@ -1733,8 +1842,14 @@ export default function AdminChecklist() {
 
                   {/* Present / Absent Chips */}
                   <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3.5">
-                      <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-emerald-900">
+                    <div
+                      className="rounded-xl border p-3.5"
+                      style={{
+                        borderColor: "var(--sem-emerald-bd)",
+                        backgroundColor: "var(--sem-emerald-bg)",
+                      }}
+                    >
+                      <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--sem-emerald-fg)" }}>
                         Present ({metrics.riders.attendance.presentCount})
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -1744,7 +1859,8 @@ export default function AdminChecklist() {
                           metrics.riders.attendance.presentRiders.map((name) => (
                             <span
                               key={name}
-                              className="rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-emerald-900"
+                              className="rounded-full border bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11.5px] font-medium text-[var(--text-primary)]"
+                              style={{ borderColor: "var(--sem-emerald-bd)" }}
                             >
                               {name}
                             </span>
@@ -1775,16 +1891,23 @@ export default function AdminChecklist() {
 
                   {/* Unassigned Orders Expandable */}
                   {metrics.riders.attendance.unassignedOrdersCount > 0 && (
-                    <div className="mt-4 rounded-xl border border-rose-200 bg-rose-50/50 p-3.5">
+                    <div
+                      className="mt-4 rounded-xl border p-3.5"
+                      style={{
+                        borderColor: "var(--sem-rose-bd)",
+                        backgroundColor: "var(--sem-rose-bg)",
+                      }}
+                    >
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-[12.5px] font-extrabold text-rose-900">
+                        <span className="text-[12.5px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
                           {metrics.riders.attendance.unassignedOrdersCount} active order
                           {metrics.riders.attendance.unassignedOrdersCount === 1 ? "" : "s"} not assigned to a rider
                         </span>
                         <button
                           type="button"
                           onClick={() => setShowUnassignedList((v) => !v)}
-                          className="inline-flex items-center gap-1 text-[11.5px] font-bold text-rose-700 hover:underline"
+                          className="inline-flex items-center gap-1 text-[11.5px] font-semibold hover:underline"
+                          style={{ color: "var(--sem-rose-fg)" }}
                         >
                           {showUnassignedList ? "Hide" : "Show orders"}
                           {showUnassignedList ? <FiChevronUp size={13} /> : <FiChevronDown size={13} />}
@@ -1797,13 +1920,23 @@ export default function AdminChecklist() {
                               type="button"
                               key={u.id}
                               onClick={() => openOrderEditor(u.id)}
-                              className="flex w-full items-center justify-between gap-2 rounded-lg border border-rose-200 bg-white px-3 py-2 text-left text-[12px] transition hover:bg-rose-50"
+                              className="flex w-full items-center justify-between gap-2 rounded-lg border bg-[var(--bg-surface)] px-3 py-2 text-left text-[12px] transition-colors hover:bg-[var(--bg-surface-hover)]"
+                              style={{ borderColor: "var(--sem-rose-bd)" }}
                             >
                               <div className="min-w-0 truncate">
-                                <span className="font-bold text-[#16654e]">#{u.orderNumber}</span>{" "}
+                                <span className="font-semibold tabular" style={{ color: "var(--accent-ink)" }}>
+                                  #{u.orderNumber}
+                                </span>{" "}
                                 <span className="text-[var(--text-secondary)]">{u.customerName}</span>
                               </div>
-                              <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
+                              <span
+                                className="shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase"
+                                style={{
+                                  borderColor: "var(--sem-rose-bd)",
+                                  backgroundColor: "var(--sem-rose-bg)",
+                                  color: "var(--sem-rose-fg)",
+                                }}
+                              >
                                 {u.leg}
                               </span>
                             </button>
@@ -1828,13 +1961,13 @@ export default function AdminChecklist() {
                               data={metrics.riders.perRider.slice(0, 10)}
                               margin={{ top: 6, right: 8, left: -20, bottom: 0 }}
                             >
-                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#dfe8e2" />
-                              <XAxis dataKey="name" tick={{ fontSize: 10.5, fill: SLATE }} axisLine={false} tickLine={false} />
-                              <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: SLATE }} axisLine={false} tickLine={false} />
+                              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke={chartGridColor} />
+                              <XAxis dataKey="name" tick={{ fontSize: 10.5, fill: chartTickColor }} axisLine={false} tickLine={false} />
+                              <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} />
                               <Tooltip content={<ChartTooltip />} />
                               <Legend wrapperStyle={{ fontSize: 11 }} />
-                              <Bar dataKey="pickupsDone" name="Pickups" fill={EMERALD} radius={[4, 4, 0, 0]} />
-                              <Bar dataKey="deliveriesDone" name="Deliveries" fill="#2563eb" radius={[4, 4, 0, 0]} />
+                              <Bar dataKey="pickupsDone" name="Pickups" fill={chartPrimary} radius={[4, 4, 0, 0]} />
+                              <Bar dataKey="deliveriesDone" name="Deliveries" fill={EMERALD} radius={[4, 4, 0, 0]} />
                               <Bar dataKey="lateOrMissedSlots" name="Late / missed" fill={ROSE} radius={[4, 4, 0, 0]} />
                             </BarChart>
                           </ResponsiveContainer>
@@ -1843,19 +1976,19 @@ export default function AdminChecklist() {
                     </div>
 
                     {/* EV Power Meter / Cost per Order */}
-                    <div className="flex flex-col justify-between rounded-xl border border-[var(--border-hairline)] bg-[#112d25] p-4 text-white">
+                    <div className="console-hero-aura flex flex-col justify-between rounded-xl border border-[var(--border-hairline)] p-4 console-surface-sheen">
                       <div>
-                        <div className="flex items-center gap-2 text-[#bceb90]">
-                          <FiZap size={16} />
-                          <span className="text-[11px] font-extrabold uppercase tracking-[0.12em]">
+                        <div className="flex items-center gap-2" style={{ color: "var(--accent-ink)" }}>
+                          <FiZap size={15} />
+                          <span className="text-[11px] font-semibold uppercase tracking-[0.08em]">
                             EV power meter
                           </span>
                         </div>
-                        <p className="mt-2 text-[12.5px] text-white/75">
+                        <p className="mt-2 text-[12.5px] text-[var(--text-secondary)]">
                           Plug in today&apos;s charging bill to split the juice per stop alongside rider wage cost.
                         </p>
                         <div className="mt-3">
-                          <label className="mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-white/65">
+                          <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
                             Electricity / charging today (₹)
                           </label>
                           <input
@@ -1866,18 +1999,18 @@ export default function AdminChecklist() {
                             value={evElectricityInput}
                             onChange={(e) => setEvElectricityInput(e.target.value)}
                             placeholder="e.g. 180"
-                            className="w-full rounded-xl border border-white/20 bg-white/10 px-3 py-2 text-[14px] font-bold text-white placeholder-white/40 outline-none focus:border-[#bceb90]"
+                            className="console-input tabular !text-[14px] !font-semibold"
                           />
                         </div>
                       </div>
-                      <div className="mt-4 border-t border-white/15 pt-3">
+                      <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-[12px] text-white/75">Combined cost / stop</span>
-                          <span className="text-[24px] font-extrabold text-[#bceb90] tabular-nums">
+                          <span className="text-[12px] text-[var(--text-secondary)]">Combined cost / stop</span>
+                          <span className="font-display text-[24px] font-bold tabular" style={{ color: "var(--accent-ink)" }}>
                             {combinedCostPerStop !== null ? inrExact(combinedCostPerStop) : "—"}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-[11px] text-white/60">
+                        <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                           {metrics.riders.deliveryCost.totalCompletedLegsToday > 0
                             ? `Across ${metrics.riders.deliveryCost.totalCompletedLegsToday} completed legs today`
                             : "Waiting for completed stops today"}
@@ -1901,7 +2034,7 @@ export default function AdminChecklist() {
                               <th className="px-4 py-2.5 text-right font-bold">Late / missed</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-[#eaf0ec]">
+                          <tbody className="divide-y divide-[var(--border-hairline)]">
                             {metrics.riders.perRider.map((r) => (
                               <tr
                                 key={r.id}
@@ -1912,16 +2045,19 @@ export default function AdminChecklist() {
                                     r.orders
                                   )
                                 }
-                                className="cursor-pointer transition hover:bg-[#eff6f2]"
+                                className="cursor-pointer transition-colors hover:bg-[var(--bg-surface-hover)]"
                               >
-                                <td className="px-4 py-2.5 font-bold text-[#16654e]">{r.name}</td>
+                                <td className="px-4 py-2.5 font-semibold" style={{ color: "var(--accent-ink)" }}>
+                                  {r.name}
+                                </td>
                                 <td className="px-4 py-2.5">
                                   <span
-                                    className={`inline-flex rounded-full px-2 py-0.5 text-[10.5px] font-bold ${
+                                    className="inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-semibold"
+                                    style={
                                       r.present
-                                        ? "bg-emerald-50 text-emerald-700"
-                                        : "bg-slate-100 text-slate-600"
-                                    }`}
+                                        ? { borderColor: "var(--sem-emerald-bd)", backgroundColor: "var(--sem-emerald-bg)", color: "var(--sem-emerald-fg)" }
+                                        : { borderColor: "var(--sem-slate-bd)", backgroundColor: "var(--sem-slate-bg)", color: "var(--sem-slate-fg)" }
+                                    }
                                   >
                                     {r.present ? "Present" : "Absent"}
                                   </span>
@@ -1954,14 +2090,17 @@ export default function AdminChecklist() {
                                 r.orders
                               )
                             }
-                            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-3 text-left transition active:scale-[0.99] hover:border-[#16654e]"
+                            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-3 text-left transition-colors active:scale-[0.99] hover:border-[var(--accent-border)]"
                           >
                             <div className="flex items-center justify-between gap-2">
                               <span className="text-[13.5px] font-extrabold text-[var(--text-primary)]">{r.name}</span>
                               <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                                  r.present ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
-                                }`}
+                                className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                                style={
+                                  r.present
+                                    ? { borderColor: "var(--sem-emerald-bd)", backgroundColor: "var(--sem-emerald-bg)", color: "var(--sem-emerald-fg)" }
+                                    : { borderColor: "var(--sem-slate-bd)", backgroundColor: "var(--sem-slate-bg)", color: "var(--sem-slate-fg)" }
+                                }
                               >
                                 {r.present ? "Present" : "Absent"}
                               </span>
@@ -2006,7 +2145,8 @@ export default function AdminChecklist() {
                     <button
                       type="button"
                       onClick={() => navigate("/admin", { state: { initialTab: "issues" } })}
-                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e1efe7]"
+                      className="console-btn-secondary rounded-full !px-3 !py-1 !text-[11px]"
+                      style={{ color: "var(--accent-ink)" }}
                     >
                       Open Issue Tracker
                     </button>
@@ -2061,27 +2201,27 @@ export default function AdminChecklist() {
                             layout="vertical"
                             margin={{ top: 4, right: 16, left: 10, bottom: 0 }}
                           >
-                            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#dfe8e2" />
-                            <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: SLATE }} axisLine={false} tickLine={false} />
+                            <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke={chartGridColor} />
+                            <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} />
                             <YAxis
                               type="category"
                               dataKey="label"
                               width={126}
-                              tick={{ fontSize: 11, fill: "#2d433e" }}
+                              tick={{ fontSize: 11, fill: chartTickPrimary }}
                               axisLine={false}
                               tickLine={false}
                             />
                             <Tooltip content={<ChartTooltip />} />
                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                            <Bar dataKey="todayCount" name="Today" fill={EMERALD_MID} radius={[0, 4, 4, 0]} />
+                            <Bar dataKey="todayCount" name="Today" fill={chartPrimary} radius={[0, 4, 4, 0]} />
                             <Bar dataKey="openCount" name="Open now" fill={ROSE} radius={[0, 4, 4, 0]} />
                           </BarChart>
                         </ResponsiveContainer>
                       </div>
 
                       {metrics.customerIssues.refundsAndCreditsToday.items.length > 0 && (
-                        <div className="mt-4 border-t border-[#e6eeea] pt-3">
-                          <p className="mb-2 text-[11.5px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
+                        <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
+                          <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
                             Refunds &amp; wallet credits today
                           </p>
                           <div className="space-y-1.5">
@@ -2090,13 +2230,13 @@ export default function AdminChecklist() {
                                 type="button"
                                 key={rf.id}
                                 onClick={() => openOrderEditor(rf.id)}
-                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
+                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-left text-[12px] transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--bg-surface-hover)]"
                               >
                                 <span className="truncate text-[var(--text-secondary)]">
-                                  <b className="text-[#16654e]">#{rf.orderNumber}</b> · {rf.customerName}{" "}
+                                  <b className="tabular" style={{ color: "var(--accent-ink)" }}>#{rf.orderNumber}</b> · {rf.customerName}{" "}
                                   <span className="text-[11px] text-[var(--text-muted)]">({rf.channel})</span>
                                 </span>
-                                <span className="shrink-0 font-extrabold text-rose-700 tabular-nums">
+                                <span className="shrink-0 font-semibold tabular" style={{ color: "var(--sem-rose-fg)" }}>
                                   {inr(rf.amount)}
                                 </span>
                               </button>
@@ -2139,16 +2279,37 @@ export default function AdminChecklist() {
                                       #{cb.orderNumber}
                                     </span>
                                     {cb.isPassHolder && (
-                                      <span className="rounded-full bg-[#112d25] px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-wider text-[#bceb90]">
+                                      <span
+                                        className="rounded-full border px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider"
+                                        style={{
+                                          borderColor: "var(--sem-violet-bd)",
+                                          backgroundColor: "var(--sem-violet-bg)",
+                                          color: "var(--sem-violet-fg)",
+                                        }}
+                                      >
                                         Pass
                                       </span>
                                     )}
                                     {cb.stars !== null ? (
-                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-rose-50 px-2 py-0.5 text-[10.5px] font-bold text-rose-700">
+                                      <span
+                                        className="inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold"
+                                        style={{
+                                          borderColor: "var(--sem-rose-bd)",
+                                          backgroundColor: "var(--sem-rose-bg)",
+                                          color: "var(--sem-rose-fg)",
+                                        }}
+                                      >
                                         <FiStar size={10} /> {cb.stars}/5
                                       </span>
                                     ) : (
-                                      <span className="inline-flex items-center gap-0.5 rounded-full bg-amber-50 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+                                      <span
+                                        className="inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold"
+                                        style={{
+                                          borderColor: "var(--sem-amber-bd)",
+                                          backgroundColor: "var(--sem-amber-bg)",
+                                          color: "var(--sem-amber-fg)",
+                                        }}
+                                      >
                                         <FiAlertCircle size={10} /> Complaint
                                       </span>
                                     )}
@@ -2161,7 +2322,7 @@ export default function AdminChecklist() {
                                     <button
                                       type="button"
                                       onClick={() => openOrderEditor(String(cb.id).slice(4))}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
+                                      className="console-btn-secondary !px-2.5 !py-1.5 !text-[11px]"
                                     >
                                       Order <FiArrowRight size={11} />
                                     </button>
@@ -2169,7 +2330,7 @@ export default function AdminChecklist() {
                                   {cb.phone && (
                                     <a
                                       href={`tel:${cb.phone}`}
-                                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-[#16654e] px-2.5 py-1.5 text-[11px] font-bold text-white transition hover:bg-[#114f3d]"
+                                      className="console-btn-primary shrink-0 !px-2.5 !py-1.5 !text-[11px]"
                                     >
                                       <FiPhone size={12} /> Call
                                     </a>
@@ -2187,6 +2348,7 @@ export default function AdminChecklist() {
             </div>
           )}
         </div>
+        </StoreScopeGate>
       </main>
       <ChecklistDrilldownDrawer
         drilldown={drilldown}

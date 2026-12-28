@@ -1,76 +1,243 @@
-import { BiRupee } from 'react-icons/bi';
-import { FiInfo } from 'react-icons/fi';
+import { BiRupee } from "react-icons/bi";
+import { RollingNumber } from "../ui";
 
 export default function AnalyticsDashboard({ analytics }) {
-  const { channelData } = analytics;
+  const { channelData = [] } = analytics || {};
   // Fix #8 — show "—" when no TAT data is available (most orders lack createdAtRaw+updatedAtRaw)
   const tatDisplay = analytics.avgTatHours > 0
     ? `${analytics.avgTatHours.toFixed(1)}h`
-    : '—';
+    : "—";
+
+  const activeChannels = channelData
+    .filter((c) => c.orders > 0)
+    .sort((a, b) => b.revenue - a.revenue);
+  const maxChannelRevenue = activeChannels.reduce((m, c) => Math.max(m, Number(c.revenue) || 0), 0) || 1;
 
   return (
-    <div className="space-y-6">
-      
+    <div className="space-y-5 console-font">
       {/* Revenue & Order Stats */}
-      <div className="grid lg:grid-cols-2 gap-6">
-        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-          <h3 className="text-[14px] font-black text-[#172c28] tracking-tight mb-4">Revenue Analytics</h3>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="bg-emerald-50 p-4 rounded-xl">
-              <span className="text-[10px] font-black text-emerald-600/70 uppercase tracking-widest block mb-1">Total Revenue</span>
-              <div className="flex items-center text-[18px] font-black text-emerald-700">
-                <BiRupee size={16} />{analytics.currentRevenue.toLocaleString()}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="console-card p-5">
+          <h3
+            className="font-display mb-4 text-[14.5px] font-semibold tracking-[-0.015em]"
+            style={{ color: "var(--text-primary)" }}
+          >
+            Revenue Analytics
+          </h3>
+          <div className="grid grid-cols-2 gap-3">
+            <div
+              className="rounded-xl border p-4"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+              }}
+            >
+              <span
+                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--sem-emerald-fg)" }}
+              >
+                Total Revenue
+              </span>
+              <div
+                className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
+                style={{ color: "var(--sem-emerald-fg)" }}
+              >
+                <RollingNumber value={analytics.currentRevenue} prefix="₹" formatINR decimals={0} />
               </div>
             </div>
-            <div className="bg-slate-50 p-4 rounded-xl">
-              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-1">Average Order Value</span>
-              <div className="flex items-center text-[18px] font-black text-slate-800">
-                <BiRupee size={16} />{analytics.aov.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+
+            <div
+              className="rounded-xl border p-4"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+              }}
+            >
+              <span
+                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Average Order Value
+              </span>
+              <div
+                className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <RollingNumber value={analytics.aov} prefix="₹" formatINR decimals={2} />
               </div>
             </div>
-            <div className="bg-slate-50 p-4 rounded-xl">
-              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-1">Avg Revenue Per User</span>
-              <div className="flex items-center text-[18px] font-black text-slate-800">
-                <BiRupee size={16} />{analytics.arpu.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+
+            <div
+              className="rounded-xl border p-4"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+              }}
+            >
+              <span
+                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Avg Revenue Per User
+              </span>
+              <div
+                className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <RollingNumber value={analytics.arpu} prefix="₹" formatINR decimals={0} />
               </div>
             </div>
-            <div className="bg-slate-50 p-4 rounded-xl">
-              <span className="text-[10px] font-black text-slate-500 uppercase tracking-widest block mb-1">Revenue Per KG</span>
-              <div className="flex items-center text-[18px] font-black text-slate-800">
-                <BiRupee size={16} />{analytics.revenuePerKg.toLocaleString(undefined, { maximumFractionDigits: 0 })}
+
+            <div
+              className="rounded-xl border p-4"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+              }}
+            >
+              <span
+                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Revenue Per KG
+              </span>
+              <div
+                className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
+                style={{ color: "var(--text-primary)" }}
+              >
+                <RollingNumber value={analytics.revenuePerKg} prefix="₹" formatINR decimals={0} />
               </div>
             </div>
           </div>
         </div>
 
-        <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-          <h3 className="text-[14px] font-black text-[#172c28] tracking-tight mb-4">Order Analytics</h3>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
-            <div className="bg-blue-50 p-3 rounded-xl border border-blue-100">
-              <span className="text-[9px] font-black text-blue-600/70 uppercase tracking-widest block mb-1">Total</span>
-              <span className="text-[18px] font-black text-blue-700">{analytics.totalOrdersCount}</span>
+        <div className="console-card p-5">
+          <h3
+            className="font-display mb-4 text-[14.5px] font-semibold tracking-[-0.015em]"
+            style={{ color: "var(--text-primary)" }}
+          >
+            Order Analytics
+          </h3>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <div
+              className="rounded-xl border p-3.5"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent-border)",
+              }}
+            >
+              <span
+                className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--accent-ink)" }}
+              >
+                Total
+              </span>
+              <span
+                className="font-display tabular text-[20px] font-bold"
+                style={{ color: "var(--accent-ink)" }}
+              >
+                {analytics.totalOrdersCount}
+              </span>
             </div>
-            <div className="bg-emerald-50 p-3 rounded-xl border border-emerald-100">
-              <span className="text-[9px] font-black text-emerald-600/70 uppercase tracking-widest block mb-1">Completed</span>
-              <span className="text-[18px] font-black text-emerald-700">{analytics.completedOrdersCount}</span>
+
+            <div
+              className="rounded-xl border p-3.5"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+              }}
+            >
+              <span
+                className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--sem-emerald-fg)" }}
+              >
+                Completed
+              </span>
+              <span
+                className="font-display tabular text-[20px] font-bold"
+                style={{ color: "var(--sem-emerald-fg)" }}
+              >
+                {analytics.completedOrdersCount}
+              </span>
             </div>
-            <div className="bg-rose-50 p-3 rounded-xl border border-rose-100">
-              <span className="text-[9px] font-black text-rose-600/70 uppercase tracking-widest block mb-1">Cancelled/Failed</span>
-              <span className="text-[18px] font-black text-rose-700">{analytics.cancelledOrdersCount + analytics.failedOrdersCount}</span>
+
+            <div
+              className="rounded-xl border p-3.5 col-span-2 sm:col-span-1"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+              }}
+            >
+              <span
+                className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--sem-rose-fg)" }}
+              >
+                Cancelled / Failed
+              </span>
+              <span
+                className="font-display tabular text-[20px] font-bold"
+                style={{ color: "var(--sem-rose-fg)" }}
+              >
+                {analytics.cancelledOrdersCount + analytics.failedOrdersCount}
+              </span>
             </div>
-            <div className="bg-slate-50 p-3 rounded-xl">
-              <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Avg per Cust.</span>
-              <span className="text-[16px] font-black text-slate-800">{analytics.avgOrdersPerUser.toFixed(1)}</span>
+
+            <div
+              className="rounded-xl border p-3.5"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+              }}
+            >
+              <span
+                className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Avg per Cust.
+              </span>
+              <span className="tabular text-[17px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                {analytics.avgOrdersPerUser.toFixed(1)}
+              </span>
             </div>
-            <div className="bg-slate-50 p-3 rounded-xl">
-              <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Total KG</span>
-              <span className="text-[16px] font-black text-slate-800">{analytics.currentKg.toFixed(1)}</span>
+
+            <div
+              className="rounded-xl border p-3.5"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+              }}
+            >
+              <span
+                className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Total KG
+              </span>
+              <span className="tabular text-[17px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                {analytics.currentKg.toFixed(1)}
+              </span>
             </div>
-            <div className="bg-slate-50 p-3 rounded-xl">
-              <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest block mb-1">Avg Process Time</span>
-              <span className="text-[16px] font-black text-slate-800">{tatDisplay}</span>
+
+            <div
+              className="rounded-xl border p-3.5 col-span-2 sm:col-span-1"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+              }}
+            >
+              <span
+                className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: "var(--text-muted)" }}
+              >
+                Avg Process Time
+              </span>
+              <span className="tabular text-[17px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                {tatDisplay}
+              </span>
               {analytics.avgTatHours === 0 && (
-                <span className="text-[9px] text-slate-400 block mt-0.5">No TAT data</span>
+                <span className="mt-0.5 block text-[10px]" style={{ color: "var(--text-subtle)" }}>
+                  No TAT data
+                </span>
               )}
             </div>
           </div>
@@ -78,71 +245,142 @@ export default function AnalyticsDashboard({ analytics }) {
       </div>
 
       {/* Retention Dashboard */}
-      <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
-        <h3 className="text-[14px] font-black text-[#172c28] tracking-tight mb-4">Customer Retention Dashboard</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="border border-slate-100 p-4 rounded-xl flex flex-col items-center justify-center text-center">
-                <span className="text-3xl font-black text-indigo-600 mb-1">{analytics.retentionRate.toFixed(1)}%</span>
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Retention Rate</span>
+      <div className="console-card overflow-hidden">
+        <div className="border-b px-5 py-3.5" style={{ borderColor: "var(--border-hairline)" }}>
+          <h3
+            className="font-display text-[14.5px] font-semibold tracking-[-0.015em]"
+            style={{ color: "var(--text-primary)" }}
+          >
+            Customer Retention
+          </h3>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x" style={{ borderColor: "var(--border-hairline)" }}>
+          <div className="flex flex-col items-center justify-center px-5 py-6 text-center" style={{ borderColor: "var(--border-hairline)" }}>
+            <span
+              className="font-display tabular text-[30px] font-bold tracking-[-0.03em]"
+              style={{ color: "var(--accent-ink)" }}
+            >
+              {analytics.retentionRate.toFixed(1)}%
+            </span>
+            <span
+              className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Retention Rate
+            </span>
+          </div>
+          <div className="flex flex-col items-center justify-center px-5 py-6 text-center" style={{ borderColor: "var(--border-hairline)" }}>
+            <span
+              className="font-display tabular text-[30px] font-bold tracking-[-0.03em]"
+              style={{ color: "var(--sem-violet-fg)" }}
+            >
+              {analytics.repeatPurchaseRate.toFixed(1)}%
+            </span>
+            <span
+              className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Repeat Purchase %
+            </span>
+          </div>
+          <div className="flex flex-col items-center justify-center px-5 py-6 text-center" style={{ borderColor: "var(--border-hairline)" }}>
+            <div
+              className="font-display tabular flex items-center text-[30px] font-bold tracking-[-0.03em]"
+              style={{ color: "var(--sem-emerald-fg)" }}
+            >
+              <BiRupee size={24} />
+              {analytics.clv.toFixed(0)}
             </div>
-            <div className="border border-slate-100 p-4 rounded-xl flex flex-col items-center justify-center text-center">
-                <span className="text-3xl font-black text-sky-600 mb-1">{analytics.repeatPurchaseRate.toFixed(1)}%</span>
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Repeat Purchase %</span>
-            </div>
-            <div className="border border-slate-100 p-4 rounded-xl flex flex-col items-center justify-center text-center">
-                <div className="flex items-center text-3xl font-black text-emerald-600 mb-1">
-                    <BiRupee size={24} />{analytics.clv.toFixed(0)}
-                </div>
-                <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Customer LTV</span>
-            </div>
+            <span
+              className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Customer LTV
+            </span>
+          </div>
         </div>
       </div>
 
       {/* Channel-Wise Analytics */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-        <div className="p-6 border-b border-gray-100">
-          <h3 className="text-[14px] font-black text-[#172c28] tracking-tight">Channel-Wise Performance</h3>
+      <div className="console-card overflow-hidden">
+        <div className="border-b px-5 py-3.5" style={{ borderColor: "var(--border-hairline)" }}>
+          <h3
+            className="font-display text-[14.5px] font-semibold tracking-[-0.015em]"
+            style={{ color: "var(--text-primary)" }}
+          >
+            Channel-Wise Performance
+          </h3>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[800px]">
-            <thead className="bg-[#f3f6f2]">
+        <div className="console-table-wrap">
+          <table className="console-table min-w-[740px]">
+            <thead>
               <tr>
-                <th className="text-left text-[11px] font-black text-[#58706a] px-6 py-4 uppercase tracking-[0.1em]">Channel</th>
-                <th className="text-right text-[11px] font-black text-[#58706a] px-6 py-4 uppercase tracking-[0.1em]">Orders</th>
-                <th className="text-right text-[11px] font-black text-[#58706a] px-6 py-4 uppercase tracking-[0.1em]">Revenue</th>
-                <th className="text-right text-[11px] font-black text-[#58706a] px-6 py-4 uppercase tracking-[0.1em]">Unique Users</th>
-                <th className="text-right text-[11px] font-black text-[#58706a] px-6 py-4 uppercase tracking-[0.1em]">New / Returning</th>
-                <th className="text-right text-[11px] font-black text-[#58706a] px-6 py-4 uppercase tracking-[0.1em]">AOV</th>
+                <th>Channel</th>
+                <th>Revenue Share</th>
+                <th className="!text-right">Orders</th>
+                <th className="!text-right">Revenue</th>
+                <th className="!text-right">Unique Users</th>
+                <th className="!text-right">New / Returning</th>
+                <th className="!text-right">AOV</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-gray-50">
-              {channelData.filter(c => c.orders > 0).length === 0 ? (
-                <tr><td colSpan="6" className="text-center py-8 text-sm text-slate-400 italic">No channel data available</td></tr>
-              ) : channelData.filter(c => c.orders > 0).sort((a,b) => b.revenue - a.revenue).map(c => (
-                <tr key={c.channel} className="hover:bg-[#f3f6f2] transition-colors">
-                  <td className="px-6 py-4 text-[13px] font-black text-slate-700">{c.channel}</td>
-                  <td className="px-6 py-4 text-[13px] font-bold text-slate-600 text-right">{c.orders}</td>
-                  <td className="px-6 py-4 text-right">
-                    <div className="flex items-center justify-end gap-0.5 text-[14px] font-black text-emerald-600 tracking-tight">
-                        <BiRupee size={14} />{c.revenue.toLocaleString()}
-                    </div>
-                  </td>
-                  <td className="px-6 py-4 text-[13px] font-bold text-slate-600 text-right">{c.uniqueUsers}</td>
-                  <td className="px-6 py-4 text-right">
-                    <span className="text-[12px] font-bold text-purple-600">{c.newUsers}</span>
-                    <span className="text-slate-300 mx-1">/</span>
-                    <span className="text-[12px] font-bold text-blue-600">{c.returningUsers}</span>
-                  </td>
-                  <td className="px-6 py-4 text-[13px] font-bold text-slate-600 text-right flex items-center justify-end">
-                    <BiRupee size={13} className="text-slate-400" />{c.aov.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            <tbody>
+              {activeChannels.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-10 text-center text-[13px] italic" style={{ color: "var(--text-muted)" }}>
+                    No channel data available
                   </td>
                 </tr>
-              ))}
+              ) : (
+                activeChannels.map((c) => {
+                  const pct = Math.max(2, Math.round(((Number(c.revenue) || 0) / maxChannelRevenue) * 100));
+                  return (
+                    <tr key={c.channel}>
+                      <td className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                        {c.channel}
+                      </td>
+                      <td className="w-[180px]">
+                        <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-surface-2)" }}>
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{ width: `${pct}%`, backgroundColor: "var(--accent)" }}
+                          />
+                        </div>
+                      </td>
+                      <td className="tabular text-right font-medium" style={{ color: "var(--text-secondary)" }}>
+                        {c.orders}
+                      </td>
+                      <td className="text-right">
+                        <span
+                          className="tabular inline-flex items-center justify-end font-semibold"
+                          style={{ color: "var(--sem-emerald-fg)" }}
+                        >
+                          <BiRupee size={13} />
+                          {c.revenue.toLocaleString("en-IN")}
+                        </span>
+                      </td>
+                      <td className="tabular text-right font-medium" style={{ color: "var(--text-secondary)" }}>
+                        {c.uniqueUsers}
+                      </td>
+                      <td className="tabular text-right">
+                        <span className="font-semibold" style={{ color: "var(--sem-violet-fg)" }}>{c.newUsers}</span>
+                        <span className="mx-1" style={{ color: "var(--text-subtle)" }}>/</span>
+                        <span className="font-semibold" style={{ color: "var(--accent-ink)" }}>{c.returningUsers}</span>
+                      </td>
+                      <td className="text-right">
+                        <span className="tabular inline-flex items-center justify-end font-medium" style={{ color: "var(--text-secondary)" }}>
+                          <BiRupee size={12} style={{ color: "var(--text-muted)" }} />
+                          {c.aov.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
       </div>
-
     </div>
   );
 }

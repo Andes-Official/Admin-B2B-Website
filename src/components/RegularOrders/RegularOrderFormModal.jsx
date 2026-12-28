@@ -12,7 +12,7 @@ import {
   REGULAR_STATUS_OPTIONS,
 } from "../../hooks/useRegularOrders";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
-import { recalculateB2COrderTotal, getServiceRatePerKg, isKgService } from "../../utils/orderPricing";
+import { recalculateB2COrderTotal, getServiceRatePerKg } from "../../utils/orderPricing";
 
 const POSITIVE_NUMERIC_FIELDS = new Set(["amount"]);
 const SERVICE_LINE_NUMERIC_FIELDS = ["weight", "quantity", "amount"];
@@ -30,6 +30,8 @@ const isValidCustomerName = (raw) => {
   if (/^[0-9\s\-_.,/#+()]+$/.test(trimmed)) return false;
   return !_PLACEHOLDER_CUSTOMER_NAMES.has(trimmed.toLowerCase());
 };
+
+const LABEL_CLS = "mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]";
 
 export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, onSubmit }) {
   const [form, setForm] = useState(createEmptyRegularOrderForm());
@@ -144,7 +146,7 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
     () => breakdownLines.reduce((sum, line) => sum + parseNumberValue(line.amount), 0),
     [breakdownLines, parseNumberValue]
   );
-  
+
   const displayedAmountValue = form.amount !== "" ? form.amount : breakdownAmountTotal;
 
   const handleSubmit = () => {
@@ -257,55 +259,93 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-end p-0 sm:p-4">
-      <div className="absolute inset-0 bg-[#172c28]/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative w-full max-w-lg h-full sm:h-auto sm:max-h-[90vh] bg-white sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden animate-slide-left">
-        <div className="p-8 border-b border-slate-50 flex items-center justify-between bg-slate-50/30">
+    <div className="fixed inset-0 z-[100] flex items-center justify-end p-0 sm:p-4 console-font">
+      <div
+        className="absolute inset-0 backdrop-blur-sm"
+        style={{ backgroundColor: "var(--bg-overlay)" }}
+        onClick={onClose}
+      />
+      <div
+        className="relative flex h-full w-full max-w-lg flex-col overflow-hidden border-l sm:h-auto sm:max-h-[90vh] sm:rounded-2xl sm:border animate-slide-left"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-hairline)",
+          boxShadow: "var(--shadow-lg)",
+        }}
+      >
+        {/* Header */}
+        <div
+          className="flex items-center justify-between border-b px-5 py-4 sm:px-6"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
           <div>
-            <h2 className="text-[18px] font-black text-[#172c28] tracking-tight">{form.id ? "Modify Transaction" : "Record New Sale"}</h2>
-            <p className="text-[12px] font-medium text-slate-400 uppercase tracking-widest mt-0.5">Andes B2C Retail Management</p>
+            <h2
+              className="font-display text-[17px] font-semibold tracking-[-0.02em]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              {form.id ? "Modify Transaction" : "Record New Sale"}
+            </h2>
+            <p
+              className="mt-0.5 text-[11px] font-medium uppercase tracking-[0.06em]"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Andes B2C Retail Management
+            </p>
           </div>
-          <button onClick={onClose} className="p-2 text-slate-300 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all">
-            <FiX size={26} />
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="console-btn-secondary h-8 w-8 p-0"
+          >
+            <FiX size={16} />
           </button>
         </div>
 
-        <div className="p-8 space-y-6 overflow-y-auto">
-          <div className="grid grid-cols-2 gap-5">
+        {/* Body */}
+        <div className="flex-1 space-y-5 overflow-y-auto px-5 py-5 sm:px-6 console-scroll">
+          <div className="grid grid-cols-2 gap-4">
             <div className="col-span-2">
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Customer Identity *</label>
+              <label className={LABEL_CLS}>Customer Identity *</label>
               <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"><FiUser size={18} /></div>
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }}>
+                  <FiUser size={15} />
+                </span>
                 <input
                   type="text"
                   value={form.customerName}
                   onChange={(event) => updateForm("customerName", event.target.value)}
-                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[14px] font-bold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+                  className="console-input pl-9 py-2.5"
                   placeholder="Legal name or Alias"
                 />
               </div>
             </div>
 
-            <div className="col-span-1">
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Contact Link</label>
+            <div className="col-span-2 sm:col-span-1">
+              <label className={LABEL_CLS}>Contact Link</label>
               <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"><FiPhone size={16} /></div>
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }}>
+                  <FiPhone size={14} />
+                </span>
                 <input
                   type="text"
                   value={form.phone}
                   onChange={(event) => updateForm("phone", event.target.value)}
-                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[14px] font-bold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+                  className="console-input tabular pl-9 py-2.5"
                   placeholder="Mobile info"
                 />
               </div>
             </div>
 
-            <div className="col-span-1">
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Acquisition Channel</label>
+            <div className="col-span-2 sm:col-span-1">
+              <label className={LABEL_CLS}>Acquisition Channel</label>
               <select
                 value={form.channel}
                 onChange={(event) => updateForm("channel", event.target.value)}
-                className="w-full px-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[14px] font-black text-slate-800 focus:bg-white focus:border-blue-500 focus:outline-none appearance-none"
+                className="console-input py-2.5"
               >
                 {REGULAR_CHANNELS.filter((channel) => channel !== "All").map((channel) => (
                   <option key={channel} value={channel}>{channel}</option>
@@ -314,53 +354,64 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
             </div>
 
             <div className="col-span-2">
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Delivery Address</label>
+              <label className={LABEL_CLS}>Delivery Address</label>
               <div className="relative">
-                <div className="absolute left-4 top-3.5 text-slate-300"><FiMapPin size={16} /></div>
+                <span className="pointer-events-none absolute left-3 top-3" style={{ color: "var(--text-muted)" }}>
+                  <FiMapPin size={14} />
+                </span>
                 <input
                   type="text"
                   value={form.address || ""}
                   onChange={(event) => updateForm("address", event.target.value)}
-                  className="w-full pl-12 pr-4 py-3.5 bg-slate-50 border border-slate-200 rounded-xl text-[14px] font-bold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+                  className="console-input pl-9 py-2.5"
                   placeholder="Flat/House No., Street, Landmark, Area, City, Pincode"
                 />
               </div>
             </div>
           </div>
 
-          <div className="grid grid-cols-3 gap-3 sm:gap-4 pt-4 border-t border-slate-50">
+          <div
+            className="grid grid-cols-1 gap-3 border-t pt-4 sm:grid-cols-3"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
             <div>
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Pickup</label>
+              <label className={LABEL_CLS}>Pickup</label>
               <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"><FiCalendar size={14} /></div>
+                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }}>
+                  <FiCalendar size={13} />
+                </span>
                 <input
                   type="date"
                   value={form.pickupDate}
                   onChange={(event) => updateForm("pickupDate", event.target.value)}
-                  className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+                  className="console-input tabular pl-8 py-2 text-[12px]"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Delivery</label>
+              <label className={LABEL_CLS}>Delivery</label>
               <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"><FiCalendar size={14} /></div>
+                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }}>
+                  <FiCalendar size={13} />
+                </span>
                 <input
                   type="date"
                   value={form.deliveryDate}
                   onChange={(event) => updateForm("deliveryDate", event.target.value)}
-                  className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none transition-all"
+                  className="console-input tabular pl-8 py-2 text-[12px]"
                 />
               </div>
             </div>
             <div>
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Status</label>
+              <label className={LABEL_CLS}>Status</label>
               <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300"><FiCheckCircle size={14} /></div>
+                <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }}>
+                  <FiCheckCircle size={13} />
+                </span>
                 <select
                   value={form.status}
                   onChange={(event) => updateForm("status", event.target.value)}
-                  className="w-full pl-10 pr-3 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none appearance-none transition-all"
+                  className="console-input pl-8 py-2 text-[12px]"
                 >
                   {REGULAR_STATUS_OPTIONS.map((status) => (
                     <option key={status} value={status}>{status}</option>
@@ -370,36 +421,58 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
             </div>
           </div>
 
-          <div className="pt-4 border-t border-slate-50">
-            <div className="flex items-center justify-between mb-3">
-              <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Service Breakdown</label>
+          {/* Service Breakdown */}
+          <div className="border-t pt-4" style={{ borderColor: "var(--border-hairline)" }}>
+            <div className="mb-3 flex items-center justify-between gap-2">
+              <label className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                Service Breakdown
+              </label>
               <button
                 type="button"
                 onClick={addServiceLine}
-                className="flex items-center gap-2 px-3 py-1.5 text-[11px] font-black uppercase tracking-widest rounded-lg border border-blue-100 text-blue-600 bg-blue-50 hover:bg-blue-100 transition-all"
+                className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
+                style={{
+                  borderColor: "var(--accent-border)",
+                  backgroundColor: "var(--accent-soft)",
+                  color: "var(--accent-ink)",
+                }}
               >
                 <FiPlus size={12} /> Add service
               </button>
             </div>
             <div className="space-y-3">
               {form.serviceBreakdown.map((line, index) => (
-                <div key={line.id} className="bg-slate-50/50 rounded-2xl border border-slate-100 p-4 space-y-3">
+                <div
+                  key={line.id}
+                  className="space-y-3 rounded-xl border p-3.5"
+                  style={{
+                    backgroundColor: "var(--bg-surface-2)",
+                    borderColor: "var(--border-hairline)",
+                  }}
+                >
                   <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Service {index + 1}</span>
+                    <span
+                      className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      Service {index + 1}
+                    </span>
                     <button
                       type="button"
                       onClick={() => removeServiceLine(line.id)}
                       disabled={form.serviceBreakdown.length === 1}
-                      className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-md transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+                      className="rounded-md p-1.5 transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)] disabled:cursor-not-allowed disabled:opacity-35"
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label={`Remove service ${index + 1}`}
                     >
-                      <FiTrash2 size={16} />
+                      <FiTrash2 size={14} />
                     </button>
                   </div>
-                  <div className="grid md:grid-cols-2 gap-3">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     <select
                       value={line.serviceType}
                       onChange={(event) => updateServiceLine(line.id, "serviceType", event.target.value)}
-                      className="w-full px-3 py-3 bg-white border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:border-blue-500 focus:outline-none"
+                      className="console-input bg-[var(--bg-surface)] py-2 text-[12.5px]"
                     >
                       {REGULAR_SERVICE_TYPES.map((serviceType) => (
                         <option key={serviceType} value={serviceType}>{serviceType}</option>
@@ -411,17 +484,17 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
                       min="0"
                       value={line.weight}
                       onChange={(event) => updateServiceLine(line.id, "weight", event.target.value)}
-                      className="w-full px-3 py-3 bg-white border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:border-blue-500 focus:outline-none"
+                      className="console-input tabular bg-[var(--bg-surface)] py-2 text-[12.5px]"
                       placeholder="Weight (KG)"
                     />
                   </div>
-                  <div className="grid md:grid-cols-3 gap-3">
+                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                     <input
                       type="number"
                       min="0"
                       value={line.quantity}
                       onChange={(event) => updateServiceLine(line.id, "quantity", event.target.value)}
-                      className="w-full px-3 py-3 bg-white border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:border-blue-500 focus:outline-none"
+                      className="console-input tabular bg-[var(--bg-surface)] py-2 text-[12.5px]"
                       placeholder="Item Count"
                     />
                     <input
@@ -429,40 +502,54 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
                       min="0"
                       value={line.amount}
                       onChange={(event) => updateServiceLine(line.id, "amount", event.target.value)}
-                      className="w-full px-3 py-3 bg-white border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:border-blue-500 focus:outline-none"
+                      className="console-input tabular bg-[var(--bg-surface)] py-2 text-[12.5px]"
                       placeholder="Amount"
                     />
-                    <div className="flex items-center justify-end text-[10px] font-semibold text-slate-500 uppercase tracking-widest">
-                      <span>
-                        Std rate:{" "}
-                        {REGULAR_RATE_MAP[line.serviceType] > 0 ? `₹${REGULAR_RATE_MAP[line.serviceType]}/kg` : "custom"}
+                    <div
+                      className="col-span-2 flex items-center justify-end text-[10.5px] font-medium uppercase tracking-[0.04em] sm:col-span-1"
+                      style={{ color: "var(--text-muted)" }}
+                    >
+                      <span className="tabular">
+                        Rate: {REGULAR_RATE_MAP[line.serviceType] > 0 ? `₹${REGULAR_RATE_MAP[line.serviceType]}/kg` : "custom"}
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between text-[10px] text-slate-500 uppercase tracking-widest">
-                    <span>Line total</span>
-                    <span className="font-black text-slate-700">₹{parseNumberValue(line.amount).toFixed(0)}</span>
+                  <div
+                    className="flex items-center justify-between border-t pt-2 text-[11px]"
+                    style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
+                  >
+                    <span className="uppercase tracking-[0.04em]">Line total</span>
+                    <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                      ₹{parseNumberValue(line.amount).toFixed(0)}
+                    </span>
                   </div>
                 </div>
               ))}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
-              <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Final Bill Amount</label>
+              <label className={LABEL_CLS}>Final Bill Amount</label>
               <div className="relative">
-                <div className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 font-bold">
+                <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" style={{ color: "var(--text-muted)" }}>
                   <BiRupee size={16} />
-                </div>
+                </span>
                 <input
                   type="number"
                   min="0"
                   value={displayedAmountValue}
                   onChange={(event) => updateForm("amount", event.target.value)}
-                  className={`w-full pl-10 pr-4 py-4 rounded-xl text-[18px] font-black focus:outline-none border transition-all ${
-                    form.amount ? "bg-blue-50/50 border-blue-200 text-blue-700" : "bg-slate-50 border-slate-200 text-slate-700"
-                  }`}
+                  className="console-input tabular pl-8 py-2.5 text-[17px] font-semibold"
+                  style={
+                    form.amount
+                      ? {
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--accent-ink)",
+                        }
+                      : undefined
+                  }
                   placeholder="0"
                 />
               </div>
@@ -470,23 +557,33 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
           </div>
 
           <div>
-            <label className="block text-[11px] font-black text-slate-500 uppercase tracking-widest mb-2">Instructional Notes</label>
+            <label className={LABEL_CLS}>Instructional Notes</label>
             <textarea
               value={form.notes}
               onChange={(event) => updateForm("notes", event.target.value)}
               rows={2}
-              className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-[13px] font-bold text-slate-700 focus:bg-white focus:border-blue-500 focus:outline-none resize-none transition-all"
+              className="console-input resize-none py-2.5"
               placeholder="Any special care instructions?"
             />
           </div>
         </div>
 
-        <div className="p-8 border-t border-slate-50 bg-slate-50/20 flex gap-4 mt-auto">
-          <button onClick={onClose} className="flex-1 py-4 bg-slate-100 text-slate-500 font-black text-[13px] rounded-xl hover:bg-slate-200 transition-all uppercase tracking-widest">Cancel</button>
+        {/* Footer */}
+        <div
+          className="mt-auto flex gap-2.5 border-t px-5 py-3.5 sm:px-6"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
+          <button type="button" onClick={onClose} className="console-btn-secondary flex-1 py-2.5">
+            Cancel
+          </button>
           <button
+            type="button"
             onClick={handleSubmit}
             disabled={!isValidCustomerName(form.customerName) || (parseNumberValue(form.amount) <= 0 && breakdownAmountTotal <= 0)}
-            className="flex-[2] py-4 bg-blue-600 hover:bg-blue-700 disabled:opacity-30 disabled:cursor-not-allowed text-white font-black text-[13px] rounded-xl transition-all shadow-xl active:scale-95 uppercase tracking-widest"
+            className="console-btn-primary flex-[2] py-2.5"
           >
             {form.id ? "Validate & Update" : "Commit Transaction"}
           </button>

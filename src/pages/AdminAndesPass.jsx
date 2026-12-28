@@ -5,20 +5,19 @@ import {
   FiAlertCircle,
   FiCheck,
   FiCheckCircle,
-  FiMenu,
   FiPlus,
   FiRefreshCw,
   FiRotateCcw,
   FiSearch,
-  FiStar,
   FiTrash2,
   FiUserCheck,
   FiUsers,
   FiX,
 } from "react-icons/fi";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import { DangerZoneModal, SlidingTabs } from "../components/ui";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { DangerZoneModal, RollingNumber, SlidingTabs, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, functions } from "../firebase";
@@ -208,7 +207,7 @@ export default function AdminAndesPass() {
   };
 
   const handleSaveConfig = async (e) => {
-    e.preventDefault();
+    e?.preventDefault?.();
     if (isViewer) return;
     setSaving(true);
     setErrorMsg("");
@@ -356,11 +355,10 @@ export default function AdminAndesPass() {
     );
   }, [holders, holderSearch]);
 
-  const inputCls = "w-full rounded-xl border border-[#d6e0d9] bg-white px-3 py-2 text-sm text-[#112d25] outline-none focus:border-[#112d25]";
-  const labelCls = "mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#557066]";
+  const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="andesPass"
         user={client}
@@ -369,27 +367,29 @@ export default function AdminAndesPass() {
         setIsMobileOpen={setIsMobileOpen}
       />
 
-      {/* Sticky mobile header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#dde6df] bg-[#f3f6f2]/95 px-4 py-3 backdrop-blur-md lg:hidden">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setIsMobileOpen(true)}
-            aria-label="Open menu"
-            className="grid h-9 w-9 place-items-center rounded-xl border border-[#d6e0d9] bg-white text-[#112d25]"
-          >
-            <FiMenu size={18} />
-          </button>
-          <h1 className="text-[16px] font-bold tracking-tight">Andes Pass</h1>
-        </div>
-        <Link to="/admin/subscriptions" className="text-xs font-semibold text-[#1d5137] hover:underline">
-          Subscriptions →
-        </Link>
-      </header>
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Andes Pass"
+          subtitle="Manage ₹49/₹99 VIP perk pricing, benefits, comparison table, active Pass holders, and manual activations."
+          hideStoreSwitcher
+          onMenuClick={() => setIsMobileOpen(true)}
+          actions={
+            !isViewer && section === "config" ? (
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSaveConfig}
+                className="console-btn-primary h-8 px-3 text-[12px] whitespace-nowrap"
+              >
+                <FiCheckCircle size={13} />
+                <span>{saving ? "Saving…" : "Save Changes"}</span>
+              </button>
+            ) : null
+          }
+        />
 
-      <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[calc(var(--admin-rail-w,212px)+24px)] lg:pr-8 lg:pb-14 lg:pt-9">
-        <div className="mx-auto max-w-6xl space-y-5">
-          {/* Shared Cross-Link Nav */}
+        {/* Hairline Hero Navigation Band */}
+        <section className="console-band console-hero-aura mt-1 px-4 py-3.5 lg:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SlidingTabs
               tabs={[
@@ -400,37 +400,41 @@ export default function AdminAndesPass() {
               onChange={(id) => { if (id === "subscriptions") navigate("/admin/subscriptions"); }}
               layoutId="plans-cross-nav"
             />
-            <span className="text-[12px] text-[var(--text-muted)]">
-              Independent VIP Pass perks stacking cleanly with Subscriptions.
-            </span>
+            <SlidingTabs
+              tabs={[
+                { id: "config", label: "Config & Pricing" },
+                { id: "holders", label: "Pass Holders" },
+                { id: "manual", label: "Manual Activation" },
+              ]}
+              activeId={section}
+              onChange={setSection}
+              layoutId="andes-pass-section-tabs"
+            />
           </div>
+        </section>
 
-          {/* Header */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div className="space-y-1">
-              <div className="hidden items-center gap-2 lg:flex">
-                <h1 className="flex items-center gap-2 font-display text-[26px] font-bold leading-tight tracking-tight text-[var(--text-primary)]">
-                  <FiStar className="text-[var(--accent)]" size={22} /> Andes Pass
-                </h1>
-              </div>
-              <p className="text-sm text-[var(--text-muted)]">
-                Manage ₹49/₹99 VIP perk pricing, benefits, active Pass holders, and manual activations.
-              </p>
-            </div>
-          </div>
-
+        <div className="space-y-5 px-4 py-5 lg:px-6">
           {!docExists && !loadingDoc && (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-xs text-amber-950">
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4 text-[12px]"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
+            >
               <div className="space-y-0.5">
-                <p className="font-bold text-sm">Andes Pass catalog document is not initialized yet</p>
-                <p className="opacity-85">Click once to seed the Dec 2026 PDF defaults (₹49 Christmas Week / ₹99 regular, ₹149 free delivery, ₹10 steam ironing).</p>
+                <p className="text-[13.5px] font-semibold">Andes Pass catalog document is not initialized yet</p>
+                <p className="opacity-90">
+                  Click once to seed the Dec 2026 PDF defaults (₹49 Christmas Week / ₹99 regular, ₹149 free delivery, ₹10 steam ironing).
+                </p>
               </div>
               {!isViewer && (
                 <button
                   type="button"
                   disabled={seeding}
                   onClick={() => handleSeedOrReset(false)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-900 px-4 py-2 text-xs font-bold text-white hover:bg-amber-950 disabled:opacity-50"
+                  className="console-btn-primary shrink-0"
                 >
                   <FiPlus size={13} /> {seeding ? "Initializing…" : "Initialize Default Andes Pass"}
                 </button>
@@ -439,61 +443,63 @@ export default function AdminAndesPass() {
           )}
 
           {errorMsg && (
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
               <span className="flex items-center gap-2"><FiAlertCircle size={14} /> {errorMsg}</span>
               <button type="button" onClick={() => setErrorMsg("")}><FiX size={14} /></button>
             </div>
           )}
           {notice && (
-            <div className="flex items-center gap-2 rounded-xl border border-[#cde0d3] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1b4a36]">
-              <FiCheck size={14} className="text-emerald-600" /> {notice}
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
+              <span className="flex items-center gap-2"><FiCheck size={14} /> {notice}</span>
+              <button type="button" onClick={() => setNotice("")}><FiX size={14} /></button>
             </div>
           )}
-
-          {/* Section Switcher */}
-          <div className="inline-flex flex-wrap rounded-xl border border-[#dfe8e2] bg-white p-1 shadow-2xs">
-            {[
-              ["config", "Config & Pricing"],
-              ["holders", "Pass Holders"],
-              ["manual", "Manual Activation"],
-            ].map(([k, lbl]) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setSection(k)}
-                className={`rounded-lg px-4 py-2 text-xs font-bold transition sm:text-sm ${
-                  section === k ? "bg-[#112d25] text-white" : "text-[#546e64] hover:bg-[#f3f6f2]"
-                }`}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
 
           {section === "config" && (
             <form onSubmit={handleSaveConfig} className="grid gap-5 lg:grid-cols-12">
               <div className="space-y-5 lg:col-span-8">
-                <section className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-4 shadow-2xs">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-[#112d25]">Pricing &amp; Availability</h2>
+                <section className="console-card space-y-4 p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+                    <div>
+                      <h2 className="font-display text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                        Pricing &amp; Availability
+                      </h2>
+                      <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                        Independent VIP Pass perks stacking cleanly with Subscriptions.
+                      </p>
+                    </div>
                     {!isViewer && (
                       <button
                         type="button"
                         disabled={seeding}
                         onClick={() => setResetModalOpen(true)}
-                        className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                        className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
                       >
                         <FiRotateCcw size={11} /> Reset to Dec 2026 PDF Spec
                       </button>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap gap-3">
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-[#dfe8e2] bg-[#f8faf8] px-3 py-2 text-xs font-semibold">
+                  <div className="flex flex-wrap gap-2.5">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2 text-[12px] font-medium text-[var(--text-primary)]">
                       <input type="checkbox" checked={form.active} disabled={isViewer} onChange={(e) => setForm((f) => ({ ...f, active: e.target.checked }))} />
                       <span>Active (visible for purchase)</span>
                     </label>
-                    <label className="inline-flex items-center gap-2 rounded-xl border border-[#dfe8e2] bg-[#f8faf8] px-3 py-2 text-xs font-semibold">
+                    <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2 text-[12px] font-medium text-[var(--text-primary)]">
                       <input type="checkbox" checked={form.recurringEligible} disabled={isViewer} onChange={(e) => setForm((f) => ({ ...f, recurringEligible: e.target.checked }))} />
                       <span>Recurring-ready (monthly renewal)</span>
                     </label>
@@ -502,71 +508,90 @@ export default function AdminAndesPass() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className={labelCls}>Pass Label</label>
-                      <input className={inputCls} disabled={isViewer} value={form.label} onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} />
+                      <input className="console-input" disabled={isViewer} value={form.label} onChange={(e) => setForm((f) => ({ ...f, label: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Promo Tag</label>
-                      <input className={inputCls} disabled={isViewer} value={form.promoTag} onChange={(e) => setForm((f) => ({ ...f, promoTag: e.target.value }))} placeholder="CHRISTMAS WEEK · ₹49 ONLY" />
+                      <input className="console-input" disabled={isViewer} value={form.promoTag} onChange={(e) => setForm((f) => ({ ...f, promoTag: e.target.value }))} placeholder="CHRISTMAS WEEK · ₹49 ONLY" />
                     </div>
                     <div className="sm:col-span-2">
                       <label className={labelCls}>Subtitle</label>
-                      <input className={inputCls} disabled={isViewer} value={form.subtitle} onChange={(e) => setForm((f) => ({ ...f, subtitle: e.target.value }))} />
+                      <input className="console-input" disabled={isViewer} value={form.subtitle} onChange={(e) => setForm((f) => ({ ...f, subtitle: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Offer / Live Price (₹)</label>
-                      <input className={inputCls} type="number" min="1" disabled={isViewer} value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="1" disabled={isViewer} value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Regular Price / Strikethrough (₹)</label>
-                      <input className={inputCls} type="number" min="1" disabled={isViewer} value={form.originalPrice} onChange={(e) => setForm((f) => ({ ...f, originalPrice: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="1" disabled={isViewer} value={form.originalPrice} onChange={(e) => setForm((f) => ({ ...f, originalPrice: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Validity (days)</label>
-                      <input className={inputCls} type="number" min="1" max="365" disabled={isViewer} value={form.validityDays} onChange={(e) => setForm((f) => ({ ...f, validityDays: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="1" max="365" disabled={isViewer} value={form.validityDays} onChange={(e) => setForm((f) => ({ ...f, validityDays: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Pass Free Delivery Above (₹)</label>
-                      <input className={inputCls} type="number" min="0" disabled={isViewer} value={form.freeDeliveryAbove} onChange={(e) => setForm((f) => ({ ...f, freeDeliveryAbove: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="0" disabled={isViewer} value={form.freeDeliveryAbove} onChange={(e) => setForm((f) => ({ ...f, freeDeliveryAbove: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Pass Steam Ironing Rate (₹/cloth)</label>
-                      <input className={inputCls} type="number" min="0" disabled={isViewer} value={form.steamIroningRate} onChange={(e) => setForm((f) => ({ ...f, steamIroningRate: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="0" disabled={isViewer} value={form.steamIroningRate} onChange={(e) => setForm((f) => ({ ...f, steamIroningRate: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Regular Steam Ironing Rate (₹/cloth)</label>
-                      <input className={inputCls} type="number" min="0" disabled={isViewer} value={form.regularSteamIroningRate} onChange={(e) => setForm((f) => ({ ...f, regularSteamIroningRate: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="0" disabled={isViewer} value={form.regularSteamIroningRate} onChange={(e) => setForm((f) => ({ ...f, regularSteamIroningRate: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Regular Free Delivery Above (₹)</label>
-                      <input className={inputCls} type="number" min="0" disabled={isViewer} value={form.regularFreeDeliveryAbove} onChange={(e) => setForm((f) => ({ ...f, regularFreeDeliveryAbove: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="0" disabled={isViewer} value={form.regularFreeDeliveryAbove} onChange={(e) => setForm((f) => ({ ...f, regularFreeDeliveryAbove: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Regular Delivery Fee (₹)</label>
-                      <input className={inputCls} type="number" min="0" disabled={isViewer} value={form.regularDeliveryFee} onChange={(e) => setForm((f) => ({ ...f, regularDeliveryFee: e.target.value }))} />
+                      <input className="console-input tabular" type="number" min="0" disabled={isViewer} value={form.regularDeliveryFee} onChange={(e) => setForm((f) => ({ ...f, regularDeliveryFee: e.target.value }))} />
                     </div>
                   </div>
                 </section>
 
-                <section className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
-                  <h2 className="text-sm font-bold text-[#112d25]">Included VIP Perks</h2>
+                <section className="console-card space-y-3 p-5">
+                  <h2 className="font-display text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    Included VIP Perks
+                  </h2>
                   <div className="grid gap-2.5 sm:grid-cols-2">
-                    {PERK_TOGGLES.map(([key, label]) => (
-                      <label key={key} className={`flex items-center gap-2.5 rounded-xl border px-3 py-2.5 text-xs font-semibold cursor-pointer ${form[key] ? "border-[#112d25] bg-[#eef5ef] text-[#112d25]" : "border-[#dfe8e2] bg-white text-[#546e64]"}`}>
-                        <input type="checkbox" disabled={isViewer} checked={Boolean(form[key])} onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.checked }))} />
-                        <span>{label}</span>
-                      </label>
-                    ))}
+                    {PERK_TOGGLES.map(([key, label]) => {
+                      const on = Boolean(form[key]);
+                      return (
+                        <label
+                          key={key}
+                          className={`flex cursor-pointer items-center gap-2.5 rounded-xl border px-3 py-2.5 text-[12px] font-semibold transition-colors ${
+                            on
+                              ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                              : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            disabled={isViewer}
+                            checked={on}
+                            onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.checked }))}
+                          />
+                          <span>{label}</span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </section>
 
-                <section className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-[#112d25]">Regular Users vs Andes Pass Table</h2>
+                <section className="console-card space-y-3 p-5">
+                  <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
+                    <h2 className="font-display text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                      Regular Users vs Andes Pass Table
+                    </h2>
                     {!isViewer && (
                       <button
                         type="button"
                         onClick={() => setForm((f) => ({ ...f, comparisonRows: [...f.comparisonRows, { feature: "", regular: "", pass: "" }] }))}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#d6e0d9] px-2.5 py-1 text-[11px] font-bold hover:border-[#112d25]"
+                        className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
                       >
                         <FiPlus size={11} /> Add row
                       </button>
@@ -574,12 +599,43 @@ export default function AdminAndesPass() {
                   </div>
                   <div className="space-y-2.5">
                     {form.comparisonRows.map((row, idx) => (
-                      <div key={idx} className="grid gap-2 rounded-xl border border-[#edf2ee] bg-[#fafcfa] p-2.5 sm:grid-cols-12 sm:items-center">
-                        <input className={`${inputCls} sm:col-span-3 text-xs`} placeholder="Feature" disabled={isViewer} value={row.feature} onChange={(e) => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.map((r, i) => i === idx ? { ...r, feature: e.target.value } : r) }))} />
-                        <input className={`${inputCls} sm:col-span-4 text-xs`} placeholder="Regular Users" disabled={isViewer} value={row.regular} onChange={(e) => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.map((r, i) => i === idx ? { ...r, regular: e.target.value } : r) }))} />
-                        <input className={`${inputCls} sm:col-span-4 text-xs`} placeholder="Andes Pass Users" disabled={isViewer} value={row.pass} onChange={(e) => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.map((r, i) => i === idx ? { ...r, pass: e.target.value } : r) }))} />
+                      <div
+                        key={idx}
+                        className="grid gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 sm:grid-cols-12 sm:items-center"
+                      >
+                        <input
+                          className="console-input bg-[var(--bg-surface)] text-[12px] sm:col-span-3"
+                          placeholder="Feature"
+                          disabled={isViewer}
+                          value={row.feature}
+                          onChange={(e) => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.map((r, i) => i === idx ? { ...r, feature: e.target.value } : r) }))}
+                        />
+                        <input
+                          className="console-input bg-[var(--bg-surface)] text-[12px] sm:col-span-4"
+                          placeholder="Regular Users"
+                          disabled={isViewer}
+                          value={row.regular}
+                          onChange={(e) => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.map((r, i) => i === idx ? { ...r, regular: e.target.value } : r) }))}
+                        />
+                        <input
+                          className="console-input bg-[var(--bg-surface)] text-[12px] sm:col-span-4"
+                          placeholder="Andes Pass Users"
+                          disabled={isViewer}
+                          value={row.pass}
+                          onChange={(e) => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.map((r, i) => i === idx ? { ...r, pass: e.target.value } : r) }))}
+                        />
                         {!isViewer && (
-                          <button type="button" onClick={() => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.filter((_, i) => i !== idx) }))} className="grid h-8 w-8 place-items-center rounded-lg text-rose-600 hover:bg-rose-50 sm:col-span-1">
+                          <button
+                            type="button"
+                            onClick={() => setForm((f) => ({ ...f, comparisonRows: f.comparisonRows.filter((_, i) => i !== idx) }))}
+                            aria-label="Remove row"
+                            className="inline-flex h-8 w-8 items-center justify-center justify-self-end rounded-lg border transition-colors hover:opacity-85 sm:col-span-1"
+                            style={{
+                              backgroundColor: "var(--sem-rose-bg)",
+                              borderColor: "var(--sem-rose-bd)",
+                              color: "var(--sem-rose-fg)",
+                            }}
+                          >
                             <FiTrash2 size={13} />
                           </button>
                         )}
@@ -592,44 +648,54 @@ export default function AdminAndesPass() {
                   <button
                     type="submit"
                     disabled={saving}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#112d25] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1a4337] disabled:opacity-50"
+                    className="console-btn-primary px-5 py-2.5 text-[13px]"
                   >
                     <FiCheckCircle size={15} /> {saving ? "Saving…" : "Save Andes Pass Settings"}
                   </button>
                 )}
               </div>
 
-              {/* Clean Live Preview */}
+              {/* Customer-Facing Live Preview Card (Theme Preserved in Dark Mode) */}
               <aside className="lg:col-span-4">
-                <div className="sticky top-24 rounded-2xl border border-[#dfe8e2] bg-[#fdfcfa] p-5 space-y-4 border-l-4 border-l-[#0a6fd8] shadow-2xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#0a6fd8]">{form.promoTag || "ANDES PASS"}</span>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${form.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
-                      {form.active ? "Active" : "Paused"}
-                    </span>
-                  </div>
-                  <div>
-                    <h3 className="text-xl font-extrabold text-[#081b33]">{form.label || "Andes Pass"}</h3>
-                    <p className="text-xs text-[#526071] mt-0.5">{form.subtitle}</p>
-                  </div>
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-3xl font-extrabold text-[#081b33]">₹{form.price || 49}</span>
-                    {Number(form.originalPrice) > Number(form.price) && (
-                      <span className="text-sm text-[#64748b] line-through">₹{form.originalPrice}</span>
-                    )}
-                    <span className="text-xs text-[#64748b]">/ {form.validityDays || 30} days</span>
-                  </div>
-                  <ul className="space-y-1.5 border-t border-[#e5e1d8] pt-3 text-xs text-[#081b33]">
-                    <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Free delivery above ₹{form.freeDeliveryAbove}</li>
-                    {form.separateWash && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> 100% separate wash</li>}
-                    {form.freeSteamIroningUpgrade && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Steam ironing at ₹{form.steamIroningRate}/cloth</li>}
-                    {form.prioritySlots && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Priority slots</li>}
-                    {form.prioritySupport && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Priority customer support</li>}
-                    {form.guarantee120Min && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> 120-min guaranteed resolution</li>}
-                  </ul>
-                  <p className="text-[11px] text-[#64748b]">
-                    {form.recurringEligible ? "Recurring-ready · " : ""}Stacks cleanly with Plus / Premium Subscriptions.
+                <div className="sticky top-16 space-y-2">
+                  <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Customer Preview
                   </p>
+                  <div
+                    data-preserve-theme="true"
+                    className="space-y-4 rounded-2xl border border-[#d8e1ec] border-l-4 border-l-[#0a6fd8] bg-[#fdfcfa] p-5 shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#0a6fd8]">
+                        {form.promoTag || "ANDES PASS"}
+                      </span>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${form.active ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                        {form.active ? "Active" : "Paused"}
+                      </span>
+                    </div>
+                    <div>
+                      <h3 className="text-xl font-extrabold text-[#081b33]">{form.label || "Andes Pass"}</h3>
+                      <p className="mt-0.5 text-xs text-[#526071]">{form.subtitle}</p>
+                    </div>
+                    <div className="flex items-baseline gap-2">
+                      <span className="text-3xl font-extrabold tabular-nums text-[#081b33]">₹{form.price || 49}</span>
+                      {Number(form.originalPrice) > Number(form.price) && (
+                        <span className="text-sm tabular-nums text-[#64748b] line-through">₹{form.originalPrice}</span>
+                      )}
+                      <span className="text-xs text-[#64748b]">/ {form.validityDays || 30} days</span>
+                    </div>
+                    <ul className="space-y-1.5 border-t border-[#e5e1d8] pt-3 text-xs text-[#081b33]">
+                      <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Free delivery above ₹{form.freeDeliveryAbove}</li>
+                      {form.separateWash && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> 100% separate wash</li>}
+                      {form.freeSteamIroningUpgrade && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Steam ironing at ₹{form.steamIroningRate}/cloth</li>}
+                      {form.prioritySlots && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Priority slots</li>}
+                      {form.prioritySupport && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> Priority customer support</li>}
+                      {form.guarantee120Min && <li className="flex items-center gap-2"><FiCheck size={12} className="text-[#0a6fd8]" /> 120-min guaranteed resolution</li>}
+                    </ul>
+                    <p className="text-[11px] text-[#64748b]">
+                      {form.recurringEligible ? "Recurring-ready · " : ""}Stacks cleanly with Plus / Premium Subscriptions.
+                    </p>
+                  </div>
                 </div>
               </aside>
             </form>
@@ -637,73 +703,105 @@ export default function AdminAndesPass() {
 
           {section === "holders" && (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+              {/* Hairline KPI Strip */}
+              <div className="console-card grid grid-cols-2 divide-y divide-[var(--border-hairline)] overflow-hidden sm:grid-cols-4 sm:divide-x sm:divide-y-0">
                 {[
-                  ["Active Pass Holders", holderStats.activeCount],
-                  ["Stacked w/ Subscription", holderStats.stackedWithSubCount],
-                  ["Expiring ≤ 7d", holderStats.expiringSoonCount],
-                  ["Legacy Pass (Migrating)", holderStats.legacyCount],
-                ].map(([lbl, val]) => (
-                  <div key={lbl} className="rounded-2xl border border-[#dfe8e2] bg-white p-4">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-[#557066]">{lbl}</p>
-                    <p className="mt-1 text-2xl font-extrabold text-[#112d25] tabular-nums">{val}</p>
+                  ["Active Pass Holders", holderStats.activeCount, "var(--sem-emerald-fg)"],
+                  ["Stacked w/ Subscription", holderStats.stackedWithSubCount, "var(--accent-ink)"],
+                  ["Expiring ≤ 7d", holderStats.expiringSoonCount, "var(--sem-amber-fg)"],
+                  ["Legacy Pass (Migrating)", holderStats.legacyCount, "var(--text-primary)"],
+                ].map(([lbl, val, color]) => (
+                  <div key={lbl} className="p-4">
+                    <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">{lbl}</p>
+                    <p className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color }}>
+                      <RollingNumber value={Number(val) || 0} formatINR />
+                    </p>
                   </div>
                 ))}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative flex-1 min-w-[220px] max-w-md">
-                  <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#6a8178]" />
-                  <input className={`${inputCls} pl-9`} placeholder="Search name, phone, email, or UID…" value={holderSearch} onChange={(e) => setHolderSearch(e.target.value)} />
+                <div className="relative min-w-[220px] max-w-md flex-1">
+                  <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
+                  <input
+                    className="console-input pl-9"
+                    placeholder="Search name, phone, email, or UID…"
+                    value={holderSearch}
+                    onChange={(e) => setHolderSearch(e.target.value)}
+                  />
                 </div>
-                <button type="button" onClick={loadHolders} disabled={loadingHolders} className="inline-flex items-center gap-1.5 rounded-xl border border-[#d6e0d9] bg-white px-3.5 py-2 text-xs font-semibold hover:border-[#112d25]">
+                <button
+                  type="button"
+                  onClick={loadHolders}
+                  disabled={loadingHolders}
+                  className="console-btn-secondary"
+                >
                   <FiRefreshCw size={13} className={loadingHolders ? "animate-spin" : ""} /> Refresh
                 </button>
               </div>
 
-              <div className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs">
+              <div className="console-card overflow-hidden">
                 {loadingHolders ? (
-                  <p className="p-8 text-center text-xs text-[#657f75]">Loading Pass holders…</p>
+                  <p className="p-8 text-center text-[12.5px] text-[var(--text-muted)]">Loading Pass holders…</p>
                 ) : filteredHolders.length === 0 ? (
-                  <p className="p-8 text-center text-xs text-[#657f75]">No Andes Pass holders found.</p>
+                  <p className="p-8 text-center text-[12.5px] text-[var(--text-muted)]">No Andes Pass holders found.</p>
                 ) : (
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead className="border-b border-[#edf2ee] bg-[#f8faf8] text-[10.5px] uppercase tracking-wider text-[#557066]">
+                  <div className="console-table-wrap">
+                    <table className="console-table text-[12px]">
+                      <thead>
                         <tr>
-                          <th className="px-4 py-3">Customer</th>
-                          <th className="px-4 py-3">Pass Status</th>
-                          <th className="px-4 py-3">Also has Subscription</th>
-                          <th className="px-4 py-3">Valid Until</th>
-                          <th className="px-4 py-3 text-right">Amount</th>
-                          {!isViewer && <th className="px-4 py-3 text-right">Action</th>}
+                          <th>Customer</th>
+                          <th>Pass Status</th>
+                          <th>Also has Subscription</th>
+                          <th>Valid Until</th>
+                          <th className="text-right">Amount</th>
+                          {!isViewer && <th className="text-right">Action</th>}
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-[#edf2ee]">
+                      <tbody>
                         {filteredHolders.map((h) => (
-                          <tr key={h.uid} className="hover:bg-[#f8faf8]">
-                            <td className="px-4 py-3">
-                              <p className="font-semibold text-[#112d25]">{h.name || "(no name)"}</p>
-                              <p className="text-[11px] text-[#657f75]">{h.phone || h.email || h.uid}</p>
+                          <tr key={h.uid}>
+                            <td>
+                              <p className="font-semibold text-[var(--text-primary)]">{h.name || "(no name)"}</p>
+                              <p className="text-[11px] text-[var(--text-muted)]">{h.phone || h.email || h.uid}</p>
                             </td>
-                            <td className="px-4 py-3">
-                              <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-bold ${h.pass.active ? "bg-emerald-50 text-emerald-700" : h.pass.revoked ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-800"}`}>
-                                {h.pass.active ? (h.pass.legacyFromSubscription ? "Active (Legacy)" : "Active") : h.pass.revoked ? "Revoked" : "Expired"}
-                              </span>
+                            <td>
+                              <StatusPill
+                                tone={h.pass.active ? "emerald" : h.pass.revoked ? "rose" : "amber"}
+                                label={
+                                  h.pass.active
+                                    ? h.pass.legacyFromSubscription
+                                      ? "Active (Legacy)"
+                                      : "Active"
+                                    : h.pass.revoked
+                                      ? "Revoked"
+                                      : "Expired"
+                                }
+                                size="xs"
+                              />
                             </td>
-                            <td className="px-4 py-3">
+                            <td>
                               {h.hasSubscription ? (
-                                <span className="rounded-full bg-[#0c253d] px-2 py-0.5 text-[10px] font-bold text-[#cbe5ff]">{h.subscriptionLabel}</span>
+                                <StatusPill tone="blue" label={h.subscriptionLabel} size="xs" />
                               ) : (
-                                <span className="text-[#94a3b8]">No</span>
+                                <span className="text-[var(--text-subtle)]">No</span>
                               )}
                             </td>
-                            <td className="px-4 py-3">{fmtDate(h.pass.expiryMs)}</td>
-                            <td className="px-4 py-3 text-right font-semibold tabular-nums">₹{h.pass.amount || 0}</td>
+                            <td className="tabular text-[var(--text-secondary)]">{fmtDate(h.pass.expiryMs)}</td>
+                            <td className="tabular text-right font-semibold text-[var(--text-primary)]">₹{h.pass.amount || 0}</td>
                             {!isViewer && (
-                              <td className="px-4 py-3 text-right">
+                              <td className="text-right">
                                 {h.pass.active && !h.pass.legacyFromSubscription && !h.pass.inheritedFromEmployeeBenefit && (
-                                  <button type="button" onClick={() => setRevokeTarget(h)} className="rounded-lg border border-rose-200 px-2.5 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-50">
+                                  <button
+                                    type="button"
+                                    onClick={() => setRevokeTarget(h)}
+                                    className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors hover:opacity-85"
+                                    style={{
+                                      backgroundColor: "var(--sem-rose-bg)",
+                                      borderColor: "var(--sem-rose-bd)",
+                                      color: "var(--sem-rose-fg)",
+                                    }}
+                                  >
                                     Revoke
                                   </button>
                                 )}
@@ -720,84 +818,123 @@ export default function AdminAndesPass() {
           )}
 
           {section === "manual" && (
-            <div className="space-y-4">
-              <div className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-4 shadow-2xs">
-                <div className="flex items-start gap-3">
-                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#eef7eb] text-[#112d25]"><FiUserCheck size={16} /></span>
-                  <div>
-                    <h2 className="text-sm font-bold text-[#112d25]">Manual Andes Pass Activation</h2>
-                    <p className="text-xs text-[#546e64]">Activating Andes Pass writes strictly to the customer&apos;s independent Pass slot. Their Plus or Premium Subscription stays completely untouched.</p>
-                  </div>
+            <div className="console-card space-y-4 p-5">
+              <div className="flex items-start gap-3 border-b border-[var(--border-hairline)] pb-4">
+                <span
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  <FiUserCheck size={16} />
+                </span>
+                <div>
+                  <h2 className="font-display text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    Manual Andes Pass Activation
+                  </h2>
+                  <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                    Activating Andes Pass writes strictly to the customer&apos;s independent Pass slot. Their Plus or Premium Subscription stays completely untouched.
+                  </p>
                 </div>
+              </div>
 
-                <form onSubmit={handleSearchCustomers} className="flex flex-wrap gap-2">
-                  <input className={`${inputCls} max-w-md`} value={custQuery} onChange={(e) => setCustQuery(e.target.value)} placeholder="Search phone, name, email, or UID…" />
-                  <button type="submit" disabled={custSearching} className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]">
-                    <FiSearch size={13} /> {custSearching ? "Searching…" : "Find Customer"}
-                  </button>
-                </form>
+              <form onSubmit={handleSearchCustomers} className="flex flex-wrap gap-2">
+                <input
+                  className="console-input max-w-md flex-1"
+                  value={custQuery}
+                  onChange={(e) => setCustQuery(e.target.value)}
+                  placeholder="Search phone, name, email, or UID…"
+                />
+                <button type="submit" disabled={custSearching} className="console-btn-primary">
+                  <FiSearch size={13} /> {custSearching ? "Searching…" : "Find Customer"}
+                </button>
+              </form>
 
-                {custResults.length > 0 && (
-                  <div className="divide-y divide-[#edf2ee] overflow-hidden rounded-xl border border-[#dfe8e2]">
-                    {custResults.slice(0, 8).map((c) => (
+              {custResults.length > 0 && (
+                <div className="divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)]">
+                  {custResults.slice(0, 8).map((c) => {
+                    const selected = selectedCust?.uid === c.uid;
+                    return (
                       <button
                         key={c.uid}
                         type="button"
                         onClick={() => setSelectedCust(c)}
-                        className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-xs ${selectedCust?.uid === c.uid ? "bg-[#eef5ef]" : "hover:bg-[#f8faf8]"}`}
+                        className={`flex w-full items-center justify-between gap-3 px-4 py-3 text-left text-[12px] transition-colors ${
+                          selected ? "bg-[var(--accent-soft)]" : "bg-[var(--bg-surface)] hover:bg-[var(--bg-surface-hover)]"
+                        }`}
                       >
                         <div>
-                          <p className="font-semibold text-[#112d25]">{c.name || "(no name)"}</p>
-                          <p className="text-[11px] text-[#657f75]">{c.phone || c.email || c.uid}</p>
+                          <p className="font-semibold text-[var(--text-primary)]">{c.name || "(no name)"}</p>
+                          <p className="text-[11px] text-[var(--text-muted)]">{c.phone || c.email || c.uid}</p>
                         </div>
-                        <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10.5px] font-bold text-slate-700">
-                          Sub: {c.subscription?.active ? (c.subscription.planLabel || "Active") : "None"}
-                        </span>
+                        <StatusPill
+                          tone={c.subscription?.active ? "blue" : "slate"}
+                          label={`Sub: ${c.subscription?.active ? (c.subscription.planLabel || "Active") : "None"}`}
+                          size="xs"
+                        />
                       </button>
-                    ))}
-                  </div>
-                )}
+                    );
+                  })}
+                </div>
+              )}
 
-                {selectedCust && (
-                  <div className="space-y-4 rounded-xl border border-[#cde0d3] bg-[#f8faf8] p-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <p className="font-bold text-sm text-[#112d25]">{selectedCust.name || selectedCust.phone}</p>
-                        <p className="text-xs text-[#546e64]">Subscription right now: <strong>{selectedCust.subscription?.active ? (selectedCust.subscription.planLabel || "Active") : "None"}</strong></p>
-                      </div>
-                      <button type="button" onClick={() => setSelectedCust(null)} className="text-xs text-[#546e64] hover:text-[#112d25]">Change</button>
+              {selectedCust && (
+                <div className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">{selectedCust.name || selectedCust.phone}</p>
+                      <p className="text-[12px] text-[var(--text-secondary)]">
+                        Subscription right now:{" "}
+                        <strong className="text-[var(--text-primary)]">
+                          {selectedCust.subscription?.active ? (selectedCust.subscription.planLabel || "Active") : "None"}
+                        </strong>
+                      </p>
                     </div>
-                    <div className="grid gap-3 sm:grid-cols-3">
-                      <div>
-                        <label className={labelCls}>Validity (days)</label>
-                        <input className={inputCls} type="number" min="1" max="365" value={manualDays} onChange={(e) => setManualDays(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className={labelCls}>Amount Paid (₹)</label>
-                        <input className={inputCls} type="number" min="0" value={manualAmount} onChange={(e) => setManualAmount(e.target.value)} />
-                      </div>
-                      <div>
-                        <label className={labelCls}>Payment Mode</label>
-                        <select className={inputCls} value={manualMode} onChange={(e) => setManualMode(e.target.value)}>
-                          <option value="UPI">UPI</option>
-                          <option value="Cash">Cash</option>
-                          <option value="Online">Online</option>
-                          <option value="Promo">Complimentary / Promo</option>
-                        </select>
-                      </div>
-                      <div className="sm:col-span-3">
-                        <label className={labelCls}>Note / Reference</label>
-                        <input className={inputCls} value={manualNote} onChange={(e) => setManualNote(e.target.value)} placeholder="UTR, receipt #, or reason" />
-                      </div>
-                    </div>
-                    {!isViewer && (
-                      <button type="button" disabled={activating} onClick={handleManualActivate} className="inline-flex items-center gap-2 rounded-xl bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 disabled:opacity-50">
-                        <FiUsers size={15} /> {activating ? "Activating…" : "Activate Andes Pass"}
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCust(null)}
+                      className="text-[12px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      Change
+                    </button>
                   </div>
-                )}
-              </div>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div>
+                      <label className={labelCls}>Validity (days)</label>
+                      <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="1" max="365" value={manualDays} onChange={(e) => setManualDays(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Amount Paid (₹)</label>
+                      <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" value={manualAmount} onChange={(e) => setManualAmount(e.target.value)} />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Payment Mode</label>
+                      <select className="console-input bg-[var(--bg-surface)]" value={manualMode} onChange={(e) => setManualMode(e.target.value)}>
+                        <option value="UPI">UPI</option>
+                        <option value="Cash">Cash</option>
+                        <option value="Online">Online</option>
+                        <option value="Promo">Complimentary / Promo</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-3">
+                      <label className={labelCls}>Note / Reference</label>
+                      <input className="console-input bg-[var(--bg-surface)]" value={manualNote} onChange={(e) => setManualNote(e.target.value)} placeholder="UTR, receipt #, or reason" />
+                    </div>
+                  </div>
+                  {!isViewer && (
+                    <button
+                      type="button"
+                      disabled={activating}
+                      onClick={handleManualActivate}
+                      className="console-btn-primary px-5 py-2.5 text-[13px]"
+                    >
+                      <FiUsers size={15} /> {activating ? "Activating…" : "Activate Andes Pass"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -821,16 +958,35 @@ export default function AdminAndesPass() {
 
       {/* 2-step Revoke Modal */}
       {revokeTarget && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl space-y-4">
-            <h3 className="text-base font-extrabold text-slate-900">Revoke Andes Pass?</h3>
-            <p className="text-xs text-slate-600">
-              Revoking removes Andes Pass perks for <strong>{revokeTarget.name || revokeTarget.phone}</strong>. Any active Plus or Premium Subscription remains untouched.
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
+        >
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-lg)]">
+            <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Revoke Andes Pass?</h3>
+            <p className="text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+              Revoking removes Andes Pass perks for <strong className="text-[var(--text-primary)]">{revokeTarget.name || revokeTarget.phone}</strong>. Any active Plus or Premium Subscription remains untouched.
             </p>
-            <input className={inputCls} placeholder="Reason (required)" value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} />
+            <input
+              className="console-input"
+              placeholder="Reason (required)"
+              value={revokeReason}
+              onChange={(e) => setRevokeReason(e.target.value)}
+            />
             <div className="flex justify-end gap-2">
-              <button type="button" onClick={() => { setRevokeTarget(null); setRevokeReason(""); }} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold">Cancel</button>
-              <button type="button" disabled={revoking || revokeReason.trim().length < 3} onClick={handleConfirmRevoke} className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50">
+              <button
+                type="button"
+                onClick={() => { setRevokeTarget(null); setRevokeReason(""); }}
+                className="console-btn-secondary"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={revoking || revokeReason.trim().length < 3}
+                onClick={handleConfirmRevoke}
+                className="console-btn-danger"
+              >
                 {revoking ? "Revoking…" : "Confirm Revoke"}
               </button>
             </div>

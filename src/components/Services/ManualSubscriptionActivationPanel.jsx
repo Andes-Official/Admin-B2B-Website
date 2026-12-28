@@ -26,6 +26,7 @@ import { auth, db, functions, storage } from "../../firebase";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { compressImage } from "../../utils/compressImage";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
+import { StatusPill } from "../ui";
 
 const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v1";
 const PAYMENT_MODES = ["PhonePe", "UPI", "Cash", "Bank Transfer", "Card", "Other"];
@@ -671,28 +672,33 @@ export default function ManualSubscriptionActivationPanel({
     }).catch(() => {});
   };
 
-  const inputCls =
-    "w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 outline-none transition focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/15";
-  const labelCls = "mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500";
+  const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
   return (
     <div className="space-y-6 pb-16 lg:pb-6">
       {/* Success Banner */}
       {successInfo && (
-        <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-950 shadow-sm">
+        <div
+          className="flex flex-wrap items-start justify-between gap-3 rounded-xl border p-4"
+          style={{
+            backgroundColor: "var(--sem-emerald-bg)",
+            borderColor: "var(--sem-emerald-bd)",
+            color: "var(--sem-emerald-fg)",
+          }}
+        >
           <div className="flex items-start gap-3">
-            <FiCheckCircle className="mt-0.5 shrink-0 text-emerald-600" size={20} />
-            <div className="space-y-0.5 text-sm">
-              <p className="font-extrabold">
+            <FiCheckCircle className="mt-0.5 shrink-0" size={18} />
+            <div className="space-y-0.5 text-[12.5px]">
+              <p className="font-semibold">
                 Subscription activated for {successInfo.name} ({successInfo.phone})
               </p>
-              <p className="text-xs text-emerald-800">
+              <p className="text-[12px] opacity-90">
                 <b>{successInfo.planLabel}</b> is now live across both the Andes App and Website until{" "}
                 <b>{fmtDate(successInfo.expiryDate)}</b>.
                 {successInfo.wasNewAccount ? " A new unified customer account was created automatically." : ""}
                 {successInfo.proofCount > 0 ? ` ${successInfo.proofCount} proof file(s) saved.` : ""}
               </p>
-              <p className="font-mono text-[11px] text-emerald-700">
+              <p className="font-mono text-[11px] opacity-80">
                 UID: {successInfo.uid} · Ref: {successInfo.activationId}
               </p>
             </div>
@@ -700,7 +706,7 @@ export default function ManualSubscriptionActivationPanel({
           <button
             type="button"
             onClick={() => setSuccessInfo(null)}
-            className="rounded-lg p-1 text-emerald-700 hover:bg-emerald-100"
+            className="rounded-lg p-1 transition-opacity hover:opacity-75"
             aria-label="Dismiss"
           >
             <FiX size={16} />
@@ -714,22 +720,33 @@ export default function ManualSubscriptionActivationPanel({
           {/* Left 7 cols: Form Sections */}
           <div className="space-y-5 lg:col-span-7">
             {/* 1. Customer Lookup & Details */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-emerald-50 text-emerald-700">
-                    <FiUser size={16} />
+            <section className="console-card p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border"
+                    style={{
+                      backgroundColor: "var(--sem-emerald-bg)",
+                      borderColor: "var(--sem-emerald-bd)",
+                      color: "var(--sem-emerald-fg)",
+                    }}
+                  >
+                    <FiUser size={15} />
                   </span>
                   <div>
-                    <h2 className="text-base font-extrabold text-slate-900">1. Customer details</h2>
-                    <p className="text-xs text-slate-500">Search an existing user or enter a new customer to create their account</p>
+                    <h2 className="font-display text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                      1. Customer details
+                    </h2>
+                    <p className="text-[11.5px] text-[var(--text-muted)]">
+                      Search an existing user or enter a new customer to create their account
+                    </p>
                   </div>
                 </div>
                 {matchedCustomer && (
                   <button
                     type="button"
                     onClick={clearMatchedCustomer}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                    className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
                   >
                     <FiX size={12} /> Clear match
                   </button>
@@ -738,7 +755,7 @@ export default function ManualSubscriptionActivationPanel({
 
               {/* Search Bar */}
               <div className="relative mt-4">
-                <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
                 <input
                   type="text"
                   value={lookupQuery}
@@ -750,63 +767,59 @@ export default function ManualSubscriptionActivationPanel({
                     }
                   }}
                   placeholder="Lookup by phone number, name, email, or UID…"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-24 text-sm outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-500/15"
+                  className="console-input pl-9 pr-24"
                 />
                 <button
                   type="button"
                   onClick={() => runLookup(lookupQuery)}
                   disabled={lookupLoading}
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  className="console-btn-primary absolute right-1.5 top-1/2 -translate-y-1/2 px-3 py-1 text-[11.5px]"
                 >
                   {lookupLoading ? "Searching…" : "Find"}
                 </button>
               </div>
 
-              {lookupError && <p className="mt-2 text-xs font-semibold text-red-600">{lookupError}</p>}
+              {lookupError && (
+                <p className="mt-2 text-[12px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
+                  {lookupError}
+                </p>
+              )}
 
               {/* Lookup Results */}
               {Array.isArray(lookupResults) && (
-                <div className="mt-2 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg">
+                <div className="mt-2 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]">
                   {lookupResults.length === 0 ? (
-                    <div className="flex items-center justify-between gap-2 px-3.5 py-3 text-xs text-slate-500">
+                    <div className="flex items-center justify-between gap-2 px-3.5 py-3 text-[12px] text-[var(--text-muted)]">
                       <span className="inline-flex items-center gap-2">
-                        <FiUserPlus className="text-emerald-600" /> No existing account found. Enter details below to auto-create one.
+                        <FiUserPlus style={{ color: "var(--sem-emerald-fg)" }} /> No existing account found. Enter details below to auto-create one.
                       </span>
-                      <button type="button" onClick={() => setLookupResults(null)} className="text-slate-400 hover:text-slate-700">
+                      <button type="button" onClick={() => setLookupResults(null)} className="text-[var(--text-subtle)] hover:text-[var(--text-primary)]">
                         <FiX size={14} />
                       </button>
                     </div>
                   ) : (
-                    <div className="max-h-60 divide-y divide-slate-100 overflow-y-auto">
+                    <div className="max-h-60 divide-y divide-[var(--border-hairline)] overflow-y-auto">
                       {lookupResults.map((c) => (
                         <button
                           key={c.uid}
                           type="button"
                           onClick={() => selectCustomer(c)}
-                          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-emerald-50/60"
+                          className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-sm font-bold text-slate-900">
+                            <p className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                               {c.name || "(no name)"}{" "}
-                              <span className="font-normal text-slate-500">{c.phone}</span>
+                              <span className="font-normal text-[var(--text-muted)]">{c.phone}</span>
                             </p>
-                            <p className="truncate text-[11px] text-slate-500">
+                            <p className="truncate text-[11px] text-[var(--text-muted)]">
                               {[c.email, c.society, c.uid].filter(Boolean).join(" · ")}
                             </p>
                           </div>
-                          {c.subscription?.active ? (
-                            <span className="shrink-0 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black uppercase text-emerald-800">
-                              Active
-                            </span>
-                          ) : c.subscription?.expired ? (
-                            <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase text-amber-800">
-                              Expired
-                            </span>
-                          ) : (
-                            <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-500">
-                              No plan
-                            </span>
-                          )}
+                          <StatusPill
+                            tone={c.subscription?.active ? "emerald" : c.subscription?.expired ? "amber" : "slate"}
+                            label={c.subscription?.active ? "Active" : c.subscription?.expired ? "Expired" : "No plan"}
+                            size="xs"
+                          />
                         </button>
                       ))}
                     </div>
@@ -817,20 +830,29 @@ export default function ManualSubscriptionActivationPanel({
               {/* Matched Status Pill */}
               {matchedCustomer ? (
                 <div
-                  className={`mt-3 rounded-xl border p-3 text-xs ${
+                  className="mt-3 rounded-xl border p-3 text-[12px]"
+                  style={
                     matchedCustomer.subscription?.active
-                      ? "border-amber-300 bg-amber-50 text-amber-950"
-                      : "border-emerald-200 bg-emerald-50/70 text-emerald-950"
-                  }`}
+                      ? {
+                          backgroundColor: "var(--sem-amber-bg)",
+                          borderColor: "var(--sem-amber-bd)",
+                          color: "var(--sem-amber-fg)",
+                        }
+                      : {
+                          backgroundColor: "var(--sem-emerald-bg)",
+                          borderColor: "var(--sem-emerald-bd)",
+                          color: "var(--sem-emerald-fg)",
+                        }
+                  }
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold">
+                    <span className="font-semibold">
                       Matched existing account: {matchedCustomer.name || matchedCustomer.phone}
                     </span>
-                    <span className="font-mono text-[10px] opacity-80">{matchedCustomer.uid}</span>
+                    <span className="font-mono text-[10.5px] opacity-80">{matchedCustomer.uid}</span>
                   </div>
                   {matchedCustomer.subscription?.active && (
-                    <p className="mt-1 flex items-center gap-1.5 font-semibold text-amber-900">
+                    <p className="mt-1 flex items-center gap-1.5 font-semibold">
                       <FiAlertTriangle size={13} className="shrink-0" />
                       Already has active plan ({matchedCustomer.subscription.planLabel || matchedCustomer.subscription.planId || "Active"}) until{" "}
                       {fmtDate(matchedCustomer.subscription.expiryMs)}.
@@ -839,8 +861,8 @@ export default function ManualSubscriptionActivationPanel({
                 </div>
               ) : (
                 cleanPhoneDigits(form.phone).length === 10 && (
-                  <p className="mt-3 flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                    <FiUserPlus size={13} className="text-emerald-600" />
+                  <p className="mt-3 flex items-center gap-1.5 text-[12px] text-[var(--text-muted)]">
+                    <FiUserPlus size={13} style={{ color: "var(--sem-emerald-fg)" }} />
                     If +91{cleanPhoneDigits(form.phone)} is not registered yet, a unified account will be created automatically.
                   </p>
                 )
@@ -849,16 +871,16 @@ export default function ManualSubscriptionActivationPanel({
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className={labelCls}>Full name *</label>
-                  <input className={inputCls} value={form.fullName} onChange={setField("fullName")} placeholder="e.g. Rohan Kulkarni" required />
+                  <input className="console-input" value={form.fullName} onChange={setField("fullName")} placeholder="e.g. Rohan Kulkarni" required />
                 </div>
                 <div>
                   <label className={labelCls}>Phone number (+91) *</label>
                   <div className="flex">
-                    <span className="inline-flex items-center rounded-l-xl border border-r-0 border-slate-200 bg-slate-50 px-3 text-sm font-bold text-slate-600">
+                    <span className="inline-flex items-center rounded-l-lg border border-r-0 border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 text-[12.5px] font-semibold text-[var(--text-secondary)]">
                       +91
                     </span>
                     <input
-                      className={`${inputCls} rounded-l-none`}
+                      className="console-input tabular rounded-l-none"
                       inputMode="tel"
                       value={form.phone}
                       onChange={(e) => {
@@ -872,37 +894,45 @@ export default function ManualSubscriptionActivationPanel({
                 </div>
                 <div>
                   <label className={labelCls}>Email ID</label>
-                  <input className={inputCls} type="email" value={form.email} onChange={setField("email")} placeholder="customer@example.com" />
+                  <input className="console-input" type="email" value={form.email} onChange={setField("email")} placeholder="customer@example.com" />
                 </div>
                 <div>
                   <label className={labelCls}>Society / Flat</label>
-                  <input className={inputCls} value={form.society} onChange={setField("society")} placeholder="e.g. Pebbles 2, B-404" />
+                  <input className="console-input" value={form.society} onChange={setField("society")} placeholder="e.g. Pebbles 2, B-404" />
                 </div>
                 <div className="sm:col-span-2">
                   <label className={labelCls}>Full address</label>
-                  <textarea className={inputCls} rows={2} value={form.address} onChange={setField("address")} placeholder="Flat, wing, society, landmark, area, Pune" />
+                  <textarea className="console-input" rows={2} value={form.address} onChange={setField("address")} placeholder="Flat, wing, society, landmark, area, Pune" />
                 </div>
               </div>
             </section>
 
             {/* 2. Plan & Pricing */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                <div className="flex items-center gap-2">
-                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-blue-50 text-blue-700">
-                    <FiCalendar size={16} />
+            <section className="console-card p-4 sm:p-5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+                <div className="flex items-center gap-2.5">
+                  <span
+                    className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent-border)",
+                      color: "var(--accent-ink)",
+                    }}
+                  >
+                    <FiCalendar size={15} />
                   </span>
                   <div>
-                    <h2 className="text-base font-extrabold text-slate-900">2. Plan & pricing</h2>
-                    <p className="text-xs text-slate-500">Choose a live/society plan or define custom perks</p>
+                    <h2 className="font-display text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                      2. Plan &amp; pricing
+                    </h2>
+                    <p className="text-[11.5px] text-[var(--text-muted)]">Choose a live/society plan or define custom perks</p>
                   </div>
                 </div>
-                <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[var(--text-secondary)]">
                   <input
                     type="checkbox"
                     checked={includeArchived}
                     onChange={(e) => setIncludeArchived(e.target.checked)}
-                    className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
                   />
                   Include archived / stall plans
                 </label>
@@ -912,7 +942,7 @@ export default function ManualSubscriptionActivationPanel({
                 <div className="sm:col-span-2">
                   <label className={labelCls}>Select plan</label>
                   <select
-                    className={inputCls}
+                    className="console-input"
                     value={form.planId}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -943,50 +973,63 @@ export default function ManualSubscriptionActivationPanel({
 
                 <div>
                   <label className={labelCls}>Plan number / code</label>
-                  <input className={inputCls} value={form.planNumber} onChange={setField("planNumber")} placeholder="e.g. #2 or NANDED999" />
+                  <input className="console-input" value={form.planNumber} onChange={setField("planNumber")} placeholder="e.g. #2 or NANDED999" />
                 </div>
                 <div>
                   <label className={labelCls}>Plan name</label>
-                  <input className={inputCls} value={form.planLabel} onChange={setField("planLabel")} placeholder="e.g. ANDES PASS" />
+                  <input className="console-input" value={form.planLabel} onChange={setField("planLabel")} placeholder="e.g. ANDES PASS" />
                 </div>
                 <div>
                   <label className={labelCls}>Original price (₹)</label>
-                  <input className={inputCls} type="number" min="0" step="0.01" value={form.originalPrice} onChange={setField("originalPrice")} placeholder="e.g. 1499" />
+                  <input className="console-input tabular" type="number" min="0" step="0.01" value={form.originalPrice} onChange={setField("originalPrice")} placeholder="e.g. 1499" />
                 </div>
                 <div>
                   <label className={labelCls}>Discounted / paid amount (₹) *</label>
-                  <input className={inputCls} type="number" min="0" step="0.01" value={form.discountedAmount} onChange={setField("discountedAmount")} placeholder="e.g. 499" required />
+                  <input className="console-input tabular" type="number" min="0" step="0.01" value={form.discountedAmount} onChange={setField("discountedAmount")} placeholder="e.g. 499" required />
                   {savingsAmt > 0 && (
-                    <span className="mt-1 inline-block text-[11px] font-bold text-emerald-700">
+                    <span className="tabular mt-1 inline-block text-[11px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
                       Saving {inr(savingsAmt)} ({savingsPct}% off)
                     </span>
                   )}
                 </div>
                 <div>
                   <label className={labelCls}>Start date</label>
-                  <input className={inputCls} type="date" value={form.startDate} onChange={setField("startDate")} />
+                  <input className="console-input" type="date" value={form.startDate} onChange={setField("startDate")} />
                 </div>
                 <div>
                   <label className={labelCls}>Validity (days)</label>
-                  <input className={inputCls} type="number" min="1" max="365" value={form.validityDays} onChange={setField("validityDays")} />
-                  <span className="mt-1 block text-[11px] text-slate-500">
-                    Expires: <b className="text-slate-700">{fmtDate(expiryDateObj)}</b>
+                  <input className="console-input tabular" type="number" min="1" max="365" value={form.validityDays} onChange={setField("validityDays")} />
+                  <span className="mt-1 block text-[11px] text-[var(--text-muted)]">
+                    Expires: <b className="text-[var(--text-primary)]">{fmtDate(expiryDateObj)}</b>
                   </span>
                 </div>
                 <div>
                   <label className={labelCls}>Coupon code (optional)</label>
-                  <input className={`${inputCls} uppercase`} value={form.couponCode} onChange={(e) => setForm((prev) => ({ ...prev, couponCode: e.target.value.toUpperCase() }))} placeholder="e.g. NANDED999" />
+                  <input
+                    className="console-input font-mono uppercase"
+                    value={form.couponCode}
+                    onChange={(e) => setForm((prev) => ({ ...prev, couponCode: e.target.value.toUpperCase() }))}
+                    placeholder="e.g. NANDED999"
+                  />
                 </div>
                 <div>
                   <label className={labelCls}>Plan subtitle (optional)</label>
-                  <input className={inputCls} value={form.planSubtitle} onChange={setField("planSubtitle")} placeholder="e.g. Society stall activation" />
+                  <input className="console-input" value={form.planSubtitle} onChange={setField("planSubtitle")} placeholder="e.g. Society stall activation" />
                 </div>
               </div>
 
-              {/* Perks Editor (Editable in Custom mode, read-only summary otherwise) */}
+              {/* Perks Editor */}
               {form.planId === "custom" ? (
-                <div className="mt-4 space-y-3 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
-                  <p className="text-xs font-extrabold uppercase tracking-wider text-blue-800">Custom plan perks</p>
+                <div
+                  className="mt-4 space-y-3 rounded-xl border p-4"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                  }}
+                >
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
+                    Custom plan perks
+                  </p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                     {[
                       ["piece", "Pieces"],
@@ -998,8 +1041,10 @@ export default function ManualSubscriptionActivationPanel({
                         key={val}
                         type="button"
                         onClick={() => setForm((prev) => ({ ...prev, kind: val }))}
-                        className={`rounded-xl border px-3 py-2 text-xs font-bold ${
-                          form.kind === val ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700"
+                        className={`rounded-lg border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+                          form.kind === val
+                            ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
                         {lbl}
@@ -1010,13 +1055,13 @@ export default function ManualSubscriptionActivationPanel({
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className={labelCls}>Kg included</label>
-                        <input className={inputCls} type="number" min="0" step="0.5" value={form.kg} onChange={setField("kg")} placeholder="e.g. 10" />
+                        <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" step="0.5" value={form.kg} onChange={setField("kg")} placeholder="e.g. 10" />
                       </div>
                       <div>
                         <label className={labelCls}>Kg service</label>
-                        <select className={inputCls} value={form.kgService} onChange={setField("kgService")}>
-                          <option value="wash_iron">Wash & Iron</option>
-                          <option value="wash_fold">Wash & Fold</option>
+                        <select className="console-input bg-[var(--bg-surface)]" value={form.kgService} onChange={setField("kgService")}>
+                          <option value="wash_iron">Wash &amp; Iron</option>
+                          <option value="wash_fold">Wash &amp; Fold</option>
                         </select>
                       </div>
                     </div>
@@ -1026,7 +1071,7 @@ export default function ManualSubscriptionActivationPanel({
                       {PIECE_KEYS.map((pk) => (
                         <div key={pk.key}>
                           <label className={labelCls}>{pk.label}</label>
-                          <input className={inputCls} type="number" min="0" max="200" value={form[pk.key]} onChange={setField(pk.key)} placeholder="0" />
+                          <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" max="200" value={form[pk.key]} onChange={setField(pk.key)} placeholder="0" />
                         </div>
                       ))}
                     </div>
@@ -1034,55 +1079,64 @@ export default function ManualSubscriptionActivationPanel({
                   <div className="grid grid-cols-3 gap-2.5">
                     <div>
                       <label className={labelCls}>Pickups</label>
-                      <input className={inputCls} type="number" min="0" max="60" value={form.pickupCount} onChange={setField("pickupCount")} placeholder="0 = unlimited" />
+                      <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" max="60" value={form.pickupCount} onChange={setField("pickupCount")} placeholder="0 = unlimited" />
                     </div>
                     <div>
                       <label className={labelCls}>Per</label>
-                      <select className={inputCls} value={form.pickupPer} onChange={setField("pickupPer")}>
+                      <select className="console-input bg-[var(--bg-surface)]" value={form.pickupPer} onChange={setField("pickupPer")}>
                         <option value="month">Month</option>
                         <option value="week">Week</option>
                       </select>
                     </div>
                     <div>
                       <label className={labelCls}>Total cap</label>
-                      <input className={inputCls} type="number" min="0" max="60" value={form.pickupTotal} onChange={setField("pickupTotal")} placeholder="Optional" />
+                      <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" max="60" value={form.pickupTotal} onChange={setField("pickupTotal")} placeholder="Optional" />
                     </div>
                   </div>
                 </div>
               ) : (
-                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
-                  <span className="font-bold text-slate-700">Includes:</span>
-                  <span className="rounded-lg bg-white px-2 py-0.5 font-bold text-slate-900 shadow-2xs">
+                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-2.5 text-[12px]">
+                  <span className="font-semibold text-[var(--text-secondary)]">Includes:</span>
+                  <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-semibold text-[var(--text-primary)]">
                     {formatPlanPerks(selectedPlanObj || { kind: form.kind, kg: form.kg, kgService: form.kgService, pieces: previewPieces })}
                   </span>
-                  <span className="rounded-lg bg-white px-2 py-0.5 font-semibold text-slate-600 shadow-2xs">
+                  <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-medium text-[var(--text-secondary)]">
                     {formatPickups(previewPickups)}
                   </span>
                   {selectedPlanObj?.walletCashbackPercent > 0 && (
-                    <span className="rounded-lg bg-emerald-100 px-2 py-0.5 font-bold text-emerald-800">
-                      {selectedPlanObj.walletCashbackPercent}% cashback
-                    </span>
+                    <StatusPill tone="emerald" label={`${selectedPlanObj.walletCashbackPercent}% cashback`} size="xs" />
                   )}
                 </div>
               )}
             </section>
 
             {/* 3. Proof of Payment */}
-            <section className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
-              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                <span className="grid h-8 w-8 place-items-center rounded-xl bg-amber-50 text-amber-700">
-                  <FiPaperclip size={16} />
+            <section className="console-card p-4 sm:p-5">
+              <div className="flex items-center gap-2.5 border-b border-[var(--border-hairline)] pb-3">
+                <span
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border"
+                  style={{
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
+                  <FiPaperclip size={15} />
                 </span>
                 <div>
-                  <h2 className="text-base font-extrabold text-slate-900">3. Proof of payment *</h2>
-                  <p className="text-xs text-slate-500">Enter a bill number, transaction ID, UTR, note, or upload images/PDFs</p>
+                  <h2 className="font-display text-[14.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    3. Proof of payment *
+                  </h2>
+                  <p className="text-[11.5px] text-[var(--text-muted)]">
+                    Enter a bill number, transaction ID, UTR, note, or upload images/PDFs
+                  </p>
                 </div>
               </div>
 
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className={labelCls}>Payment mode</label>
-                  <select className={inputCls} value={form.paymentMode} onChange={setField("paymentMode")}>
+                  <select className="console-input" value={form.paymentMode} onChange={setField("paymentMode")}>
                     {PAYMENT_MODES.map((m) => (
                       <option key={m} value={m}>{m}</option>
                     ))}
@@ -1090,19 +1144,19 @@ export default function ManualSubscriptionActivationPanel({
                 </div>
                 <div>
                   <label className={labelCls}>Bill / receipt number</label>
-                  <input className={inputCls} value={form.billNumber} onChange={setField("billNumber")} placeholder="e.g. INV-2026-104" />
+                  <input className="console-input" value={form.billNumber} onChange={setField("billNumber")} placeholder="e.g. INV-2026-104" />
                 </div>
                 <div>
                   <label className={labelCls}>PhonePe / payment txn ID</label>
-                  <input className={inputCls} value={form.transactionId} onChange={setField("transactionId")} placeholder="e.g. OM261213143109..." />
+                  <input className="console-input font-mono" value={form.transactionId} onChange={setField("transactionId")} placeholder="e.g. OM261213143109..." />
                 </div>
                 <div>
                   <label className={labelCls}>UTR / bank ref</label>
-                  <input className={inputCls} value={form.utrNumber} onChange={setField("utrNumber")} placeholder="e.g. 634745503881" />
+                  <input className="console-input font-mono" value={form.utrNumber} onChange={setField("utrNumber")} placeholder="e.g. 634745503881" />
                 </div>
                 <div className="sm:col-span-2">
                   <label className={labelCls}>Notes / payment proof text</label>
-                  <textarea className={inputCls} rows={2} value={form.proofText} onChange={setField("proofText")} placeholder="e.g. Paid via society stall QR, screenshot confirmed on WhatsApp by Pranay" />
+                  <textarea className="console-input" rows={2} value={form.proofText} onChange={setField("proofText")} placeholder="e.g. Paid via society stall QR, screenshot confirmed on WhatsApp by Pranay" />
                 </div>
               </div>
 
@@ -1119,17 +1173,17 @@ export default function ManualSubscriptionActivationPanel({
                   addFiles(e.dataTransfer.files);
                 }}
                 onClick={() => fileInputRef.current?.click()}
-                className={`mt-4 flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-5 text-center transition ${
+                className={`mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-5 text-center transition-colors ${
                   isDragging
-                    ? "border-emerald-500 bg-emerald-50"
-                    : "border-slate-300 bg-slate-50/70 hover:border-emerald-400 hover:bg-emerald-50/30"
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                    : "border-[var(--border-strong)] bg-[var(--bg-surface-2)] hover:border-[var(--accent)]"
                 }`}
               >
-                <FiUploadCloud size={26} className="text-emerald-600" />
-                <p className="mt-2 text-sm font-bold text-slate-800">
+                <FiUploadCloud size={24} className="text-[var(--accent)]" />
+                <p className="mt-2 text-[13px] font-semibold text-[var(--text-primary)]">
                   Tap or drag payment proof images / PDFs here
                 </p>
-                <p className="mt-0.5 text-xs text-slate-500">
+                <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
                   Up to {MAX_FILES} files · JPG, PNG, WebP, or PDF (max 10 MB each) · Stored securely in Firebase Storage
                 </p>
                 <input
@@ -1149,16 +1203,22 @@ export default function ManualSubscriptionActivationPanel({
               {queuedFiles.length > 0 && (
                 <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                   {queuedFiles.map((f) => (
-                    <div key={f.id} className="group relative overflow-hidden rounded-xl border border-slate-200 bg-white p-2 shadow-2xs">
+                    <div key={f.id} className="group relative overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
                       {f.isPdf ? (
-                        <div className="flex h-20 flex-col items-center justify-center rounded-lg bg-red-50 text-red-700">
-                          <FiFileText size={24} />
+                        <div
+                          className="flex h-20 flex-col items-center justify-center rounded-lg"
+                          style={{
+                            backgroundColor: "var(--sem-rose-bg)",
+                            color: "var(--sem-rose-fg)",
+                          }}
+                        >
+                          <FiFileText size={22} />
                           <span className="mt-1 text-[10px] font-bold uppercase">PDF</span>
                         </div>
                       ) : (
                         <img src={f.previewUrl} alt={f.name} className="h-20 w-full rounded-lg object-cover" />
                       )}
-                      <p className="mt-1.5 truncate text-[11px] font-semibold text-slate-700" title={f.name}>
+                      <p className="mt-1.5 truncate text-[11px] font-medium text-[var(--text-secondary)]" title={f.name}>
                         {f.name}
                       </p>
                       <button
@@ -1168,7 +1228,7 @@ export default function ManualSubscriptionActivationPanel({
                           removeFile(f.id);
                         }}
                         aria-label={`Remove ${f.name}`}
-                        className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-slate-900/80 text-white hover:bg-red-600"
+                        className="absolute right-1.5 top-1.5 grid h-6 w-6 place-items-center rounded-full bg-black/75 text-white transition-colors hover:bg-rose-600"
                       >
                         <FiTrash2 size={11} />
                       </button>
@@ -1181,80 +1241,87 @@ export default function ManualSubscriptionActivationPanel({
 
           {/* Right 5 cols: Sticky Live Summary & Submit Card */}
           <div className="lg:col-span-5">
-            <div className="sticky top-24 space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+            <div className="console-card sticky top-16 space-y-4 p-5">
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
                 <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400">Activation preview</p>
-                  <h3 className="text-lg font-extrabold text-slate-900">{form.planLabel || "Subscription plan"}</h3>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                    Activation preview
+                  </p>
+                  <h3 className="font-display text-[17px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    {form.planLabel || "Subscription plan"}
+                  </h3>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
-                  <FiShield size={11} /> App + Web
-                </span>
+                <StatusPill tone="emerald" label="App + Web" size="xs" />
               </div>
 
-              <div className="space-y-2.5 text-sm">
+              <div className="space-y-2.5 text-[12.5px]">
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Customer</span>
-                  <span className="text-right font-bold text-slate-900">{form.fullName || "—"}</span>
+                  <span className="text-[var(--text-muted)]">Customer</span>
+                  <span className="text-right font-semibold text-[var(--text-primary)]">{form.fullName || "—"}</span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Mobile</span>
-                  <span className="font-semibold text-slate-800">
+                  <span className="text-[var(--text-muted)]">Mobile</span>
+                  <span className="tabular font-medium text-[var(--text-primary)]">
                     {cleanPhoneDigits(form.phone) ? `+91 ${cleanPhoneDigits(form.phone)}` : "—"}
                   </span>
                 </div>
                 {form.email && (
                   <div className="flex justify-between gap-3">
-                    <span className="text-slate-500">Email</span>
-                    <span className="truncate text-right text-slate-700">{form.email}</span>
+                    <span className="text-[var(--text-muted)]">Email</span>
+                    <span className="truncate text-right text-[var(--text-secondary)]">{form.email}</span>
                   </div>
                 )}
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Plan # / ID</span>
-                  <span className="truncate text-right font-mono text-xs text-slate-600">
+                  <span className="text-[var(--text-muted)]">Plan # / ID</span>
+                  <span className="truncate text-right font-mono text-[11.5px] text-[var(--text-secondary)]">
                     {form.planNumber ? `#${form.planNumber} · ` : ""}{form.planId || "custom"}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Includes</span>
-                  <span className="text-right font-bold text-slate-900">
+                  <span className="text-[var(--text-muted)]">Includes</span>
+                  <span className="text-right font-semibold text-[var(--text-primary)]">
                     {formatPlanPerks({ kind: form.kind, kg: form.kg, kgService: form.kgService, pieces: previewPieces })}
                   </span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Pickups</span>
-                  <span className="text-right font-semibold text-slate-700">{formatPickups(previewPickups)}</span>
+                  <span className="text-[var(--text-muted)]">Pickups</span>
+                  <span className="text-right font-medium text-[var(--text-secondary)]">{formatPickups(previewPickups)}</span>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <span className="text-slate-500">Validity</span>
-                  <span className="text-right font-semibold text-slate-700">
+                  <span className="text-[var(--text-muted)]">Validity</span>
+                  <span className="tabular text-right font-medium text-[var(--text-secondary)]">
                     {fmtDate(startDateObj)} → {fmtDate(expiryDateObj)} ({validityNum}d)
                   </span>
                 </div>
               </div>
 
-              <div className="rounded-xl bg-slate-50 p-3.5">
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5">
                 <div className="flex items-baseline justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Amount paid</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Amount paid
+                  </span>
                   <div className="flex items-baseline gap-2">
                     {origNum > (Number.isFinite(paidNum) ? paidNum : 0) && (
-                      <span className="text-xs text-slate-400 line-through">{inr(origNum)}</span>
+                      <span className="tabular text-[12px] text-[var(--text-subtle)] line-through">{inr(origNum)}</span>
                     )}
-                    <span className="text-2xl font-black text-slate-900">
+                    <span className="tabular font-display text-[22px] font-bold text-[var(--text-primary)]">
                       {Number.isFinite(paidNum) ? inr(paidNum) : "—"}
                     </span>
                   </div>
                 </div>
                 {savingsAmt > 0 && (
-                  <p className="mt-1 text-right text-xs font-bold text-emerald-700">
+                  <p className="tabular mt-1 text-right text-[11.5px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
                     Discount: {inr(savingsAmt)} ({savingsPct}% off)
                   </p>
                 )}
               </div>
 
-              <div className="rounded-xl border border-slate-100 p-3 text-xs">
-                <p className="font-bold text-slate-700">Proof attached: {form.paymentMode}</p>
-                <p className={`mt-0.5 ${hasProof ? "text-emerald-700" : "text-amber-700"}`}>
+              <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-[12px]">
+                <p className="font-semibold text-[var(--text-primary)]">Proof attached: {form.paymentMode}</p>
+                <p
+                  className="mt-0.5"
+                  style={{ color: hasProof ? "var(--sem-emerald-fg)" : "var(--sem-amber-fg)" }}
+                >
                   {hasProof
                     ? [
                         form.billNumber && `Bill #${form.billNumber}`,
@@ -1270,7 +1337,14 @@ export default function ManualSubscriptionActivationPanel({
               </div>
 
               {formError && (
-                <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-semibold text-red-700">
+                <div
+                  className="flex items-start gap-2 rounded-xl border p-3 text-[12px] font-semibold"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   <FiAlertCircle size={15} className="mt-0.5 shrink-0" />
                   <span>{formError}</span>
                 </div>
@@ -1279,12 +1353,12 @@ export default function ManualSubscriptionActivationPanel({
               <button
                 type="submit"
                 disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-extrabold text-white shadow hover:bg-emerald-700 disabled:opacity-50"
+                className="console-btn-primary w-full py-2.5 text-[13px]"
               >
-                <FiCheckCircle size={16} /> Review & Activate Subscription
+                <FiShield size={14} /> Review &amp; Activate Subscription
               </button>
-              <p className="text-center text-[11px] text-slate-400">
-                Writes canonical subscription fields so it shows live on Andes App & Website immediately.
+              <p className="text-center text-[11px] text-[var(--text-subtle)]">
+                Writes canonical subscription fields so it shows live on Andes App &amp; Website immediately.
               </p>
             </div>
           </div>
@@ -1292,58 +1366,58 @@ export default function ManualSubscriptionActivationPanel({
       )}
 
       {/* Activation & Proofs History */}
-      <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-6">
+      <section className="console-card space-y-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-extrabold text-slate-900">Activation & payment proof history</h2>
-            <p className="text-xs text-slate-500">
+            <h2 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+              Activation &amp; payment proof history
+            </h2>
+            <p className="tabular text-[12px] text-[var(--text-muted)]">
               {history ? `${filteredHistory.length} of ${history.length} records` : "Loading audit log…"}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {canExport && (
-              <>
-                <button
-                  type="button"
-                  disabled={!filteredHistory.length}
-                  onClick={() => downloadCsvFile(`manual_subscriptions_${Date.now()}.csv`, exportHistoryRows())}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <FiDownload size={13} /> CSV
-                </button>
-                <button
-                  type="button"
-                  disabled={!filteredHistory.length}
-                  onClick={() =>
-                    downloadExcelFile(`manual_subscriptions_${Date.now()}.xlsx`, [
-                      { name: "Activations", rows: exportHistoryRows() },
-                    ])
-                  }
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
-                >
-                  <FiDownload size={13} /> Excel
-                </button>
-              </>
-            )}
-          </div>
+          {canExport && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={!filteredHistory.length}
+                onClick={() => downloadCsvFile(`manual_subscriptions_${Date.now()}.csv`, exportHistoryRows())}
+                className="console-btn-secondary px-3 py-1.5 text-[12px]"
+              >
+                <FiDownload size={13} /> CSV
+              </button>
+              <button
+                type="button"
+                disabled={!filteredHistory.length}
+                onClick={() =>
+                  downloadExcelFile(`manual_subscriptions_${Date.now()}.xlsx`, [
+                    { name: "Activations", rows: exportHistoryRows() },
+                  ])
+                }
+                className="console-btn-secondary px-3 py-1.5 text-[12px]"
+              >
+                <FiDownload size={13} /> Excel
+              </button>
+            </div>
+          )}
         </div>
 
         {/* Filters */}
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative min-w-[200px] flex-1">
-            <FiSearch size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
             <input
               type="text"
               value={historySearch}
               onChange={(e) => setHistorySearch(e.target.value)}
               placeholder="Search name, phone, plan, bill #, txn ID, UTR, or society…"
-              className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-8 text-xs font-medium outline-none focus:border-emerald-500"
+              className="console-input pl-9 pr-8 text-[12px]"
             />
             {historySearch && (
               <button
                 type="button"
                 onClick={() => setHistorySearch("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] hover:text-[var(--text-primary)]"
               >
                 <FiX size={13} />
               </button>
@@ -1352,7 +1426,7 @@ export default function ManualSubscriptionActivationPanel({
           <select
             value={sourceFilter}
             onChange={(e) => setSourceFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+            className="console-input w-auto text-[12px]"
           >
             <option value="all">All sources</option>
             <option value="admin_portal">Admin portal</option>
@@ -1361,7 +1435,7 @@ export default function ManualSubscriptionActivationPanel({
           <select
             value={modeFilter}
             onChange={(e) => setModeFilter(e.target.value)}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+            className="console-input w-auto text-[12px]"
           >
             <option value="all">All payment modes</option>
             {PAYMENT_MODES.map((m) => (
@@ -1371,89 +1445,110 @@ export default function ManualSubscriptionActivationPanel({
         </div>
 
         {historyError && (
-          <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">{historyError}</p>
+          <p
+            className="rounded-xl border p-3 text-[12px] font-semibold"
+            style={{
+              backgroundColor: "var(--sem-rose-bg)",
+              borderColor: "var(--sem-rose-bd)",
+              color: "var(--sem-rose-fg)",
+            }}
+          >
+            {historyError}
+          </p>
         )}
 
         {history === null ? (
-          <div className="flex items-center justify-center gap-2 py-8 text-xs font-semibold text-slate-500">
+          <div className="flex items-center justify-center gap-2 py-8 text-[12.5px] font-medium text-[var(--text-muted)]">
             <FiRefreshCw className="animate-spin" /> Loading activation records…
           </div>
         ) : filteredHistory.length === 0 ? (
-          <div className="py-8 text-center text-xs text-slate-500">No manual activations match your filters.</div>
+          <div className="py-8 text-center text-[12.5px] text-[var(--text-muted)]">
+            No manual activations match your filters.
+          </div>
         ) : (
           <>
             {/* Desktop Table */}
-            <div className="hidden overflow-x-auto md:block">
-              <table className="w-full min-w-[920px] text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            <div className="console-table-wrap hidden rounded-xl border border-[var(--border-hairline)] md:block">
+              <table className="console-table min-w-[920px] text-[12px]">
+                <thead>
                   <tr>
-                    <th className="px-3 py-2.5">When / Source</th>
-                    <th className="px-3 py-2.5">Customer</th>
-                    <th className="px-3 py-2.5">Plan & Amount</th>
-                    <th className="px-3 py-2.5">Validity</th>
-                    <th className="px-3 py-2.5">Payment Proof</th>
-                    <th className="px-3 py-2.5">Activated By</th>
+                    <th>When / Source</th>
+                    <th>Customer</th>
+                    <th>Plan &amp; Amount</th>
+                    <th>Validity</th>
+                    <th>Payment Proof</th>
+                    <th>Activated By</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 align-top">
+                <tbody>
                   {filteredHistory.map((h) => (
-                    <tr key={h.id} className="hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-3 py-3 text-slate-600">
-                        <div className="font-semibold text-slate-800">{fmtDateTime(h.activatedAt)}</div>
-                        <span
-                          className={`mt-1 inline-block rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                            h.source === "excel_bulk_import"
-                              ? "bg-indigo-100 text-indigo-800"
-                              : "bg-emerald-100 text-emerald-800"
-                          }`}
-                        >
-                          {h.source === "excel_bulk_import" ? "Excel Import" : "Admin Portal"}
-                        </span>
+                    <tr key={h.id}>
+                      <td className="whitespace-nowrap align-top">
+                        <div className="tabular font-medium text-[var(--text-primary)]">{fmtDateTime(h.activatedAt)}</div>
+                        <div className="mt-1">
+                          <StatusPill
+                            tone={h.source === "excel_bulk_import" ? "violet" : "emerald"}
+                            label={h.source === "excel_bulk_import" ? "Excel Import" : "Admin Portal"}
+                            size="xs"
+                          />
+                        </div>
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="font-bold text-slate-900">{h.customerName}</div>
-                        <div className="text-slate-600">{h.phone}</div>
-                        {h.email && <div className="text-[11px] text-slate-400">{h.email}</div>}
+                      <td className="align-top">
+                        <div className="font-semibold text-[var(--text-primary)]">{h.customerName}</div>
+                        <div className="tabular text-[var(--text-secondary)]">{h.phone}</div>
+                        {h.email && <div className="text-[11px] text-[var(--text-muted)]">{h.email}</div>}
                         {(h.society || h.address) && (
-                          <div className="mt-0.5 max-w-[200px] truncate text-[10px] text-slate-400" title={[h.society, h.address].filter(Boolean).join(", ")}>
+                          <div className="mt-0.5 max-w-[200px] truncate text-[10.5px] text-[var(--text-subtle)]" title={[h.society, h.address].filter(Boolean).join(", ")}>
                             {[h.society, h.address].filter(Boolean).join(" · ")}
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-3">
-                        <div className="font-bold text-slate-900">{h.planLabel || h.planId}</div>
-                        <div className="text-[11px] text-slate-500">{formatPlanPerks(h)}</div>
+                      <td className="align-top">
+                        <div className="font-semibold text-[var(--text-primary)]">{h.planLabel || h.planId}</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">{formatPlanPerks(h)}</div>
                         <div className="mt-0.5 flex items-baseline gap-1.5">
-                          <span className="font-black text-emerald-700">{inr(h.discountedAmount)}</span>
+                          <span className="tabular font-bold" style={{ color: "var(--sem-emerald-fg)" }}>
+                            {inr(h.discountedAmount)}
+                          </span>
                           {Number(h.originalPrice) > Number(h.discountedAmount) && (
-                            <span className="text-[10px] text-slate-400 line-through">{inr(h.originalPrice)}</span>
+                            <span className="tabular text-[10.5px] text-[var(--text-subtle)] line-through">
+                              {inr(h.originalPrice)}
+                            </span>
                           )}
                         </div>
                       </td>
-                      <td className="whitespace-nowrap px-3 py-3 text-slate-600">
-                        <div>Start: <b>{fmtDate(h.startDate)}</b></div>
-                        <div>End: <b>{fmtDate(h.expiryDate)}</b></div>
+                      <td className="tabular whitespace-nowrap align-top text-[var(--text-secondary)]">
+                        <div>Start: <b className="text-[var(--text-primary)]">{fmtDate(h.startDate)}</b></div>
+                        <div>End: <b className="text-[var(--text-primary)]">{fmtDate(h.expiryDate)}</b></div>
                       </td>
-                      <td className="px-3 py-3">
-                        <span className="inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                      <td className="align-top">
+                        <span className="inline-block rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10.5px] font-semibold text-[var(--text-secondary)]">
                           {h.paymentMode || "Manual"}
                         </span>
-                        {h.billNumber && <div className="mt-0.5 text-[11px] text-slate-700">Bill: <b>{h.billNumber}</b></div>}
+                        {h.billNumber && (
+                          <div className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                            Bill: <b className="text-[var(--text-primary)]">{h.billNumber}</b>
+                          </div>
+                        )}
                         {h.transactionId && (
-                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-slate-600">
+                          <div className="mt-0.5 flex items-center gap-1 font-mono text-[10.5px] text-[var(--text-muted)]">
                             <span className="max-w-[140px] truncate" title={h.transactionId}>{h.transactionId}</span>
                             <button
                               type="button"
                               onClick={() => copyText(h.transactionId, `${h.id}_tx`)}
-                              className="text-slate-400 hover:text-slate-700"
+                              className="text-[var(--text-subtle)] hover:text-[var(--text-primary)]"
                               title="Copy Txn ID"
                             >
-                              {copiedId === `${h.id}_tx` ? <FiCheckCircle size={11} className="text-emerald-600" /> : <FiCopy size={11} />}
+                              {copiedId === `${h.id}_tx` ? (
+                                <FiCheckCircle size={11} style={{ color: "var(--sem-emerald-fg)" }} />
+                              ) : (
+                                <FiCopy size={11} />
+                              )}
                             </button>
                           </div>
                         )}
-                        {h.utrNumber && <div className="font-mono text-[10px] text-slate-500">UTR: {h.utrNumber}</div>}
-                        {h.proofText && <div className="mt-0.5 max-w-[200px] text-[10px] text-slate-500">{h.proofText}</div>}
+                        {h.utrNumber && <div className="font-mono text-[10.5px] text-[var(--text-muted)]">UTR: {h.utrNumber}</div>}
+                        {h.proofText && <div className="mt-0.5 max-w-[200px] text-[10.5px] text-[var(--text-muted)]">{h.proofText}</div>}
                         {Array.isArray(h.proofFiles) && h.proofFiles.length > 0 && (
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
                             {h.proofFiles.map((pf, idx) => {
@@ -1463,7 +1558,12 @@ export default function ManualSubscriptionActivationPanel({
                                   key={`${h.id}_pf_${idx}`}
                                   type="button"
                                   onClick={() => setPreviewProof({ url: pf.url, name: pf.name || `Proof ${idx + 1}`, isPdf })}
-                                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+                                  className="inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 text-[10.5px] font-semibold transition-opacity hover:opacity-85"
+                                  style={{
+                                    backgroundColor: "var(--accent-soft)",
+                                    borderColor: "var(--accent-border)",
+                                    color: "var(--accent-ink)",
+                                  }}
                                 >
                                   {isPdf ? <FiFileText size={11} /> : <FiImage size={11} />}
                                   Proof {idx + 1}
@@ -1473,12 +1573,12 @@ export default function ManualSubscriptionActivationPanel({
                           </div>
                         )}
                       </td>
-                      <td className="px-3 py-3 text-[11px] text-slate-600">
-                        <div className="font-semibold text-slate-800">{h.activatedByName || h.activatedByEmail || "—"}</div>
+                      <td className="align-top text-[11.5px] text-[var(--text-secondary)]">
+                        <div className="font-semibold text-[var(--text-primary)]">{h.activatedByName || h.activatedByEmail || "—"}</div>
                         {h.overwrittenPrevious && (
-                          <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold uppercase text-amber-800">
-                            Replaced active
-                          </span>
+                          <div className="mt-1">
+                            <StatusPill tone="amber" label="Replaced active" size="xs" />
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -1490,27 +1590,23 @@ export default function ManualSubscriptionActivationPanel({
             {/* Mobile Cards */}
             <div className="space-y-3 md:hidden">
               {filteredHistory.map((h) => (
-                <div key={h.id} className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5 text-xs">
+                <div key={h.id} className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5 text-[12px]">
                   <div className="flex items-start justify-between gap-2">
                     <div>
-                      <p className="text-sm font-extrabold text-slate-900">{h.customerName}</p>
-                      <p className="text-slate-600">{h.phone}</p>
+                      <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">{h.customerName}</p>
+                      <p className="tabular text-[var(--text-secondary)]">{h.phone}</p>
                     </div>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        h.source === "excel_bulk_import"
-                          ? "bg-indigo-100 text-indigo-800"
-                          : "bg-emerald-100 text-emerald-800"
-                      }`}
-                    >
-                      {h.source === "excel_bulk_import" ? "Excel" : "Portal"}
-                    </span>
+                    <StatusPill
+                      tone={h.source === "excel_bulk_import" ? "violet" : "emerald"}
+                      label={h.source === "excel_bulk_import" ? "Excel" : "Portal"}
+                      size="xs"
+                    />
                   </div>
-                  <div className="flex items-center justify-between gap-2 border-t border-slate-200/70 pt-2">
-                    <span className="font-bold text-slate-800">{h.planLabel || h.planId}</span>
-                    <span className="font-black text-emerald-700">{inr(h.discountedAmount)}</span>
+                  <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2">
+                    <span className="font-semibold text-[var(--text-primary)]">{h.planLabel || h.planId}</span>
+                    <span className="tabular font-bold" style={{ color: "var(--sem-emerald-fg)" }}>{inr(h.discountedAmount)}</span>
                   </div>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-[var(--text-muted)]">
                     {fmtDate(h.startDate)} → {fmtDate(h.expiryDate)} · {h.paymentMode}
                     {h.transactionId ? ` · ${h.transactionId}` : ""}
                   </p>
@@ -1523,7 +1619,12 @@ export default function ManualSubscriptionActivationPanel({
                             key={`${h.id}_mpf_${idx}`}
                             type="button"
                             onClick={() => setPreviewProof({ url: pf.url, name: pf.name || `Proof ${idx + 1}`, isPdf })}
-                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-700"
+                            className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent-border)",
+                              color: "var(--accent-ink)",
+                            }}
                           >
                             {isPdf ? <FiFileText size={12} /> : <FiImage size={12} />}
                             View proof {idx + 1}
@@ -1541,67 +1642,79 @@ export default function ManualSubscriptionActivationPanel({
 
       {/* Confirmation Modal */}
       {confirmOpen && (
-        <div className="fixed inset-0 z-[70] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]">
-          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl">
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
+        >
+          <div className="max-h-[92vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--text-primary)] shadow-[var(--shadow-lg)]">
             <div className="flex items-start justify-between gap-2">
               <div>
-                <h3 className="text-lg font-extrabold text-slate-900">Confirm subscription activation</h3>
-                <p className="text-xs text-slate-500">Live immediately across Andes App & Website</p>
+                <h3 className="font-display text-[16px] font-bold text-[var(--text-primary)]">
+                  Confirm subscription activation
+                </h3>
+                <p className="text-[12px] text-[var(--text-muted)]">Live immediately across Andes App &amp; Website</p>
               </div>
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => setConfirmOpen(false)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
               >
                 <FiX size={18} />
               </button>
             </div>
 
-            <div className="mt-4 space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
+            <div className="mt-4 space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5 text-[12px]">
               <div className="flex justify-between">
-                <span className="text-slate-500">Customer</span>
-                <span className="font-bold text-slate-900">{form.fullName}</span>
+                <span className="text-[var(--text-muted)]">Customer</span>
+                <span className="font-semibold text-[var(--text-primary)]">{form.fullName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Phone</span>
-                <span className="font-bold text-slate-900">+91 {cleanPhoneDigits(form.phone)}</span>
+                <span className="text-[var(--text-muted)]">Phone</span>
+                <span className="tabular font-semibold text-[var(--text-primary)]">+91 {cleanPhoneDigits(form.phone)}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Account</span>
-                <span className="font-semibold text-slate-700">
+                <span className="text-[var(--text-muted)]">Account</span>
+                <span className="font-medium text-[var(--text-secondary)]">
                   {matchedCustomer ? `Existing (${matchedCustomer.uid.slice(0, 8)}…)` : "Lookup / auto-create"}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Plan</span>
-                <span className="font-bold text-slate-900">{form.planLabel || form.planId}</span>
+                <span className="text-[var(--text-muted)]">Plan</span>
+                <span className="font-semibold text-[var(--text-primary)]">{form.planLabel || form.planId}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Paid</span>
-                <span className="font-black text-emerald-700">
+                <span className="text-[var(--text-muted)]">Paid</span>
+                <span className="tabular font-bold" style={{ color: "var(--sem-emerald-fg)" }}>
                   {inr(paidNum)} {origNum > paidNum ? `(was ${inr(origNum)})` : ""}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Validity</span>
-                <span className="font-semibold text-slate-700">
+                <span className="text-[var(--text-muted)]">Validity</span>
+                <span className="tabular font-medium text-[var(--text-secondary)]">
                   {fmtDate(startDateObj)} → {fmtDate(expiryDateObj)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-slate-500">Proof files</span>
-                <span className="font-semibold text-slate-700">{queuedFiles.length} file(s) · {form.paymentMode}</span>
+                <span className="text-[var(--text-muted)]">Proof files</span>
+                <span className="font-medium text-[var(--text-secondary)]">{queuedFiles.length} file(s) · {form.paymentMode}</span>
               </div>
             </div>
 
             {matchedCustomer?.subscription?.active && (
-              <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950">
+              <label
+                className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-[12px] font-medium"
+                style={{
+                  backgroundColor: "var(--sem-amber-bg)",
+                  borderColor: "var(--sem-amber-bd)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
                 <input
                   type="checkbox"
                   checked={overwriteAck}
                   onChange={(e) => setOverwriteAck(e.target.checked)}
-                  className="mt-0.5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+                  className="mt-0.5"
                 />
                 <span>
                   I understand this customer already has an active plan (
@@ -1611,15 +1724,23 @@ export default function ManualSubscriptionActivationPanel({
               </label>
             )}
 
-            {formError && <p className="mt-3 text-xs font-bold text-red-600">{formError}</p>}
-            {uploadStatus && <p className="mt-3 text-xs font-semibold text-blue-700">{uploadStatus}</p>}
+            {formError && (
+              <p className="mt-3 text-[12px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
+                {formError}
+              </p>
+            )}
+            {uploadStatus && (
+              <p className="mt-3 text-[12px] font-semibold" style={{ color: "var(--accent-ink)" }}>
+                {uploadStatus}
+              </p>
+            )}
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 type="button"
                 disabled={submitting}
                 onClick={() => setConfirmOpen(false)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="console-btn-secondary"
               >
                 Cancel
               </button>
@@ -1627,7 +1748,7 @@ export default function ManualSubscriptionActivationPanel({
                 type="button"
                 disabled={submitting || (matchedCustomer?.subscription?.active && !overwriteAck)}
                 onClick={executeActivation}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-extrabold text-white hover:bg-emerald-700 disabled:opacity-50"
+                className="console-btn-primary"
               >
                 {submitting ? <FiRefreshCw className="animate-spin" size={13} /> : <FiCheckCircle size={13} />}
                 {submitting ? "Activating…" : "Activate Now"}
@@ -1640,34 +1761,35 @@ export default function ManualSubscriptionActivationPanel({
       {/* Proof Preview Lightbox */}
       {previewProof && (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-center bg-black/75 p-4"
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => setPreviewProof(null)}
         >
           <div
-            className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
-              <p className="truncate text-sm font-bold text-slate-900">{previewProof.name}</p>
+            <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-4 py-3">
+              <p className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">{previewProof.name}</p>
               <div className="flex items-center gap-2">
                 <a
                   href={previewProof.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
                 >
                   <FiExternalLink size={12} /> Open
                 </a>
                 <button
                   type="button"
                   onClick={() => setPreviewProof(null)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"
+                  className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
                 >
                   <FiX size={18} />
                 </button>
               </div>
             </div>
-            <div className="flex flex-1 items-center justify-center overflow-auto bg-slate-100 p-3">
+            <div className="flex flex-1 items-center justify-center overflow-auto bg-[var(--bg-surface-2)] p-3">
               {previewProof.isPdf ? (
                 <iframe src={previewProof.url} title={previewProof.name} className="h-[72vh] w-full rounded-lg bg-white" />
               ) : (

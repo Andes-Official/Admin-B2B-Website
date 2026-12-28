@@ -39,6 +39,8 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import OrderLocationPinPicker from "../components/Shared/OrderLocationPinPicker";
 import RiderAssignModal, { computeRiderOpenOrderCounts, fullAddressForOrder } from "../components/Shared/RiderAssignModal";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
+import { RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db, functions } from "../firebase";
 import { CANCELLATION_REASONS } from "../constants/cancellationReasons";
@@ -1620,7 +1622,7 @@ export default function AdminOrderWorkbench() {
   const deliveryRiderName = orderDoc?.deliveryRiderName || (orderDoc?.deliveryRiderId ? orderDoc?.riderName : "") || "";
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="orderEditor"
         user={client}
@@ -1629,61 +1631,92 @@ export default function AdminOrderWorkbench() {
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      <main className="flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-24 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="Order Editor"
           subtitle="Look up any order number to edit services, bags, weights, details, and payment reconciliation in one place."
           onMenuClick={() => setIsMobileMenuOpen(true)}
         />
 
-        <div className="mx-auto w-full max-w-6xl space-y-5 px-4 pb-28 pt-5 lg:px-8">
+        <StoreScopeGate>
+        <div className="mx-auto w-full max-w-[1380px] space-y-5 px-4 pb-28 pt-4 lg:px-6 lg:pt-5">
           {/* Lookup Bar */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="console-card p-4">
             <form onSubmit={handleLookup} className="flex flex-col gap-2 sm:flex-row">
               <div className="relative flex-1">
-                <FiSearch className="pointer-events-none absolute left-3.5 top-3 text-slate-400" size={16} />
+                <FiSearch
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2"
+                  size={15}
+                  style={{ color: "var(--text-muted)" }}
+                />
                 <input
                   value={lookupText}
                   onChange={(e) => setLookupText(e.target.value)}
                   placeholder="Enter order # (e.g. 3574), doc ID, 10-digit phone, or 4-char bag code..."
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-10 pr-4 text-sm font-semibold text-slate-900 outline-none focus:border-[#112d25] focus:bg-white focus:ring-2 focus:ring-[#112d25]/15"
+                  className="console-input py-2.5 pl-10 pr-4 text-[13px]"
                 />
               </div>
               <button
                 type="submit"
                 disabled={lookupBusy}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#112d25] px-5 py-2.5 text-sm font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-60"
+                className="console-btn-primary h-[42px] px-5 text-[13px]"
               >
-                {lookupBusy ? <FiLoader className="animate-spin" size={15} /> : <FiSearch size={15} />}
+                {lookupBusy ? <FiLoader className="animate-spin" size={14} /> : <FiSearch size={14} />}
                 Open Order
               </button>
               <button
                 type="button"
                 onClick={() => setShowRecent((v) => !v)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="console-btn-secondary h-[42px] px-4 text-[12px]"
               >
                 {showRecent ? "Hide Recent" : "Recent Orders"}
               </button>
             </form>
-            {lookupError && <p className="mt-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-bold text-red-700">{lookupError}</p>}
+            {lookupError && (
+              <p
+                className="mt-2.5 rounded-lg border px-3 py-2 text-[12px] font-semibold"
+                style={{
+                  backgroundColor: "var(--sem-rose-bg)",
+                  borderColor: "var(--sem-rose-bd)",
+                  color: "var(--sem-rose-fg)",
+                }}
+              >
+                {lookupError}
+              </p>
+            )}
 
             {lookupResults.length > 1 && (
-              <div className="mt-3 divide-y divide-slate-100 rounded-xl border border-slate-200 bg-slate-50">
+              <div
+                className="mt-3 divide-y overflow-hidden rounded-xl border"
+                style={{
+                  borderColor: "var(--border-hairline)",
+                  backgroundColor: "var(--bg-surface-2)",
+                }}
+              >
                 {lookupResults.map((ord) => (
                   <button
                     key={`${ord._collection}:${ord.id}`}
                     type="button"
                     onClick={() => openOrder(ord)}
-                    className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left text-xs hover:bg-white"
+                    className="flex w-full flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-left text-[12px] transition-colors hover:bg-[var(--bg-surface)]"
+                    style={{ borderColor: "var(--border-hairline)" }}
                   >
                     <div>
-                      <span className="font-black text-slate-900">#{ord.globalOrderNumber || ord.id.slice(-6)}</span>
-                      <span className="ml-2 font-bold text-slate-700">{ord.userName || ord.customerName || "Customer"}</span>
-                      <span className="ml-2 text-slate-500">{ord.userMobile || ord.phone || ""}</span>
+                      <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                        #{ord.globalOrderNumber || ord.id.slice(-6)}
+                      </span>
+                      <span className="ml-2 font-medium" style={{ color: "var(--text-secondary)" }}>
+                        {ord.userName || ord.customerName || "Customer"}
+                      </span>
+                      <span className="tabular ml-2" style={{ color: "var(--text-muted)" }}>
+                        {ord.userMobile || ord.phone || ""}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">{ord.status || "pending"}</span>
-                      <span className="font-black text-emerald-700">₹{round0(ord.totalCost ?? ord.amount ?? 0).toLocaleString("en-IN")}</span>
+                      <StatusPill status={ord.status || "pending"} size="xs" />
+                      <span className="tabular font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                        ₹{round0(ord.totalCost ?? ord.amount ?? 0).toLocaleString("en-IN")}
+                      </span>
                     </div>
                   </button>
                 ))}
@@ -1692,8 +1725,13 @@ export default function AdminOrderWorkbench() {
 
             {showRecent && recentOrders.length > 0 && (
               <div className="mt-3">
-                <p className="mb-1.5 text-[10px] font-black uppercase tracking-wider text-slate-400">Recent Orders</p>
-                <div className="flex gap-2 overflow-x-auto pb-1">
+                <p
+                  className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  Recent Orders
+                </p>
+                <div className="flex gap-2 overflow-x-auto pb-1 console-scroll">
                   {recentOrders.map((ord) => {
                     const active = orderDoc?.id === ord.id;
                     return (
@@ -1701,12 +1739,27 @@ export default function AdminOrderWorkbench() {
                         key={ord.id}
                         type="button"
                         onClick={() => openOrder(ord)}
-                        className={`shrink-0 rounded-xl border px-3 py-2 text-left text-xs transition ${
-                          active ? "border-[#112d25] bg-[#112d25] text-white" : "border-slate-200 bg-slate-50 text-slate-800 hover:bg-slate-100"
-                        }`}
+                        className="shrink-0 rounded-lg border px-3 py-1.5 text-left text-[12px] transition-colors"
+                        style={
+                          active
+                            ? {
+                                backgroundColor: "var(--accent)",
+                                borderColor: "transparent",
+                                color: "#ffffff",
+                                boxShadow: "var(--accent-glow)",
+                              }
+                            : {
+                                backgroundColor: "var(--bg-surface-2)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-primary)",
+                              }
+                        }
                       >
-                        <div className="font-black">#{ord.globalOrderNumber || ord.id.slice(-5)}</div>
-                        <div className={`max-w-[120px] truncate text-[10.5px] ${active ? "text-[#bceb90]" : "text-slate-500"}`}>
+                        <div className="tabular font-semibold">#{ord.globalOrderNumber || ord.id.slice(-5)}</div>
+                        <div
+                          className="max-w-[120px] truncate text-[10.5px]"
+                          style={{ color: active ? "rgba(255,255,255,0.85)" : "var(--text-muted)" }}
+                        >
                           {ord.userName || ord.customerName || "Customer"}
                         </div>
                       </button>
@@ -1718,22 +1771,40 @@ export default function AdminOrderWorkbench() {
           </div>
 
           {toast && (
-            <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900">
-              <FiCheckCircle size={15} className="text-emerald-700" /> {toast}
+            <div
+              className="flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[12.5px] font-semibold"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
+              <FiCheckCircle size={15} className="shrink-0" /> {toast}
             </div>
           )}
 
           {loadingOrder && (
-            <div className="flex items-center justify-center gap-2 rounded-2xl border border-slate-200 bg-white py-16 text-sm font-bold text-slate-500">
-              <FiLoader className="animate-spin" size={18} /> Loading order details...
+            <div
+              className="console-card flex items-center justify-center gap-2 py-16 text-[13px] font-semibold"
+              style={{ color: "var(--text-muted)" }}
+            >
+              <FiLoader className="animate-spin" size={16} style={{ color: "var(--accent)" }} /> Loading order details...
             </div>
           )}
 
           {!loadingOrder && !orderDoc && (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
-              <FiEdit3 size={28} className="mx-auto mb-2 text-slate-400" />
-              <p className="text-sm font-extrabold text-slate-800">Enter an order number above to start editing</p>
-              <p className="mt-1 text-xs text-slate-500">
+            <div
+              className="rounded-xl border border-dashed px-6 py-14 text-center"
+              style={{
+                borderColor: "var(--border-strong)",
+                backgroundColor: "var(--bg-surface)",
+              }}
+            >
+              <FiEdit3 size={26} className="mx-auto mb-2.5" style={{ color: "var(--text-muted)" }} />
+              <p className="font-display text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                Enter an order number above to start editing
+              </p>
+              <p className="mx-auto mt-1 max-w-md text-[12.5px]" style={{ color: "var(--text-muted)" }}>
                 Edit services, bag contents, weight (kg) &amp; pieces per bag, customer/address/slot/rider, and full billing &amp; payment reconciliation together.
               </p>
             </div>
@@ -1743,11 +1814,11 @@ export default function AdminOrderWorkbench() {
             <>
               {/* Cancelled Order Solid Red STOP Banner */}
               {isOrderCancelled && (
-                <div className="rounded-2xl border-2 border-red-700 bg-red-600 px-5 py-4 text-white shadow-md">
-                  <div className="flex items-center gap-2 text-sm font-black uppercase tracking-wide">
-                    <FiAlertTriangle size={18} /> STOP: This order is CANCELLED
+                <div className="rounded-xl border-2 border-red-700 bg-red-600 px-5 py-4 text-white shadow-sm">
+                  <div className="flex items-center gap-2 text-[13px] font-bold uppercase tracking-wide">
+                    <FiAlertTriangle size={17} /> STOP: This order is CANCELLED
                   </div>
-                  <p className="mt-1 text-xs font-semibold text-red-50">
+                  <p className="mt-1 text-[12px] font-medium text-red-50">
                     {bagEdits.length > 0
                       ? `${bagEdits.length} jute bag(s) are still attached to this cancelled order. Release them below before putting clothes into processing.`
                       : "Do not process or dispatch this order."}
@@ -1756,9 +1827,12 @@ export default function AdminOrderWorkbench() {
               )}
 
               {/* Header summary strip */}
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <span className="rounded-xl bg-[#112d25] px-3 py-1 text-sm font-black text-[#bceb90]">
+              <div className="console-card flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className="tabular rounded-lg px-2.5 py-1 text-[13.5px] font-bold text-white"
+                    style={{ backgroundColor: "var(--accent)", boxShadow: "var(--accent-glow)" }}
+                  >
                     #{orderDoc.globalOrderNumber || orderDoc.id.slice(-6)}
                   </span>
                   <button
@@ -1768,64 +1842,80 @@ export default function AdminOrderWorkbench() {
                       setCopiedId(true);
                       setTimeout(() => setCopiedId(false), 1500);
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-mono text-[11px] font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                    style={{
+                      backgroundColor: "var(--bg-surface-2)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-secondary)",
+                    }}
                   >
-                    {copiedId ? <FiCheck size={12} className="text-emerald-600" /> : <FiCopy size={12} />} {orderDoc.id}
+                    {copiedId ? <FiCheck size={12} style={{ color: "var(--sem-emerald-fg)" }} /> : <FiCopy size={12} />}
+                    {orderDoc.id}
                   </button>
-                  <span className="rounded-lg bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-600">
+                  <span
+                    className="rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.04em]"
+                    style={{
+                      backgroundColor: "var(--bg-surface-2)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-muted)",
+                    }}
+                  >
                     {orderForm.collection}
                   </span>
-                  <span className="text-xs font-semibold text-slate-500">
+                  <StatusPill status={orderForm.status} size="xs" />
+                  <span className="tabular text-[12px]" style={{ color: "var(--text-muted)" }}>
                     Placed: {formatIst24h(orderDoc.createdAt || orderDoc.orderTimestamp)}
                   </span>
-                  {dirty && (
-                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-800">
-                      Unsaved Changes
-                    </span>
-                  )}
+                  {dirty && <StatusPill tone="amber" label="Unsaved Changes" size="xs" />}
                 </div>
                 <button
                   type="button"
                   onClick={() => hydrateFormsFromDocs(orderDoc, verDoc, linkedBagDocs, orderForm.collection)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  className="console-btn-secondary h-8 text-[12px]"
                 >
                   <FiRefreshCw size={12} /> Reload Live DB
                 </button>
               </div>
 
+              {/* 2-Column Desktop Editor Layout */}
+              <div className="grid gap-5 xl:grid-cols-[minmax(0,1fr)_356px]">
+              <div className="min-w-0 space-y-5">
+
               {/* Section 1: Order, Customer, Address, Schedule & Rider */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-                  <FiUser className="text-[#112d25]" size={16} />
-                  <h2 className="text-sm font-black text-slate-900">1. Order &amp; Customer Details</h2>
+              <section className="console-card space-y-4 p-4 sm:p-5">
+                <div className="flex items-center gap-2 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
+                  <FiUser style={{ color: "var(--accent)" }} size={15} />
+                  <h2 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                    1. Order &amp; Customer Details
+                  </h2>
                 </div>
 
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Customer Name *</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Customer Name *</label>
                     <input
                       disabled={isViewer}
                       value={orderForm.customerName}
                       onChange={(e) => { setOrderForm({ ...orderForm, customerName: e.target.value }); markDirty(); }}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-bold text-slate-900 disabled:bg-slate-100"
+                      className="console-input"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Phone</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Phone</label>
                     <input
                       disabled={isViewer}
                       value={orderForm.customerPhone}
                       onChange={(e) => { setOrderForm({ ...orderForm, customerPhone: e.target.value }); markDirty(); }}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-900 disabled:bg-slate-100"
+                      className="console-input tabular"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Order Status</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Order Status</label>
                     <select
                       disabled={isViewer}
                       value={orderForm.status}
                       onChange={(e) => { setOrderForm({ ...orderForm, status: e.target.value }); markDirty(); }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-bold text-slate-900 disabled:bg-slate-100"
+                      className="console-input"
                     >
                       {CANONICAL_STATUSES.map((st) => (
                         <option key={st} value={st}>{st}</option>
@@ -1836,11 +1926,12 @@ export default function AdminOrderWorkbench() {
                   {orderForm.status === "cancelled" && !String(orderDoc.status || "").toLowerCase().includes("cancel") && (
                     <>
                       <div>
-                        <label className="mb-1 block text-[11px] font-bold uppercase text-red-600">Cancel Reason *</label>
+                        <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--sem-rose-fg)" }}>Cancel Reason *</label>
                         <select
                           value={orderForm.cancelReasonCode}
                           onChange={(e) => { setOrderForm({ ...orderForm, cancelReasonCode: e.target.value }); markDirty(); }}
-                          className="w-full rounded-xl border border-red-300 bg-white px-3 py-2 text-xs font-bold text-slate-900"
+                          className="console-input text-[12px]"
+                          style={{ borderColor: "var(--sem-rose-bd)" }}
                         >
                           <option value="">Pick reason...</option>
                           {Object.entries(CANCELLATION_REASONS).map(([k, v]) => (
@@ -1849,24 +1940,25 @@ export default function AdminOrderWorkbench() {
                         </select>
                       </div>
                       <div className="sm:col-span-2">
-                        <label className="mb-1 block text-[11px] font-bold uppercase text-red-600">Cancel Note</label>
+                        <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--sem-rose-fg)" }}>Cancel Note</label>
                         <input
                           value={orderForm.cancelNote}
                           onChange={(e) => { setOrderForm({ ...orderForm, cancelNote: e.target.value }); markDirty(); }}
                           placeholder="Reason note (required for Other)"
-                          className="w-full rounded-xl border border-red-300 px-3 py-2 text-xs text-slate-900"
+                          className="console-input text-[12px]"
+                          style={{ borderColor: "var(--sem-rose-bd)" }}
                         />
                       </div>
                     </>
                   )}
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Area (19 Canonical Zones)</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Area (19 Canonical Zones)</label>
                     <select
                       disabled={isViewer}
                       value={orderForm.area}
                       onChange={(e) => { setOrderForm({ ...orderForm, area: e.target.value }); markDirty(); }}
-                      className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-900 disabled:bg-slate-100"
+                      className="console-input"
                     >
                       <option value="">Select area...</option>
                       {ALL_AREA_NAMES.map((a) => (
@@ -1875,13 +1967,14 @@ export default function AdminOrderWorkbench() {
                     </select>
                   </div>
                   <div className="sm:col-span-2">
-                    <div className="mb-1 flex items-center justify-between">
-                      <label className="text-[11px] font-bold uppercase text-slate-500">Full Address</label>
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <label className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Full Address</label>
                       {!isViewer && (
                         <button
                           type="button"
                           onClick={() => setShowPinPicker((v) => !v)}
-                          className="inline-flex items-center gap-1 text-[11px] font-extrabold text-blue-700 hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold hover:underline"
+                          style={{ color: "var(--accent-ink)" }}
                         >
                           <FiMapPin size={11} /> {showPinPicker ? "Hide Map Pin" : "Edit Map Pin"}
                           {orderForm.lat != null && orderForm.lng != null ? ` (${orderForm.lat.toFixed(4)}, ${orderForm.lng.toFixed(4)})` : ""}
@@ -1893,12 +1986,18 @@ export default function AdminOrderWorkbench() {
                       disabled={isViewer}
                       value={orderForm.address}
                       onChange={(e) => { setOrderForm({ ...orderForm, address: e.target.value }); markDirty(); }}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-medium text-slate-800 disabled:bg-slate-100"
+                      className="console-input text-[12.5px]"
                     />
                   </div>
 
                   {showPinPicker && (
-                    <div className="sm:col-span-2 lg:col-span-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+                    <div
+                      className="sm:col-span-2 lg:col-span-3 rounded-xl border p-3"
+                      style={{
+                        backgroundColor: "var(--bg-surface-2)",
+                        borderColor: "var(--border-hairline)",
+                      }}
+                    >
                       <OrderLocationPinPicker
                         latitude={orderForm.lat}
                         longitude={orderForm.lng}
@@ -1917,46 +2016,46 @@ export default function AdminOrderWorkbench() {
                   )}
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Pickup Date</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Pickup Date</label>
                     <input
                       type="date"
                       disabled={isViewer}
                       value={orderForm.pickupDate}
                       onChange={(e) => { setOrderForm({ ...orderForm, pickupDate: e.target.value }); markDirty(); }}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-900 disabled:bg-slate-100"
+                      className="console-input tabular text-[12px]"
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Pickup Slot (24h)</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Pickup Slot (24h)</label>
                     <input
                       list="admin-wb-slots"
                       disabled={isViewer}
                       value={orderForm.pickupSlot}
                       onChange={(e) => { setOrderForm({ ...orderForm, pickupSlot: e.target.value }); markDirty(); }}
                       placeholder="18:00 - 22:00"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-900 disabled:bg-slate-100"
+                      className="console-input tabular text-[12px]"
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Drop Date</label>
+                      <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Drop Date</label>
                       <input
                         type="date"
                         disabled={isViewer}
                         value={orderForm.dropDate}
                         onChange={(e) => { setOrderForm({ ...orderForm, dropDate: e.target.value }); markDirty(); }}
-                        className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold text-slate-900 disabled:bg-slate-100"
+                        className="console-input tabular px-2 text-[12px]"
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Drop Slot (24h)</label>
+                      <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Drop Slot (24h)</label>
                       <input
                         list="admin-wb-slots"
                         disabled={isViewer}
                         value={orderForm.dropSlot}
                         onChange={(e) => { setOrderForm({ ...orderForm, dropSlot: e.target.value }); markDirty(); }}
                         placeholder="18:00 - 22:00"
-                        className="w-full rounded-xl border border-slate-200 px-2.5 py-2 text-xs font-bold text-slate-900 disabled:bg-slate-100"
+                        className="console-input tabular px-2 text-[12px]"
                       />
                     </div>
                   </div>
@@ -1965,42 +2064,48 @@ export default function AdminOrderWorkbench() {
                   </datalist>
 
                   <div>
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Store / Ops Note</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Store / Ops Note</label>
                     <input
                       disabled={isViewer}
                       value={orderForm.darkStoreNote}
                       onChange={(e) => { setOrderForm({ ...orderForm, darkStoreNote: e.target.value }); markDirty(); }}
                       placeholder="Internal note for store floor"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
+                      className="console-input text-[12px]"
                     />
                   </div>
                   <div className="sm:col-span-2">
-                    <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">Customer Note / Instructions</label>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Customer Note / Instructions</label>
                     <input
                       disabled={isViewer}
                       value={orderForm.customerNote}
                       onChange={(e) => { setOrderForm({ ...orderForm, customerNote: e.target.value }); markDirty(); }}
                       placeholder="Customer instructions"
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs text-slate-800 disabled:bg-slate-100"
+                      className="console-input text-[12px]"
                     />
                   </div>
                 </div>
 
                 {/* Subscription / Andes Pass & Rider Assignment row */}
-                <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-xs">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-4 rounded-xl border px-4 py-3 text-[12px]"
+                  style={{
+                    backgroundColor: "var(--bg-surface-2)",
+                    borderColor: "var(--border-hairline)",
+                  }}
+                >
                   <div className="flex flex-wrap items-center gap-4">
-                    <label className="inline-flex items-center gap-2 font-bold text-slate-800">
+                    <label className="inline-flex items-center gap-2 font-semibold" style={{ color: "var(--text-primary)" }}>
                       <input
                         type="checkbox"
                         disabled={isViewer}
                         checked={orderForm.isSubscriptionOrder}
                         onChange={(e) => { setOrderForm({ ...orderForm, isSubscriptionOrder: e.target.checked }); markDirty(); }}
-                        className="h-4 w-4 accent-[#112d25]"
+                        className="h-4 w-4 accent-[var(--accent)]"
                       />
                       Subscription Order
                     </label>
                     {orderForm.isSubscriptionOrder && (
-                      <label className="inline-flex items-center gap-1.5 font-bold text-slate-700">
+                      <label className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text-secondary)" }}>
                         Sub kg:
                         <input
                           type="number"
@@ -2009,17 +2114,17 @@ export default function AdminOrderWorkbench() {
                           disabled={isViewer}
                           value={orderForm.subscriptionKgUsed}
                           onChange={(e) => { setOrderForm({ ...orderForm, subscriptionKgUsed: e.target.value }); markDirty(); }}
-                          className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold"
+                          className="console-input tabular w-16 py-1 px-2 text-[12px]"
                         />
                       </label>
                     )}
-                    <label className="inline-flex items-center gap-2 font-bold text-slate-800">
+                    <label className="inline-flex items-center gap-2 font-semibold" style={{ color: "var(--text-primary)" }}>
                       <input
                         type="checkbox"
                         disabled={isViewer}
                         checked={orderForm.andesPassApplied}
                         onChange={(e) => { setOrderForm({ ...orderForm, andesPassApplied: e.target.checked }); markDirty(); }}
-                        className="h-4 w-4 accent-[#112d25]"
+                        className="h-4 w-4 accent-[var(--accent)]"
                       />
                       Andes Pass Applied
                     </label>
@@ -2027,14 +2132,12 @@ export default function AdminOrderWorkbench() {
 
                   <div className="flex flex-wrap items-center gap-2">
                     {orderDoc.isWalkIn || String(orderDoc.source || orderDoc.orderSource || "").toLowerCase() === "walk_in" || String(orderDoc.id || "").startsWith("walkin_") ? (
-                      <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-[11px] font-extrabold text-blue-900">
-                        Walk-in · Store Only (No Rider)
-                      </span>
+                      <StatusPill tone="blue" label="Walk-in · Store Only (No Rider)" size="xs" />
                     ) : (
                       <>
-                        <span className="inline-flex items-center gap-1.5 font-bold text-slate-700">
-                          <FiTruck size={14} className="text-slate-500" />
-                          Pickup: <b>{pickupRiderName || "Unassigned"}</b> · Delivery: <b>{deliveryRiderName || "Unassigned"}</b>
+                        <span className="inline-flex items-center gap-1.5 font-medium" style={{ color: "var(--text-secondary)" }}>
+                          <FiTruck size={13} style={{ color: "var(--text-muted)" }} />
+                          Pickup: <b style={{ color: "var(--text-primary)" }}>{pickupRiderName || "Unassigned"}</b> · Delivery: <b style={{ color: "var(--text-primary)" }}>{deliveryRiderName || "Unassigned"}</b>
                         </span>
                         {!isViewer && (() => {
                           const stNorm = String(orderDoc.status || "").toLowerCase().trim();
@@ -2046,7 +2149,7 @@ export default function AdminOrderWorkbench() {
                                 disabled={blockedNotReady}
                                 title={blockedNotReady ? "Bags must be Ready on Rack before assigning a delivery rider" : undefined}
                                 onClick={() => setAssignModalOpen(true)}
-                                className="rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:cursor-not-allowed disabled:opacity-45"
+                                className="console-btn-primary px-3 py-1.5 text-[11.5px]"
                               >
                                 {orderDoc.riderId || orderDoc.deliveryRiderId ? "Reassign Rider" : "Assign Rider"}
                               </button>
@@ -2055,7 +2158,11 @@ export default function AdminOrderWorkbench() {
                                   type="button"
                                   disabled={unassignBusy}
                                   onClick={handleUnassignRider}
-                                  className="rounded-lg border border-red-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-red-700 hover:bg-red-50 disabled:opacity-50"
+                                  className="console-btn-secondary px-2.5 py-1.5 text-[11.5px]"
+                                  style={{
+                                    borderColor: "var(--sem-rose-bd)",
+                                    color: "var(--sem-rose-fg)",
+                                  }}
                                 >
                                   Unassign
                                 </button>
@@ -2070,21 +2177,27 @@ export default function AdminOrderWorkbench() {
               </section>
 
               {/* Section 2: Services Editor */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <FiRepeat className="text-[#112d25]" size={16} />
-                    <h2 className="text-sm font-black text-slate-900">2. Services Editor</h2>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-600">
-                      {serviceLines.length} line(s) · {billSummary.totalServiceKg} kg · {billSummary.totalServicePcs} pcs
-                    </span>
+              <section className="console-card space-y-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FiRepeat style={{ color: "var(--accent)" }} size={15} />
+                    <h2 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                      2. Services Editor
+                    </h2>
+                    <StatusPill
+                      tone="slate"
+                      label={`${serviceLines.length} line(s) · ${billSummary.totalServiceKg} kg · ${billSummary.totalServicePcs} pcs`}
+                      size="xs"
+                    />
                   </div>
                 </div>
 
                 {/* Quick-Add 5 Core Services */}
                 {!isViewer && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-[10px] font-black uppercase tracking-wider text-slate-400">Quick add:</span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="mr-1 text-[10px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--text-muted)" }}>
+                      Quick add:
+                    </span>
                     {CORE_QUICK_SERVICES.map((svc) => {
                       const liveRate = lookupCatalogRate(svc.name, svc.isKg, catalog.byKey) || svc.fallbackRate;
                       return (
@@ -2092,9 +2205,12 @@ export default function AdminOrderWorkbench() {
                           key={svc.name}
                           type="button"
                           onClick={() => addServiceLine({ ...svc, rate: liveRate })}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-bold text-slate-800 hover:border-[#112d25] hover:bg-[#f3f6f2]"
+                          className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
                         >
-                          <FiPlus size={11} /> {svc.name} <span className="text-slate-500">₹{liveRate}{svc.isKg ? "/kg" : "/pc"}</span>
+                          <FiPlus size={11} style={{ color: "var(--accent)" }} /> {svc.name}
+                          <span className="tabular" style={{ color: "var(--text-muted)" }}>
+                            ₹{liveRate}{svc.isKg ? "/kg" : "/pc"}
+                          </span>
                         </button>
                       );
                     })}
@@ -2102,33 +2218,35 @@ export default function AdminOrderWorkbench() {
                 )}
 
                 {/* Service Lines Table */}
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[640px] text-xs">
+                <div className="console-table-wrap">
+                  <table className="console-table min-w-[640px]">
                     <thead>
-                      <tr className="border-b border-slate-200 text-left text-[10px] font-black uppercase tracking-wider text-slate-400">
-                        <th className="py-2 pr-2">Service</th>
-                        <th className="py-2 px-2">Type</th>
-                        <th className="py-2 px-2">Weight (kg)</th>
-                        <th className="py-2 px-2">Pieces (pcs)</th>
-                        <th className="py-2 px-2">Rate (₹)</th>
-                        <th className="py-2 px-2 text-right">Subtotal</th>
-                        {!isViewer && <th className="py-2 pl-2 text-right">Actions</th>}
+                      <tr>
+                        <th>Service</th>
+                        <th>Type</th>
+                        <th>Weight (kg)</th>
+                        <th>Pieces (pcs)</th>
+                        <th>Rate (₹)</th>
+                        <th className="!text-right">Subtotal</th>
+                        {!isViewer && <th className="!text-right">Actions</th>}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody>
                       {serviceLines.length === 0 ? (
                         <tr>
-                          <td colSpan={7} className="py-6 text-center text-xs font-semibold text-slate-400">
+                          <td colSpan={7} className="py-6 text-center text-[12px]" style={{ color: "var(--text-muted)" }}>
                             No services yet. Add a core service above or search the live catalog below.
                           </td>
                         </tr>
                       ) : serviceLines.map((line, idx) => {
-                        const sub = line.isKg ? Math.round(Math.max(0, toNum(line.kg)) * Math.max(0, toNum(line.rate))) : Math.round(Math.max(0, Math.round(toNum(line.qty))) * Math.max(0, toNum(line.rate)));
+                        const sub = line.isKg
+                          ? Math.round(Math.max(0, toNum(line.kg)) * Math.max(0, toNum(line.rate)))
+                          : Math.round(Math.max(0, Math.round(toNum(line.qty))) * Math.max(0, toNum(line.rate)));
                         const isWash = line.group === "wash_fold" || line.group === "wash_iron";
                         return (
                           <tr key={line.uid}>
-                            <td className="py-2 pr-2">
-                              <div className="flex items-center gap-1.5 min-w-[210px]">
+                            <td>
+                              <div className="flex min-w-[210px] items-center gap-1.5">
                                 <input
                                   disabled={isViewer}
                                   value={line.name}
@@ -2137,7 +2255,7 @@ export default function AdminOrderWorkbench() {
                                     setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, name: nm, group: groupFromName(nm) } : x)));
                                     markDirty();
                                   }}
-                                  className="w-full min-w-[125px] rounded-lg border border-slate-200 px-2.5 py-1.5 font-bold text-slate-900 disabled:bg-slate-100"
+                                  className="console-input min-w-[125px] py-1.5 text-[12px]"
                                 />
                                 {!isViewer && (
                                   <select
@@ -2155,7 +2273,12 @@ export default function AdminOrderWorkbench() {
                                       setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, name: picked.name, group: picked.group || groupFromName(picked.name), isKg: nextIsKg, rate: nextRate, kg: nextIsKg ? (toNum(x.kg) > 0 ? x.kg : 1) : 0 } : x)));
                                       markDirty();
                                     }}
-                                    className="w-[74px] rounded-lg border border-blue-200 bg-blue-50 px-1.5 py-1.5 text-[10.5px] font-extrabold text-blue-700"
+                                    className="w-[74px] rounded-lg border px-1.5 py-1.5 text-[10.5px] font-semibold"
+                                    style={{
+                                      backgroundColor: "var(--accent-soft)",
+                                      borderColor: "var(--accent-border)",
+                                      color: "var(--accent-ink)",
+                                    }}
                                   >
                                     <option value="">Change</option>
                                     {CORE_QUICK_SERVICES.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
@@ -2166,7 +2289,7 @@ export default function AdminOrderWorkbench() {
                                 )}
                               </div>
                             </td>
-                            <td className="py-2 px-2">
+                            <td>
                               <select
                                 disabled={isViewer}
                                 value={line.isKg ? "kg" : "pc"}
@@ -2175,13 +2298,13 @@ export default function AdminOrderWorkbench() {
                                   setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, isKg: nextIsKg } : x)));
                                   markDirty();
                                 }}
-                                className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-bold text-slate-700"
+                                className="console-input w-auto py-1.5 text-[11.5px]"
                               >
                                 <option value="kg">Per kg</option>
                                 <option value="pc">Per pc</option>
                               </select>
                             </td>
-                            <td className="py-2 px-2">
+                            <td>
                               <input
                                 type="number"
                                 step="0.1"
@@ -2192,10 +2315,10 @@ export default function AdminOrderWorkbench() {
                                   setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, kg: e.target.value } : x)));
                                   markDirty();
                                 }}
-                                className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 font-mono font-bold text-slate-900"
+                                className="console-input tabular w-20 py-1.5 text-[12px]"
                               />
                             </td>
-                            <td className="py-2 px-2">
+                            <td>
                               <input
                                 type="number"
                                 min="0"
@@ -2205,10 +2328,10 @@ export default function AdminOrderWorkbench() {
                                   setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x)));
                                   markDirty();
                                 }}
-                                className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 font-mono font-bold text-slate-900"
+                                className="console-input tabular w-20 py-1.5 text-[12px]"
                               />
                             </td>
-                            <td className="py-2 px-2">
+                            <td>
                               <input
                                 type="number"
                                 min="0"
@@ -2218,18 +2341,25 @@ export default function AdminOrderWorkbench() {
                                   setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)));
                                   markDirty();
                                 }}
-                                className="w-20 rounded-lg border border-slate-200 px-2 py-1.5 font-mono font-bold text-slate-900"
+                                className="console-input tabular w-20 py-1.5 text-[12px]"
                               />
                             </td>
-                            <td className="py-2 px-2 text-right font-black text-slate-900">₹{sub.toLocaleString("en-IN")}</td>
+                            <td className="tabular text-right font-semibold" style={{ color: "var(--text-primary)" }}>
+                              ₹{sub.toLocaleString("en-IN")}
+                            </td>
                             {!isViewer && (
-                              <td className="py-2 pl-2 text-right whitespace-nowrap">
+                              <td className="whitespace-nowrap text-right">
                                 {isWash && (
                                   <button
                                     type="button"
                                     onClick={() => switchWashLine(idx)}
                                     title="Switch Wash & Fold / Wash & Iron"
-                                    className="mr-1 rounded-lg border border-blue-200 bg-blue-50 px-2 py-1 text-[10px] font-extrabold text-blue-700 hover:bg-blue-100"
+                                    className="mr-1 rounded-lg border px-2 py-1 text-[10.5px] font-semibold"
+                                    style={{
+                                      backgroundColor: "var(--accent-soft)",
+                                      borderColor: "var(--accent-border)",
+                                      color: "var(--accent-ink)",
+                                    }}
                                   >
                                     {line.group === "wash_fold" ? "→ Iron" : "→ Fold"}
                                   </button>
@@ -2240,7 +2370,8 @@ export default function AdminOrderWorkbench() {
                                     setServiceLines((prev) => prev.filter((_, i) => i !== idx));
                                     markDirty();
                                   }}
-                                  className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                                  className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)]"
+                                  style={{ color: "var(--text-muted)" }}
                                 >
                                   <FiTrash2 size={13} />
                                 </button>
@@ -2255,46 +2386,65 @@ export default function AdminOrderWorkbench() {
 
                 {/* Live Catalog Search & Custom Add */}
                 {!isViewer && (
-                  <div className="grid gap-3 rounded-xl border border-slate-100 bg-slate-50 p-3 md:grid-cols-2">
+                  <div
+                    className="grid gap-3 rounded-xl border p-3 md:grid-cols-2"
+                    style={{
+                      backgroundColor: "var(--bg-surface-2)",
+                      borderColor: "var(--border-hairline)",
+                    }}
+                  >
                     <div>
-                      <label className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-500">Add from Live Price Catalog</label>
+                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--text-muted)" }}>
+                        Add from Live Price Catalog
+                      </label>
                       <input
                         value={catalogQuery}
                         onChange={(e) => setCatalogQuery(e.target.value)}
                         placeholder="Search blazer, saree, blanket, sneaker..."
-                        className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold"
+                        className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]"
                       />
                       {catalogQuery.trim().length > 0 && (
-                        <div className="mt-1.5 max-h-40 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 bg-white">
+                        <div
+                          className="mt-1.5 max-h-40 divide-y overflow-y-auto rounded-lg border console-scroll"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-hairline)",
+                          }}
+                        >
                           {filteredCatalog.length === 0 ? (
-                            <p className="p-2 text-[11px] text-slate-400">No catalog match.</p>
+                            <p className="p-2 text-[11px]" style={{ color: "var(--text-muted)" }}>No catalog match.</p>
                           ) : filteredCatalog.map((item) => (
                             <button
                               key={item.id}
                               type="button"
                               onClick={() => { addServiceLine(item); setCatalogQuery(""); }}
-                              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs hover:bg-slate-50"
+                              className="flex w-full items-center justify-between px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-[var(--bg-surface-hover)]"
+                              style={{ borderColor: "var(--border-hairline)" }}
                             >
-                              <span className="font-bold text-slate-800">{item.name}</span>
-                              <span className="font-mono font-bold text-emerald-700">₹{item.rate}{item.isKg ? "/kg" : "/pc"}</span>
+                              <span className="font-medium" style={{ color: "var(--text-primary)" }}>{item.name}</span>
+                              <span className="tabular font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                                ₹{item.rate}{item.isKg ? "/kg" : "/pc"}
+                              </span>
                             </button>
                           ))}
                         </div>
                       )}
                     </div>
                     <div>
-                      <label className="mb-1 block text-[10px] font-black uppercase tracking-wider text-slate-500">Add Custom Service</label>
+                      <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--text-muted)" }}>
+                        Add Custom Service
+                      </label>
                       <div className="flex flex-wrap gap-1.5">
                         <input
                           value={customSvcName}
                           onChange={(e) => setCustomSvcName(e.target.value)}
                           placeholder="Service name"
-                          className="flex-1 min-w-[120px] rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                          className="console-input min-w-[120px] flex-1 bg-[var(--bg-surface)] py-1.5 text-[12px]"
                         />
                         <select
                           value={customSvcIsKg ? "kg" : "pc"}
                           onChange={(e) => setCustomSvcIsKg(e.target.value === "kg")}
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
+                          className="console-input w-auto bg-[var(--bg-surface)] py-1.5 text-[12px]"
                         >
                           <option value="pc">Per pc</option>
                           <option value="kg">Per kg</option>
@@ -2305,7 +2455,7 @@ export default function AdminOrderWorkbench() {
                           value={customSvcRate}
                           onChange={(e) => setCustomSvcRate(e.target.value)}
                           placeholder="₹ rate"
-                          className="w-20 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold"
+                          className="console-input tabular w-20 bg-[var(--bg-surface)] py-1.5 text-[12px]"
                         />
                         <button
                           type="button"
@@ -2315,7 +2465,7 @@ export default function AdminOrderWorkbench() {
                             setCustomSvcName("");
                             setCustomSvcRate("");
                           }}
-                          className="rounded-lg bg-[#112d25] px-3 py-1.5 text-xs font-extrabold text-[#bceb90]"
+                          className="console-btn-primary py-1.5 px-3 text-[12px]"
                         >
                           Add
                         </button>
@@ -2326,22 +2476,31 @@ export default function AdminOrderWorkbench() {
               </section>
 
               {/* Section 3: Jute Bags & Per-Bag Service / Pieces / Weight (kg) */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div className="flex items-center gap-2">
-                    <FiPackage className="text-[#112d25]" size={16} />
-                    <h2 className="text-sm font-black text-slate-900">3. Jute Bags, Contents &amp; Weight (kg)</h2>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-extrabold text-slate-600">
-                      {bagTotals.count} bag(s) · {bagTotals.kg} kg · {bagTotals.pcs} pcs
-                    </span>
+              <section className="console-card space-y-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <FiPackage style={{ color: "var(--accent)" }} size={15} />
+                    <h2 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                      3. Jute Bags, Contents &amp; Weight (kg)
+                    </h2>
+                    <StatusPill
+                      tone="slate"
+                      label={`${bagTotals.count} bag(s) · ${bagTotals.kg} kg · ${bagTotals.pcs} pcs`}
+                      size="xs"
+                    />
                   </div>
                   {!isViewer && (
-                    <div className="flex flex-wrap gap-2">
+                    <div className="flex flex-wrap gap-1.5">
                       {bagEdits.length > 0 && (
                         <button
                           type="button"
                           onClick={syncBagsToServices}
-                          className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-extrabold text-blue-700 hover:bg-blue-100"
+                          className="console-btn-secondary px-2.5 py-1.5 text-[11px]"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            borderColor: "var(--accent-border)",
+                            color: "var(--accent-ink)",
+                          }}
                         >
                           Sync Bags → Services
                         </button>
@@ -2350,7 +2509,7 @@ export default function AdminOrderWorkbench() {
                         <button
                           type="button"
                           onClick={syncServicesToSingleBag}
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                          className="console-btn-secondary px-2.5 py-1.5 text-[11px]"
                         >
                           Copy Services → Bag
                         </button>
@@ -2358,7 +2517,7 @@ export default function AdminOrderWorkbench() {
                       <button
                         type="button"
                         onClick={() => { setAttachOpen((v) => !v); setAttachErr(""); }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90]"
+                        className="console-btn-primary px-3 py-1.5 text-[11px]"
                       >
                         <FiPlus size={12} /> Attach Free Bag
                       </button>
@@ -2368,28 +2527,49 @@ export default function AdminOrderWorkbench() {
 
                 {/* Comparison bar */}
                 {bagEdits.length > 0 && (bagTotals.kg !== billSummary.totalServiceKg || bagTotals.pcs !== billSummary.totalServicePcs) && (
-                  <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-900">
+                  <div
+                    className="rounded-lg border px-3.5 py-2 text-[12px]"
+                    style={{
+                      backgroundColor: "var(--sem-amber-bg)",
+                      borderColor: "var(--sem-amber-bd)",
+                      color: "var(--sem-amber-fg)",
+                    }}
+                  >
                     Bag totals (<b>{bagTotals.kg} kg · {bagTotals.pcs} pcs</b>) differ from service lines (<b>{billSummary.totalServiceKg} kg · {billSummary.totalServicePcs} pcs</b>). Use <b>Sync Bags → Services</b> if bags are authoritative.
                   </div>
                 )}
 
                 {attachOpen && (
-                  <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-4 space-y-3">
+                  <div
+                    className="space-y-3 rounded-xl border p-4"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent-border)",
+                    }}
+                  >
                     <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-slate-900">Attach Free Bag to Order</span>
-                      <button type="button" onClick={() => setAttachOpen(false)} className="text-slate-500 hover:text-slate-800"><FiX size={15} /></button>
+                      <span className="text-[12.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                        Attach Free Bag to Order
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAttachOpen(false)}
+                        style={{ color: "var(--text-muted)" }}
+                      >
+                        <FiX size={15} />
+                      </button>
                     </div>
-                    <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6 text-xs">
+                    <div className="grid gap-2 text-[12px] sm:grid-cols-3 lg:grid-cols-6">
                       <input
                         value={attachCodeInput}
                         onChange={(e) => { setAttachCodeInput(e.target.value); setAttachSelectedBagId(""); }}
                         placeholder="4-char code (e.g. K7M2)"
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold uppercase"
+                        className="console-input bg-[var(--bg-surface)] py-1.5 font-mono uppercase"
                       />
                       <select
                         value={attachSelectedBagId}
                         onChange={(e) => { setAttachSelectedBagId(e.target.value); setAttachCodeInput(""); }}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-bold"
+                        className="console-input bg-[var(--bg-surface)] py-1.5"
                       >
                         <option value="">Or pick free bag ({freeBags.length})</option>
                         {freeBags.slice(0, 150).map((b) => (
@@ -2399,7 +2579,7 @@ export default function AdminOrderWorkbench() {
                       <select
                         value={attachLane}
                         onChange={(e) => setAttachLane(e.target.value)}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-bold"
+                        className="console-input bg-[var(--bg-surface)] py-1.5"
                       >
                         {WORKFLOW_LANES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
                       </select>
@@ -2410,7 +2590,7 @@ export default function AdminOrderWorkbench() {
                         value={attachWeightKg}
                         onChange={(e) => setAttachWeightKg(e.target.value)}
                         placeholder="Weight (kg)"
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
+                        className="console-input tabular bg-[var(--bg-surface)] py-1.5"
                       />
                       <input
                         type="number"
@@ -2418,12 +2598,12 @@ export default function AdminOrderWorkbench() {
                         value={attachPieces}
                         onChange={(e) => setAttachPieces(e.target.value)}
                         placeholder="Pieces (pcs)"
-                        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-mono font-bold"
+                        className="console-input tabular bg-[var(--bg-surface)] py-1.5"
                       />
                       <select
                         value={attachSlotId}
                         onChange={(e) => setAttachSlotId(e.target.value)}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1.5 font-bold"
+                        className="console-input bg-[var(--bg-surface)] py-1.5"
                       >
                         <option value="">No slot</option>
                         {sortedSlotIds.map((sid) => (
@@ -2436,50 +2616,66 @@ export default function AdminOrderWorkbench() {
                         value={attachNote}
                         onChange={(e) => setAttachNote(e.target.value)}
                         placeholder="What's inside this bag? (e.g. Dry Clean · 2 Blazers)"
-                        className="flex-1 min-w-[200px] rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+                        className="console-input min-w-[200px] flex-1 bg-[var(--bg-surface)] py-1.5 text-[12px]"
                       />
                       <button
                         type="button"
                         disabled={attachBusy}
                         onClick={handleAttachFreeBag}
-                        className="rounded-lg bg-blue-700 px-4 py-1.5 text-xs font-extrabold text-white hover:bg-blue-800 disabled:opacity-60"
+                        className="console-btn-primary px-4 py-1.5 text-[12px]"
                       >
                         {attachBusy ? "Attaching..." : "Attach Bag"}
                       </button>
                     </div>
-                    {attachErr && <p className="text-xs font-bold text-red-700">{attachErr}</p>}
+                    {attachErr && (
+                      <p className="text-[12px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{attachErr}</p>
+                    )}
                   </div>
                 )}
 
                 {bagEdits.length === 0 ? (
-                  <p className="py-5 text-center text-xs font-semibold text-slate-400">No jute bags attached to this order yet.</p>
+                  <p className="py-5 text-center text-[12px]" style={{ color: "var(--text-muted)" }}>
+                    No jute bags attached to this order yet.
+                  </p>
                 ) : (
                   <div className="space-y-3">
                     {bagEdits.map((b, idx) => (
-                      <div key={b.id} className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-                        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                      <div
+                        key={b.id}
+                        className="rounded-xl border p-3.5"
+                        style={{
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                        }}
+                      >
+                        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                           <div className="flex items-center gap-2">
-                            <span className="rounded-lg bg-[#112d25] px-2.5 py-0.5 font-mono text-xs font-black text-[#bceb90]">{b.code}</span>
-                            {b.is_orphan && (
-                              <span className="rounded bg-amber-500 px-2 py-0.5 text-[10px] font-black uppercase text-white">Detached / Stale</span>
-                            )}
-                            {b.conflict_flag && (
-                              <span className="rounded bg-red-600 px-2 py-0.5 text-[10px] font-black uppercase text-white">Conflict</span>
-                            )}
+                            <span
+                              className="rounded-md px-2.5 py-0.5 font-mono text-[12px] font-bold text-white"
+                              style={{ backgroundColor: "var(--accent)" }}
+                            >
+                              {b.code}
+                            </span>
+                            {b.is_orphan && <StatusPill tone="amber" label="Detached / Stale" size="xs" />}
+                            {b.conflict_flag && <StatusPill tone="rose" label="Conflict" size="xs" />}
                           </div>
                           {!isViewer && (
                             <button
                               type="button"
                               onClick={() => handleReleaseBag(b)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 py-1 text-[10.5px] font-bold text-red-700 hover:bg-red-50"
+                              className="console-btn-secondary px-2.5 py-1 text-[11px]"
+                              style={{
+                                borderColor: "var(--sem-rose-bd)",
+                                color: "var(--sem-rose-fg)",
+                              }}
                             >
                               <FiTrash2 size={11} /> Release Bag
                             </button>
                           )}
                         </div>
-                        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-6 text-xs">
+                        <div className="grid gap-2.5 text-[12px] sm:grid-cols-2 lg:grid-cols-6">
                           <div>
-                            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Service / Lane</label>
+                            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Service / Lane</label>
                             <select
                               disabled={isViewer}
                               value={b.service_lane}
@@ -2488,13 +2684,13 @@ export default function AdminOrderWorkbench() {
                                 setBagEdits((prev) => prev.map((x, i) => (i === idx ? { ...x, service_lane: lane, current_service: canonicalServiceDisplay(lane) } : x)));
                                 markDirty();
                               }}
-                              className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-bold"
+                              className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]"
                             >
                               {WORKFLOW_LANES.map((l) => <option key={l.id} value={l.id}>{l.label}</option>)}
                             </select>
                           </div>
                           <div>
-                            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Weight (kg)</label>
+                            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Weight (kg)</label>
                             <input
                               type="number"
                               step="0.1"
@@ -2506,11 +2702,11 @@ export default function AdminOrderWorkbench() {
                                 markDirty();
                               }}
                               placeholder="0.0"
-                              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono font-bold"
+                              className="console-input tabular bg-[var(--bg-surface)] py-1.5 text-[12px]"
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Pieces (pcs)</label>
+                            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Pieces (pcs)</label>
                             <input
                               type="number"
                               min="0"
@@ -2521,11 +2717,11 @@ export default function AdminOrderWorkbench() {
                                 markDirty();
                               }}
                               placeholder="0"
-                              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-mono font-bold"
+                              className="console-input tabular bg-[var(--bg-surface)] py-1.5 text-[12px]"
                             />
                           </div>
                           <div>
-                            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Rack Slot</label>
+                            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Rack Slot</label>
                             <select
                               disabled={isViewer}
                               value={b.slot_id}
@@ -2538,7 +2734,7 @@ export default function AdminOrderWorkbench() {
                                 setBagEdits((prev) => prev.map((x, i) => (i === idx ? { ...x, slot_id: sid } : x)));
                                 markDirty();
                               }}
-                              className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-bold"
+                              className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]"
                             >
                               <option value="">No slot</option>
                               {sortedSlotIds.map((sid) => (
@@ -2547,7 +2743,7 @@ export default function AdminOrderWorkbench() {
                             </select>
                           </div>
                           <div>
-                            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Bag Stage</label>
+                            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Bag Stage</label>
                             <select
                               disabled={isViewer}
                               value={b.bag_stage}
@@ -2555,13 +2751,13 @@ export default function AdminOrderWorkbench() {
                                 setBagEdits((prev) => prev.map((x, i) => (i === idx ? { ...x, bag_stage: e.target.value } : x)));
                                 markDirty();
                               }}
-                              className="w-full rounded-lg border border-slate-200 bg-white px-2 py-1.5 font-bold"
+                              className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]"
                             >
                               {BAG_STAGES.map((st) => <option key={st.id} value={st.id}>{st.label}</option>)}
                             </select>
                           </div>
                           <div>
-                            <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Contents / Label</label>
+                            <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Contents / Label</label>
                             <input
                               disabled={isViewer}
                               value={b.split_note}
@@ -2570,7 +2766,7 @@ export default function AdminOrderWorkbench() {
                                 markDirty();
                               }}
                               placeholder="e.g. 2 blazers"
-                              className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5"
+                              className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]"
                             />
                           </div>
                         </div>
@@ -2580,192 +2776,290 @@ export default function AdminOrderWorkbench() {
                 )}
               </section>
 
-              {/* Section 4: Billing & Payment Reconciliation */}
-              <section className="grid gap-4 lg:grid-cols-2">
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <div className="flex items-center gap-2">
-                      <FiDollarSign className="text-[#112d25]" size={16} />
-                      <h2 className="text-sm font-black text-slate-900">4. Payment Editor</h2>
-                    </div>
-                    {!isViewer && billSummary.remainingDue > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPaymentForm((prev) => ({
-                            ...prev,
-                            alreadyPaid: String(Math.max(0, billSummary.totalBill - billSummary.walletUsed)),
-                            status: "completed",
-                          }));
-                          markDirty();
-                        }}
-                        className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-emerald-700"
-                      >
-                        Mark Full Balance Paid
-                      </button>
-                    )}
+              {/* Section 4: Payment Editor */}
+              <section className="console-card space-y-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
+                  <div className="flex items-center gap-2">
+                    <FiDollarSign style={{ color: "var(--accent)" }} size={15} />
+                    <h2 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                      4. Payment Editor
+                    </h2>
                   </div>
-
-                  <div className="grid gap-3 sm:grid-cols-2 text-xs">
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Payment Status</label>
-                      <select
-                        disabled={isViewer}
-                        value={paymentForm.status}
-                        onChange={(e) => { setPaymentForm({ ...paymentForm, status: e.target.value }); markDirty(); }}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold"
-                      >
-                        {PAYMENT_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Payment Method</label>
-                      <select
-                        disabled={isViewer}
-                        value={paymentForm.method}
-                        onChange={(e) => { setPaymentForm({ ...paymentForm, method: e.target.value }); markDirty(); }}
-                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-bold"
-                      >
-                        {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Delivery / Extra Fee (₹)</label>
-                      <input type="number" min="0" disabled={isViewer} value={paymentForm.deliveryFee} onChange={(e) => { setPaymentForm({ ...paymentForm, deliveryFee: e.target.value }); markDirty(); }} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Convenience Fee (₹)</label>
-                      <input type="number" min="0" disabled={isViewer} value={paymentForm.convenienceFee} onChange={(e) => { setPaymentForm({ ...paymentForm, convenienceFee: e.target.value }); markDirty(); }} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Discount / Coupon / Cover (₹)</label>
-                      <input type="number" min="0" disabled={isViewer} value={paymentForm.discount} onChange={(e) => { setPaymentForm({ ...paymentForm, discount: e.target.value }); markDirty(); }} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Wallet Used (₹)</label>
-                      <input type="number" min="0" disabled={isViewer} value={paymentForm.walletUsed} onChange={(e) => { setPaymentForm({ ...paymentForm, walletUsed: e.target.value }); markDirty(); }} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold" />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Already Paid Cash/Online (₹)</label>
-                      <input type="number" min="0" disabled={isViewer} value={paymentForm.alreadyPaid} onChange={(e) => { setPaymentForm({ ...paymentForm, alreadyPaid: e.target.value }); markDirty(); }} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold" />
-                    </div>
-                    <div>
-                      <label className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase text-slate-500">
-                        <span>Manual Total Override</span>
-                        <input
-                          type="checkbox"
-                          disabled={isViewer}
-                          checked={paymentForm.manualTotalOverride}
-                          onChange={(e) => {
-                            setPaymentForm({
-                              ...paymentForm,
-                              manualTotalOverride: e.target.checked,
-                              manualTotal: String(billSummary.computedTotal),
-                            });
-                            markDirty();
-                          }}
-                        />
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        disabled={isViewer || !paymentForm.manualTotalOverride}
-                        value={paymentForm.manualTotalOverride ? paymentForm.manualTotal : billSummary.computedTotal}
-                        onChange={(e) => { setPaymentForm({ ...paymentForm, manualTotal: e.target.value }); markDirty(); }}
-                        className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono font-bold disabled:bg-slate-100"
-                      />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Payment Ref / Transaction ID</label>
-                      <input disabled={isViewer} value={paymentForm.paymentId} onChange={(e) => { setPaymentForm({ ...paymentForm, paymentId: e.target.value }); markDirty(); }} placeholder="UPI / PhonePe / Cash receipt reference" className="w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-xs" />
-                    </div>
-                    <div className="sm:col-span-2">
-                      <label className="mb-1 block text-[10px] font-bold uppercase text-slate-500">Payment Notes</label>
-                      <input disabled={isViewer} value={paymentForm.notes} onChange={(e) => { setPaymentForm({ ...paymentForm, notes: e.target.value }); markDirty(); }} placeholder="Optional reconciliation note" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs" />
-                    </div>
-                  </div>
+                  {!isViewer && billSummary.remainingDue > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentForm((prev) => ({
+                          ...prev,
+                          alreadyPaid: String(Math.max(0, billSummary.totalBill - billSummary.walletUsed)),
+                          status: "completed",
+                        }));
+                        markDirty();
+                      }}
+                      className="rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
+                      style={{
+                        backgroundColor: "var(--sem-emerald-bg)",
+                        borderColor: "var(--sem-emerald-bd)",
+                        color: "var(--sem-emerald-fg)",
+                      }}
+                    >
+                      Mark Full Balance Paid
+                    </button>
+                  )}
                 </div>
 
-                {/* Live Financial Reconciliation Summary Card */}
-                <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-                  <div className="space-y-2.5 text-sm">
-                    <h2 className="border-b border-slate-100 pb-3 text-sm font-black text-slate-900">Live Bill &amp; Balance Summary</h2>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Per-Kg Services ({billSummary.totalServiceKg} kg)</span>
-                      <span className="font-mono font-bold">₹{billSummary.kgSubtotal.toLocaleString("en-IN")}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Per-Piece Services ({billSummary.totalServicePcs} pcs)</span>
-                      <span className="font-mono font-bold">₹{billSummary.pieceSubtotal.toLocaleString("en-IN")}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Delivery + Convenience Fees</span>
-                      <span className="font-mono font-bold">+ ₹{(billSummary.deliveryFee + billSummary.convenienceFee).toLocaleString("en-IN")}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Discounts / Coupon / Cover</span>
-                      <span className="font-mono font-bold text-emerald-700">- ₹{billSummary.discount.toLocaleString("en-IN")}</span>
-                    </div>
-                    <div className="flex justify-between border-t border-slate-200 pt-2.5 text-base font-black text-slate-900">
-                      <span>Total Order Bill{paymentForm.manualTotalOverride ? " (Override)" : ""}</span>
-                      <span className="font-mono">₹{billSummary.totalBill.toLocaleString("en-IN")}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Less Wallet Used</span>
-                      <span className="font-mono font-bold">- ₹{billSummary.walletUsed.toLocaleString("en-IN")}</span>
-                    </div>
-                    <div className="flex justify-between text-slate-600">
-                      <span>Less Already Paid (Cash / Online)</span>
-                      <span className="font-mono font-bold">- ₹{billSummary.alreadyPaid.toLocaleString("en-IN")}</span>
-                    </div>
+                <div className="grid gap-3 text-[12px] sm:grid-cols-2">
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Status</label>
+                    <select
+                      disabled={isViewer}
+                      value={paymentForm.status}
+                      onChange={(e) => { setPaymentForm({ ...paymentForm, status: e.target.value }); markDirty(); }}
+                      className="console-input"
+                    >
+                      {PAYMENT_STATUSES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+                    </select>
                   </div>
-
-                  <div
-                    className={`mt-4 rounded-xl border-2 px-4 py-3.5 ${
-                      billSummary.remainingDue > 0
-                        ? "border-amber-300 bg-amber-50 text-amber-900"
-                        : billSummary.remainingDue < 0
-                          ? "border-violet-300 bg-violet-50 text-violet-900"
-                          : "border-emerald-300 bg-emerald-50 text-emerald-900"
-                    }`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black uppercase tracking-wider">
-                        {billSummary.remainingDue > 0
-                          ? "Remaining Amount to Pay"
-                          : billSummary.remainingDue < 0
-                            ? "Overpaid / Refund Due"
-                            : "Fully Paid"}
-                      </span>
-                      <span className="font-mono text-2xl font-black">
-                        ₹{Math.abs(billSummary.remainingDue).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                    <p className="mt-1 text-[11px] font-semibold opacity-85">
-                      {billSummary.remainingDue === 0
-                        ? "Settled (₹0 remaining)."
-                        : billSummary.remainingDue > 0
-                          ? `Collect ₹${billSummary.remainingDue.toLocaleString("en-IN")} via ${paymentForm.method}.`
-                          : `Customer overpaid by ₹${Math.abs(billSummary.remainingDue).toLocaleString("en-IN")}.`}
-                    </p>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Method</label>
+                    <select
+                      disabled={isViewer}
+                      value={paymentForm.method}
+                      onChange={(e) => { setPaymentForm({ ...paymentForm, method: e.target.value }); markDirty(); }}
+                      className="console-input"
+                    >
+                      {PAYMENT_METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Delivery / Extra Fee (₹)</label>
+                    <input type="number" min="0" disabled={isViewer} value={paymentForm.deliveryFee} onChange={(e) => { setPaymentForm({ ...paymentForm, deliveryFee: e.target.value }); markDirty(); }} className="console-input tabular" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Convenience Fee (₹)</label>
+                    <input type="number" min="0" disabled={isViewer} value={paymentForm.convenienceFee} onChange={(e) => { setPaymentForm({ ...paymentForm, convenienceFee: e.target.value }); markDirty(); }} className="console-input tabular" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Discount / Coupon / Cover (₹)</label>
+                    <input type="number" min="0" disabled={isViewer} value={paymentForm.discount} onChange={(e) => { setPaymentForm({ ...paymentForm, discount: e.target.value }); markDirty(); }} className="console-input tabular" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Wallet Used (₹)</label>
+                    <input type="number" min="0" disabled={isViewer} value={paymentForm.walletUsed} onChange={(e) => { setPaymentForm({ ...paymentForm, walletUsed: e.target.value }); markDirty(); }} className="console-input tabular" />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Already Paid Cash/Online (₹)</label>
+                    <input type="number" min="0" disabled={isViewer} value={paymentForm.alreadyPaid} onChange={(e) => { setPaymentForm({ ...paymentForm, alreadyPaid: e.target.value }); markDirty(); }} className="console-input tabular" />
+                  </div>
+                  <div>
+                    <label className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                      <span>Manual Total Override</span>
+                      <input
+                        type="checkbox"
+                        disabled={isViewer}
+                        checked={paymentForm.manualTotalOverride}
+                        onChange={(e) => {
+                          setPaymentForm({
+                            ...paymentForm,
+                            manualTotalOverride: e.target.checked,
+                            manualTotal: String(billSummary.computedTotal),
+                          });
+                          markDirty();
+                        }}
+                        className="accent-[var(--accent)]"
+                      />
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      disabled={isViewer || !paymentForm.manualTotalOverride}
+                      value={paymentForm.manualTotalOverride ? paymentForm.manualTotal : billSummary.computedTotal}
+                      onChange={(e) => { setPaymentForm({ ...paymentForm, manualTotal: e.target.value }); markDirty(); }}
+                      className="console-input tabular"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Ref / Transaction ID</label>
+                    <input disabled={isViewer} value={paymentForm.paymentId} onChange={(e) => { setPaymentForm({ ...paymentForm, paymentId: e.target.value }); markDirty(); }} placeholder="UPI / PhonePe / Cash receipt reference" className="console-input font-mono text-[12px]" />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Notes</label>
+                    <input disabled={isViewer} value={paymentForm.notes} onChange={(e) => { setPaymentForm({ ...paymentForm, notes: e.target.value }); markDirty(); }} placeholder="Optional reconciliation note" className="console-input text-[12px]" />
                   </div>
                 </div>
               </section>
+              </div>
+
+              {/* Right Sticky Reconciliation Column (2-column desktop editor layout) */}
+              <aside className="space-y-4 xl:sticky xl:top-16 xl:self-start">
+                <div className="console-card overflow-hidden">
+                  <div
+                    className="console-hero-aura border-b px-5 py-4"
+                    style={{ borderColor: "var(--border-hairline)" }}
+                  >
+                    <span className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                      Total Order Bill{paymentForm.manualTotalOverride ? " (Override)" : ""}
+                    </span>
+                    <div
+                      className="font-display mt-1 text-[28px] font-bold leading-none tracking-[-0.03em]"
+                      style={{ color: "var(--text-primary)" }}
+                    >
+                      <RollingNumber value={billSummary.totalBill} prefix="₹" formatINR decimals={0} />
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5 p-5 text-[12.5px]">
+                    <div className="flex justify-between" style={{ color: "var(--text-secondary)" }}>
+                      <span>Per-Kg ({billSummary.totalServiceKg} kg)</span>
+                      <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                        ₹{billSummary.kgSubtotal.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div className="flex justify-between" style={{ color: "var(--text-secondary)" }}>
+                      <span>Per-Piece ({billSummary.totalServicePcs} pcs)</span>
+                      <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                        ₹{billSummary.pieceSubtotal.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div className="flex justify-between" style={{ color: "var(--text-secondary)" }}>
+                      <span>Delivery + Convenience</span>
+                      <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                        + ₹{(billSummary.deliveryFee + billSummary.convenienceFee).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                    <div className="flex justify-between" style={{ color: "var(--text-secondary)" }}>
+                      <span>Discounts / Coupon</span>
+                      <span className="tabular font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                        - ₹{billSummary.discount.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+
+                    <div className="border-t pt-2.5 space-y-2" style={{ borderColor: "var(--border-hairline)" }}>
+                      <div className="flex justify-between" style={{ color: "var(--text-secondary)" }}>
+                        <span>Less Wallet Used</span>
+                        <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                          - ₹{billSummary.walletUsed.toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <div className="flex justify-between" style={{ color: "var(--text-secondary)" }}>
+                        <span>Less Already Paid</span>
+                        <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                          - ₹{billSummary.alreadyPaid.toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div
+                      className="mt-3 rounded-xl border px-4 py-3.5"
+                      style={
+                        billSummary.remainingDue > 0
+                          ? {
+                              backgroundColor: "var(--sem-amber-bg)",
+                              borderColor: "var(--sem-amber-bd)",
+                              color: "var(--sem-amber-fg)",
+                            }
+                          : billSummary.remainingDue < 0
+                            ? {
+                                backgroundColor: "var(--sem-violet-bg)",
+                                borderColor: "var(--sem-violet-bd)",
+                                color: "var(--sem-violet-fg)",
+                              }
+                            : {
+                                backgroundColor: "var(--sem-emerald-bg)",
+                                borderColor: "var(--sem-emerald-bd)",
+                                color: "var(--sem-emerald-fg)",
+                              }
+                      }
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10.5px] font-semibold uppercase tracking-[0.05em]">
+                          {billSummary.remainingDue > 0
+                            ? "Remaining to Pay"
+                            : billSummary.remainingDue < 0
+                              ? "Overpaid / Refund"
+                              : "Fully Paid"}
+                        </span>
+                        <span className="font-display tabular text-[22px] font-bold">
+                          ₹{Math.abs(billSummary.remainingDue).toLocaleString("en-IN")}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11.5px] opacity-85">
+                        {billSummary.remainingDue === 0
+                          ? "Settled (₹0 remaining)."
+                          : billSummary.remainingDue > 0
+                            ? `Collect ₹${billSummary.remainingDue.toLocaleString("en-IN")} via ${paymentForm.method}.`
+                            : `Customer overpaid by ₹${Math.abs(billSummary.remainingDue).toLocaleString("en-IN")}.`}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Snapshot */}
+                <div className="console-card p-4 space-y-2.5 text-[12px]">
+                  <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                    Order Snapshot
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: "var(--text-secondary)" }}>Payment Status</span>
+                    <StatusPill status={paymentForm.status} size="xs" />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: "var(--text-secondary)" }}>Method</span>
+                    <span className="font-semibold" style={{ color: "var(--text-primary)" }}>{paymentForm.method}</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: "var(--text-secondary)" }}>Services Total</span>
+                    <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                      {billSummary.totalServiceKg} kg · {billSummary.totalServicePcs} pcs
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span style={{ color: "var(--text-secondary)" }}>Bags Total</span>
+                    <span className="tabular font-semibold" style={{ color: "var(--text-primary)" }}>
+                      {bagTotals.count} bag(s) · {bagTotals.kg} kg · {bagTotals.pcs} pcs
+                    </span>
+                  </div>
+                </div>
+              </aside>
+              </div>
             </>
           )}
         </div>
+        </StoreScopeGate>
 
         {/* Sticky Bottom Save Bar */}
         {orderDoc && orderForm && !isViewer && (
-          <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] backdrop-blur lg:left-[var(--admin-rail-w,212px)] lg:px-8">
-            <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
-              <div className="text-xs">
+          <div
+            className="fixed bottom-0 left-0 right-0 z-40 border-t px-4 py-3 backdrop-blur-md lg:left-[var(--admin-rail-w,212px)] lg:px-6"
+            style={{
+              backgroundColor: "var(--bg-topbar)",
+              borderColor: "var(--border-hairline)",
+              boxShadow: "var(--surface-sheen)",
+            }}
+          >
+            <div className="mx-auto flex max-w-[1380px] flex-wrap items-center justify-between gap-3">
+              <div className="text-[12.5px]">
                 {saveErr ? (
-                  <span className="font-bold text-red-700">{saveErr}</span>
+                  <span className="font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{saveErr}</span>
                 ) : (
-                  <span className="font-bold text-slate-600">
-                    Bill: <b className="text-slate-900">₹{billSummary.totalBill.toLocaleString("en-IN")}</b> · Paid: <b className="text-emerald-700">₹{(billSummary.walletUsed + billSummary.alreadyPaid).toLocaleString("en-IN")}</b> · {billSummary.remainingDue >= 0 ? "Remaining" : "Refund"}: <b className={billSummary.remainingDue > 0 ? "text-amber-700" : "text-emerald-700"}>₹{Math.abs(billSummary.remainingDue).toLocaleString("en-IN")}</b>
-                    {dirty ? <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-black text-amber-800">Unsaved</span> : null}
+                  <span className="tabular font-medium" style={{ color: "var(--text-secondary)" }}>
+                    Bill: <b style={{ color: "var(--text-primary)" }}>₹{billSummary.totalBill.toLocaleString("en-IN")}</b> · Paid:{" "}
+                    <b style={{ color: "var(--sem-emerald-fg)" }}>₹{(billSummary.walletUsed + billSummary.alreadyPaid).toLocaleString("en-IN")}</b> ·{" "}
+                    {billSummary.remainingDue >= 0 ? "Remaining" : "Refund"}:{" "}
+                    <b style={{ color: billSummary.remainingDue > 0 ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)" }}>
+                      ₹{Math.abs(billSummary.remainingDue).toLocaleString("en-IN")}
+                    </b>
+                    {dirty ? (
+                      <span
+                        className="ml-2 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase"
+                        style={{
+                          backgroundColor: "var(--sem-amber-bg)",
+                          color: "var(--sem-amber-fg)",
+                        }}
+                      >
+                        Unsaved
+                      </span>
+                    ) : null}
                   </span>
                 )}
               </div>
@@ -2775,7 +3069,7 @@ export default function AdminOrderWorkbench() {
                     type="button"
                     disabled={saving}
                     onClick={() => hydrateFormsFromDocs(orderDoc, verDoc, linkedBagDocs, orderForm.collection)}
-                    className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    className="console-btn-secondary py-2 px-4 text-[12px]"
                   >
                     Discard
                   </button>
@@ -2784,7 +3078,7 @@ export default function AdminOrderWorkbench() {
                   type="button"
                   disabled={saving}
                   onClick={handleSaveAll}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#112d25] px-5 py-2.5 text-xs font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-60"
+                  className="console-btn-primary py-2 px-5 text-[12.5px]"
                 >
                   {saving ? <FiLoader className="animate-spin" size={14} /> : <FiSave size={14} />}
                   {saving ? "Saving..." : "Save All Changes"}

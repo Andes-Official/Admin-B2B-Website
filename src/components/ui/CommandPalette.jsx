@@ -72,6 +72,23 @@ export default function CommandPalette({
       });
     });
 
+    // 1b. Monthly KPIs quick jump (hidden from sidebar, preserved at /admin?tab=kpis)
+    if (groups.some((g) => g.items.some(([k]) => k === "analytics" || k === "overview"))) {
+      out.push({
+        id: "nav:kpis",
+        section: "Navigate",
+        label: "Monthly KPIs",
+        meta: "Executive",
+        keywords: "monthly kpis advanced kpis metrics mom comparison".toLowerCase(),
+        icon: ADMIN_TAB_CONFIG.kpis?.navIcon,
+        onSelect: () => {
+          onClose?.();
+          navigate("/admin?tab=kpis", { state: { initialTab: "kpis" } });
+        },
+        route: "/admin?tab=kpis",
+      });
+    }
+
     // 2. Store switcher options
     const storeList = [
       { id: "all", name: "All Stores", shortName: "All Stores" },
@@ -79,11 +96,20 @@ export default function CommandPalette({
     ];
     storeList.forEach((store) => {
       const isCurrent = activeStoreId === store.id;
+      const isComingSoon = Boolean(store.isComingSoon || store.status === "coming_soon");
       out.push({
         id: `store:${store.id}`,
         section: "Switch Store",
         label: store.name || store.shortName || store.id,
-        meta: isCurrent ? "Active" : store.type === "dark_store" ? "Dark Store" : store.id === "all" ? "Combined" : "Outlet",
+        meta: isComingSoon
+          ? "Launching 15 Jan"
+          : isCurrent
+            ? "Active"
+            : store.type === "dark_store"
+              ? "Dark Store"
+              : store.id === "all"
+                ? "Combined"
+                : "Outlet",
         keywords: `store switch ${store.id} ${store.name || ""} ${store.shortName || ""}`.toLowerCase(),
         icon: Building2,
         onSelect: () => {

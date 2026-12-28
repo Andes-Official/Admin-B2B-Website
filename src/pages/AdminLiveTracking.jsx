@@ -14,14 +14,15 @@ import {
   FiLayers,
   FiMapPin,
   FiMaximize2,
-  FiMenu,
   FiNavigation,
   FiPhone,
   FiPower,
-  FiRadio,
   FiSearch,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
+import { RollingNumber, StatusPill } from "../components/ui";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import TrackingStatusLegend from "../components/Shared/TrackingStatusLegend";
 import { useHostelAuth } from "../context/HostelAuthContext";
@@ -989,7 +990,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       map,
       position: { lat: STORE_HQ.lat, lng: STORE_HQ.lng },
       title: "Andes Dark Store HQ",
-      label: { text: "HQ", color: "#bceb90", fontWeight: "bold", fontSize: "10px" },
+      label: { text: "HQ", color: "#7dd3fc", fontWeight: "bold", fontSize: "10px" },
     });
     gmapsOverlaysRef.current.push(hqMarker);
 
@@ -1016,7 +1017,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
           scale: isFocused ? 11 : 9,
           fillColor: colorForHex(item),
           fillOpacity: 0.96,
-          strokeColor: isFocused ? "#bceb90" : "#ffffff",
+          strokeColor: isFocused ? "#38bdf8" : "#ffffff",
           strokeWeight: isFocused ? 3 : 2,
         },
         label: {
@@ -1098,7 +1099,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
 
     const hqIcon = L.divIcon({
       className: "andes-tracking-hq",
-      html: `<div style="background:#112d25;color:#bceb90;padding:4px 9px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;border:2px solid #fff;box-shadow:0 4px 10px rgba(0,0,0,.22);">HQ Store</div>`,
+      html: `<div style="background:#0f172a;color:#7dd3fc;padding:4px 9px;border-radius:999px;font-size:10.5px;font-weight:800;white-space:nowrap;border:2px solid #38bdf8;box-shadow:0 4px 10px rgba(0,0,0,.28);">HQ Store</div>`,
       iconSize: [76, 24],
       iconAnchor: [38, 12],
     });
@@ -1111,7 +1112,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
 
     const colorFor = (item) => {
       if (item.statusBucket === "in_transit") return { bg: "#1d4ed8", dot: "#bfdbfe" };
-      if (item.statusBucket === "rider_live") return { bg: "#059669", dot: "#bceb90" };
+      if (item.statusBucket === "rider_live") return { bg: "#059669", dot: "#d1fae5" };
       if (item.statusBucket === "worker_b2b") return { bg: "#4338ca", dot: "#c7d2fe" };
       if (item.statusBucket === "worker_on_shift") return { bg: "#0f766e", dot: "#99f6e4" };
       if (item.statusBucket === "on_break") return { bg: "#d97706", dot: "#fde68a" };
@@ -1123,7 +1124,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       const [plotLat, plotLng] = coordsByKey.get(item.key) || [item.lat, item.lng];
       const isFocused = focusedItem?.key === item.key;
       const { bg, dot } = colorFor(item);
-      const border = isFocused ? "#bceb90" : "#ffffff";
+      const border = isFocused ? "#38bdf8" : "#ffffff";
       const tag = item.entityType === "worker" ? "W" : "R";
       const safeName = String(item.name || "").replace(/[<>&"]/g, "");
       const icon = L.divIcon({
@@ -1267,664 +1268,691 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
     showToastMsg(`On-duty GPS interval updated to ${Math.round(seconds / 60)} min.`);
   };
 
-  const badgeClassFor = (item) => {
-    if (item.statusBucket === "in_transit") return "bg-blue-100 text-blue-800";
-    if (item.statusBucket === "rider_live") return "bg-emerald-100 text-emerald-800";
-    if (item.statusBucket === "worker_b2b") return "bg-indigo-100 text-indigo-800";
-    if (item.statusBucket === "worker_on_shift") return "bg-teal-100 text-teal-800";
-    if (item.statusBucket === "on_break") return "bg-amber-100 text-amber-800";
-    return "bg-slate-100 text-slate-600";
+  const badgeStyleFor = (item) => {
+    if (item.statusBucket === "in_transit") return { tone: "blue" };
+    if (item.statusBucket === "rider_live") return { tone: "emerald" };
+    if (item.statusBucket === "worker_b2b") return { tone: "violet" };
+    if (item.statusBucket === "worker_on_shift") return { tone: "emerald" };
+    if (item.statusBucket === "on_break") return { tone: "amber" };
+    return { tone: "slate" };
   };
+
+  const trackingControls = (
+    <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-2.5">
+        <span
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]"
+          style={{ color: flagConfig.enabled ? "var(--sem-emerald-fg)" : "var(--text-muted)" }}
+        >
+          <FiNavigation size={15} />
+        </span>
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-display text-[13.5px] font-semibold text-[var(--text-primary)]">
+              GPS Telemetry
+            </span>
+            <StatusPill
+              size="xs"
+              tone={flagConfig.enabled ? "emerald" : "slate"}
+              label={flagLoaded ? (flagConfig.enabled ? "LIVE · Active" : "OFF · Standby") : "Checking…"}
+            />
+          </div>
+          <p className="text-[11.5px] text-[var(--text-muted)]">
+            Riders: {Math.round((flagConfig.intervalSeconds || 300) / 60)}m on duty · 2m transit · 15m parked. Workers: shift check-ins &amp; 15m pings.
+          </p>
+        </div>
+      </div>
+
+      {canToggleFlag && (
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5"
+            role="group"
+            aria-label="On-duty GPS interval"
+          >
+            {[120, 300, 600].map((sec) => {
+              const active = (flagConfig.intervalSeconds || 300) === sec;
+              return (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => handleIntervalChange(sec)}
+                  className={`tabular rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    active
+                      ? "bg-[var(--accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {sec / 60}m
+                </button>
+              );
+            })}
+          </div>
+          <button
+            type="button"
+            onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
+            className={flagConfig.enabled ? "console-btn-secondary py-1.5 px-3 text-[12px]" : "console-btn-primary py-1.5 px-3 text-[12px]"}
+            style={
+              flagConfig.enabled
+                ? {
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }
+                : undefined
+            }
+          >
+            <FiPower size={13} />
+            <span>{flagConfig.enabled ? "Turn Off Tracking" : "Enable Tracking"}</span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
 
   const bodyContent = (
     <>
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#112d25] px-4 py-2.5 text-xs font-bold text-white shadow-xl">
+        <div className="fixed bottom-5 right-5 z-50 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-[var(--shadow-lg)]">
           {toast}
         </div>
       )}
 
-      {embedded ? (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
-              <FiNavigation size={16} />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-extrabold text-slate-900">Live Map (Riders &amp; Workers)</h2>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                    flagConfig.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  <FiRadio size={11} className={flagConfig.enabled ? "animate-pulse" : ""} />
-                  {flagLoaded ? (flagConfig.enabled ? "LIVE · Active" : "OFF · Standby") : "Checking..."}
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500">
-                Riders: 5m on duty / 2m transit / 15m parked. Workers: shift check-ins &amp; 15m GPS pings.
-              </p>
-            </div>
-          </div>
+      {/* Control Strip */}
+      <div
+        className={
+          embedded
+            ? "console-card mb-4 px-4 py-3"
+            : "console-band mt-2 border-t border-[var(--border-hairline)] px-4 py-3 lg:px-6"
+        }
+      >
+        {trackingControls}
+      </div>
 
-          {canToggleFlag && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-                {[120, 300, 600].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => handleIntervalChange(sec)}
-                    className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition ${
-                      (flagConfig.intervalSeconds || 300) === sec ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-white"
-                    }`}
-                  >
-                    {sec / 60}m
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
-                  flagConfig.enabled
-                    ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                    : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
-                }`}
-              >
-                <FiPower size={14} />
-                {flagConfig.enabled ? "Turn Off Rider Tracking" : "Enable Rider Tracking"}
-              </button>
+      {/* Hairline KPI Band */}
+      <div
+        className={
+          embedded
+            ? "console-card mb-4 overflow-hidden p-0"
+            : "console-hero-aura console-band"
+        }
+      >
+        <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] sm:grid-cols-4 sm:divide-y-0">
+          <div className="px-4 py-3.5 lg:px-6">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Live Riders</div>
+            <div className="tabular font-display mt-1 text-[24px] font-bold leading-none" style={{ color: "var(--accent)" }}>
+              <RollingNumber value={stats.liveRiders} />
             </div>
-          )}
-        </div>
-      ) : (
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white/95 px-6 py-4 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden">
-              <FiMenu size={22} />
-            </button>
-            <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
-              <FiMapPin size={20} />
-            </span>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Live Map (Riders &amp; Workers)</h1>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-extrabold ${
-                    flagConfig.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  <FiRadio size={11} className={flagConfig.enabled ? "animate-pulse" : ""} />
-                  {flagLoaded ? (flagConfig.enabled ? "LIVE · Active" : "OFF · Standby") : "Checking..."}
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Unified team positions &amp; daily GPS trails. Riders: 5m on duty / 2m transit. Workers: shift check-ins &amp; 15m pings.
-              </p>
+            <div className="mt-1 text-[11px] text-[var(--text-muted)]">12m live window</div>
+          </div>
+          <div className="px-4 py-3.5 lg:px-6">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Workers On Shift</div>
+            <div className="tabular font-display mt-1 text-[24px] font-bold leading-none" style={{ color: "var(--sem-emerald-fg)" }}>
+              <RollingNumber value={stats.workersOnShift} />
             </div>
+            <div className="mt-1 text-[11px] text-[var(--text-muted)]">Active today</div>
           </div>
-
-          {canToggleFlag && (
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-                {[120, 300, 600].map((sec) => (
-                  <button
-                    key={sec}
-                    type="button"
-                    onClick={() => handleIntervalChange(sec)}
-                    className={`rounded-lg px-2 py-1 text-[10.5px] font-extrabold transition ${
-                      (flagConfig.intervalSeconds || 300) === sec ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-white"
-                    }`}
-                  >
-                    {sec / 60}m
-                  </button>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => setConfirmToggleModal({ nextEnabled: !flagConfig.enabled })}
-                className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-extrabold shadow-sm transition ${
-                  flagConfig.enabled
-                    ? "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                    : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
-                }`}
-              >
-                <FiPower size={14} />
-                {flagConfig.enabled ? "Turn Off Rider Tracking" : "Enable Rider Tracking"}
-              </button>
+          <div className="px-4 py-3.5 lg:px-6">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Workers On Break</div>
+            <div className="tabular font-display mt-1 text-[24px] font-bold leading-none" style={{ color: "var(--sem-amber-fg)" }}>
+              <RollingNumber value={stats.workersOnBreak} />
             </div>
-          )}
-        </header>
-      )}
-
-      <div className={embedded ? "w-full space-y-4" : "mx-auto w-full max-w-7xl space-y-4 p-4 lg:p-6"}>
-        {/* KPI Strip */}
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Live Riders</div>
-            <div className="mt-1 text-2xl font-black text-blue-700">{stats.liveRiders}</div>
-            <div className="text-[11px] text-slate-400">12m live window</div>
+            <div className="mt-1 text-[11px] text-[var(--text-muted)]">Timed break active</div>
           </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Workers On Shift</div>
-            <div className="mt-1 text-2xl font-black text-teal-700">{stats.workersOnShift}</div>
-            <div className="text-[11px] text-slate-400">Active today</div>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Workers On Break</div>
-            <div className="mt-1 text-2xl font-black text-amber-600">{stats.workersOnBreak}</div>
-            <div className="text-[11px] text-slate-400">Timed break active</div>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-            <div className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">Mapped Pins</div>
-            <div className="mt-1 text-2xl font-black text-[#112d25]">{stats.mappedPins}</div>
-            <div className="text-[11px] text-slate-400">Riders + workers with GPS</div>
+          <div className="px-4 py-3.5 lg:px-6">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Mapped Pins</div>
+            <div className="tabular font-display mt-1 text-[24px] font-bold leading-none text-[var(--text-primary)]">
+              <RollingNumber value={stats.mappedPins} />
+            </div>
+            <div className="mt-1 text-[11px] text-[var(--text-muted)]">Riders + workers with GPS</div>
           </div>
         </div>
+      </div>
 
+      <div className={embedded ? "w-full space-y-4" : "mx-auto w-full max-w-[1600px] space-y-4 px-4 py-4 lg:px-6"}>
         <TrackingStatusLegend compact />
 
-        {/* Date & History Selector */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="inline-flex items-center gap-1.5 mr-1 text-[11px] font-extrabold uppercase tracking-wider text-slate-500">
-              <FiCalendar size={13} /> Date
-            </span>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(todayIst())}
-              className={`rounded-xl px-3 py-1 text-xs font-extrabold transition ${
-                isTodaySelected ? "bg-[#112d25] text-[#bceb90]" : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              Live · Today
-            </button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate(yesterdayIst())}
-              className={`rounded-xl px-3 py-1 text-xs font-extrabold transition ${
-                selectedDate === yesterdayIst() ? "bg-[#112d25] text-[#bceb90]" : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              Yesterday
-            </button>
-            <input
-              type="date"
-              value={selectedDate}
-              min={minDateIst()}
-              max={todayIst()}
-              onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 outline-none focus:border-emerald-500"
-            />
-          </div>
-          <div className="text-[11px] font-semibold text-slate-500">
-            {loadingHistoryDate ? "Loading historical trails…" : isTodaySelected ? "Showing live telemetry & full-day history" : `Historical route snapshot for ${selectedDate}`}
-          </div>
-        </div>
-
-        {/* Filters */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {[
-              ["all", "All Team"],
-              ["riders", "Riders"],
-              ["workers", "Workers"],
-              ["live", "Live GPS"],
-            ].map(([key, label]) => (
+        {/* Docked Control Bar: Date + Entity Filter + Search */}
+        <div className="console-card overflow-hidden p-0">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] px-4 py-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                <FiCalendar size={12} /> Date
+              </span>
               <button
-                key={key}
                 type="button"
-                onClick={() => setEntityFilter(key)}
-                className={`rounded-xl px-3 py-1.5 text-xs font-extrabold transition ${
-                  entityFilter === key
-                    ? "bg-[#112d25] text-[#bceb90]"
-                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                onClick={() => setSelectedDate(todayIst())}
+                className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
+                  isTodaySelected
+                    ? "bg-[var(--accent)] text-white"
+                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                {label}
+                Live · Today
               </button>
-            ))}
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="relative">
-              <FiSearch size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <button
+                type="button"
+                onClick={() => setSelectedDate(yesterdayIst())}
+                className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
+                  selectedDate === yesterdayIst()
+                    ? "bg-[var(--accent)] text-white"
+                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                Yesterday
+              </button>
               <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search rider, worker, role..."
-                className="w-56 rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-500"
+                type="date"
+                value={selectedDate}
+                min={minDateIst()}
+                max={todayIst()}
+                onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
+                className="tabular rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-1 text-[11.5px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
               />
             </div>
-            <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-slate-600">
-              <input
-                type="checkbox"
-                checked={showOffline}
-                onChange={(e) => setShowOffline(e.target.checked)}
-              />
-              Show offline / no GPS
-            </label>
+            <div className="text-[11.5px] text-[var(--text-muted)]">
+              {loadingHistoryDate
+                ? "Loading historical trails…"
+                : isTodaySelected
+                  ? "Live telemetry & full-day history"
+                  : `Historical route snapshot · ${selectedDate}`}
+            </div>
           </div>
-        </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-          {/* Left column: Team List */}
-          <div className="space-y-2.5 lg:col-span-5 lg:max-h-[640px] lg:overflow-y-auto lg:pr-1">
-            {visibleList.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center">
-                <FiMapPin size={26} className="mx-auto text-slate-300" />
-                <p className="mt-2 text-xs font-bold text-slate-600">No matching riders or workers.</p>
-                <p className="mt-1 text-[11px] text-slate-400">Try clearing the filter or showing offline team members.</p>
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/50">
+            <div className="inline-flex flex-wrap items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5">
+              {[
+                ["all", "All Team"],
+                ["riders", "Riders"],
+                ["workers", "Workers"],
+                ["live", "Live GPS"],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setEntityFilter(key)}
+                  className={`rounded-md px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
+                    entityFilter === key
+                      ? "bg-[var(--accent)] text-white"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative">
+                <FiSearch size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search rider, worker, role..."
+                  className="console-input w-56 py-1.5 pl-8 text-xs"
+                />
               </div>
-            ) : (
-              visibleList.map((item) => {
-                const isFocused = focusedItem?.key === item.key;
-                const mapsUrl = item.lat != null && item.lng != null ? `https://www.google.com/maps?q=${item.lat},${item.lng}` : "";
-                return (
-                  <div
-                    key={item.key}
-                    onClick={() => item.lat != null && setFocusedKey(item.key)}
-                    className={`rounded-2xl border bg-white p-4 shadow-sm transition ${
-                      item.lat != null ? "cursor-pointer" : ""
-                    } ${isFocused ? "border-emerald-500 ring-2 ring-emerald-500/15" : "border-slate-200 hover:border-slate-300"}`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex flex-wrap items-center gap-1.5">
+              <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-secondary)]">
+                <input
+                  type="checkbox"
+                  checked={showOffline}
+                  onChange={(e) => setShowOffline(e.target.checked)}
+                />
+                Show offline / no GPS
+              </label>
+            </div>
+          </div>
+
+          {/* Docked Roster beside Esri/Google Map */}
+          <div className="grid grid-cols-1 lg:grid-cols-12">
+            {/* Left Dock: Scrollable Rider/Worker Roster */}
+            <aside className="divide-y divide-[var(--border-hairline)] border-b border-[var(--border-hairline)] lg:col-span-5 lg:max-h-[680px] lg:overflow-y-auto lg:border-b-0 lg:border-r console-scroll">
+              {visibleList.length === 0 ? (
+                <div className="p-10 text-center">
+                  <FiMapPin size={24} className="mx-auto text-[var(--text-subtle)]" />
+                  <p className="mt-2 text-xs font-semibold text-[var(--text-secondary)]">No matching riders or workers.</p>
+                  <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">Try clearing the filter or showing offline team members.</p>
+                </div>
+              ) : (
+                visibleList.map((item) => {
+                  const isFocused = focusedItem?.key === item.key;
+                  const mapsUrl = item.lat != null && item.lng != null ? `https://www.google.com/maps?q=${item.lat},${item.lng}` : "";
+                  return (
+                    <div
+                      key={item.key}
+                      onClick={() => item.lat != null && setFocusedKey(item.key)}
+                      className={`px-4 py-3.5 transition-colors hover:bg-[var(--bg-surface-hover)] ${
+                        item.lat != null ? "cursor-pointer" : ""
+                      }`}
+                      style={
+                        isFocused
+                          ? {
+                              backgroundColor: "var(--accent-soft)",
+                              boxShadow: "inset 3px 0 0 var(--accent)",
+                            }
+                          : undefined
+                      }
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className="rounded border px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                              style={
+                                item.entityType === "worker"
+                                  ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                                  : { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-border)", color: "var(--accent-ink)" }
+                              }
+                            >
+                              {item.entityType === "worker" ? "Worker" : "Rider"}
+                            </span>
+                            <span className="text-[13px] font-semibold text-[var(--text-primary)]">{item.name}</span>
+                            <StatusPill size="xs" tone={badgeStyleFor(item).tone} label={item.statusLabel} />
+                            {item.isLinkedStaff && (
+                              <StatusPill size="xs" tone="violet" label="Staff Linked" />
+                            )}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-muted)]">
+                            <span>{item.roleLabel}</span>
+                            {item.phone && (
+                              <span className="tabular inline-flex items-center gap-1">
+                                <FiPhone size={10} /> {item.phone}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        <span className="tabular inline-flex shrink-0 items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                          <FiClock size={11} /> {fmtRelative(item.updatedMs, nowMs)}
+                        </span>
+                      </div>
+
+                      {item.entityType === "rider" && (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
                           <span
-                            className={`rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase ${
-                              item.entityType === "worker" ? "bg-teal-100 text-teal-800" : "bg-blue-100 text-blue-800"
-                            }`}
+                            className="tabular rounded border px-1.5 py-0.5 font-mono font-bold"
+                            style={
+                              (item.dailyLoad ?? 0) >= (item.dailyCap ?? dailyCap)
+                                ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }
+                                : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-primary)" }
+                            }
                           >
-                            {item.entityType === "worker" ? "Worker" : "Rider"}
+                            Load {item.dailyLoad ?? 0}/{item.dailyCap ?? dailyCap}
                           </span>
-                          <span className="text-sm font-extrabold text-slate-900">{item.name}</span>
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${badgeClassFor(item)}`}>
-                            {item.statusLabel}
+                          <span
+                            className="tabular rounded border px-1.5 py-0.5 font-semibold"
+                            style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+                          >
+                            P: {item.pickupCount ?? 0}
                           </span>
-                          {item.isLinkedStaff && (
-                            <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-700">
-                              Staff Linked
+                          <span
+                            className="tabular rounded border px-1.5 py-0.5 font-semibold"
+                            style={{ backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)", color: "var(--sem-violet-fg)" }}
+                          >
+                            D: {item.deliveryCount ?? 0}
+                          </span>
+                          <span
+                            className="tabular rounded border px-1.5 py-0.5 font-medium"
+                            style={{ backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }}
+                          >
+                            In: {item.checkInMs ? fmtIstTime(item.checkInMs) : "—"}
+                          </span>
+                          {Array.isArray(item.assignedAreas) && item.assignedAreas.length > 0 && (
+                            <span className="truncate max-w-[200px] rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                              {item.assignedAreas.join(", ")}
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] font-semibold text-slate-500">
-                          <span>{item.roleLabel}</span>
-                          {item.phone && (
-                            <span className="inline-flex items-center gap-1">
-                              <FiPhone size={10} /> {item.phone}
+                      )}
+
+                      {item.entityType === "rider" && item.activeOrderId && (
+                        <div
+                          className="mt-2 rounded-lg border px-2.5 py-1.5 text-[11px]"
+                          style={
+                            item.activeLeg === "delivery"
+                              ? { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)", color: "var(--sem-violet-fg)" }
+                              : { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
+                          }
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-1 font-semibold">
+                            <span>
+                              {item.activeLeg === "delivery" ? "LIVE DELIVERY" : "LIVE PICKUP"} · #{item.activeOrderNumber}
                             </span>
+                            <span className="uppercase text-[10px] opacity-90">
+                              {item.activeStage || "In Transit"}
+                            </span>
+                          </div>
+                          {(item.activeCustomerName || item.activeArea) && (
+                            <div className="mt-0.5 text-[var(--text-primary)] opacity-85">
+                              {[item.activeCustomerName, item.activeArea].filter(Boolean).join(" · ")}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {item.entityType === "rider" && ((item.pickups?.length || 0) + (item.deliveries?.length || 0) > 0) && (
+                        <div className="mt-2">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setExpandedTaskKeys((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(item.key)) next.delete(item.key);
+                                else next.add(item.key);
+                                return next;
+                              });
+                            }}
+                            className="text-[11px] font-semibold hover:underline"
+                            style={{ color: "var(--accent-ink)" }}
+                          >
+                            {expandedTaskKeys.has(item.key)
+                              ? "Hide assigned tasks"
+                              : `View tasks (P: ${item.pickups?.length || 0} · D: ${item.deliveries?.length || 0})`}
+                          </button>
+                          {expandedTaskKeys.has(item.key) && (
+                            <div className="mt-1.5 divide-y divide-[var(--border-hairline)] overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[10.5px]">
+                              {[...(item.deliveries || []), ...(item.pickups || [])].map((t) => (
+                                <div key={`${t.leg}-${t.id}`} className="flex items-center justify-between gap-2 px-2.5 py-1.5">
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <span
+                                      className="shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
+                                      style={
+                                        t.leg === "delivery"
+                                          ? { backgroundColor: "var(--sem-violet-bg)", color: "var(--sem-violet-fg)" }
+                                          : { backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }
+                                      }
+                                    >
+                                      {t.leg === "delivery" ? "DEL" : "PKP"}
+                                    </span>
+                                    <span className="truncate font-medium text-[var(--text-primary)]">
+                                      #{t.orderNumber} {t.customerName ? `· ${t.customerName}` : ""}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 text-[10px] text-[var(--text-muted)]">{t.area || t.status}</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {item.entityType === "worker" && (item.workedMins > 0 || item.bagsProcessed > 0) && (
+                        <div className="mt-2 flex flex-wrap gap-1.5 text-[11px]">
+                          <span className="tabular rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[var(--text-secondary)]">
+                            Shift: {fmtMins(item.workedMins)}
+                          </span>
+                          {item.bagsProcessed > 0 && (
+                            <span
+                              className="tabular rounded border px-2 py-0.5 font-medium"
+                              style={{ backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }}
+                            >
+                              {item.bagsProcessed} bags
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                        <div className="tabular font-mono text-[var(--text-muted)]">
+                          {item.lat != null && item.lng != null
+                            ? `${fmtDist(item.distFromHqM)} · ${item.lat.toFixed(4)}, ${item.lng.toFixed(4)}${
+                                item.accuracy != null ? ` (~${Math.round(item.accuracy)}m)` : ""
+                              }`
+                            : "No GPS fix yet"}
+                        </div>
+                        <div className="flex items-center gap-1.5">
+                          {item.lat != null && item.lng != null && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  lastCenteredKeyRef.current = "";
+                                  setFocusedKey(item.key);
+                                }}
+                                className="console-btn-secondary py-1 px-2 text-[11px]"
+                              >
+                                Focus
+                              </button>
+                              <a
+                                href={mapsUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="console-btn-secondary py-1 px-2 text-[11px]"
+                                style={{ color: "var(--accent-ink)" }}
+                              >
+                                <FiExternalLink size={10} /> Maps
+                              </a>
+                            </>
                           )}
                         </div>
                       </div>
-                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold text-slate-500">
-                        <FiClock size={11} /> {fmtRelative(item.updatedMs, nowMs)}
-                      </span>
                     </div>
+                  );
+                })
+              )}
+            </aside>
 
-                    {item.entityType === "rider" && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                        <span
-                          className={`rounded-md px-2 py-0.5 font-mono font-black ${
-                            (item.dailyLoad ?? 0) >= (item.dailyCap ?? dailyCap)
-                              ? "bg-rose-100 text-rose-800"
-                              : "bg-slate-100 text-slate-700"
+            {/* Right Dock: Interactive Esri/Google Map & Route Chronology */}
+            <div className="flex flex-col lg:col-span-7">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/50 px-4 py-2.5">
+                <div className="flex items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
+                  <FiMapPin style={{ color: "var(--accent)" }} size={13.5} />
+                  <span>
+                    {focusedItem
+                      ? `${focusedItem.name} (${focusedItem.roleLabel}) · ${fmtDist(focusedItem.distFromHqM)} from HQ`
+                      : "Store Region Overview (Pune)"}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleFitAll}
+                    className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                  >
+                    <FiMaximize2 size={11} style={{ color: "var(--accent)" }} /> Fit All
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => mapInstanceRef.current?.setView([STORE_HQ.lat, STORE_HQ.lng], 15, { animate: true })}
+                    className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                  >
+                    <FiCompass size={11} style={{ color: "var(--accent)" }} /> Store HQ
+                  </button>
+                  {focusedItem && (
+                    <a
+                      href={buildMapsRouteUrl(focusedItem)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                      style={{ color: "var(--accent-ink)" }}
+                    >
+                      Google Maps <FiExternalLink size={11} />
+                    </a>
+                  )}
+                </div>
+              </div>
+
+              <div className="relative h-[500px] w-full bg-[var(--bg-surface-2)]">
+                {usingGoogleMaps ? (
+                  <div ref={gmapsContainerRef} className="z-0 h-full w-full" />
+                ) : (
+                  <div ref={mapContainerRef} className="z-0 h-full w-full" />
+                )}
+                <div className="absolute right-3 top-3 z-[400] flex items-center gap-1 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-1 shadow-[var(--shadow-sm)] backdrop-blur-sm">
+                  <FiLayers size={11} className="ml-1 text-[var(--text-muted)]" />
+                  {usingGoogleMaps ? (
+                    <>
+                      {["roadmap", "satellite"].map((mt) => (
+                        <button
+                          key={mt}
+                          type="button"
+                          onClick={() => setGmapsType(mt)}
+                          className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                            gmapsType === mt ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          Load {item.dailyLoad ?? 0}/{item.dailyCap ?? dailyCap}
-                        </span>
-                        <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 font-extrabold text-amber-800">
-                          Pickup: {item.pickupCount ?? 0}
-                        </span>
-                        <span className="rounded-md border border-indigo-200 bg-indigo-50 px-2 py-0.5 font-extrabold text-indigo-800">
-                          Delivery: {item.deliveryCount ?? 0}
-                        </span>
-                        <span className="rounded-md bg-emerald-50 px-2 py-0.5 font-semibold text-emerald-800">
-                          In: {item.checkInMs ? fmtIstTime(item.checkInMs) : "—"}
-                        </span>
-                        {Array.isArray(item.assignedAreas) && item.assignedAreas.length > 0 && (
-                          <span className="truncate max-w-[220px] rounded-md bg-blue-50 px-2 py-0.5 font-semibold text-blue-800">
-                            {item.assignedAreas.join(", ")}
-                          </span>
-                        )}
-                      </div>
-                    )}
-
-                    {item.entityType === "rider" && item.activeOrderId && (
-                      <div
-                        className={`mt-2.5 rounded-xl border px-3 py-2 text-[11px] ${
-                          item.activeLeg === "delivery"
-                            ? "border-indigo-200 bg-indigo-50/70"
-                            : "border-amber-200 bg-amber-50/70"
+                          {mt === "roadmap" ? "Road" : "Satellite"}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        onClick={() => setGmapsTraffic((v) => !v)}
+                        className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                          gmapsTraffic ? "bg-emerald-600 text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         }`}
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-1">
-                          <span className="font-extrabold text-slate-900">
-                            {item.activeLeg === "delivery" ? "LIVE DELIVERY" : "LIVE PICKUP"} · #{item.activeOrderNumber}
-                          </span>
-                          <span
-                            className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${
-                              item.activeLeg === "delivery" ? "bg-indigo-100 text-indigo-800" : "bg-amber-100 text-amber-800"
-                            }`}
-                          >
-                            {item.activeStage || "In Transit"}
-                          </span>
-                        </div>
-                        {(item.activeCustomerName || item.activeArea) && (
-                          <div className="mt-0.5 font-medium text-slate-700">
-                            {[item.activeCustomerName, item.activeArea].filter(Boolean).join(" · ")}
-                          </div>
-                        )}
-                      </div>
-                    )}
+                        Traffic
+                      </button>
+                    </>
+                  ) : (
+                    Object.entries(TRACKING_TILE_LAYERS).map(([key, cfg]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setBasemap(key)}
+                        className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                          basemap === key ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {cfg.label}
+                      </button>
+                    ))
+                  )}
+                </div>
+                <div className="absolute bottom-3 left-3 z-[400] flex flex-wrap gap-2 rounded-lg border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-2.5 py-1.5 text-[10px] font-semibold text-[var(--text-secondary)] shadow-[var(--shadow-sm)] backdrop-blur-sm">
+                  <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#1d4ed8]" />Rider Transit</span>
+                  <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#059669]" />Rider Live</span>
+                  <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#0f766e]" />Worker On Shift</span>
+                  <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#d97706]" />On Break</span>
+                  <span className="inline-flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-[#64748b]" />Off Shift</span>
+                </div>
+              </div>
 
-                    {item.entityType === "rider" && ((item.pickups?.length || 0) + (item.deliveries?.length || 0) > 0) && (
-                      <div className="mt-2">
+              {focusedItem && (
+                <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/50 px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-xs font-semibold text-[var(--text-primary)]">
+                        {focusedItem.name} · {focusedItem.entityType === "rider" ? `Route Chronology (${selectedDate})` : "Today's GPS Trail"}
+                      </span>
+                      {focusedItem.entityType === "rider" && focusedChronology && (
+                        <div className="flex flex-wrap gap-1 text-[10px] font-semibold">
+                          <StatusPill size="xs" tone="slate" label={`${focusedChronology.events.length} events`} />
+                          <StatusPill size="xs" tone="amber" label={`${focusedChronology.pickupsDone} pickups`} />
+                          <StatusPill size="xs" tone="violet" label={`${focusedChronology.deliveriesDone} deliveries`} />
+                          <StatusPill size="xs" tone="blue" label={`${focusedChronology.pingCount} pings`} />
+                          <StatusPill size="xs" tone="emerald" label={`${focusedChronology.totalKm.toFixed(1)} km`} />
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {focusedItem.entityType === "rider" && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setExpandedTaskKeys((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(item.key)) next.delete(item.key);
-                              else next.add(item.key);
-                              return next;
-                            });
-                          }}
-                          className="text-[11px] font-extrabold text-indigo-700 hover:underline"
+                          onClick={() => setChronoNewestFirst((v) => !v)}
+                          className="text-[11px] font-semibold text-[var(--text-secondary)] hover:underline"
                         >
-                          {expandedTaskKeys.has(item.key)
-                            ? "Hide assigned tasks"
-                            : `View tasks (P: ${item.pickups?.length || 0} · D: ${item.deliveries?.length || 0})`}
+                          {chronoNewestFirst ? "Latest First ↓" : "Chronological ↑"}
                         </button>
-                        {expandedTaskKeys.has(item.key) && (
-                          <div className="mt-1.5 space-y-1 rounded-xl border border-slate-200 bg-slate-50 p-2 text-[10.5px]">
-                            {[...(item.deliveries || []), ...(item.pickups || [])].map((t) => (
-                              <div key={`${t.leg}-${t.id}`} className="flex items-center justify-between gap-2 rounded-lg bg-white px-2 py-1 border border-slate-100">
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span
-                                    className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-black uppercase ${
-                                      t.leg === "delivery" ? "bg-indigo-100 text-indigo-800" : "bg-amber-100 text-amber-800"
-                                    }`}
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowTrailList((v) => !v)}
+                        className="text-[11px] font-semibold hover:underline"
+                        style={{ color: "var(--accent-ink)" }}
+                      >
+                        {showTrailList ? "Hide" : "Show"}
+                      </button>
+                    </div>
+                  </div>
+                  {loadingRiderOrdersId === focusedItem.id && (
+                    <div className="mt-1.5 text-[11px] text-[var(--text-muted)]">Loading order stop timestamps…</div>
+                  )}
+                  {showTrailList && focusedItem.entityType === "rider" && focusedChronology && (
+                    focusedChronology.events.length === 0 ? (
+                      <div className="mt-2 rounded-lg border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-center text-[11px] text-[var(--text-muted)]">
+                        No GPS pings or order milestones recorded for {focusedItem.name} on {selectedDate}.
+                      </div>
+                    ) : (
+                      <div className="mt-2 max-h-56 divide-y divide-[var(--border-hairline)] overflow-y-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] console-scroll">
+                        {(chronoNewestFirst ? [...focusedChronology.events].reverse() : focusedChronology.events).map((ev, idx, arr) => {
+                          const stepNo = chronoNewestFirst ? arr.length - idx : idx + 1;
+                          const badgeCls =
+                            ev.pinKind === "pickup"
+                              ? "bg-amber-600 text-white"
+                              : ev.pinKind === "delivery"
+                                ? "bg-violet-600 text-white"
+                                : ev.pinKind === "shift" || ev.pinKind === "hq"
+                                  ? "bg-slate-800 text-white"
+                                  : "bg-[var(--accent)] text-white";
+                          return (
+                            <div
+                              key={`${ev.kind}-${ev.tsMs}-${idx}`}
+                              onClick={() => ev.lat != null && ev.lng != null && panMapToPoint(ev.lat, ev.lng)}
+                              className={`flex items-center justify-between gap-2 px-3 py-2 transition-colors hover:bg-[var(--bg-surface-hover)] ${
+                                ev.lat != null ? "cursor-pointer" : ""
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className={`tabular flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9.5px] font-bold ${badgeCls}`}>
+                                  {stepNo}
+                                </span>
+                                <div className="min-w-0">
+                                  <div className="truncate font-semibold text-[var(--text-primary)]">
+                                    {fmtIstTime(ev.tsMs)} · {ev.title}
+                                  </div>
+                                  <div className="truncate text-[10.5px] text-[var(--text-muted)]">{ev.subtitle}</div>
+                                </div>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                {ev.segmentMeters > 0 && (
+                                  <span className="tabular font-mono text-[10px] text-[var(--text-muted)]">+{fmtDist(ev.segmentMeters)}</span>
+                                )}
+                                {ev.lat != null && ev.lng != null && (
+                                  <a
+                                    href={`https://www.google.com/maps?q=${ev.lat},${ev.lng}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="font-semibold hover:underline"
+                                    style={{ color: "var(--accent-ink)" }}
                                   >
-                                    {t.leg === "delivery" ? "DEL" : "PKP"}
-                                  </span>
-                                  <span className="truncate font-bold text-slate-800">
-                                    #{t.orderNumber} {t.customerName ? `· ${t.customerName}` : ""}
-                                  </span>
-                                </div>
-                                <span className="shrink-0 text-[9.5px] font-semibold text-slate-500">{t.area || t.status}</span>
+                                    Maps
+                                  </a>
+                                )}
                               </div>
-                            ))}
-                          </div>
-                        )}
+                            </div>
+                          );
+                        })}
                       </div>
-                    )}
-
-                    {item.entityType === "worker" && (item.workedMins > 0 || item.bagsProcessed > 0) && (
-                      <div className="mt-2 flex flex-wrap gap-2 text-[11px] font-semibold text-slate-600">
-                        <span className="rounded-lg bg-slate-100 px-2 py-0.5">Shift: {fmtMins(item.workedMins)}</span>
-                        {item.bagsProcessed > 0 && (
-                          <span className="rounded-lg bg-teal-50 px-2 py-0.5 text-teal-800">{item.bagsProcessed} bags</span>
-                        )}
-                      </div>
-                    )}
-
-                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                      <div className="font-mono text-[10px] text-slate-500">
-                        {item.lat != null && item.lng != null
-                          ? `${fmtDist(item.distFromHqM)} from HQ · ${item.lat.toFixed(4)}, ${item.lng.toFixed(4)}${
-                              item.accuracy != null ? ` (~${Math.round(item.accuracy)}m)` : ""
-                            }`
-                          : "No GPS fix yet"}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        {item.lat != null && item.lng != null && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                lastCenteredKeyRef.current = "";
-                                setFocusedKey(item.key);
-                              }}
-                              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-50"
-                            >
-                              Focus
-                            </button>
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 font-bold text-emerald-800 hover:bg-emerald-100"
-                            >
-                              <FiExternalLink size={11} /> Maps
-                            </a>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Right column: Unified Interactive Leaflet Map */}
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-7">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
-              <div className="flex items-center gap-2 text-xs font-extrabold text-slate-800">
-                <FiMapPin className="text-emerald-700" size={14} />
-                {focusedItem
-                  ? `${focusedItem.name} (${focusedItem.roleLabel}) · ${fmtDist(focusedItem.distFromHqM)} from HQ`
-                  : "Store Region Overview (Pune)"}
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleFitAll}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  <FiMaximize2 size={11} className="text-emerald-700" /> Fit All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => mapInstanceRef.current?.setView([STORE_HQ.lat, STORE_HQ.lng], 15, { animate: true })}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-                >
-                  <FiCompass size={11} className="text-emerald-700" /> Store HQ
-                </button>
-                {focusedItem && (
-                  <a
-                    href={buildMapsRouteUrl(focusedItem)}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
-                  >
-                    Google Maps <FiExternalLink size={11} />
-                  </a>
-                )}
-              </div>
-            </div>
-
-            <div className="relative h-[500px] w-full bg-slate-100">
-              {usingGoogleMaps ? (
-                <div ref={gmapsContainerRef} className="z-0 h-full w-full" />
-              ) : (
-                <div ref={mapContainerRef} className="z-0 h-full w-full" />
-              )}
-              <div className="absolute right-3 top-3 z-[400] flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-sm">
-                <FiLayers size={11} className="ml-1 text-slate-500" />
-                {usingGoogleMaps ? (
-                  <>
-                    {["roadmap", "satellite"].map((mt) => (
-                      <button
-                        key={mt}
-                        type="button"
-                        onClick={() => setGmapsType(mt)}
-                        className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
-                          gmapsType === mt ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
-                        }`}
-                      >
-                        {mt === "roadmap" ? "Road" : "Satellite"}
-                      </button>
-                    ))}
-                    <button
-                      type="button"
-                      onClick={() => setGmapsTraffic((v) => !v)}
-                      className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
-                        gmapsTraffic ? "bg-emerald-600 text-white" : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      Traffic
-                    </button>
-                  </>
-                ) : (
-                  Object.entries(TRACKING_TILE_LAYERS).map(([key, cfg]) => (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setBasemap(key)}
-                      className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
-                        basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
-                      }`}
-                    >
-                      {cfg.label}
-                    </button>
-                  ))
-                )}
-              </div>
-              <div className="absolute bottom-3 left-3 z-[400] flex flex-wrap gap-1.5 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-[10px] font-bold text-slate-700 shadow-md backdrop-blur-sm">
-                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#1d4ed8]" />Rider Transit</span>
-                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#059669]" />Rider Live</span>
-                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#0f766e]" />Worker On Shift</span>
-                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#d97706]" />On Break</span>
-                <span className="inline-flex items-center gap-1"><i className="h-2.5 w-2.5 rounded-full bg-[#64748b]" />Off Shift</span>
-              </div>
-            </div>
-
-            {focusedItem && (
-              <div className="border-t border-slate-100 bg-slate-50/70 px-4 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-extrabold text-slate-800">
-                      {focusedItem.name} · {focusedItem.entityType === "rider" ? `Route Chronology (${selectedDate})` : "Today's GPS Trail"}
-                    </span>
-                    {focusedItem.entityType === "rider" && focusedChronology && (
-                      <div className="flex flex-wrap gap-1 text-[10px] font-extrabold">
-                        <span className="rounded-full bg-slate-200 px-2 py-0.5 text-slate-800">{focusedChronology.events.length} events</span>
-                        <span className="rounded-full bg-amber-100 px-2 py-0.5 text-amber-800">{focusedChronology.pickupsDone} pickups</span>
-                        <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-indigo-800">{focusedChronology.deliveriesDone} deliveries</span>
-                        <span className="rounded-full bg-blue-100 px-2 py-0.5 text-blue-800">{focusedChronology.pingCount} pings</span>
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-emerald-800">{focusedChronology.totalKm.toFixed(1)} km</span>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    {focusedItem.entityType === "rider" && (
-                      <button
-                        type="button"
-                        onClick={() => setChronoNewestFirst((v) => !v)}
-                        className="text-[11px] font-bold text-slate-600 hover:underline"
-                      >
-                        {chronoNewestFirst ? "Latest First ↓" : "Chronological ↑"}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => setShowTrailList((v) => !v)}
-                      className="text-[11px] font-bold text-indigo-700 hover:underline"
-                    >
-                      {showTrailList ? "Hide" : "Show"}
-                    </button>
-                  </div>
-                </div>
-                {loadingRiderOrdersId === focusedItem.id && (
-                  <div className="mt-1.5 text-[11px] font-semibold text-slate-500">Loading order stop timestamps…</div>
-                )}
-                {showTrailList && focusedItem.entityType === "rider" && focusedChronology && (
-                  focusedChronology.events.length === 0 ? (
-                    <div className="mt-2 rounded-lg border border-dashed border-slate-200 bg-white p-3 text-center text-[11px] text-slate-500">
-                      No GPS pings or order milestones recorded for {focusedItem.name} on {selectedDate}.
-                    </div>
-                  ) : (
-                    <div className="mt-2 max-h-56 space-y-1 overflow-y-auto pr-1 text-[11px]">
-                      {(chronoNewestFirst ? [...focusedChronology.events].reverse() : focusedChronology.events).map((ev, idx, arr) => {
-                        const stepNo = chronoNewestFirst ? arr.length - idx : idx + 1;
-                        const badgeCls =
-                          ev.pinKind === "pickup"
-                            ? "bg-amber-600 text-white"
-                            : ev.pinKind === "delivery"
-                              ? "bg-indigo-700 text-white"
-                              : ev.pinKind === "shift" || ev.pinKind === "hq"
-                                ? "bg-slate-900 text-white"
-                                : "bg-blue-700 text-white";
-                        return (
-                          <div
-                            key={`${ev.kind}-${ev.tsMs}-${idx}`}
-                            onClick={() => ev.lat != null && ev.lng != null && panMapToPoint(ev.lat, ev.lng)}
-                            className={`flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 ${
-                              ev.lat != null ? "cursor-pointer hover:border-blue-400" : ""
-                            }`}
+                    )
+                  )}
+                  {showTrailList && focusedItem.entityType !== "rider" && Array.isArray(focusedItem.trail) && focusedItem.trail.length > 0 && (
+                    <div className="mt-2 max-h-40 divide-y divide-[var(--border-hairline)] overflow-y-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[11px] console-scroll">
+                      {[...focusedItem.trail].reverse().map((pt, idx) => (
+                        <div key={`${pt.tsMs}-${idx}`} className="flex items-center justify-between px-3 py-2">
+                          <span className="tabular font-medium text-[var(--text-primary)]">
+                            {fmtIstTime(Number(pt.tsMs) || 0)} · {String(pt.kind || "ping").replaceAll("_", " ")} ·{" "}
+                            {fmtDist(haversineMeters(STORE_HQ.lat, STORE_HQ.lng, pt.lat, pt.lng))} from HQ
+                          </span>
+                          <a
+                            href={`https://www.google.com/maps?q=${pt.lat},${pt.lng}`}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-semibold hover:underline"
+                            style={{ color: "var(--accent-ink)" }}
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[9.5px] font-black ${badgeCls}`}>
-                                {stepNo}
-                              </span>
-                              <div className="min-w-0">
-                                <div className="truncate font-bold text-slate-800">
-                                  {fmtIstTime(ev.tsMs)} · {ev.title}
-                                </div>
-                                <div className="truncate text-[10px] text-slate-500">{ev.subtitle}</div>
-                              </div>
-                            </div>
-                            <div className="flex shrink-0 items-center gap-2">
-                              {ev.segmentMeters > 0 && (
-                                <span className="font-mono text-[10px] text-slate-400">+{fmtDist(ev.segmentMeters)}</span>
-                              )}
-                              {ev.lat != null && ev.lng != null && (
-                                <a
-                                  href={`https://www.google.com/maps?q=${ev.lat},${ev.lng}`}
-                                  target="_blank"
-                                  rel="noreferrer"
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="font-bold text-emerald-700 hover:underline"
-                                >
-                                  Maps
-                                </a>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                            Maps
+                          </a>
+                        </div>
+                      ))}
                     </div>
-                  )
-                )}
-                {showTrailList && focusedItem.entityType !== "rider" && Array.isArray(focusedItem.trail) && focusedItem.trail.length > 0 && (
-                  <div className="mt-2 max-h-40 space-y-1 overflow-y-auto pr-1 text-[11px]">
-                    {[...focusedItem.trail].reverse().map((pt, idx) => (
-                      <div key={`${pt.tsMs}-${idx}`} className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-2.5 py-1.5">
-                        <span className="font-semibold text-slate-700">
-                          {fmtIstTime(Number(pt.tsMs) || 0)} · {String(pt.kind || "ping").replaceAll("_", " ")} ·{" "}
-                          {fmtDist(haversineMeters(STORE_HQ.lat, STORE_HQ.lng, pt.lat, pt.lng))} from HQ
-                        </span>
-                        <a
-                          href={`https://www.google.com/maps?q=${pt.lat},${pt.lng}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="font-bold text-emerald-700 hover:underline"
-                        >
-                          Maps
-                        </a>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1958,7 +1986,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
   if (embedded) return bodyContent;
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="liveTracking"
         setActiveTab={(key) => navigate("/admin", { state: { initialTab: key } })}
@@ -1969,8 +1997,15 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         isMobileOpen={mobileOpen}
         setIsMobileOpen={setMobileOpen}
       />
-      <main className={`ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 ${"lg:ml-[var(--admin-rail-w,212px)]"}`}>
-        {bodyContent}
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Live Map"
+          subtitle="Unified team positions & daily GPS trails. Riders: 5m on duty / 2m transit. Workers: shift check-ins & 15m pings."
+          onMenuClick={() => setMobileOpen(true)}
+        />
+        <StoreScopeGate>
+          {bodyContent}
+        </StoreScopeGate>
       </main>
     </div>
   );

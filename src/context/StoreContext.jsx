@@ -21,7 +21,11 @@ export const DEFAULT_STORES = [
     name: "Bhugaon · Retail Outlet",
     shortName: "Bhugaon Outlet",
     type: "outlet",
-    status: "active",
+    status: "coming_soon",
+    isComingSoon: true,
+    launchDate: "2027-01-15",
+    launchLabel: "Launching 15 Jan",
+    acceptingOrders: false,
     city: "Pune",
     isDefault: false,
   },
@@ -41,10 +45,12 @@ function normalizeStoreDoc(docId, data = {}) {
   const type = String(
     data.type || fallback?.type || (docId.toLowerCase().includes("dark") ? "dark_store" : "outlet")
   ).trim();
-  const status = String(
+  const rawStatus = String(
     data.status || (data.active === false ? "inactive" : fallback?.status || "active")
   ).trim();
-
+  const isPreLaunchBhugaon = docId === "bhugaon-outlet" && data.launched !== true;
+  const status = isPreLaunchBhugaon ? "coming_soon" : rawStatus;
+  const isComingSoon = isPreLaunchBhugaon || Boolean(data.isComingSoon) || status === "coming_soon";
   const shortName = String(data.shortName || data.label || fallback?.shortName || deriveShortName(docId, name)).trim();
 
   return {
@@ -57,6 +63,10 @@ function normalizeStoreDoc(docId, data = {}) {
     shortLabel: shortName,
     type,
     status,
+    isComingSoon,
+    launchDate: isComingSoon ? String(data.launchDate || fallback?.launchDate || "2027-01-15") : data.launchDate || null,
+    launchLabel: isComingSoon ? String(data.launchLabel || fallback?.launchLabel || "Launching 15 Jan") : data.launchLabel || null,
+    acceptingOrders: isComingSoon ? false : data.acceptingOrders,
     city: String(data.city || fallback?.city || "Pune").trim(),
   };
 }
@@ -214,6 +224,10 @@ export function StoreProvider({ children }) {
     [activeStoreId, stores]
   );
 
+  const isActiveStoreComingSoon = Boolean(
+    activeStore && (activeStore.isComingSoon || activeStore.status === "coming_soon")
+  );
+
   const value = useMemo(
     () => ({
       stores,
@@ -223,9 +237,10 @@ export function StoreProvider({ children }) {
       activeStore,
       storeOptions,
       isAllStores: activeStoreId === "all",
+      isActiveStoreComingSoon,
       getManagerPortalUrl,
     }),
-    [stores, storesLoaded, activeStoreId, setActiveStoreId, activeStore, storeOptions]
+    [stores, storesLoaded, activeStoreId, setActiveStoreId, activeStore, storeOptions, isActiveStoreComingSoon]
   );
 
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
@@ -245,6 +260,7 @@ export function useStore() {
         ...DEFAULT_STORES.map((s) => ({ ...s, label: s.name, shortLabel: s.shortName })),
       ],
       isAllStores: true,
+      isActiveStoreComingSoon: false,
       getManagerPortalUrl,
     };
   }

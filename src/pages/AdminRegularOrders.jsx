@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiCheck, FiEdit3, FiMenu, FiInbox, FiPlus } from "react-icons/fi";
+import { FiCheck, FiEdit3, FiPlus } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminRegularTab from "../components/AdminRegularTab";
@@ -9,9 +9,9 @@ import { useHostelOrders } from "../context/HostelAuthContext";
 import { useAdminDashboardData } from "../hooks/useAdminDashboardData";
 import LoadingSpinner from "../components/Shared/LoadingSpinner";
 import DashboardSkeleton from "../components/Shared/DashboardSkeleton";
-
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 
 export default function AdminRegularOrders() {
   const navigate = useNavigate();
@@ -68,7 +68,7 @@ export default function AdminRegularOrders() {
   if (loading) return <LoadingSpinner fullscreen />;
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="regular"
         setActiveTab={handleSidebarTabChange}
@@ -80,60 +80,67 @@ export default function AdminRegularOrders() {
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      <main
-        className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${
-          "lg:ml-[var(--admin-rail-w,212px)]"
-        } ml-0`}
-      >
-        {/* Clean page-level top bar — no global date picker, no expenses/calculator shortcuts */}
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="B2C Orders"
           subtitle="Track consumer orders and delivery exceptions."
           onMenuClick={() => setIsMobileMenuOpen(true)}
           actions={!isViewer ? (
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => navigate("/admin/order-editor")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-extrabold text-slate-800 shadow-sm hover:bg-slate-50"
+                className="console-btn-secondary h-8 whitespace-nowrap px-2.5 sm:px-3"
               >
-                <FiEdit3 size={13} /> Order Editor
+                <FiEdit3 size={13} />
+                <span className="hidden sm:inline">Order Editor</span>
               </button>
               <button
                 type="button"
                 onClick={() => setCreateOrderOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-extrabold text-[#bceb90] shadow-sm hover:bg-[#193d33]"
+                className="console-btn-primary h-8 whitespace-nowrap px-2.5 sm:px-3"
               >
-                <FiPlus size={14} /> Create Order
+                <FiPlus size={14} />
+                <span className="hidden sm:inline">Create Order</span>
               </button>
             </div>
           ) : null}
         />
 
-        {orderToast && (
-          <div className="mx-4 mt-3 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-900 lg:mx-10">
-            <FiCheck size={14} className="text-emerald-700" />
-            <span>{orderToast}</span>
-          </div>
-        )}
-
-        <div className="px-4 pb-10 pt-6 lg:px-10">
-          {!isDataLoaded ? (
-            <DashboardSkeleton />
-          ) : (
-            <SectionErrorBoundary section="regular-orders" title="B2C Orders could not be displayed">
-              <AdminRegularTab
-                orders={baseOrders}
-                baseOrders={baseOrders}
-                registeredUserIds={registeredUserIds}
-                onAddOrder={!isViewer ? () => setCreateOrderOpen(true) : undefined}
-                onEditOrder={!isViewer ? handleEditOrder : undefined}
-                onDeleteOrder={!isViewer && permissions?.canDelete ? handleDeleteData : undefined}
-              />
-            </SectionErrorBoundary>
+        <StoreScopeGate>
+          {orderToast && (
+            <div
+              className="mx-4 mt-3 flex items-center gap-2 rounded-lg border px-3.5 py-2.5 text-[12.5px] font-semibold lg:mx-6"
+              style={{
+                borderColor: "var(--sem-emerald-bd)",
+                backgroundColor: "var(--sem-emerald-bg)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
+              <FiCheck size={14} className="shrink-0" />
+              <span>{orderToast}</span>
+            </div>
           )}
-        </div>
+
+          <div className="px-4 pb-10 pt-4 lg:px-6 lg:pt-5">
+            {!isDataLoaded ? (
+              <DashboardSkeleton />
+            ) : (
+              <SectionErrorBoundary section="regular-orders" title="B2C Orders could not be displayed">
+                <AdminRegularTab
+                  orders={baseOrders}
+                  baseOrders={baseOrders}
+                  registeredUserIds={registeredUserIds}
+                  onAddOrder={!isViewer ? () => setCreateOrderOpen(true) : undefined}
+                  onEditOrder={!isViewer ? handleEditOrder : undefined}
+                  onDeleteOrder={!isViewer && permissions?.canDelete ? handleDeleteData : undefined}
+                />
+              </SectionErrorBoundary>
+            )}
+          </div>
+        </StoreScopeGate>
       </main>
+
       <DestructiveConfirmModal
         open={Boolean(pendingDelete)}
         tone="danger"

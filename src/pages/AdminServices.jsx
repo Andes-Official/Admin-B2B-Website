@@ -13,12 +13,12 @@ import {
 } from "lucide-react";
 import { db } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminTopBar from "../components/Layout/AdminTopBar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import DeliveryFeeSettingsPanel from "../components/Services/DeliveryFeeSettingsPanel";
 import PremiumCarouselManager from "../components/Services/PremiumCarouselManager";
 import ServiceEditor from "../components/Services/ServiceEditor";
 import InstantSwitch from "../components/Services/InstantSwitch";
-import { ConsoleSkeleton, SlidingTabs, StatusPill } from "../components/ui";
+import { ConsoleSkeleton, RollingNumber, SlidingTabs, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { SERVICE_CATEGORIES, SERVICE_STATUSES, canonicalCategory, instantUnitOf, unitOf } from "../constants/serviceCatalog";
 import { describeCatalogError, reorderServices, serviceStatusOf, setServiceStatus } from "../utils/serviceCatalog";
@@ -88,7 +88,7 @@ function CostCell({ service, isViewer, onSaveCost }) {
 
   return (
     <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-      <div className="flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-1">
+      <div className="flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-1 focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent-soft)]">
         <span className="mr-1 text-[11px] font-semibold text-[var(--text-muted)]">₹</span>
         <input
           type="number"
@@ -115,20 +115,22 @@ function CostCell({ service, isViewer, onSaveCost }) {
           onClick={commit}
           disabled={saving}
           aria-label="Save cost"
-          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent)] text-white"
+          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-[var(--accent)] text-white transition-opacity hover:opacity-90"
         >
           <Check size={12} />
         </button>
       )}
       {marginPct !== null && (
         <span
-          className={`tabular text-[11px] font-semibold ${
-            marginPct >= 40
-              ? "text-emerald-600 dark:text-emerald-400"
-              : marginPct >= 15
-                ? "text-amber-600 dark:text-amber-400"
-                : "text-rose-600 dark:text-rose-400"
-          }`}
+          className="tabular text-[11px] font-semibold"
+          style={{
+            color:
+              marginPct >= 40
+                ? "var(--sem-emerald-fg)"
+                : marginPct >= 15
+                  ? "var(--sem-amber-fg)"
+                  : "var(--sem-rose-fg)",
+          }}
           title="Gross Margin %"
         >
           {marginPct}%
@@ -332,7 +334,7 @@ export default function AdminServices() {
   }));
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="services"
         setActiveTab={handleSidebarTabChange}
@@ -344,34 +346,70 @@ export default function AdminServices() {
 
       {carouselOpen && <PremiumCarouselManager readOnly={isViewer} onClose={() => setCarouselOpen(false)} />}
 
-      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
-        <AdminTopBar
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
           title="Service Catalog"
-          hideDateFilter
+          subtitle="Manage service pricing, inline unit costs, gross margin %, instant mode, and delivery fee rules."
+          hideStoreSwitcher
           onMenuClick={() => setIsMobileMenuOpen(true)}
           actions={
-            <div className="flex items-center gap-2">
+            <>
               <button
                 type="button"
                 onClick={() => setCarouselOpen(true)}
-                className="console-btn-secondary"
+                className="console-btn-secondary h-8 px-2.5 text-[12px] whitespace-nowrap"
               >
-                Premium Carousel
+                <span className="hidden sm:inline">Premium Carousel</span>
+                <span className="sm:hidden">Carousel</span>
               </button>
               {!isViewer && (
                 <button
                   type="button"
                   onClick={() => setEditing(null)}
-                  className="console-btn-primary"
+                  className="console-btn-primary h-8 px-2.5 text-[12px] whitespace-nowrap"
                 >
-                  <Plus size={14} /> New Service
+                  <Plus size={14} />
+                  <span>New Service</span>
                 </button>
               )}
-            </div>
+            </>
           }
         />
 
-        <div className="space-y-4 p-4 sm:p-6 lg:p-8">
+        {/* Luminous Hairline Summary Band */}
+        <section className="console-band console-hero-aura mt-1">
+          <div className="grid grid-cols-2 divide-y divide-[var(--border-hairline)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+            <div className="px-4 py-3.5 lg:px-6">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Active SKUs</p>
+              <p className="mt-1 font-display text-[22px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
+                <RollingNumber value={counts.active} formatINR />
+              </p>
+            </div>
+            <div className="px-4 py-3.5 lg:px-6">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Hidden</p>
+              <p className="mt-1 font-display text-[22px] font-semibold tracking-tight text-[var(--text-primary)]">
+                <RollingNumber value={counts.hidden} formatINR />
+              </p>
+            </div>
+            <div className="px-4 py-3.5 lg:px-6">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Archived</p>
+              <p className="mt-1 font-display text-[22px] font-semibold tracking-tight text-[var(--text-muted)]">
+                <RollingNumber value={counts.archived} formatINR />
+              </p>
+            </div>
+            <div className="px-4 py-3.5 lg:px-6">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Duplicate Names</p>
+              <p
+                className="mt-1 font-display text-[22px] font-semibold tracking-tight"
+                style={{ color: duplicateNames.size > 0 ? "var(--sem-amber-fg)" : "var(--text-primary)" }}
+              >
+                <RollingNumber value={duplicateNames.size} formatINR />
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <div className="space-y-4 px-4 py-5 lg:px-6">
           <InstantSwitch isViewer={isViewer} />
 
           {/* Delivery Fee Collapsible */}
@@ -379,12 +417,23 @@ export default function AdminServices() {
             <button
               type="button"
               onClick={() => setDeliveryPanelOpen((v) => !v)}
-              className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-left hover:bg-[var(--bg-surface-hover)]"
+              className="flex w-full flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
             >
-              <div className="flex min-w-0 items-center gap-2.5">
-                <Truck size={16} className="shrink-0 text-[var(--accent)]" />
+              <div className="flex min-w-0 items-center gap-3">
+                <span
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  <Truck size={15} />
+                </span>
                 <div className="min-w-0">
-                  <p className="text-[13.5px] font-bold text-[var(--text-primary)]">Delivery Fee &amp; Min Order Controls</p>
+                  <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                    Delivery Fee &amp; Min Order Controls
+                  </p>
                   <p className="tabular truncate text-[12px] text-[var(--text-muted)]">
                     {deliverySummary
                       ? `MOV ₹${deliverySummary.mov} · Fee ₹${deliverySummary.fee} below ₹${deliverySummary.freeAbove} · Pass free ₹${deliverySummary.passFreeAbove}+ (${deliverySummary.mode})`
@@ -392,13 +441,13 @@ export default function AdminServices() {
                   </p>
                 </div>
               </div>
-              <span className="console-btn-secondary py-1 px-2.5 text-[11.5px]">
+              <span className="console-btn-secondary px-2.5 py-1 text-[11.5px]">
                 {deliveryPanelOpen ? "Hide" : "Edit"}
                 {deliveryPanelOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
               </span>
             </button>
             {deliveryPanelOpen && (
-              <div className="border-t border-[var(--border-hairline)] p-4">
+              <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4">
                 <DeliveryFeeSettingsPanel isViewer={isViewer} />
               </div>
             )}
@@ -432,7 +481,7 @@ export default function AdminServices() {
             />
 
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {SERVICE_STATUSES.map((s) => {
                   const active = statusFilter === s.value;
                   return (
@@ -444,7 +493,7 @@ export default function AdminServices() {
                       className={`rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors ${
                         active
                           ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
-                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                       }`}
                     >
                       {s.label} <span className="tabular opacity-75">{counts[s.value]}</span>
@@ -500,7 +549,7 @@ export default function AdminServices() {
                     {CATEGORY_LABEL[category] || `${category} · not shown in app`}{" "}
                     <span className="tabular opacity-75">· {list.length}</span>
                   </h2>
-                  <span className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">
+                  <span className="hidden text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)] sm:inline">
                     Est. Cost ₹ / Margin
                   </span>
                 </div>
@@ -541,7 +590,7 @@ export default function AdminServices() {
                             aria-label="Status"
                             value={serviceStatusOf(s)}
                             onChange={(e) => run(() => setServiceStatus(s, e.target.value))}
-                            className="console-input w-auto py-1.5 px-2.5 text-[12px]"
+                            className="console-input w-auto px-2.5 py-1.5 text-[12px]"
                           >
                             {SERVICE_STATUSES.map((st) => (
                               <option key={st.value} value={st.value}>

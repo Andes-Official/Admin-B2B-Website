@@ -59,38 +59,67 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
   };
 
   return (
-    <div className="space-y-6" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="space-y-5 console-font">
       {toast && (
-        <div className="fixed top-6 right-6 z-[100] bg-[#172c28] text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 animate-slide-left border border-slate-700/50 backdrop-blur-md">
-          <div className="w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center">
-            <FiCheck size={14} />
-          </div>
-          <span className="text-[13px] font-bold tracking-tight">{toast}</span>
+        <div
+          className="fixed top-5 right-5 z-[100] flex items-center gap-2.5 rounded-xl border px-4 py-3 backdrop-blur-md animate-slide-left"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-strong)",
+            color: "var(--text-primary)",
+            boxShadow: "var(--shadow-lg)",
+          }}
+        >
+          <span
+            className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full"
+            style={{
+              backgroundColor: "var(--sem-emerald-bg)",
+              color: "var(--sem-emerald-fg)",
+              border: "1px solid var(--sem-emerald-bd)",
+            }}
+          >
+            <FiCheck size={12} />
+          </span>
+          <span className="text-[12.5px] font-semibold tracking-tight">{toast}</span>
         </div>
       )}
 
-      {/* Combined Nav: Section Tabs + Date Filter + Export */}
-      <div className="flex flex-wrap items-end justify-between gap-2 border-b border-gray-200">
-        <div className="flex items-center gap-1 overflow-x-auto">
-          {SUB_TABS.map((tab) => (
-            <button
-              key={tab}
-              onClick={() => setActiveSubTab(tab)}
-              className={`px-5 py-3 text-[14px] font-bold transition-all border-b-2 whitespace-nowrap -mb-px ${
-                activeSubTab === tab
-                  ? "border-blue-600 text-blue-600 bg-blue-50/50"
-                  : "border-transparent text-slate-500 hover:text-slate-800 hover:bg-slate-50"
-              }`}
-            >
-              {tab}
-            </button>
-          ))}
+      {/* Hairline Sub-tab Underline Bar + Date Filter + Export Controls */}
+      <div
+        className="flex flex-col gap-3 border-b sm:flex-row sm:items-end sm:justify-between"
+        style={{ borderColor: "var(--border-hairline)" }}
+      >
+        <div
+          className="flex items-center gap-1 overflow-x-auto console-scroll -mb-px"
+          role="tablist"
+          aria-label="Regular order sections"
+        >
+          {SUB_TABS.map((tab) => {
+            const active = activeSubTab === tab;
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveSubTab(tab)}
+                className={`relative shrink-0 whitespace-nowrap border-b-2 px-3.5 py-2.5 text-[13px] transition-colors ${
+                  active
+                    ? "border-[var(--accent)] font-semibold text-[var(--text-primary)]"
+                    : "border-transparent font-medium text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {tab}
+              </button>
+            );
+          })}
         </div>
-        <div className="flex items-center gap-3 pb-2">
-          <RegularDateFilter 
-            dateFrom={localDateFrom} 
-            dateTo={localDateTo} 
-            setDateFrom={setLocalDateFrom} 
+
+        <div className="flex flex-wrap items-center gap-2 pb-2.5 sm:pb-2">
+          <RegularDateFilter
+            dateFrom={localDateFrom}
+            dateTo={localDateTo}
+            setDateFrom={setLocalDateFrom}
             setDateTo={setLocalDateTo}
             compact
           />
@@ -103,9 +132,9 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
       {activeSubTab === "Overview" && <OverviewDashboard analytics={analytics} registeredUserIds={registeredUserIds} />}
       {activeSubTab === "Customers" && <CustomersDashboard analytics={analytics} lookbackLabel={analytics.lookbackLabel} />}
       {activeSubTab === "Analytics" && <AnalyticsDashboard analytics={analytics} />}
-      
+
       {activeSubTab === "Placed Orders" && (
-        <TransactionsLogDashboard 
+        <TransactionsLogDashboard
           currentOrders={analytics.currentOrders}
           onAddOrder={onAddOrder ? handleOpenAddModal : undefined}
           onEditOrder={onEditOrder ? handleOpenEditModal : undefined}

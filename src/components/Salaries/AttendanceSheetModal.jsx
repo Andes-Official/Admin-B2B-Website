@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
-import { FiX, FiCalendar, FiChevronLeft, FiChevronRight, FiCheckCircle, FiXCircle, FiClock, FiAlertCircle } from "react-icons/fi";
+import { FiX, FiCalendar, FiChevronLeft, FiChevronRight, FiCheckCircle, FiClock } from "react-icons/fi";
 import { isThursday, getDayOfWeekName, resolveAttendanceStatus, calculateDailyCost, formatCurrency } from "../../utils/salaryEngine";
+import { StatusPill } from "../ui";
 
 export default function AttendanceSheetModal({
   isOpen,
@@ -48,7 +49,6 @@ export default function AttendanceSheetModal({
         date: selectedDate,
         status: isThu ? "thursday_off" : "present",
       }));
-      // Call save for each
       for (const r of records) {
         await onSaveAttendance(r.workerId, r.date, r.status);
       }
@@ -60,73 +60,107 @@ export default function AttendanceSheetModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-      <div className="bg-white rounded-2xl shadow-2xl border border-slate-100 max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden animate-scale-up">
+    <div
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-[3px]"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="console-surface-sheen flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-hairline)",
+          boxShadow: "var(--shadow-lg)",
+          color: "var(--text-primary)",
+        }}
+      >
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex-shrink-0">
+        <div
+          className="flex shrink-0 items-center justify-between border-b px-5 py-4"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-bold">
-              <FiCalendar size={20} />
+            <div
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                color: "var(--accent-ink)",
+                borderColor: "var(--accent-border)",
+              }}
+            >
+              <FiCalendar size={17} />
             </div>
             <div>
-              <h3 className="font-bold text-slate-900 text-base">Daily Attendance Sheet</h3>
-              <p className="text-xs text-slate-500">
+              <h3 className="font-display text-[15px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+                Daily Attendance Sheet
+              </h3>
+              <p className="text-[12px] text-[var(--text-muted)]">
                 Mark exceptions for absent workers or Thursday worked shifts
               </p>
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+            aria-label="Close attendance sheet"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
           >
-            <FiX size={20} />
+            <FiX size={17} />
           </button>
         </div>
 
         {/* Date Selector & Banner */}
-        <div className="p-4 border-b border-slate-100 bg-slate-50/30 flex flex-col sm:flex-row items-center justify-between gap-3 flex-shrink-0">
-          <div className="flex items-center gap-2">
+        <div
+          className="flex shrink-0 flex-col items-center justify-between gap-3 border-b px-5 py-3 sm:flex-row"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface)",
+          }}
+        >
+          <div className="flex items-center gap-1.5">
             <button
+              type="button"
               onClick={handlePrevDay}
-              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
+              className="console-btn-secondary h-8 w-8 p-0"
               title="Previous Day"
             >
-              <FiChevronLeft size={16} />
+              <FiChevronLeft size={15} />
             </button>
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => setSelectedDate(e.target.value)}
-              className="px-3.5 py-1.5 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-800 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+              className="console-input tabular h-8 w-auto py-0 px-2.5 text-[12.5px] font-semibold"
             />
             <button
+              type="button"
               onClick={handleNextDay}
-              className="p-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-colors shadow-sm"
+              className="console-btn-secondary h-8 w-8 p-0"
               title="Next Day"
             >
-              <FiChevronRight size={16} />
+              <FiChevronRight size={15} />
             </button>
-            <span className="text-xs font-bold text-slate-500 ml-1">
+            <span className="ml-1 text-[12px] font-semibold text-[var(--text-muted)]">
               ({dayName})
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {isThu ? (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-bold border border-amber-200">
-                <FiClock size={13} /> Thursday: Weekly Off
-              </span>
+              <StatusPill tone="amber" label="Thursday: Weekly Off" size="xs" />
             ) : (
-              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-bold border border-emerald-200">
-                <FiCheckCircle size={13} /> Normal Working Day
-              </span>
+              <StatusPill tone="emerald" label="Normal Working Day" size="xs" />
             )}
 
             <button
               type="button"
               onClick={handleMarkAllDefault}
               disabled={submitting}
-              className="text-xs font-semibold px-3 py-1.5 rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 transition-colors"
+              className="console-btn-secondary h-7 px-2.5 text-[11.5px]"
             >
               {isThu ? "Reset All Weekly Off" : "Reset All Present"}
             </button>
@@ -134,13 +168,22 @@ export default function AttendanceSheetModal({
         </div>
 
         {successToast && (
-          <div className="px-6 py-2 bg-emerald-50 border-b border-emerald-100 text-emerald-700 text-xs font-semibold flex items-center justify-between animate-fade-in">
-            <span>✓ {successToast}</span>
+          <div
+            className="flex shrink-0 items-center justify-between border-b px-5 py-2 text-[12px] font-semibold"
+            style={{
+              backgroundColor: "var(--sem-emerald-bg)",
+              borderColor: "var(--sem-emerald-bd)",
+              color: "var(--sem-emerald-fg)",
+            }}
+          >
+            <span className="inline-flex items-center gap-1.5">
+              <FiCheckCircle size={13} /> {successToast}
+            </span>
           </div>
         )}
 
         {/* Worker Attendance List */}
-        <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2">
+        <div className="console-scroll flex-1 divide-y divide-[var(--border-hairline)] overflow-y-auto px-2 py-1">
           {workers.filter((w) => w.status !== "inactive").map((worker) => {
             const attRecord = attendanceMap.get(`${worker.id}_${selectedDate}`);
             const status = resolveAttendanceStatus(worker, selectedDate, attRecord);
@@ -149,23 +192,33 @@ export default function AttendanceSheetModal({
             return (
               <div
                 key={worker.id}
-                className="p-3.5 hover:bg-slate-50/70 rounded-xl transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="flex flex-col justify-between gap-3 rounded-xl px-3.5 py-3 transition-colors hover:bg-[var(--bg-surface-hover)] sm:flex-row sm:items-center"
               >
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center flex-shrink-0 shadow-sm">
+                  <div
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      color: "var(--accent-ink)",
+                      borderColor: "var(--accent-border)",
+                    }}
+                  >
                     {worker.name.charAt(0)}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900 text-sm">{worker.name}</span>
-                      <span className="text-[11px] font-semibold text-slate-500 px-2 py-0.5 rounded-md bg-slate-100">
-                        {worker.role}
-                      </span>
+                      <span className="text-[13px] font-semibold text-[var(--text-primary)]">{worker.name}</span>
+                      <StatusPill tone="slate" label={worker.role || "Worker"} size="xs" />
                     </div>
-                    <div className="text-xs text-slate-500 mt-0.5 flex items-center gap-2">
-                      <span>Daily Wage: <strong className="text-slate-700">{formatCurrency(dailyCostInfo.dailyWage)}</strong></span>
-                      <span>•</span>
-                      <span>Today Cost: <strong className={dailyCostInfo.cost > 0 ? "text-emerald-600" : "text-slate-500"}>{formatCurrency(dailyCostInfo.cost)}</strong></span>
+                    <div className="tabular mt-0.5 flex items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
+                      <span>Daily Wage: <strong className="text-[var(--text-secondary)]">{formatCurrency(dailyCostInfo.dailyWage)}</strong></span>
+                      <span>·</span>
+                      <span>
+                        Today:{" "}
+                        <strong style={{ color: dailyCostInfo.cost > 0 ? "var(--sem-emerald-fg)" : "var(--text-muted)" }}>
+                          {formatCurrency(dailyCostInfo.cost)}
+                        </strong>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -177,22 +230,40 @@ export default function AttendanceSheetModal({
                       <button
                         type="button"
                         onClick={() => handleStatusChange(worker.id, "thursday_off")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        className="rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-all"
+                        style={
                           status === "thursday_off"
-                            ? "bg-amber-500 text-white shadow-sm ring-2 ring-amber-300"
-                            : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                        }`}
+                            ? {
+                                backgroundColor: "var(--sem-amber-bg)",
+                                borderColor: "var(--sem-amber-bd)",
+                                color: "var(--sem-amber-fg)",
+                              }
+                            : {
+                                backgroundColor: "var(--bg-surface-2)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-secondary)",
+                              }
+                        }
                       >
                         Weekly Off (₹0)
                       </button>
                       <button
                         type="button"
                         onClick={() => handleStatusChange(worker.id, "thursday_worked")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        className="rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-all"
+                        style={
                           status === "thursday_worked"
-                            ? "bg-purple-600 text-white shadow-sm ring-2 ring-purple-300"
-                            : "bg-slate-100 text-slate-600 hover:bg-purple-50 hover:text-purple-700"
-                        }`}
+                            ? {
+                                backgroundColor: "var(--sem-violet-bg)",
+                                borderColor: "var(--sem-violet-bd)",
+                                color: "var(--sem-violet-fg)",
+                              }
+                            : {
+                                backgroundColor: "var(--bg-surface-2)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-secondary)",
+                              }
+                        }
                       >
                         Worked (+Wage)
                       </button>
@@ -202,33 +273,60 @@ export default function AttendanceSheetModal({
                       <button
                         type="button"
                         onClick={() => handleStatusChange(worker.id, "present")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        className="rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-all"
+                        style={
                           status === "present"
-                            ? "bg-emerald-600 text-white shadow-sm ring-2 ring-emerald-300"
-                            : "bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700"
-                        }`}
+                            ? {
+                                backgroundColor: "var(--sem-emerald-bg)",
+                                borderColor: "var(--sem-emerald-bd)",
+                                color: "var(--sem-emerald-fg)",
+                              }
+                            : {
+                                backgroundColor: "var(--bg-surface-2)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-secondary)",
+                              }
+                        }
                       >
-                        Present (Default)
+                        Present
                       </button>
                       <button
                         type="button"
                         onClick={() => handleStatusChange(worker.id, "half_day")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        className="rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-all"
+                        style={
                           status === "half_day"
-                            ? "bg-amber-500 text-white shadow-sm ring-2 ring-amber-300"
-                            : "bg-slate-100 text-slate-600 hover:bg-amber-50 hover:text-amber-700"
-                        }`}
+                            ? {
+                                backgroundColor: "var(--sem-amber-bg)",
+                                borderColor: "var(--sem-amber-bd)",
+                                color: "var(--sem-amber-fg)",
+                              }
+                            : {
+                                backgroundColor: "var(--bg-surface-2)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-secondary)",
+                              }
+                        }
                       >
                         Half Day (½)
                       </button>
                       <button
                         type="button"
                         onClick={() => handleStatusChange(worker.id, "absent")}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                        className="rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-all"
+                        style={
                           status === "absent"
-                            ? "bg-rose-600 text-white shadow-sm ring-2 ring-rose-300"
-                            : "bg-slate-100 text-slate-600 hover:bg-rose-50 hover:text-rose-700"
-                        }`}
+                            ? {
+                                backgroundColor: "var(--sem-rose-bg)",
+                                borderColor: "var(--sem-rose-bd)",
+                                color: "var(--sem-rose-fg)",
+                              }
+                            : {
+                                backgroundColor: "var(--bg-surface-2)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-secondary)",
+                              }
+                        }
                       >
                         Absent (₹0)
                       </button>
@@ -241,14 +339,21 @@ export default function AttendanceSheetModal({
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-100 bg-slate-50/50 flex items-center justify-between flex-shrink-0">
-          <p className="text-[11px] text-slate-500">
-            Workers are <strong>Present by default</strong> on normal days and <strong>Weekly Off</strong> on Thursdays.
+        <div
+          className="flex shrink-0 items-center justify-between border-t px-5 py-3.5"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
+          <p className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+            <FiClock size={12} />
+            <span>
+              Workers are <strong className="text-[var(--text-primary)]">Present by default</strong> on normal days and{" "}
+              <strong className="text-[var(--text-primary)]">Weekly Off</strong> on Thursdays.
+            </span>
           </p>
-          <button
-            onClick={onClose}
-            className="px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors"
-          >
+          <button type="button" onClick={onClose} className="console-btn-primary">
             Done
           </button>
         </div>

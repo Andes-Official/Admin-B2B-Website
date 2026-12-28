@@ -4,6 +4,7 @@ import { httpsCallable } from "firebase/functions";
 import { FiCheck, FiPlus, FiRefreshCw, FiSearch, FiTrash2, FiTruck, FiUser, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../../firebase";
 import { logStaffActivity } from "../../utils/staffActivityLog";
+import { StatusPill } from "../ui";
 
 const DEFAULT_POLICY = {
   version: 1,
@@ -414,20 +415,19 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
   const normalSim = useMemo(() => simulateDelivery(form, simTotal, false), [form, simTotal]);
   const passSim = useMemo(() => simulateDelivery(form, simTotal, true), [form, simTotal]);
 
-  const inputCls = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50";
-  const labelCls = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500";
+  const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
   return (
     <div className="space-y-5">
       {/* SECTION A — Global & Dynamic Delivery Fee Policy */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="console-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <FiTruck size={18} className="text-blue-600" />
+            <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+              <FiTruck size={16} className="text-[var(--accent)]" />
               Dynamic Delivery Fee &amp; Minimum Order Policy
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
               Controls MOV, delivery fee, free-delivery thresholds, slab tiers, and pass-holder overrides across web, backend checkout, and mobile apps.
             </p>
           </div>
@@ -436,7 +436,7 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
               type="button"
               disabled={saving}
               onClick={savePolicy}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-50"
+              className="console-btn-primary"
             >
               <FiCheck size={14} /> {saving ? "Saving…" : "Save Policy"}
             </button>
@@ -444,7 +444,14 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
         </div>
 
         {!hasStoredPolicy && (
-          <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
+          <div
+            className="mt-3 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium"
+            style={{
+              backgroundColor: "var(--sem-amber-bg)",
+              borderColor: "var(--sem-amber-bd)",
+              color: "var(--sem-amber-fg)",
+            }}
+          >
             New policy defaults prefilled (MOV ₹149, ₹30 delivery ₹149–₹299, Free ₹300+, Pass Free ₹149+). Click Save Policy to apply across all mobile &amp; web devices.
           </div>
         )}
@@ -465,12 +472,14 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                   type="button"
                   disabled={isViewer}
                   onClick={() => { setDirty(true); setSaveMsg(""); setForm((f) => ({ ...f, mode: m.id })); }}
-                  className={`rounded-xl border px-3.5 py-2.5 text-left transition ${
-                    active ? "border-blue-600 bg-blue-50 text-blue-900" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  className={`rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                    active
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   }`}
                 >
-                  <span className="block text-sm font-extrabold">{m.title}</span>
-                  <span className="block text-[11px] opacity-75">{m.desc}</span>
+                  <span className="block text-[13px] font-semibold">{m.title}</span>
+                  <span className="block text-[11px] opacity-80">{m.desc}</span>
                 </button>
               );
             })}
@@ -478,41 +487,49 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
         </div>
 
         {/* Normal Users */}
-        <div className="mt-5 border-t border-slate-100 pt-4">
-          <p className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+        <div className="mt-5 border-t border-[var(--border-hairline)] pt-4">
+          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Normal Users (No Pass)
           </p>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
               <label className={labelCls}>Min. Order Value (₹)</label>
-              <input className={inputCls} type="number" min="0" max="10000" disabled={isViewer} value={form.minOrderValue} onChange={setField("minOrderValue")} />
+              <input className="console-input tabular" type="number" min="0" max="10000" disabled={isViewer} value={form.minOrderValue} onChange={setField("minOrderValue")} />
             </div>
             <div>
               <label className={labelCls}>Delivery Fee (₹)</label>
-              <input className={inputCls} type="number" min="0" max="500" disabled={isViewer} value={form.deliveryFee} onChange={setField("deliveryFee")} />
+              <input className="console-input tabular" type="number" min="0" max="500" disabled={isViewer} value={form.deliveryFee} onChange={setField("deliveryFee")} />
             </div>
             <div>
               <label className={labelCls}>Free Delivery Above (₹)</label>
-              <input className={inputCls} type="number" min="0" max="50000" disabled={isViewer} value={form.freeDeliveryAbove} onChange={setField("freeDeliveryAbove")} />
+              <input className="console-input tabular" type="number" min="0" max="50000" disabled={isViewer} value={form.freeDeliveryAbove} onChange={setField("freeDeliveryAbove")} />
             </div>
             <div>
               <label className={labelCls}>Strikethrough Display (₹)</label>
-              <input className={inputCls} type="number" min="0" max="500" disabled={isViewer} value={form.strikeDeliveryFee} onChange={setField("strikeDeliveryFee")} />
+              <input className="console-input tabular" type="number" min="0" max="500" disabled={isViewer} value={form.strikeDeliveryFee} onChange={setField("strikeDeliveryFee")} />
             </div>
           </div>
         </div>
 
         {/* Slabs Editor */}
         {form.mode === "slabs" && (
-          <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/40 p-3.5">
+          <div
+            className="mt-4 rounded-xl border p-3.5"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--accent-border)",
+            }}
+          >
             <div className="mb-2 flex items-center justify-between">
-              <p className="text-xs font-extrabold uppercase tracking-wider text-blue-900">Order-Value Slabs</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
+                Order-Value Slabs
+              </p>
               {!isViewer && (
                 <button
                   type="button"
                   onClick={addSlab}
                   disabled={(form.slabs || []).length >= 10}
-                  className="inline-flex items-center gap-1 rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-blue-700 disabled:opacity-40"
+                  className="console-btn-primary px-2.5 py-1 text-[11px]"
                 >
                   <FiPlus size={12} /> Add slab
                 </button>
@@ -520,10 +537,13 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
             </div>
             <div className="space-y-2">
               {(form.slabs || []).map((slab, idx) => (
-                <div key={`slab-${idx}`} className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white p-2 sm:flex-nowrap">
-                  <span className="text-xs font-semibold text-slate-500">Cart ≥ ₹</span>
+                <div
+                  key={`slab-${idx}`}
+                  className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 sm:flex-nowrap"
+                >
+                  <span className="text-[12px] font-medium text-[var(--text-muted)]">Cart ≥ ₹</span>
                   <input
-                    className="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm outline-none focus:border-blue-500"
+                    className="console-input tabular w-28 py-1.5"
                     type="number"
                     min="0"
                     max="50000"
@@ -531,9 +551,9 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                     value={slab.minOrder}
                     onChange={(e) => updateSlab(idx, "minOrder", e.target.value)}
                   />
-                  <span className="text-xs font-semibold text-slate-500">→ Delivery ₹</span>
+                  <span className="text-[12px] font-medium text-[var(--text-muted)]">→ Delivery ₹</span>
                   <input
-                    className="w-28 rounded-lg border border-slate-200 px-2.5 py-1.5 text-sm outline-none focus:border-blue-500"
+                    className="console-input tabular w-28 py-1.5"
                     type="number"
                     min="0"
                     max="500"
@@ -545,7 +565,12 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                     <button
                       type="button"
                       onClick={() => removeSlab(idx)}
-                      className="ml-auto rounded-lg border border-red-200 p-1.5 text-red-600 hover:bg-red-50"
+                      className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:opacity-85"
+                      style={{
+                        backgroundColor: "var(--sem-rose-bg)",
+                        borderColor: "var(--sem-rose-bd)",
+                        color: "var(--sem-rose-fg)",
+                      }}
                       aria-label="Remove slab"
                     >
                       <FiTrash2 size={13} />
@@ -558,30 +583,30 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
         )}
 
         {/* Pass / Subscription Holders */}
-        <div className="mt-5 border-t border-slate-100 pt-4">
-          <p className="mb-2.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+        <div className="mt-5 border-t border-[var(--border-hairline)] pt-4">
+          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Pass &amp; Subscription Holders
           </p>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className={labelCls}>Subscriber Min. Order Value (₹)</label>
-              <input className={inputCls} type="number" min="0" max="10000" disabled={isViewer} value={form.subscriberMinOrderValue} onChange={setField("subscriberMinOrderValue")} />
+              <input className="console-input tabular" type="number" min="0" max="10000" disabled={isViewer} value={form.subscriberMinOrderValue} onChange={setField("subscriberMinOrderValue")} />
             </div>
             <div>
               <label className={labelCls}>Pass Free Delivery Above (₹)</label>
-              <input className={inputCls} type="number" min="0" max="50000" disabled={isViewer} value={form.passFreeDeliveryAbove} onChange={setField("passFreeDeliveryAbove")} />
-              <span className="mt-1 block text-[11px] text-slate-400">Individual plan overrides still apply when lower</span>
+              <input className="console-input tabular" type="number" min="0" max="50000" disabled={isViewer} value={form.passFreeDeliveryAbove} onChange={setField("passFreeDeliveryAbove")} />
+              <span className="mt-1 block text-[11px] text-[var(--text-subtle)]">Individual plan overrides still apply when lower</span>
             </div>
             <div>
               <label className={labelCls}>Pass Fee Below Threshold (₹)</label>
-              <input className={inputCls} type="number" min="0" max="500" disabled={isViewer} value={form.passDeliveryFee} onChange={setField("passDeliveryFee")} />
+              <input className="console-input tabular" type="number" min="0" max="500" disabled={isViewer} value={form.passDeliveryFee} onChange={setField("passDeliveryFee")} />
             </div>
           </div>
         </div>
 
         {/* Instant Orders */}
-        <div className="mt-5 border-t border-slate-100 pt-4">
-          <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700">
+        <div className="mt-5 border-t border-[var(--border-hairline)] pt-4">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--text-primary)]">
             <input type="checkbox" disabled={isViewer} checked={form.instantFollowsPolicy !== false} onChange={setField("instantFollowsPolicy")} />
             <span>Instant (4h) orders follow the same delivery rules</span>
           </label>
@@ -589,24 +614,26 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
             <div className="mt-3 grid grid-cols-2 gap-3 sm:max-w-md">
               <div>
                 <label className={labelCls}>Instant Delivery Fee (₹)</label>
-                <input className={inputCls} type="number" min="0" max="500" disabled={isViewer} value={form.instantDeliveryFee} onChange={setField("instantDeliveryFee")} />
+                <input className="console-input tabular" type="number" min="0" max="500" disabled={isViewer} value={form.instantDeliveryFee} onChange={setField("instantDeliveryFee")} />
               </div>
               <div>
                 <label className={labelCls}>Instant Free Above (₹)</label>
-                <input className={inputCls} type="number" min="0" max="50000" disabled={isViewer} value={form.instantFreeDeliveryAbove} onChange={setField("instantFreeDeliveryAbove")} />
+                <input className="console-input tabular" type="number" min="0" max="50000" disabled={isViewer} value={form.instantFreeDeliveryAbove} onChange={setField("instantFreeDeliveryAbove")} />
               </div>
             </div>
           )}
         </div>
 
         {/* Live Rule Simulator */}
-        <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <div className="mt-5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs font-extrabold uppercase tracking-wider text-slate-700">Live Rule Simulator</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
+              Live Rule Simulator
+            </p>
             <div className="flex items-center gap-2">
-              <span className="text-xs font-semibold text-slate-500">Test cart total (₹)</span>
+              <span className="text-[12px] font-medium text-[var(--text-muted)]">Test cart total (₹)</span>
               <input
-                className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-sm font-bold text-slate-900 outline-none focus:border-blue-500"
+                className="console-input tabular w-28 bg-[var(--bg-surface)] py-1 font-semibold"
                 type="number"
                 min="0"
                 value={simTotal}
@@ -615,29 +642,70 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
             </div>
           </div>
           <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <div className={`rounded-xl border p-3 ${normalSim.blocked ? "border-amber-200 bg-amber-50" : "border-slate-200 bg-white"}`}>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">Normal User (No Pass)</p>
-              <p className="mt-0.5 text-lg font-black text-slate-900">
+            <div
+              className="rounded-xl border p-3"
+              style={
+                normalSim.blocked
+                  ? {
+                      backgroundColor: "var(--sem-amber-bg)",
+                      borderColor: "var(--sem-amber-bd)",
+                    }
+                  : {
+                      backgroundColor: "var(--bg-surface)",
+                      borderColor: "var(--border-hairline)",
+                    }
+              }
+            >
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                Normal User (No Pass)
+              </p>
+              <p className="tabular mt-0.5 text-[18px] font-bold text-[var(--text-primary)]">
                 {normalSim.blocked ? "Blocked" : normalSim.fee === 0 ? "Free (₹0)" : `₹${normalSim.fee}`}
               </p>
-              <p className="text-xs text-slate-600">{normalSim.note}</p>
+              <p className="text-[12px] text-[var(--text-secondary)]">{normalSim.note}</p>
             </div>
-            <div className={`rounded-xl border p-3 ${passSim.blocked ? "border-amber-200 bg-amber-50" : "border-emerald-200 bg-emerald-50/70"}`}>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Pass Holder</p>
-              <p className="mt-0.5 text-lg font-black text-emerald-900">
+            <div
+              className="rounded-xl border p-3"
+              style={
+                passSim.blocked
+                  ? {
+                      backgroundColor: "var(--sem-amber-bg)",
+                      borderColor: "var(--sem-amber-bd)",
+                    }
+                  : {
+                      backgroundColor: "var(--sem-emerald-bg)",
+                      borderColor: "var(--sem-emerald-bd)",
+                    }
+              }
+            >
+              <p
+                className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                style={{ color: passSim.blocked ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)" }}
+              >
+                Pass Holder
+              </p>
+              <p
+                className="tabular mt-0.5 text-[18px] font-bold"
+                style={{ color: passSim.blocked ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)" }}
+              >
                 {passSim.blocked ? "Blocked" : passSim.fee === 0 ? "Free (₹0)" : `₹${passSim.fee}`}
               </p>
-              <p className="text-xs text-emerald-800">{passSim.note}</p>
+              <p
+                className="text-[12px] opacity-90"
+                style={{ color: passSim.blocked ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)" }}
+              >
+                {passSim.note}
+              </p>
             </div>
           </div>
         </div>
 
         {(saveErr || saveMsg || dirty) && (
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-[12px]">
             <div>
-              {saveErr && <span className="font-semibold text-red-700">{saveErr}</span>}
-              {saveMsg && <span className="font-semibold text-emerald-700">{saveMsg}</span>}
-              {!saveErr && !saveMsg && dirty && <span className="font-semibold text-amber-700">Unsaved changes</span>}
+              {saveErr && <span className="font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{saveErr}</span>}
+              {saveMsg && <span className="font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>{saveMsg}</span>}
+              {!saveErr && !saveMsg && dirty && <span className="font-semibold" style={{ color: "var(--sem-amber-fg)" }}>Unsaved changes</span>}
             </div>
             {dirty && !isViewer && (
               <button
@@ -649,7 +717,7 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                   setSaveErr("");
                   setSaveMsg("");
                 }}
-                className="rounded-lg border border-slate-200 px-3 py-1 font-bold text-slate-600 hover:bg-slate-50"
+                className="console-btn-secondary px-3 py-1 text-[11.5px]"
               >
                 Reset changes
               </button>
@@ -659,14 +727,14 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
       </section>
 
       {/* SECTION B — Per-User Account Delivery Fee Overrides */}
-      <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <section className="console-card p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <FiUser size={17} className="text-blue-600" />
+            <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+              <FiUser size={16} className="text-[var(--accent)]" />
               Per-User Delivery Fee Overrides
             </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
+            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
               Override delivery fee, free-delivery threshold, or MOV for any individual customer account (takes priority over global &amp; pass rules).
             </p>
           </div>
@@ -674,32 +742,32 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
             type="button"
             onClick={loadActiveOverrides}
             disabled={loadingOverrides}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+            className="console-btn-secondary px-3 py-1.5 text-[12px]"
           >
             <FiRefreshCw size={12} className={loadingOverrides ? "animate-spin" : ""} /> Refresh
           </button>
         </div>
 
         <form onSubmit={runSearch} className="mt-4 flex flex-wrap gap-2">
-          <div className="relative flex-1 min-w-[220px]">
-            <FiSearch size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative min-w-[220px] flex-1">
+            <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
             <input
-              className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm outline-none focus:border-blue-500"
+              className="console-input pl-9"
               placeholder="Search customer by phone, name, email, or UID…"
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
             />
           </div>
-          <button
-            type="submit"
-            disabled={searching}
-            className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-          >
+          <button type="submit" disabled={searching} className="console-btn-primary">
             {searching ? "Searching…" : "Search customer"}
           </button>
         </form>
 
-        {searchErr && <p className="mt-2 text-xs font-semibold text-red-600">{searchErr}</p>}
+        {searchErr && (
+          <p className="mt-2 text-[12px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
+            {searchErr}
+          </p>
+        )}
 
         {searchResults.length > 0 && (
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
@@ -710,19 +778,21 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                   key={c.uid}
                   type="button"
                   onClick={() => pickCustomer(c)}
-                  className={`flex flex-col gap-1 rounded-xl border p-3 text-left transition ${
-                    active ? "border-blue-600 bg-blue-50" : "border-slate-200 bg-slate-50 hover:bg-white"
+                  className={`flex flex-col gap-1 rounded-xl border p-3 text-left transition-colors ${
+                    active
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-surface)]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-extrabold text-slate-900">{c.name || "Customer"}</span>
+                    <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">{c.name || "Customer"}</span>
                     {c.deliveryFeeOverride?.enabled && (
-                      <span className="shrink-0 rounded-full bg-blue-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                        {overrideLabel(c.deliveryFeeOverride)}
-                      </span>
+                      <StatusPill tone="blue" label={overrideLabel(c.deliveryFeeOverride)} size="xs" />
                     )}
                   </div>
-                  <p className="truncate text-xs text-slate-500">{[c.phone, c.email].filter(Boolean).join(" · ") || c.uid}</p>
+                  <p className="truncate text-[11.5px] text-[var(--text-muted)]">
+                    {[c.phone, c.email].filter(Boolean).join(" · ") || c.uid}
+                  </p>
                 </button>
               );
             })}
@@ -730,13 +800,25 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
         )}
 
         {selectedUser && (
-          <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/40 p-4">
+          <div
+            className="mt-4 rounded-xl border p-4"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--accent-border)",
+            }}
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
-                <p className="text-sm font-extrabold text-slate-900">{selectedUser.name || "Customer"}</p>
-                <p className="text-xs text-slate-600">{[selectedUser.phone, selectedUser.email].filter(Boolean).join(" · ") || selectedUser.uid}</p>
+                <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">{selectedUser.name || "Customer"}</p>
+                <p className="text-[12px] text-[var(--text-secondary)]">
+                  {[selectedUser.phone, selectedUser.email].filter(Boolean).join(" · ") || selectedUser.uid}
+                </p>
               </div>
-              <button type="button" onClick={() => setSelectedUser(null)} className="rounded-lg p-1 text-slate-500 hover:bg-white">
+              <button
+                type="button"
+                onClick={() => setSelectedUser(null)}
+                className="rounded-lg p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface)] hover:text-[var(--text-primary)]"
+              >
                 <FiX size={16} />
               </button>
             </div>
@@ -761,10 +843,10 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                       }
                       setOvForm((f) => ({ ...f, mode: m.id }));
                     }}
-                    className={`rounded-lg border px-3 py-1.5 text-xs font-bold ${
+                    className={`rounded-lg border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
                       isSelected
-                        ? "border-blue-600 bg-blue-600 text-white"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                        ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {m.label}
@@ -777,29 +859,29 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
               {ovForm.mode !== "free" && (
                 <div>
                   <label className={labelCls}>Custom Delivery Fee (₹)</label>
-                  <input className={inputCls} type="number" min="0" max="500" disabled={isViewer} value={ovForm.fee} onChange={(e) => setOvForm((f) => ({ ...f, fee: e.target.value }))} />
+                  <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" max="500" disabled={isViewer} value={ovForm.fee} onChange={(e) => setOvForm((f) => ({ ...f, fee: e.target.value }))} />
                 </div>
               )}
               {ovForm.mode !== "free" && (
                 <div>
                   <label className={labelCls}>Free Delivery Above (₹, optional)</label>
-                  <input className={inputCls} type="number" min="0" max="50000" disabled={isViewer} placeholder="blank = none / policy" value={ovForm.freeAbove} onChange={(e) => setOvForm((f) => ({ ...f, freeAbove: e.target.value }))} />
+                  <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" max="50000" disabled={isViewer} placeholder="blank = none / policy" value={ovForm.freeAbove} onChange={(e) => setOvForm((f) => ({ ...f, freeAbove: e.target.value }))} />
                 </div>
               )}
               <div>
                 <label className={labelCls}>Custom MOV (₹, optional)</label>
-                <input className={inputCls} type="number" min="0" max="10000" disabled={isViewer} placeholder="blank = policy MOV" value={ovForm.minOrderValue} onChange={(e) => setOvForm((f) => ({ ...f, minOrderValue: e.target.value }))} />
+                <input className="console-input tabular bg-[var(--bg-surface)]" type="number" min="0" max="10000" disabled={isViewer} placeholder="blank = policy MOV" value={ovForm.minOrderValue} onChange={(e) => setOvForm((f) => ({ ...f, minOrderValue: e.target.value }))} />
               </div>
             </div>
             <div className="mt-3">
               <label className={labelCls}>Reason / Note</label>
-              <input className={inputCls} maxLength={160} disabled={isViewer} placeholder="e.g. Society launch VIP waiver" value={ovForm.note} onChange={(e) => setOvForm((f) => ({ ...f, note: e.target.value }))} />
+              <input className="console-input bg-[var(--bg-surface)]" maxLength={160} disabled={isViewer} placeholder="e.g. Society launch VIP waiver" value={ovForm.note} onChange={(e) => setOvForm((f) => ({ ...f, note: e.target.value }))} />
             </div>
 
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs">
-                {ovErr && <span className="font-semibold text-red-700">{ovErr}</span>}
-                {ovMsg && <span className="font-semibold text-emerald-700">{ovMsg}</span>}
+              <div className="text-[12px]">
+                {ovErr && <span className="font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{ovErr}</span>}
+                {ovMsg && <span className="font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>{ovMsg}</span>}
               </div>
               {!isViewer && (
                 <div className="flex items-center gap-2">
@@ -808,7 +890,8 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                       type="button"
                       disabled={ovSaving}
                       onClick={() => saveOverride(true)}
-                      className="rounded-xl border border-red-200 bg-white px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50"
+                      className="console-btn-secondary px-3 py-1.5 text-[12px]"
+                      style={{ color: "var(--sem-rose-fg)", borderColor: "var(--sem-rose-bd)" }}
                     >
                       Reset to Default
                     </button>
@@ -817,7 +900,7 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                     type="button"
                     disabled={ovSaving}
                     onClick={() => saveOverride(false)}
-                    className="rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+                    className="console-btn-primary"
                   >
                     {ovSaving ? "Saving…" : "Save Override"}
                   </button>
@@ -828,42 +911,42 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
         )}
 
         {/* Active User Overrides Table */}
-        <div className="mt-5 border-t border-slate-100 pt-4">
-          <p className="mb-2 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+        <div className="mt-5 border-t border-[var(--border-hairline)] pt-4">
+          <p className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
             Active User Overrides ({activeOverrides.length})
           </p>
           {activeOverrides.length === 0 ? (
-            <p className="text-xs text-slate-500">No per-user delivery fee overrides active right now.</p>
+            <p className="text-[12px] text-[var(--text-muted)]">No per-user delivery fee overrides active right now.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[600px] text-left text-xs">
-                <thead className="uppercase tracking-wide text-slate-400">
+            <div className="console-table-wrap rounded-xl border border-[var(--border-hairline)]">
+              <table className="console-table min-w-[600px]">
+                <thead>
                   <tr>
-                    <th className="py-2 pr-3">Customer</th>
-                    <th className="py-2 pr-3">Override Rule</th>
-                    <th className="py-2 pr-3">Note</th>
-                    <th className="py-2 pr-3 text-right">Actions</th>
+                    <th>Customer</th>
+                    <th>Override Rule</th>
+                    <th>Note</th>
+                    <th className="text-right">Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100">
+                <tbody>
                   {activeOverrides.map((row) => (
                     <tr key={row.uid}>
-                      <td className="py-2.5 pr-3">
-                        <p className="font-bold text-slate-900">{row.name || "Customer"}</p>
-                        <p className="text-[11px] text-slate-500">{[row.phone, row.email].filter(Boolean).join(" · ") || row.uid}</p>
+                      <td>
+                        <p className="font-semibold text-[var(--text-primary)]">{row.name || "Customer"}</p>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          {[row.phone, row.email].filter(Boolean).join(" · ") || row.uid}
+                        </p>
                       </td>
-                      <td className="py-2.5 pr-3">
-                        <span className="inline-block rounded-full bg-blue-50 px-2.5 py-0.5 font-bold text-blue-700">
-                          {overrideLabel(row.deliveryFeeOverride)}
-                        </span>
+                      <td>
+                        <StatusPill tone="blue" label={overrideLabel(row.deliveryFeeOverride)} size="xs" />
                       </td>
-                      <td className="py-2.5 pr-3 text-slate-600">{row.deliveryFeeOverride?.note || "—"}</td>
-                      <td className="py-2.5 pr-3 text-right">
+                      <td className="text-[var(--text-secondary)]">{row.deliveryFeeOverride?.note || "—"}</td>
+                      <td className="text-right">
                         {!isViewer && (
                           <button
                             type="button"
                             onClick={() => pickCustomer(row)}
-                            className="rounded-lg border border-slate-200 px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-50"
+                            className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
                           >
                             Edit / Remove
                           </button>

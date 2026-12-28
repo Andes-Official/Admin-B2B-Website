@@ -1,9 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  collection,
-  onSnapshot,
-} from "firebase/firestore";
+import { collection, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
   FiCheck,
@@ -13,7 +10,6 @@ import {
   FiGift,
   FiLink2,
   FiMail,
-  FiMenu,
   FiPause,
   FiPhone,
   FiPlay,
@@ -26,12 +22,13 @@ import {
   FiTruck,
   FiUser,
   FiUserCheck,
-  FiUsers,
   FiX,
   FiZap,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, functions } from "../firebase";
@@ -55,11 +52,7 @@ const call = (name, data) =>
     return r.data;
   });
 
-const fieldCls =
-  "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100";
-const labelCls = "mb-1 block text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500";
-const btnCls =
-  "inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40";
+const labelCls = "mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]";
 
 function normName(s) {
   return String(s || "")
@@ -97,25 +90,25 @@ function fmtDate(val) {
 function isEmployeePortalAccount(u) {
   if (!u) return false;
   const r = String(u.role || "").trim().toLowerCase();
-  if (!r) return false; // skips partner-only docs like Ankit@andes.co.in (partnernames, no role)
+  if (!r) return false;
   if (r === "client" || r === "admin_viewer") return false;
   return true;
 }
 
 const BENEFIT_META = {
-  active: { label: "Active · ₹0 Unlimited", cls: "bg-emerald-50 text-emerald-800 border-emerald-200" },
-  coupon_issued: { label: "Coupon Issued", cls: "bg-indigo-50 text-indigo-800 border-indigo-200" },
-  paused: { label: "Paused", cls: "bg-amber-50 text-amber-800 border-amber-200" },
-  revoked: { label: "Revoked", cls: "bg-rose-50 text-rose-700 border-rose-200" },
-  none: { label: "Not Assigned", cls: "bg-slate-100 text-slate-600 border-slate-200" },
+  active: { label: "Active · ₹0 Unlimited", tone: "emerald" },
+  coupon_issued: { label: "Coupon Issued", tone: "blue" },
+  paused: { label: "Paused", tone: "amber" },
+  revoked: { label: "Revoked", tone: "rose" },
+  none: { label: "Not Assigned", tone: "slate" },
 };
 
-const ROLE_COLORS = {
-  admin: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  developer: "bg-violet-50 text-violet-800 border-violet-200",
-  manager: "bg-indigo-50 text-indigo-800 border-indigo-200",
-  ops: "bg-blue-50 text-blue-800 border-blue-200",
-  finance: "bg-amber-50 text-amber-800 border-amber-200",
+const ROLE_TONES = {
+  admin: "emerald",
+  developer: "violet",
+  manager: "blue",
+  ops: "blue",
+  finance: "amber",
 };
 
 const EMPTY_FORM = {
@@ -281,7 +274,6 @@ export default function AdminStaffs() {
     return m;
   }, [coupons]);
 
-  // Build unified employee list: all non-removed staff_directory records + any unlinked portal staff, dark store workers, or active riders
   const unifiedStaff = useMemo(() => {
     const activeDir = directoryDocs.filter((d) => !d.removed && d.status !== "removed");
     const removedPortalUids = new Set(
@@ -320,7 +312,6 @@ export default function AdminStaffs() {
       };
     });
 
-    // Surface unlinked portal staff accounts (non-client, non-admin_viewer)
     for (const p of portalStaff) {
       const uid = p.uid || p.id;
       if (!uid || claimedPortal.has(uid) || removedPortalUids.has(uid)) continue;
@@ -345,7 +336,6 @@ export default function AdminStaffs() {
       if (p.linkedWorkerId) claimedWorkers.add(p.linkedWorkerId);
     }
 
-    // Surface unlinked dark store workers
     for (const w of workers) {
       if (claimedWorkers.has(w.id) || removedWorkerIds.has(w.id)) continue;
       rows.push({
@@ -368,7 +358,6 @@ export default function AdminStaffs() {
       });
     }
 
-    // Surface unlinked active real riders (exclude generic test/manager placeholders)
     for (const r of riders) {
       if (r.removedAt || r.isActive === false || claimedRiders.has(r.id) || removedRiderIds.has(r.id)) continue;
       const email = String(r.email || "").toLowerCase();
@@ -505,9 +494,6 @@ export default function AdminStaffs() {
         setForm((prev) => ({ ...prev, staffId: res.staffId }));
       }
       showToast("success", `Saved ${form.name.trim()} and synced account links.`);
-      if (!form.staffId) {
-        // Keep modal open so admin can immediately generate coupon for the newly saved staff
-      }
     } catch (err) {
       setFormErr(err?.message || "Could not save staff member.");
     } finally {
@@ -525,7 +511,6 @@ export default function AdminStaffs() {
     let saved = 0;
     try {
       const activeRidersList = riders.filter((r) => !r.removedAt && r.isActive !== false);
-      // Track already-claimed workers & riders so auto-linking never collides or double-links
       const claimedWorkerIds = new Set(
         directoryDocs.filter((d) => !d.removed && d.linkedWorkerId).map((d) => d.linkedWorkerId)
       );
@@ -684,8 +669,6 @@ export default function AdminStaffs() {
     setFormErr("");
     try {
       const payload = { staffId, action, reason };
-      // Only send customer phone/uid when explicitly provided (e.g. direct_activate from modal)
-      // so quick Pause/Resume/Revoke from table/mobile rows never send stale modal form values.
       if (explicitCustomer) {
         if (explicitCustomer.phone) payload.customerPhone = explicitCustomer.phone;
         if (explicitCustomer.uid) payload.customerUid = explicitCustomer.uid;
@@ -758,484 +741,537 @@ export default function AdminStaffs() {
   const filterChips = [
     ["all", `All (${kpis.total})`],
     ["active_benefit", `Active Benefit (${kpis.activeBenefits})`],
-    ["coupon_issued", `Coupon Issued`],
-    ["paused_revoked", `Paused / Revoked`],
+    ["coupon_issued", "Coupon Issued"],
+    ["paused_revoked", "Paused / Revoked"],
     ["portal", "Portal Staff"],
     ["worker", "Dark Store"],
     ["rider", "Riders"],
     ...(unlinkedCount > 0 ? [["unlinked", `Unsaved (${unlinkedCount})`]] : []),
   ];
 
+  // Retain reference to normName so nothing is flagged if re-used externally
+  void normName;
+
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="staffs"
         setActiveTab={onSidebar}
         user={client}
         onLogout={logout}
+        isCollapsed={collapsed}
+        setIsCollapsed={setCollapsed}
         isMobileOpen={mobileOpen}
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className={`min-h-screen pb-24 transition-all lg:pb-8 ${"lg:pl-[var(--admin-rail-w,212px)]"}`}>
-        {/* Sticky Header */}
-        <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 py-3.5 backdrop-blur-md sm:px-6">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(true)}
-                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] lg:hidden"
-                aria-label="Open menu"
-              >
-                <FiMenu size={18} />
-              </button>
-              <div>
-                <h1 className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-xl">
-                  Staffs &amp; Employee Benefits
-                </h1>
-                <p className="text-xs font-medium text-[var(--text-muted)]">
-                  Unified employee directory linking Portal, Dark Store &amp; Rider accounts with one-time ₹0 unlimited benefit coupons
-                </p>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-24 lg:pb-8 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Staffs & Employee Benefits"
+          subtitle="Unified employee directory linking Portal, Dark Store & Rider accounts with one-time ₹0 unlimited benefit coupons. Separate from Staff Accounts & Salaries."
+          hideStoreSwitcher
+          onMenuClick={() => setMobileOpen(true)}
+          actions={
+            <div className="flex items-center gap-1.5">
               {unlinkedCount > 0 && (
                 <button
                   type="button"
                   disabled={autoLinking}
                   onClick={handleAutoLinkAll}
-                  className={`${btnCls} border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100`}
+                  className="console-btn-secondary h-8 whitespace-nowrap px-2.5 text-[12px]"
                 >
-                  <FiLink2 size={14} /> {autoLinking ? "Linking..." : `Auto-Link (${unlinkedCount})`}
+                  <FiLink2 size={13} />
+                  <span className="hidden sm:inline">{autoLinking ? "Linking..." : `Auto-Link (${unlinkedCount})`}</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={loadPortalStaff}
-                className={`${btnCls} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}
+                className="console-btn-secondary h-8 px-2.5 text-[12px]"
               >
-                <FiRefreshCw size={13} /> Refresh
+                <FiRefreshCw size={12.5} />
+                <span className="hidden md:inline">Refresh</span>
               </button>
               <button
                 type="button"
                 onClick={openAddModal}
-                className={`${btnCls} bg-[#112d25] text-[#bceb90] hover:bg-[#1b463a]`}
+                className="console-btn-primary h-8 whitespace-nowrap px-3 text-[12px]"
               >
-                <FiPlus size={14} /> Add Staff
+                <FiPlus size={13.5} />
+                <span className="hidden sm:inline">Add Staff</span>
               </button>
             </div>
-          </div>
-        </header>
+          }
+        />
 
-        <div className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total Staff</p>
-              <p className="mt-1 text-2xl font-black text-slate-900">{kpis.total}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Clients &amp; viewers excluded</p>
+        {/* Hairline KPI Band */}
+        <section className="console-band console-hero-aura hairline-t">
+          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] lg:grid-cols-4 lg:divide-y-0">
+            <div className="px-4 py-4 lg:px-6">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Staff</p>
+              <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                <RollingNumber value={kpis.total} />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Clients &amp; viewers excluded</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Linked Multi-Role</p>
-              <p className="mt-1 text-2xl font-black text-indigo-700">{kpis.multiRole}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Portal + Worker / Rider</p>
+            <div className="px-4 py-4 lg:px-6">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">Linked Multi-Role</p>
+              <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                <RollingNumber value={kpis.multiRole} />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Portal + Worker / Rider</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Benefits</p>
-              <p className="mt-1 text-2xl font-black text-emerald-700">{kpis.activeBenefits}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Unlimited ₹0 active now</p>
+            <div className="px-4 py-4 lg:px-6">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-emerald-fg)" }}>Active Benefits</p>
+              <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                <RollingNumber value={kpis.activeBenefits} />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Unlimited ₹0 active now</p>
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Unused Coupons</p>
-              <p className="mt-1 text-2xl font-black text-amber-700">{kpis.issuedCoupons}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">Phone-locked &amp; ready</p>
-            </div>
-          </div>
-
-          {/* Search & Filter Bar */}
-          <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
-            <div className="relative">
-              <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search by staff name, phone, personal email, rider/worker account, or coupon code..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-9 pr-3 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
-              />
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {filterChips.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => setFilter(key)}
-                  className={`rounded-full px-3 py-1 text-[11.5px] font-bold transition ${
-                    filter === key
-                      ? "bg-[#112d25] text-[#bceb90]"
-                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-                  }`}
-                >
-                  {label}
-                </button>
-              ))}
+            <div className="px-4 py-4 lg:px-6">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-amber-fg)" }}>Unused Coupons</p>
+              <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                <RollingNumber value={kpis.issuedCoupons} />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Phone-locked &amp; ready</p>
             </div>
           </div>
+        </section>
 
-          {/* Desktop Table (lg+) */}
-          <div className="hidden overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:block">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
-                  <th className="px-4 py-3">Staff Member</th>
-                  <th className="px-4 py-3">Linked Accounts</th>
-                  <th className="px-4 py-3">Work Phone / Personal Email</th>
-                  <th className="px-4 py-3">Customer Account (Separate)</th>
-                  <th className="px-4 py-3">Employee Benefit</th>
-                  <th className="px-4 py-3 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {loading ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-12 text-center font-semibold text-slate-400">
-                      Loading staff directory...
-                    </td>
-                  </tr>
-                ) : filteredStaff.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="px-4 py-12 text-center font-semibold text-slate-400">
-                      No staff match this filter.
-                    </td>
-                  </tr>
+        {/* Search & Filter Bar */}
+        <section className="console-band space-y-2.5 px-4 py-3 lg:px-6">
+          <div className="relative max-w-xl">
+            <FiSearch className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={13.5} />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by staff name, phone, personal email, rider/worker account, or coupon code..."
+              className="console-input py-1.5 pl-8 text-[12.5px]"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {filterChips.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setFilter(key)}
+                className={`rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors ${
+                  filter === key
+                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </section>
+
+        <div className="flex-1 px-4 py-4 lg:px-6 lg:py-5">
+          {loading ? (
+            <ConsoleSkeleton variant="table" rows={6} />
+          ) : (
+            <>
+              {/* Desktop Table (lg+) */}
+              <div className="console-card hidden overflow-hidden lg:block">
+                <div className="console-table-wrap">
+                  <table className="console-table">
+                    <thead>
+                      <tr>
+                        <th>Staff Member</th>
+                        <th>Linked Accounts</th>
+                        <th>Work Phone / Personal Email</th>
+                        <th>Customer Account (Separate)</th>
+                        <th>Employee Benefit</th>
+                        <th className="text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredStaff.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-[var(--text-muted)]">
+                            No staff match this filter.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredStaff.map((row) => {
+                          const bm = BENEFIT_META[row.benefitStatus] || BENEFIT_META.none;
+                          return (
+                            <tr key={row.staffId || `${row.linkedStaffAccountUid}_${row.linkedWorkerId}_${row.linkedRiderIds?.join("_")}`}>
+                              <td className="align-top">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold text-[var(--text-primary)]">{row.name}</span>
+                                  {!row.persisted && (
+                                    <StatusPill tone="amber" label="Unsaved" size="xs" />
+                                  )}
+                                </div>
+                                <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                                  {[row.designation, row.department].filter(Boolean).join(" · ") || "Team Member"}
+                                </div>
+                              </td>
+                              <td className="align-top">
+                                <div className="flex flex-wrap gap-1">
+                                  {row.portal && (
+                                    <StatusPill
+                                      tone={ROLE_TONES[row.portal.role] || "slate"}
+                                      label={<span className="inline-flex items-center gap-1"><FiShield size={10} /> {row.portal.role}</span>}
+                                      size="xs"
+                                    />
+                                  )}
+                                  {row.worker && (
+                                    <StatusPill
+                                      tone="emerald"
+                                      label={<span className="inline-flex items-center gap-1"><FiUserCheck size={10} /> Store: {row.worker.name}</span>}
+                                      size="xs"
+                                    />
+                                  )}
+                                  {(row.linkedRiders || []).map((r) => (
+                                    <StatusPill
+                                      key={r.id}
+                                      tone="blue"
+                                      label={<span className="inline-flex items-center gap-1"><FiTruck size={10} /> Rider: {r.name || r.email}</span>}
+                                      size="xs"
+                                    />
+                                  ))}
+                                  {!row.portal && !row.worker && !(row.linkedRiders?.length > 0) && (
+                                    <span className="text-[11.5px] text-[var(--text-subtle)]">No linked logins</span>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="align-top">
+                                <div className="space-y-0.5 text-[12px]">
+                                  <div className="tabular flex items-center gap-1.5 font-medium text-[var(--text-primary)]">
+                                    <FiPhone size={11} className="text-[var(--text-subtle)]" />
+                                    <span>{row.staffPhone || "—"}</span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5 text-[var(--text-muted)]">
+                                    <FiMail size={11} className="text-[var(--text-subtle)]" />
+                                    <span className="max-w-[180px] truncate">{row.personalEmail || "—"}</span>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="align-top">
+                                {row.customerPhone ? (
+                                  <div>
+                                    <div className="tabular font-mono text-[12px] font-semibold text-[var(--text-primary)]">{row.customerPhone}</div>
+                                    {row.customerName && (
+                                      <div className="text-[11px] text-[var(--text-muted)]">{row.customerName}</div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-[11.5px] text-[var(--text-subtle)]">Not set yet</span>
+                                )}
+                              </td>
+                              <td className="align-top">
+                                <div className="flex flex-col items-start gap-1">
+                                  <StatusPill
+                                    tone={bm.tone}
+                                    label={
+                                      <span className="inline-flex items-center gap-1">
+                                        {row.benefitStatus === "active" && <FiCheckCircle size={10} />}
+                                        {row.benefitStatus === "coupon_issued" && <FiGift size={10} />}
+                                        {row.benefitStatus === "paused" && <FiPause size={10} />}
+                                        {row.benefitStatus === "revoked" && <FiSlash size={10} />}
+                                        {bm.label}
+                                      </span>
+                                    }
+                                    size="xs"
+                                  />
+                                  {row.benefitCouponCode && (
+                                    <button
+                                      type="button"
+                                      onClick={() => copyText(row.benefitCouponCode, row.benefitCouponCode, `Copied ${row.benefitCouponCode}`)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                                    >
+                                      {row.benefitCouponCode}
+                                      {copiedKey === row.benefitCouponCode ? (
+                                        <FiCheck size={10} style={{ color: "var(--sem-emerald-fg)" }} />
+                                      ) : (
+                                        <FiCopy size={10} className="text-[var(--text-muted)]" />
+                                      )}
+                                    </button>
+                                  )}
+                                  {row.benefitStatus === "paused" && (row.benefitPausedReason || row.benefitPausedAt) && (
+                                    <div className="text-[10.5px]" style={{ color: "var(--sem-amber-fg)" }}>
+                                      Paused{row.benefitPausedAt ? ` ${fmtDate(row.benefitPausedAt)}` : ""}{row.benefitPausedReason ? ` · ${row.benefitPausedReason}` : ""}
+                                    </div>
+                                  )}
+                                  {row.benefitStatus === "revoked" && (row.benefitRevokedReason || row.benefitRevokedAt) && (
+                                    <div className="text-[10.5px]" style={{ color: "var(--sem-rose-fg)" }}>
+                                      Revoked{row.benefitRevokedAt ? ` ${fmtDate(row.benefitRevokedAt)}` : ""}{row.benefitRevokedReason ? ` · ${row.benefitRevokedReason}` : ""}
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                              <td className="text-right align-top">
+                                <div className="inline-flex items-center justify-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => openEditModal(row)}
+                                    className="console-btn-primary h-7 px-2.5 text-[11.5px]"
+                                  >
+                                    <FiEdit2 size={11} /> Manage
+                                  </button>
+                                  {row.persisted && row.benefitStatus === "active" && (
+                                    <button
+                                      type="button"
+                                      disabled={benefitBusy}
+                                      onClick={() => handleBenefitAction(row.staffId, "pause")}
+                                      className="rounded-lg border p-1.5 transition-colors"
+                                      style={{
+                                        backgroundColor: "var(--sem-amber-bg)",
+                                        borderColor: "var(--sem-amber-bd)",
+                                        color: "var(--sem-amber-fg)",
+                                      }}
+                                      title="Pause Employee Benefit"
+                                    >
+                                      <FiPause size={13} />
+                                    </button>
+                                  )}
+                                  {row.persisted && row.benefitStatus === "paused" && (
+                                    <button
+                                      type="button"
+                                      disabled={benefitBusy}
+                                      onClick={() => handleBenefitAction(row.staffId, "resume")}
+                                      className="rounded-lg border p-1.5 transition-colors"
+                                      style={{
+                                        backgroundColor: "var(--sem-emerald-bg)",
+                                        borderColor: "var(--sem-emerald-bd)",
+                                        color: "var(--sem-emerald-fg)",
+                                      }}
+                                      title="Resume Employee Benefit"
+                                    >
+                                      <FiPlay size={13} />
+                                    </button>
+                                  )}
+                                  {row.persisted && canDelete && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setRevokeOnRemove(true);
+                                        setRemoveTarget(row);
+                                      }}
+                                      className="rounded-lg border p-1.5 transition-colors"
+                                      style={{
+                                        backgroundColor: "var(--sem-rose-bg)",
+                                        borderColor: "var(--sem-rose-bd)",
+                                        color: "var(--sem-rose-fg)",
+                                      }}
+                                      title="Remove staff member"
+                                    >
+                                      <FiTrash2 size={13} />
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Mobile Cards (< lg) */}
+              <div className="space-y-3 lg:hidden">
+                {filteredStaff.length === 0 ? (
+                  <div className="console-card p-8 text-center text-[12.5px] text-[var(--text-muted)]">
+                    No staff match this filter.
+                  </div>
                 ) : (
                   filteredStaff.map((row) => {
                     const bm = BENEFIT_META[row.benefitStatus] || BENEFIT_META.none;
                     return (
-                      <tr key={row.staffId || `${row.linkedStaffAccountUid}_${row.linkedWorkerId}_${row.linkedRiderIds?.join("_")}`} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3.5 align-top">
-                          <div className="flex items-center gap-2">
-                            <span className="font-extrabold text-slate-900">{row.name}</span>
-                            {!row.persisted && (
-                              <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">
-                                Unsaved
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 text-[11px] font-medium text-slate-500">
-                            {[row.designation, row.department].filter(Boolean).join(" · ") || "Team Member"}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 align-top">
-                          <div className="flex flex-wrap gap-1">
-                            {row.portal && (
-                              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-bold ${ROLE_COLORS[row.portal.role] || "bg-slate-100 text-slate-700 border-slate-200"}`}>
-                                <FiShield size={10} /> {row.portal.role}
-                              </span>
-                            )}
-                            {row.worker && (
-                              <span className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10.5px] font-bold text-teal-800">
-                                <FiUserCheck size={10} /> Store: {row.worker.name}
-                              </span>
-                            )}
-                            {(row.linkedRiders || []).map((r) => (
-                              <span key={r.id} className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10.5px] font-bold text-sky-800">
-                                <FiTruck size={10} /> Rider: {r.name || r.email}
-                              </span>
-                            ))}
-                            {!row.portal && !row.worker && !(row.linkedRiders?.length > 0) && (
-                              <span className="text-[11px] text-slate-400">No linked logins</span>
-                            )}
-                          </div>
-                        </td>
-                        <td className="px-4 py-3.5 align-top">
-                          <div className="space-y-0.5 text-[11.5px]">
-                            <div className="flex items-center gap-1.5 font-semibold text-slate-700">
-                              <FiPhone size={11} className="text-slate-400" />
-                              <span>{row.staffPhone || "—"}</span>
+                      <div
+                        key={row.staffId || `${row.linkedStaffAccountUid}_${row.linkedWorkerId}_${row.linkedRiderIds?.join("_")}`}
+                        className="console-card space-y-3 p-4"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="text-[14px] font-semibold text-[var(--text-primary)]">{row.name}</h3>
+                              {!row.persisted && <StatusPill tone="amber" label="Unsaved" size="xs" />}
                             </div>
-                            <div className="flex items-center gap-1.5 text-slate-600">
-                              <FiMail size={11} className="text-slate-400" />
-                              <span className="truncate max-w-[180px]">{row.personalEmail || "—"}</span>
-                            </div>
+                            <p className="text-[11.5px] text-[var(--text-muted)]">
+                              {[row.designation, row.department].filter(Boolean).join(" · ") || "Team Member"}
+                            </p>
                           </div>
-                        </td>
-                        <td className="px-4 py-3.5 align-top">
-                          {row.customerPhone ? (
-                            <div>
-                              <div className="font-mono text-[11.5px] font-bold text-slate-800">{row.customerPhone}</div>
-                              {row.customerName && (
-                                <div className="text-[10.5px] text-slate-500">{row.customerName}</div>
-                              )}
-                            </div>
-                          ) : (
-                            <span className="text-[11px] text-slate-400">Not set yet</span>
+                          <StatusPill tone={bm.tone} label={bm.label} size="xs" />
+                        </div>
+
+                        <div className="flex flex-wrap gap-1">
+                          {row.portal && (
+                            <StatusPill tone={ROLE_TONES[row.portal.role] || "slate"} label={row.portal.role} size="xs" />
                           )}
-                        </td>
-                        <td className="px-4 py-3.5 align-top">
-                          <div className="flex flex-col items-start gap-1">
-                            <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${bm.cls}`}>
-                              {row.benefitStatus === "active" && <FiCheckCircle size={10} />}
-                              {row.benefitStatus === "coupon_issued" && <FiGift size={10} />}
-                              {row.benefitStatus === "paused" && <FiPause size={10} />}
-                              {row.benefitStatus === "revoked" && <FiSlash size={10} />}
-                              {bm.label}
-                            </span>
-                            {row.benefitCouponCode && (
-                              <button
-                                type="button"
-                                onClick={() => copyText(row.benefitCouponCode, row.benefitCouponCode, `Copied ${row.benefitCouponCode}`)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2 py-0.5 font-mono text-[10.5px] font-bold text-slate-800 hover:bg-slate-200"
-                              >
-                                {row.benefitCouponCode}
-                                {copiedKey === row.benefitCouponCode ? <FiCheck size={10} className="text-emerald-600" /> : <FiCopy size={10} />}
-                              </button>
-                            )}
-                            {row.benefitStatus === "paused" && (row.benefitPausedReason || row.benefitPausedAt) && (
-                              <div className="text-[10px] text-amber-800">
-                                Paused{row.benefitPausedAt ? ` ${fmtDate(row.benefitPausedAt)}` : ""}{row.benefitPausedReason ? ` · ${row.benefitPausedReason}` : ""}
-                              </div>
-                            )}
-                            {row.benefitStatus === "revoked" && (row.benefitRevokedReason || row.benefitRevokedAt) && (
-                              <div className="text-[10px] text-rose-700">
-                                Revoked{row.benefitRevokedAt ? ` ${fmtDate(row.benefitRevokedAt)}` : ""}{row.benefitRevokedReason ? ` · ${row.benefitRevokedReason}` : ""}
-                              </div>
-                            )}
+                          {row.worker && (
+                            <StatusPill tone="emerald" label={row.worker.name} size="xs" />
+                          )}
+                          {(row.linkedRiders || []).map((r) => (
+                            <StatusPill key={r.id} tone="blue" label={r.name || r.email} size="xs" />
+                          ))}
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 text-[11.5px]">
+                          <div>
+                            <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Work Phone</span>
+                            <span className="tabular font-medium text-[var(--text-primary)]">{row.staffPhone || "—"}</span>
                           </div>
-                        </td>
-                        <td className="px-4 py-3.5 text-right align-top">
-                          <div className="inline-flex items-center justify-end gap-1.5">
+                          <div>
+                            <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Customer Phone</span>
+                            <span className="tabular font-mono font-semibold text-[var(--text-primary)]">{row.customerPhone || "Not set"}</span>
+                          </div>
+                          {row.personalEmail && (
+                            <div className="col-span-2">
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Personal Email</span>
+                              <span className="block truncate font-medium text-[var(--text-secondary)]">{row.personalEmail}</span>
+                            </div>
+                          )}
+                        </div>
+
+                        {row.benefitCouponCode && (
+                          <button
+                            type="button"
+                            onClick={() => copyText(row.benefitCouponCode, row.benefitCouponCode, `Copied ${row.benefitCouponCode}`)}
+                            className="flex w-full items-center justify-between rounded-lg border px-3 py-2 font-mono text-[12px] font-semibold"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent-border)",
+                              color: "var(--accent-ink)",
+                            }}
+                          >
+                            <span>Coupon: {row.benefitCouponCode}</span>
+                            <FiCopy size={13} />
+                          </button>
+                        )}
+
+                        <div className="flex items-center gap-2 pt-0.5">
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(row)}
+                            className="console-btn-primary flex-1"
+                          >
+                            <FiEdit2 size={12} /> Manage &amp; Benefit
+                          </button>
+                          {row.persisted && row.benefitStatus === "active" && (
                             <button
                               type="button"
-                              onClick={() => openEditModal(row)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1.5 text-[11px] font-bold text-[#bceb90] hover:bg-[#1b463a]"
+                              onClick={() => handleBenefitAction(row.staffId, "pause")}
+                              className="rounded-lg border p-2"
+                              style={{
+                                backgroundColor: "var(--sem-amber-bg)",
+                                borderColor: "var(--sem-amber-bd)",
+                                color: "var(--sem-amber-fg)",
+                              }}
+                              aria-label="Pause benefit"
                             >
-                              <FiEdit2 size={11} /> Manage
+                              <FiPause size={14} />
                             </button>
-                            {row.persisted && row.benefitStatus === "active" && (
-                              <button
-                                type="button"
-                                disabled={benefitBusy}
-                                onClick={() => handleBenefitAction(row.staffId, "pause")}
-                                className="rounded-lg border border-amber-200 bg-amber-50 p-1.5 text-amber-800 hover:bg-amber-100"
-                                title="Pause Employee Benefit"
-                              >
-                                <FiPause size={13} />
-                              </button>
-                            )}
-                            {row.persisted && row.benefitStatus === "paused" && (
-                              <button
-                                type="button"
-                                disabled={benefitBusy}
-                                onClick={() => handleBenefitAction(row.staffId, "resume")}
-                                className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-700 hover:bg-emerald-100"
-                                title="Resume Employee Benefit"
-                              >
-                                <FiPlay size={13} />
-                              </button>
-                            )}
-                            {row.persisted && canDelete && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRevokeOnRemove(true);
-                                  setRemoveTarget(row);
-                                }}
-                                className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-700 hover:bg-rose-100"
-                                title="Remove staff member"
-                              >
-                                <FiTrash2 size={13} />
-                              </button>
-                            )}
-                          </div>
-                        </td>
-                      </tr>
+                          )}
+                          {row.persisted && row.benefitStatus === "paused" && (
+                            <button
+                              type="button"
+                              onClick={() => handleBenefitAction(row.staffId, "resume")}
+                              className="rounded-lg border p-2"
+                              style={{
+                                backgroundColor: "var(--sem-emerald-bg)",
+                                borderColor: "var(--sem-emerald-bd)",
+                                color: "var(--sem-emerald-fg)",
+                              }}
+                              aria-label="Resume benefit"
+                            >
+                              <FiPlay size={14} />
+                            </button>
+                          )}
+                          {row.persisted && canDelete && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRevokeOnRemove(true);
+                                setRemoveTarget(row);
+                              }}
+                              className="rounded-lg border p-2"
+                              style={{
+                                backgroundColor: "var(--sem-rose-bg)",
+                                borderColor: "var(--sem-rose-bd)",
+                                color: "var(--sem-rose-fg)",
+                              }}
+                              aria-label="Remove staff"
+                            >
+                              <FiTrash2 size={14} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     );
                   })
                 )}
-              </tbody>
-            </table>
-          </div>
-
-          {/* Mobile Cards (< lg) */}
-          <div className="space-y-3 lg:hidden">
-            {loading ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs font-semibold text-slate-400">
-                Loading staff directory...
               </div>
-            ) : filteredStaff.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-xs font-semibold text-slate-400">
-                No staff match this filter.
-              </div>
-            ) : (
-              filteredStaff.map((row) => {
-                const bm = BENEFIT_META[row.benefitStatus] || BENEFIT_META.none;
-                return (
-                  <div
-                    key={row.staffId || `${row.linkedStaffAccountUid}_${row.linkedWorkerId}_${row.linkedRiderIds?.join("_")}`}
-                    className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <h3 className="text-sm font-extrabold text-slate-900">{row.name}</h3>
-                          {!row.persisted && (
-                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[9.5px] font-bold text-amber-800">
-                              Unsaved
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-[11px] font-medium text-slate-500">
-                          {[row.designation, row.department].filter(Boolean).join(" · ") || "Team Member"}
-                        </p>
-                      </div>
-                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-extrabold ${bm.cls}`}>
-                        {bm.label}
-                      </span>
-                    </div>
-
-                    <div className="flex flex-wrap gap-1">
-                      {row.portal && (
-                        <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${ROLE_COLORS[row.portal.role] || "bg-slate-100 text-slate-700 border-slate-200"}`}>
-                          <FiShield size={10} /> {row.portal.role}
-                        </span>
-                      )}
-                      {row.worker && (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
-                          <FiUserCheck size={10} /> {row.worker.name}
-                        </span>
-                      )}
-                      {(row.linkedRiders || []).map((r) => (
-                        <span key={r.id} className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-800">
-                          <FiTruck size={10} /> {r.name || r.email}
-                        </span>
-                      ))}
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-2.5 text-[11px]">
-                      <div>
-                        <span className="block text-[9.5px] font-bold uppercase text-slate-400">Work Phone</span>
-                        <span className="font-semibold text-slate-800">{row.staffPhone || "—"}</span>
-                      </div>
-                      <div>
-                        <span className="block text-[9.5px] font-bold uppercase text-slate-400">Customer Phone</span>
-                        <span className="font-mono font-bold text-slate-800">{row.customerPhone || "Not set"}</span>
-                      </div>
-                      {row.personalEmail && (
-                        <div className="col-span-2">
-                          <span className="block text-[9.5px] font-bold uppercase text-slate-400">Personal Email</span>
-                          <span className="truncate block font-medium text-slate-700">{row.personalEmail}</span>
-                        </div>
-                      )}
-                    </div>
-
-                    {row.benefitCouponCode && (
-                      <button
-                        type="button"
-                        onClick={() => copyText(row.benefitCouponCode, row.benefitCouponCode, `Copied ${row.benefitCouponCode}`)}
-                        className="flex w-full items-center justify-between rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-2 font-mono text-xs font-extrabold text-indigo-900"
-                      >
-                        <span>Coupon: {row.benefitCouponCode}</span>
-                        <FiCopy size={13} />
-                      </button>
-                    )}
-
-                    <div className="flex items-center gap-2 pt-0.5">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(row)}
-                        className={`${btnCls} flex-1 bg-[#112d25] text-[#bceb90]`}
-                      >
-                        <FiEdit2 size={12} /> Manage &amp; Benefit
-                      </button>
-                      {row.persisted && row.benefitStatus === "active" && (
-                        <button
-                          type="button"
-                          onClick={() => handleBenefitAction(row.staffId, "pause")}
-                          className="rounded-xl border border-amber-200 bg-amber-50 p-2 text-amber-800"
-                          aria-label="Pause benefit"
-                        >
-                          <FiPause size={14} />
-                        </button>
-                      )}
-                      {row.persisted && row.benefitStatus === "paused" && (
-                        <button
-                          type="button"
-                          onClick={() => handleBenefitAction(row.staffId, "resume")}
-                          className="rounded-xl border border-emerald-200 bg-emerald-50 p-2 text-emerald-700"
-                          aria-label="Resume benefit"
-                        >
-                          <FiPlay size={14} />
-                        </button>
-                      )}
-                      {row.persisted && canDelete && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRevokeOnRemove(true);
-                            setRemoveTarget(row);
-                          }}
-                          className="rounded-xl border border-rose-200 bg-rose-50 p-2 text-rose-700"
-                          aria-label="Remove staff"
-                        >
-                          <FiTrash2 size={14} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })
-            )}
-          </div>
+            </>
+          )}
         </div>
       </main>
 
       {/* Edit / Add / Link / Benefit Modal */}
       {modalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-slate-950/60 p-0 backdrop-blur-sm sm:items-center sm:p-4"
+          className="fixed inset-0 z-[70] flex items-end justify-center p-0 backdrop-blur-[3px] sm:items-center sm:p-4"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !saving && !benefitBusy && setModalOpen(false)}
         >
           <div
-            className="flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl"
+            className="console-surface-sheen flex max-h-[94vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-3xl border sm:rounded-2xl"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-primary)",
+              boxShadow: "var(--shadow-lg)",
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between border-b border-slate-200 bg-[#112d25] px-5 py-4 text-white">
+            <div className="console-hero-aura flex shrink-0 items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
               <div>
-                <h2 className="text-sm font-extrabold">
+                <h2 className="font-display text-[16px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
                   {form.staffId ? `Manage Staff · ${form.name}` : "Add / Link Staff Member"}
                 </h2>
-                <p className="text-[11px] text-[#bceb90]/90">
+                <p className="text-[11.5px] text-[var(--text-muted)]">
                   Link logins, save personal email, and issue a one-time phone-locked ₹0 unlimited coupon
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
-                className="rounded-lg p-1.5 text-white/70 hover:bg-white/10 hover:text-white"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
               >
-                <FiX size={18} />
+                <FiX size={17} />
               </button>
             </div>
 
-            <div className="flex-1 space-y-5 overflow-y-auto p-5 text-xs">
+            <div className="console-scroll flex-1 space-y-5 overflow-y-auto p-5 text-[12px]">
               {formErr && (
-                <div className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 font-semibold text-rose-700">
+                <div
+                  className="rounded-lg border px-3.5 py-2.5 font-medium"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   {formErr}
                 </div>
               )}
 
               {/* Section 1: Staff Details */}
               <form id="staff-dir-form" onSubmit={handleSaveStaff} className="space-y-4">
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
-                  <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
+                  <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                     <FiUser size={13} /> 1. Staff Details
                   </h3>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className={labelCls}>Full Name *</label>
                       <input
-                        className={fieldCls}
+                        className="console-input bg-[var(--bg-surface)]"
                         value={form.name}
                         onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
                         placeholder="e.g. Rahul Sharma"
@@ -1245,7 +1281,7 @@ export default function AdminStaffs() {
                     <div>
                       <label className={labelCls}>Designation / Role</label>
                       <input
-                        className={fieldCls}
+                        className="console-input bg-[var(--bg-surface)]"
                         value={form.designation}
                         onChange={(e) => setForm((p) => ({ ...p, designation: e.target.value }))}
                         placeholder="e.g. Store Manager / Rider / Developer"
@@ -1254,7 +1290,7 @@ export default function AdminStaffs() {
                     <div>
                       <label className={labelCls}>Department</label>
                       <input
-                        className={fieldCls}
+                        className="console-input bg-[var(--bg-surface)]"
                         value={form.department}
                         onChange={(e) => setForm((p) => ({ ...p, department: e.target.value }))}
                         placeholder="e.g. Dark Store, Fleet, Tech, Admin"
@@ -1263,7 +1299,7 @@ export default function AdminStaffs() {
                     <div>
                       <label className={labelCls}>Staff Phone Number (Work)</label>
                       <input
-                        className={fieldCls}
+                        className="console-input tabular bg-[var(--bg-surface)]"
                         value={form.staffPhone}
                         onChange={(e) => setForm((p) => ({ ...p, staffPhone: e.target.value }))}
                         placeholder="+91 98765 43210"
@@ -1273,7 +1309,7 @@ export default function AdminStaffs() {
                       <label className={labelCls}>Personal Email</label>
                       <input
                         type="email"
-                        className={fieldCls}
+                        className="console-input bg-[var(--bg-surface)]"
                         value={form.personalEmail}
                         onChange={(e) => setForm((p) => ({ ...p, personalEmail: e.target.value }))}
                         placeholder="personal@gmail.com (kept separate from work login email)"
@@ -1283,7 +1319,7 @@ export default function AdminStaffs() {
                       <label className={labelCls}>Notes</label>
                       <textarea
                         rows={2}
-                        className={fieldCls}
+                        className="console-input bg-[var(--bg-surface)]"
                         value={form.notes}
                         onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
                         placeholder="Optional internal note..."
@@ -1293,15 +1329,15 @@ export default function AdminStaffs() {
                 </div>
 
                 {/* Section 2: Linked Company Accounts */}
-                <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
-                  <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-700">
+                <div className="space-y-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
+                  <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                     <FiLink2 size={13} /> 2. Linked Company Accounts
                   </h3>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div>
                       <label className={labelCls}>Portal Staff Account (no clients/viewers)</label>
                       <select
-                        className={fieldCls}
+                        className="console-input bg-[var(--bg-surface)]"
                         value={form.linkedStaffAccountUid}
                         onChange={(e) => setForm((p) => ({ ...p, linkedStaffAccountUid: e.target.value }))}
                       >
@@ -1316,7 +1352,7 @@ export default function AdminStaffs() {
                     <div>
                       <label className={labelCls}>Dark Store Worker Account</label>
                       <select
-                        className={fieldCls}
+                        className="console-input bg-[var(--bg-surface)]"
                         value={form.linkedWorkerId}
                         onChange={(e) => setForm((p) => ({ ...p, linkedWorkerId: e.target.value }))}
                       >
@@ -1332,20 +1368,20 @@ export default function AdminStaffs() {
 
                   <div>
                     <div className="mb-1.5 flex items-center justify-between">
-                      <label className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-500">
+                      <label className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                         Rider Account(s) Linked ({form.linkedRiderIds?.length || 0})
                       </label>
-                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-semibold text-slate-500">
+                      <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-medium text-[var(--text-muted)]">
                         <input
                           type="checkbox"
                           checked={showArchivedRiders}
                           onChange={(e) => setShowArchivedRiders(e.target.checked)}
-                          className="accent-[#112d25]"
+                          className="accent-[var(--accent)]"
                         />
                         Show inactive/archived
                       </label>
                     </div>
-                    <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2.5">
+                    <div className="console-scroll flex max-h-36 flex-wrap gap-1.5 overflow-y-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
                       {availableRiders.map((r) => {
                         const selected = form.linkedRiderIds?.includes(r.id);
                         return (
@@ -1353,10 +1389,10 @@ export default function AdminStaffs() {
                             key={r.id}
                             type="button"
                             onClick={() => toggleRiderLink(r.id)}
-                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                               selected
-                                ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
-                                : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                                : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                             }`}
                           >
                             <FiTruck size={10} />
@@ -1370,38 +1406,45 @@ export default function AdminStaffs() {
                 </div>
 
                 <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className={`${btnCls} bg-[#112d25] text-[#bceb90] hover:bg-[#1b463a]`}
-                  >
+                  <button type="submit" disabled={saving} className="console-btn-primary">
                     <FiCheck size={14} /> {saving ? "Saving..." : form.staffId ? "Save Staff & Links" : "Create Staff Record"}
                   </button>
                 </div>
               </form>
 
               {/* Section 3: Separate Andes Customer Account & Employee Benefit */}
-              <div className="space-y-3 rounded-2xl border-2 border-emerald-200 bg-emerald-50/40 p-4">
+              <div
+                className="space-y-3 rounded-xl border p-4"
+                style={{
+                  backgroundColor: "var(--sem-emerald-bg)",
+                  borderColor: "var(--sem-emerald-bd)",
+                }}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-emerald-950">
-                    <FiGift size={14} className="text-emerald-700" /> 3. Employee Benefit (Unlimited ₹0)
+                  <h3
+                    className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.06em]"
+                    style={{ color: "var(--sem-emerald-fg)" }}
+                  >
+                    <FiGift size={14} /> 3. Employee Benefit (Unlimited ₹0)
                   </h3>
                   {activeModalRow && (
-                    <span className={`rounded-full border px-2.5 py-0.5 text-[10.5px] font-extrabold ${(BENEFIT_META[activeModalRow.benefitStatus] || BENEFIT_META.none).cls}`}>
-                      {(BENEFIT_META[activeModalRow.benefitStatus] || BENEFIT_META.none).label}
-                    </span>
+                    <StatusPill
+                      tone={(BENEFIT_META[activeModalRow.benefitStatus] || BENEFIT_META.none).tone}
+                      label={(BENEFIT_META[activeModalRow.benefitStatus] || BENEFIT_META.none).label}
+                      size="xs"
+                    />
                   )}
                 </div>
 
-                <p className="rounded-xl border border-emerald-200 bg-white/80 px-3 py-2 text-[11px] font-medium text-emerald-900">
-                  <strong>Kept separate from work/rider phone.</strong> Enter the staff member&apos;s personal Andes customer phone number below. The generated coupon works <strong>once</strong>, only on that phone number, and unlocks unlimited <strong>₹0</strong> orders (all items, fees waived).
+                <p className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+                  <strong className="text-[var(--text-primary)]">Kept separate from work/rider phone.</strong> Enter the staff member&apos;s personal Andes customer phone number below. The generated coupon works <strong className="text-[var(--text-primary)]">once</strong>, only on that phone number, and unlocks unlimited <strong className="text-[var(--text-primary)]">₹0</strong> orders (all items, fees waived).
                 </p>
 
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                   <div className="sm:col-span-2">
                     <label className={labelCls}>Personal Andes Customer Phone *</label>
                     <input
-                      className={fieldCls}
+                      className="console-input tabular bg-[var(--bg-surface)]"
                       value={form.customerPhone}
                       onChange={(e) => {
                         setForm((p) => ({ ...p, customerPhone: e.target.value, customerUid: "" }));
@@ -1421,7 +1464,7 @@ export default function AdminStaffs() {
                       type="button"
                       disabled={custLookupBusy}
                       onClick={handleLookupCustomer}
-                      className={`${btnCls} w-full border border-slate-300 bg-white text-slate-800 hover:bg-slate-50`}
+                      className="console-btn-secondary w-full"
                     >
                       <FiSearch size={13} /> {custLookupBusy ? "Checking..." : "Lookup Customer"}
                     </button>
@@ -1429,12 +1472,27 @@ export default function AdminStaffs() {
                 </div>
 
                 {custLookupResult && (
-                  <div className={`rounded-xl border px-3 py-2 text-[11px] ${custLookupResult.found ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                  <div
+                    className="rounded-lg border px-3 py-2 text-[11.5px]"
+                    style={
+                      custLookupResult.found
+                        ? {
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--sem-emerald-bd)",
+                            color: "var(--sem-emerald-fg)",
+                          }
+                        : {
+                            backgroundColor: "var(--sem-amber-bg)",
+                            borderColor: "var(--sem-amber-bd)",
+                            color: "var(--sem-amber-fg)",
+                          }
+                    }
+                  >
                     {custLookupResult.found ? (
                       <div>
                         <strong>Found Andes account:</strong> {custLookupResult.customer.name || "Unnamed"} · {custLookupResult.customer.phone || custLookupResult.customer.email}
                         {custLookupResult.customer.subscription?.active && (
-                          <span className="ml-1.5 rounded bg-white px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                          <span className="ml-1.5 inline-block rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-[1px] text-[10px] font-semibold">
                             Has active plan: {custLookupResult.customer.subscription.planLabel || "Pass"}
                           </span>
                         )}
@@ -1449,7 +1507,7 @@ export default function AdminStaffs() {
                   <div>
                     <label className={labelCls}>Custom Code (Optional)</label>
                     <input
-                      className={`${fieldCls} font-mono uppercase`}
+                      className="console-input bg-[var(--bg-surface)] font-mono uppercase"
                       value={customCode}
                       onChange={(e) => setCustomCode(e.target.value.toUpperCase())}
                       placeholder="Auto: EMP-NAME-XXXX"
@@ -1458,7 +1516,7 @@ export default function AdminStaffs() {
                   <div>
                     <label className={labelCls}>Note (Optional)</label>
                     <input
-                      className={fieldCls}
+                      className="console-input bg-[var(--bg-surface)]"
                       value={couponNote}
                       onChange={(e) => setCouponNote(e.target.value)}
                       placeholder="e.g. Verified on call"
@@ -1471,7 +1529,8 @@ export default function AdminStaffs() {
                     type="button"
                     disabled={benefitBusy}
                     onClick={handleGenerateCoupon}
-                    className={`${btnCls} bg-emerald-700 text-white hover:bg-emerald-800`}
+                    className="console-btn-primary"
+                    style={{ backgroundColor: "#059669" }}
                   >
                     <FiGift size={13} /> {benefitBusy ? "Working..." : "Create One-Time Benefit Coupon"}
                   </button>
@@ -1488,7 +1547,7 @@ export default function AdminStaffs() {
                         phone: form.customerPhone,
                       });
                     }}
-                    className={`${btnCls} border border-emerald-300 bg-white text-emerald-900 hover:bg-emerald-50`}
+                    className="console-btn-secondary"
                   >
                     <FiZap size={13} /> Activate Directly (No Code)
                   </button>
@@ -1496,11 +1555,11 @@ export default function AdminStaffs() {
 
                 {/* Current Coupon Share Card */}
                 {activeModalRow?.benefitCouponCode && (
-                  <div className="rounded-xl border border-indigo-200 bg-white p-3 space-y-2">
+                  <div className="space-y-2 rounded-lg border border-[var(--accent-border)] bg-[var(--bg-surface)] p-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div>
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Latest Coupon Code</span>
-                        <div className="font-mono text-base font-black tracking-wide text-indigo-900">
+                        <span className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Latest Coupon Code</span>
+                        <div className="font-mono text-[16px] font-bold tracking-wide text-[var(--accent-ink)]">
                           {activeModalRow.benefitCouponCode}
                         </div>
                       </div>
@@ -1508,7 +1567,7 @@ export default function AdminStaffs() {
                         <button
                           type="button"
                           onClick={() => copyText("modal_code", activeModalRow.benefitCouponCode, `Copied ${activeModalRow.benefitCouponCode}`)}
-                          className={`${btnCls} border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-slate-800 hover:bg-slate-100`}
+                          className="console-btn-secondary h-8 px-2.5 text-[11.5px]"
                         >
                           <FiCopy size={12} /> Copy Code
                         </button>
@@ -1521,7 +1580,8 @@ export default function AdminStaffs() {
                               "Copied WhatsApp message"
                             )
                           }
-                          className={`${btnCls} bg-emerald-600 px-2.5 py-1.5 text-white hover:bg-emerald-700`}
+                          className="console-btn-primary h-8 px-2.5 text-[11.5px]"
+                          style={{ backgroundColor: "#059669" }}
                         >
                           <FiCopy size={12} /> Copy WhatsApp Msg
                         </button>
@@ -1532,15 +1592,20 @@ export default function AdminStaffs() {
 
                 {/* Pause / Resume / Revoke Controls */}
                 {activeModalRow?.persisted && activeModalRow.benefitStatus !== "none" && (
-                  <div className="flex flex-wrap gap-2 border-t border-emerald-200 pt-3">
+                  <div className="flex flex-wrap gap-2 border-t border-[var(--border-hairline)] pt-3">
                     {activeModalRow.benefitStatus === "active" && (
                       <button
                         type="button"
                         disabled={benefitBusy}
                         onClick={() => handleBenefitAction(activeModalRow.staffId, "pause")}
-                        className={`${btnCls} border border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100`}
+                        className="rounded-lg border px-3 py-1.5 text-[12px] font-semibold"
+                        style={{
+                          backgroundColor: "var(--sem-amber-bg)",
+                          borderColor: "var(--sem-amber-bd)",
+                          color: "var(--sem-amber-fg)",
+                        }}
                       >
-                        <FiPause size={13} /> Pause Benefit
+                        <FiPause size={13} className="mr-1 inline" /> Pause Benefit
                       </button>
                     )}
                     {activeModalRow.benefitStatus === "paused" && (
@@ -1548,9 +1613,14 @@ export default function AdminStaffs() {
                         type="button"
                         disabled={benefitBusy}
                         onClick={() => handleBenefitAction(activeModalRow.staffId, "resume")}
-                        className={`${btnCls} border border-emerald-300 bg-emerald-50 text-emerald-900 hover:bg-emerald-100`}
+                        className="rounded-lg border px-3 py-1.5 text-[12px] font-semibold"
+                        style={{
+                          backgroundColor: "var(--bg-surface)",
+                          borderColor: "var(--sem-emerald-bd)",
+                          color: "var(--sem-emerald-fg)",
+                        }}
                       >
-                        <FiPlay size={13} /> Resume Benefit
+                        <FiPlay size={13} className="mr-1 inline" /> Resume Benefit
                       </button>
                     )}
                     {activeModalRow.benefitStatus !== "revoked" && (
@@ -1558,9 +1628,14 @@ export default function AdminStaffs() {
                         type="button"
                         disabled={benefitBusy}
                         onClick={() => setRevokeBenefitTarget(activeModalRow)}
-                        className={`${btnCls} border border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100`}
+                        className="rounded-lg border px-3 py-1.5 text-[12px] font-semibold"
+                        style={{
+                          backgroundColor: "var(--sem-rose-bg)",
+                          borderColor: "var(--sem-rose-bd)",
+                          color: "var(--sem-rose-fg)",
+                        }}
                       >
-                        <FiSlash size={13} /> Revoke Benefit
+                        <FiSlash size={13} className="mr-1 inline" /> Revoke Benefit
                       </button>
                     )}
                   </div>
@@ -1568,30 +1643,35 @@ export default function AdminStaffs() {
 
                 {/* Coupon History */}
                 {activeModalRow?.staffCoupons?.length > 0 && (
-                  <div className="border-t border-emerald-200 pt-3">
-                    <p className="mb-1.5 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+                  <div className="border-t border-[var(--border-hairline)] pt-3">
+                    <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                       Coupon History ({activeModalRow.staffCoupons.length})
                     </p>
                     <div className="space-y-1.5">
                       {activeModalRow.staffCoupons.map((c) => (
-                        <div key={c.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-[11px]">
+                        <div
+                          key={c.id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-[11.5px]"
+                        >
                           <div>
-                            <span className="font-mono font-bold text-slate-900">{c.code}</span>
-                            <span className="ml-2 text-slate-500">{c.allowedPhone}</span>
+                            <span className="font-mono font-semibold text-[var(--text-primary)]">{c.code}</span>
+                            <span className="tabular ml-2 text-[var(--text-muted)]">{c.allowedPhone}</span>
                           </div>
                           <div className="flex items-center gap-2">
-                            <span className="text-[10px] text-slate-400">{fmtDate(c.createdAt)}</span>
-                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                              c.status === "redeemed"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : c.status === "issued"
-                                  ? "bg-indigo-100 text-indigo-800"
-                                  : c.status === "paused"
-                                    ? "bg-amber-100 text-amber-800"
-                                    : "bg-rose-100 text-rose-700"
-                            }`}>
-                              {c.status}
-                            </span>
+                            <span className="tabular text-[10.5px] text-[var(--text-muted)]">{fmtDate(c.createdAt)}</span>
+                            <StatusPill
+                              tone={
+                                c.status === "redeemed"
+                                  ? "emerald"
+                                  : c.status === "issued"
+                                    ? "blue"
+                                    : c.status === "paused"
+                                      ? "amber"
+                                      : "rose"
+                              }
+                              label={c.status}
+                              size="xs"
+                            />
                           </div>
                         </div>
                       ))}
@@ -1673,13 +1753,26 @@ export default function AdminStaffs() {
       {/* Toast */}
       {toast && (
         <div
-          className={`fixed bottom-20 left-1/2 z-[100] -translate-x-1/2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-lg lg:bottom-6 ${
-            toast.type === "error"
-              ? "bg-rose-700 text-white"
-              : toast.type === "info"
-                ? "bg-slate-800 text-white"
-                : "bg-[#112d25] text-[#bceb90]"
-          }`}
+          className="fixed bottom-20 left-1/2 z-[100] -translate-x-1/2 rounded-xl border px-4 py-2.5 text-[12px] font-semibold lg:bottom-6"
+          style={{
+            backgroundColor:
+              toast.type === "error"
+                ? "var(--sem-rose-bg)"
+                : toast.type === "info"
+                  ? "var(--bg-surface)"
+                  : "var(--bg-surface)",
+            borderColor:
+              toast.type === "error"
+                ? "var(--sem-rose-bd)"
+                : toast.type === "info"
+                  ? "var(--border-strong)"
+                  : "var(--accent-border)",
+            color:
+              toast.type === "error"
+                ? "var(--sem-rose-fg)"
+                : "var(--text-primary)",
+            boxShadow: "var(--shadow-lg)",
+          }}
         >
           {toast.message}
         </div>

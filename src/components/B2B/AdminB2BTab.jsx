@@ -2,13 +2,13 @@ import { useState, useEffect, useMemo } from "react";
 import { collection, onSnapshot, query, limit, orderBy, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase";
 import {
-  FiBriefcase, FiCalendar, FiCheckCircle, FiClock, FiDownload,
-  FiEye, FiFilter, FiImage, FiLayers, FiRefreshCw, FiSearch, FiTag, FiUsers, FiX,
+  FiBriefcase, FiDownload, FiEye, FiImage, FiLayers, FiSearch, FiUsers, FiX,
   FiEdit2, FiPlus, FiTrash2, FiCheck, FiMapPin,
 } from "react-icons/fi";
 import { FaIndianRupeeSign, FaWeightHanging } from "react-icons/fa6";
 import LoadingSpinner from "../Shared/LoadingSpinner";
 import EmptyState from "../Shared/EmptyState";
+import { RollingNumber, StatusPill } from "../ui";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useUrlState } from "../../hooks/useUrlState";
 import { recordDeletionReport } from "../../utils/deletionReports";
@@ -41,6 +41,8 @@ const safeCsvCell = (val) => {
 
 const b2bSlug = (s) =>
   String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
+
+const LABEL_CLS = "mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]";
 
 export default function AdminB2BTab() {
   const { client, isViewer, permissions } = useHostelAuth();
@@ -93,19 +95,25 @@ export default function AdminB2BTab() {
           }
         });
 
-        const list = rawList.map((data) => {
-          const isH99 = isHostel99Client(data.client);
-          const d = data.date || "unknown";
-          const countOnDate = isH99 ? (hostel99CountByDate[d] || 1) : 1;
-          const autoWeight = (Number(data.kg) > 0) ? Number(data.kg) : calculateB2bWeight(data.items, data.client);
-          return {
-            ...data,
-            kg: autoWeight > 0 ? autoWeight : (Number(data.kg) || 0),
-            canonicalClient: isH99 ? "Hostel 99" : (data.client || "").trim(),
-            h99BatchesOnDate: countOnDate,
-            calculatedRevenue: calculateBatchRevenue(data, countOnDate),
-          };
-        }).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (a.canonicalClient || a.client || "").localeCompare(b.canonicalClient || b.client || ""));
+        const list = rawList
+          .map((data) => {
+            const isH99 = isHostel99Client(data.client);
+            const d = data.date || "unknown";
+            const countOnDate = isH99 ? (hostel99CountByDate[d] || 1) : 1;
+            const autoWeight = Number(data.kg) > 0 ? Number(data.kg) : calculateB2bWeight(data.items, data.client);
+            return {
+              ...data,
+              kg: autoWeight > 0 ? autoWeight : (Number(data.kg) || 0),
+              canonicalClient: isH99 ? "Hostel 99" : (data.client || "").trim(),
+              h99BatchesOnDate: countOnDate,
+              calculatedRevenue: calculateBatchRevenue(data, countOnDate),
+            };
+          })
+          .sort(
+            (a, b) =>
+              (b.date || "").localeCompare(a.date || "") ||
+              (a.canonicalClient || a.client || "").localeCompare(b.canonicalClient || b.client || "")
+          );
 
         setEntries(list);
         setLoading(false);
@@ -158,11 +166,9 @@ export default function AdminB2BTab() {
   // Filtered dataset
   const filteredEntries = useMemo(() => {
     return entries.filter((e) => {
-      // Date filter
       if (dateFrom && e.date && e.date < dateFrom) return false;
       if (dateTo && e.date && e.date > dateTo) return false;
 
-      // Client filter (handles combined Hostel 99)
       if (selectedClient !== "All") {
         if (selectedClient === "Hostel 99") {
           if (!isHostel99Client(e.client)) return false;
@@ -171,16 +177,14 @@ export default function AdminB2BTab() {
         }
       }
 
-      // Status filter
       if (statusFilter !== "All" && e.status !== statusFilter.toLowerCase()) return false;
 
-      // Search term
       if (searchTerm.trim()) {
-        const query = searchTerm.toLowerCase();
-        const clientMatch = (e.client || "").toLowerCase().includes(query);
-        const batchMatch = String(e.batchNo || "").toLowerCase().includes(query);
-        const noteMatch = (e.note || "").toLowerCase().includes(query);
-        const itemsMatch = Array.isArray(e.items) && e.items.some((it) => (it.name || "").toLowerCase().includes(query));
+        const queryStr = searchTerm.toLowerCase();
+        const clientMatch = (e.client || "").toLowerCase().includes(queryStr);
+        const batchMatch = String(e.batchNo || "").toLowerCase().includes(queryStr);
+        const noteMatch = (e.note || "").toLowerCase().includes(queryStr);
+        const itemsMatch = Array.isArray(e.items) && e.items.some((it) => (it.name || "").toLowerCase().includes(queryStr));
         if (!clientMatch && !batchMatch && !noteMatch && !itemsMatch) return false;
       }
 
@@ -215,12 +219,19 @@ export default function AdminB2BTab() {
       if (e.date) h99Dates.add(e.date);
     });
 
-    const isFullMonth = dateFrom && dateTo && dateFrom.slice(0, 7) === dateTo.slice(0, 7) && dateFrom.slice(8, 10) === "01" &&
-      dateTo === `${dateTo.slice(0, 8)}${String(new Date(parseInt(dateTo.slice(0, 4), 10), parseInt(dateTo.slice(5, 7), 10), 0).getDate()).padStart(2, "0")}`;
+    const isFullMonth =
+      dateFrom &&
+      dateTo &&
+      dateFrom.slice(0, 7) === dateTo.slice(0, 7) &&
+      dateFrom.slice(8, 10) === "01" &&
+      dateTo ===
+        `${dateTo.slice(0, 8)}${String(
+          new Date(parseInt(dateTo.slice(0, 4), 10), parseInt(dateTo.slice(5, 7), 10), 0).getDate()
+        ).padStart(2, "0")}`;
 
     const hostel99Revenue = isFullMonth
       ? HOSTEL_99_MONTHLY_REVENUE
-      : Array.from(h99Dates).reduce((sum, d) => sum + (HOSTEL_99_MONTHLY_REVENUE / getDaysInMonth(d)), 0);
+      : Array.from(h99Dates).reduce((sum, d) => sum + HOSTEL_99_MONTHLY_REVENUE / getDaysInMonth(d), 0);
 
     const totalRevenue = nonH99Revenue + (h99Dates.size > 0 ? hostel99Revenue : 0);
 
@@ -287,104 +298,105 @@ export default function AdminB2BTab() {
   if (loading) return <LoadingSpinner fullscreen />;
 
   return (
-    <div className="space-y-6 pb-12">
-      {/* 1. TOP METRIC CARDS */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        {/* Total Revenue */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-emerald-600 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">B2B Revenue</span>
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 flex items-center justify-center">
-              <FaIndianRupeeSign size={15} />
-            </div>
+    <div className="space-y-5 pb-12 console-font">
+      {/* 1. Hairline KPI Band */}
+      <div
+        className="console-hero-aura console-surface-sheen grid grid-cols-2 overflow-hidden rounded-xl border lg:grid-cols-5"
+        style={{ borderColor: "var(--border-hairline)" }}
+      >
+        <div
+          className="col-span-2 lg:col-span-1 flex flex-col justify-between border-b px-4 py-4 lg:border-b-0 lg:border-r"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+              B2B Revenue
+            </span>
+            <FaIndianRupeeSign size={13} style={{ color: "var(--sem-emerald-fg)" }} />
           </div>
-          <div>
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              ₹{Math.round(kpis.totalRevenue).toLocaleString("en-IN")}
-            </div>
-            <div className="text-[11px] font-semibold text-slate-400 mt-1">
-              {kpis.hostel99Revenue > 0 ? `Includes ₹${kpis.hostel99Revenue.toLocaleString("en-IN")} Hostel 99 share` : "One8, Hostel 99 & catalogue rates"}
-            </div>
+          <div className="font-display mt-2 text-[24px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--accent-ink)" }}>
+            <RollingNumber value={Math.round(kpis.totalRevenue)} prefix="₹" formatINR decimals={0} />
           </div>
-        </div>
-
-        {/* Total Batches */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-blue-600 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Batches</span>
-            <div className="w-8 h-8 rounded-lg bg-blue-50 flex items-center justify-center">
-              <FiBriefcase size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              {kpis.totalBatches}
-            </div>
-            <div className="text-[11px] font-semibold text-emerald-600 mt-1">
-              {kpis.verifiedBatches} verified
-            </div>
+          <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
+            {kpis.hostel99Revenue > 0
+              ? `Incl. ₹${kpis.hostel99Revenue.toLocaleString("en-IN")} Hostel 99 share`
+              : "One8, Hostel 99 & catalogue rates"}
           </div>
         </div>
 
-        {/* Total Weight */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-indigo-600 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Weight</span>
-            <div className="w-8 h-8 rounded-lg bg-indigo-50 flex items-center justify-center">
-              <FaWeightHanging size={15} />
-            </div>
+        <div
+          className="flex flex-col justify-between border-r border-b px-4 py-4 lg:border-b-0"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+              Total Batches
+            </span>
+            <FiBriefcase size={13} style={{ color: "var(--accent)" }} />
           </div>
-          <div>
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              {kpis.totalKg} <span className="text-sm font-semibold text-slate-500">kg</span>
-            </div>
-            <div className="text-[11px] font-semibold text-slate-400 mt-1">
-              Processed in period
-            </div>
+          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+            <RollingNumber value={kpis.totalBatches} decimals={0} />
           </div>
-        </div>
-
-        {/* Total Clothes */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between">
-          <div className="flex items-center justify-between text-purple-600 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Clothes</span>
-            <div className="w-8 h-8 rounded-lg bg-purple-50 flex items-center justify-center">
-              <FiLayers size={16} />
-            </div>
-          </div>
-          <div>
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              {kpis.totalClothes.toLocaleString("en-IN")} <span className="text-sm font-semibold text-slate-500">pcs</span>
-            </div>
-            <div className="text-[11px] font-semibold text-slate-400 mt-1">
-              Pieces cleaned
-            </div>
+          <div className="tabular mt-1.5 text-[11px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+            {kpis.verifiedBatches} verified
           </div>
         </div>
 
-        {/* Total Students */}
-        <div className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm flex flex-col justify-between col-span-2 lg:col-span-1">
-          <div className="flex items-center justify-between text-amber-600 mb-2">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Students Handled</span>
-            <div className="w-8 h-8 rounded-lg bg-amber-50 flex items-center justify-center">
-              <FiUsers size={16} />
-            </div>
+        <div
+          className="flex flex-col justify-between border-b px-4 py-4 lg:border-b-0 lg:border-r"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+              Total Weight
+            </span>
+            <FaWeightHanging size={13} style={{ color: "var(--sem-violet-fg)" }} />
           </div>
-          <div>
-            <div className="text-2xl font-black text-slate-900 tracking-tight">
-              {kpis.totalStudents ? kpis.totalStudents.toLocaleString("en-IN") : "—"}
-            </div>
-            <div className="text-[11px] font-semibold text-slate-400 mt-1">
-              Hostels & colleges
-            </div>
+          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+            <RollingNumber value={kpis.totalKg} suffix=" kg" decimals={1} />
+          </div>
+          <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
+            Processed in period
+          </div>
+        </div>
+
+        <div
+          className="flex flex-col justify-between border-r px-4 py-4"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+              Total Clothes
+            </span>
+            <FiLayers size={13} style={{ color: "var(--sem-violet-fg)" }} />
+          </div>
+          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+            <RollingNumber value={kpis.totalClothes} suffix=" pcs" formatINR decimals={0} />
+          </div>
+          <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
+            Pieces cleaned
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between px-4 py-4">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+              Students Handled
+            </span>
+            <FiUsers size={13} style={{ color: "var(--sem-amber-fg)" }} />
+          </div>
+          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+            {kpis.totalStudents ? <RollingNumber value={kpis.totalStudents} formatINR decimals={0} /> : "—"}
+          </div>
+          <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
+            Hostels &amp; colleges
           </div>
         </div>
       </div>
 
-      {/* 2. FILTER & CONTROLS TOOLBAR */}
-      <div className="bg-white p-4 lg:p-5 rounded-2xl border border-gray-100 shadow-sm space-y-4">
-        {/* Date presets & Export */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
+      {/* 2. Filter & Controls Toolbar */}
+      <div className="console-card space-y-3.5 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex flex-wrap items-center gap-1.5">
             {[
               { id: "today", label: "Today" },
@@ -392,110 +404,122 @@ export default function AdminB2BTab() {
               { id: "week", label: "Last 7 Days" },
               { id: "month", label: "This Month" },
               { id: "all", label: "All Time" },
-            ].map((p) => (
-              <button
-                key={p.id}
-                onClick={() => handlePresetChange(p.id)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                  datePreset === p.id
-                    ? "bg-blue-600 text-white shadow-sm"
-                    : "bg-slate-50 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                {p.label}
-              </button>
-            ))}
+            ].map((p) => {
+              const active = datePreset === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => handlePresetChange(p.id)}
+                  className="rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition-colors"
+                  style={
+                    active
+                      ? {
+                          backgroundColor: "var(--accent)",
+                          borderColor: "transparent",
+                          color: "#ffffff",
+                          boxShadow: "var(--accent-glow)",
+                        }
+                      : {
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }
+                  }
+                >
+                  {p.label}
+                </button>
+              );
+            })}
           </div>
 
-          {!isViewer && (
-            <>
-              <button
-                onClick={() => setShowProps(true)}
-                className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-white text-slate-700 text-xs font-bold rounded-lg border border-slate-200 hover:bg-slate-50 transition-colors shadow-sm"
-              >
-                <FiMapPin size={14} /> Properties
+          <div className="flex flex-wrap items-center gap-2">
+            {!isViewer && (
+              <>
+                <button type="button" onClick={() => setShowProps(true)} className="console-btn-secondary h-8">
+                  <FiMapPin size={13} /> Properties
+                </button>
+                <button type="button" onClick={() => setShowAdd(true)} className="console-btn-primary h-8">
+                  <FiPlus size={13.5} /> Add B2B entry
+                </button>
+              </>
+            )}
+            {canExport && (
+              <button type="button" onClick={handleExportCSV} className="console-btn-secondary h-8">
+                <FiDownload size={13} /> Export CSV
               </button>
-
-              <button
-                onClick={() => setShowAdd(true)}
-                className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-blue-600 text-white text-xs font-bold rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
-              >
-                <FiPlus size={14} /> Add B2B entry
-              </button>
-            </>
-          )}
-
-          {canExport && (
-            <button
-              onClick={handleExportCSV}
-              className="inline-flex items-center gap-2 px-3.5 py-1.5 bg-slate-900 text-white text-xs font-bold rounded-lg hover:bg-slate-800 transition-colors shadow-sm"
-            >
-              <FiDownload size={14} /> Export CSV
-            </button>
-          )}
+            )}
+          </div>
         </div>
 
-        {/* Date pickers, Client filter, Status, Search */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-2 border-t border-gray-50">
-          {/* Custom Date Range */}
-          <div className="flex items-center gap-2">
+        <div
+          className="grid grid-cols-1 gap-2.5 border-t pt-3 sm:grid-cols-2 lg:grid-cols-4"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div className="flex items-center gap-1.5">
             <input
               type="date"
               value={dateFrom}
-              onChange={(e) => { setDateFrom(e.target.value); setDatePreset("custom"); }}
-              className="w-full text-xs font-semibold px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setDatePreset("custom");
+              }}
+              className="console-input tabular py-1.5 text-[12px]"
             />
-            <span className="text-slate-400 text-xs font-bold">to</span>
+            <span className="text-[11px] font-medium" style={{ color: "var(--text-subtle)" }}>to</span>
             <input
               type="date"
               value={dateTo}
-              onChange={(e) => { setDateTo(e.target.value); setDatePreset("custom"); }}
-              className="w-full text-xs font-semibold px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setDatePreset("custom");
+              }}
+              className="console-input tabular py-1.5 text-[12px]"
             />
           </div>
 
-          {/* Client Filter */}
-          <div>
-            <select
-              value={selectedClient}
-              onChange={(e) => setSelectedClient(e.target.value)}
-              className="w-full text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="All">All B2B Clients ({uniqueClients.length})</option>
-              {uniqueClients.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-          </div>
+          <select
+            value={selectedClient}
+            onChange={(e) => setSelectedClient(e.target.value)}
+            className="console-input py-1.5 text-[12px]"
+          >
+            <option value="All">All B2B Clients ({uniqueClients.length})</option>
+            {uniqueClients.map((c) => (
+              <option key={c} value={c}>{c}</option>
+            ))}
+          </select>
 
-          {/* Status Filter */}
-          <div>
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value)}
-              className="w-full text-xs font-semibold px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 focus:outline-none focus:ring-1 focus:ring-blue-500"
-            >
-              <option value="All">All Statuses</option>
-              <option value="Verified">Verified</option>
-              <option value="Pending">Pending</option>
-              <option value="Cancelled">Cancelled</option>
-            </select>
-          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            className="console-input py-1.5 text-[12px]"
+          >
+            <option value="All">All Statuses</option>
+            <option value="Verified">Verified</option>
+            <option value="Pending">Pending</option>
+            <option value="Cancelled">Cancelled</option>
+          </select>
 
-          {/* Search Input */}
           <div className="relative">
-            <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+            <FiSearch
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+              size={13}
+              style={{ color: "var(--text-muted)" }}
+            />
             <input
               type="text"
               placeholder="Search client, batch, item..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full text-xs font-semibold pl-8 pr-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-slate-700 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-blue-500"
+              className="console-input py-1.5 pl-8 pr-8 text-[12px]"
             />
             {searchTerm && (
               <button
+                type="button"
+                aria-label="Clear search"
                 onClick={() => setSearchTerm("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2"
+                style={{ color: "var(--text-muted)" }}
               >
                 <FiX size={13} />
               </button>
@@ -504,41 +528,44 @@ export default function AdminB2BTab() {
         </div>
       </div>
 
-      {/* 3. B2B BATCHES TABLE & CARDS */}
+      {/* 3. B2B Batches Table & Mobile Cards */}
       {filteredEntries.length === 0 ? (
         <EmptyState
           title="No B2B batches found"
           sub="No manager B2B entries match the current date and filter selection."
         />
       ) : (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          {/* Table Header Summary */}
-          <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-            <div className="text-sm font-bold text-slate-800">
-              Showing <span className="text-blue-600">{filteredEntries.length}</span> B2B batches
+        <div className="console-card overflow-hidden">
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 sm:px-5"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            <div className="text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
+              Showing <span className="tabular" style={{ color: "var(--accent-ink)" }}>{filteredEntries.length}</span> B2B batches
             </div>
-            <div className="text-xs text-slate-400 font-medium">
+            <div className="flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
               Live synced from Manager Portal
             </div>
           </div>
 
-          {/* Desktop Table View */}
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
+          {/* Desktop Table */}
+          <div className="hidden md:block console-table-wrap">
+            <table className="console-table min-w-[920px]">
               <thead>
-                <tr className="bg-slate-50/80 border-b border-slate-100 text-[11px] font-bold text-slate-400 uppercase tracking-wider">
-                  <th className="py-3 px-4">Date & Batch</th>
-                  <th className="py-3 px-4">Client / Property</th>
-                  <th className="py-3 px-4">Weight & Clothes</th>
-                  <th className="py-3 px-4">Item Breakdown</th>
-                  <th className="py-3 px-4 text-center">Students</th>
-                  <th className="py-3 px-4 text-right">Revenue</th>
-                  <th className="py-3 px-4 text-center">Proof Photo</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-center">Actions</th>
+                <tr>
+                  <th>Date &amp; Batch</th>
+                  <th>Client / Property</th>
+                  <th>Weight &amp; Clothes</th>
+                  <th>Item Breakdown</th>
+                  <th className="!text-center">Students</th>
+                  <th className="!text-right">Revenue</th>
+                  <th className="!text-center">Proof</th>
+                  <th className="!text-center">Status</th>
+                  <th className="!text-center">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+              <tbody>
                 {filteredEntries.map((e) => {
                   const isOne8 = (e.client || "").toLowerCase().includes("one8") || (e.client || "").toLowerCase().includes("one 8");
                   const isZolo = (e.client || "").toLowerCase().includes("zolo");
@@ -548,99 +575,119 @@ export default function AdminB2BTab() {
                   const isCancelled = e.status === "cancelled";
 
                   return (
-                    <tr key={e.id} className="hover:bg-slate-50/60 transition-colors">
-                      {/* Date & Batch */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="font-bold text-slate-900">{e.date || "—"}</div>
-                        <div className="text-[10px] text-slate-400 font-semibold mt-0.5">
+                    <tr key={e.id}>
+                      <td className="tabular whitespace-nowrap">
+                        <div className="text-[12.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {e.date || "—"}
+                        </div>
+                        <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
                           Batch #{e.batchNo || "1"}
                         </div>
                       </td>
 
-                      {/* Client Name */}
-                      <td className="py-3.5 px-4">
-                        <div className="flex items-center gap-2">
-                          <span className={`inline-block w-2 h-2 rounded-full ${isOne8 ? "bg-amber-500" : isHostel99 ? "bg-purple-600" : "bg-blue-500"}`} />
-                          <span className="font-extrabold text-slate-900">
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span
+                            className="inline-block h-2 w-2 shrink-0 rounded-full"
+                            style={{
+                              backgroundColor: isOne8 ? "#f59e0b" : isHostel99 ? "#8b5cf6" : "var(--accent)",
+                            }}
+                          />
+                          <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
                             {isHostel99 ? "Hostel 99" : e.client}
                           </span>
                           {isHostel99 && (
-                            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[9.5px] font-black bg-purple-50 text-purple-700 border border-purple-200 uppercase tracking-tight">
+                            <span
+                              className="inline-flex items-center rounded border px-1.5 py-[1px] text-[9.5px] font-semibold uppercase tracking-[0.03em]"
+                              style={{
+                                backgroundColor: "var(--sem-violet-bg)",
+                                borderColor: "var(--sem-violet-bd)",
+                                color: "var(--sem-violet-fg)",
+                              }}
+                            >
                               Fixed ₹28k/mo
                             </span>
                           )}
                         </div>
                         {isHostel99 && e.client && e.client.trim().toLowerCase() !== "hostel 99" && (
-                          <div className="text-[10.5px] text-slate-500 font-semibold mt-0.5">
+                          <div className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
                             Property: {e.client}
                           </div>
                         )}
                         {e.note && (
-                          <p className="text-[11px] text-slate-400 italic mt-0.5 max-w-xs truncate" title={e.note}>
-                            "{e.note}"
+                          <p className="mt-0.5 max-w-xs truncate text-[11px] italic" style={{ color: "var(--text-muted)" }} title={e.note}>
+                            “{e.note}”
                           </p>
                         )}
                       </td>
 
-                      {/* Weight & Clothes */}
-                      <td className="py-3.5 px-4 whitespace-nowrap">
-                        <div className="font-bold text-slate-900">
+                      <td className="tabular whitespace-nowrap">
+                        <div className="font-semibold" style={{ color: "var(--text-primary)" }}>
                           {e.kg ? `${e.kg} kg` : "—"}
                         </div>
-                        <div className="text-[11px] text-slate-500">
+                        <div className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                           {e.clothes ? `${e.clothes} pcs` : "—"}
                         </div>
                       </td>
 
-                      {/* Item Breakdown */}
-                      <td className="py-3.5 px-4 max-w-xs">
+                      <td className="max-w-xs">
                         {Array.isArray(e.items) && e.items.length > 0 ? (
                           <div className="flex flex-wrap gap-1">
                             {e.items.map((it, idx) => (
                               <span
                                 key={idx}
-                                className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[10px] font-semibold"
+                                className="tabular inline-flex items-center rounded-md border px-1.5 py-[1px] text-[10.5px] font-medium"
+                                style={{
+                                  backgroundColor: "var(--bg-surface-2)",
+                                  borderColor: "var(--border-hairline)",
+                                  color: "var(--text-secondary)",
+                                }}
                               >
-                                {it.name}: <strong className="ml-1 text-slate-900">{it.qty}</strong>
+                                {it.name}: <strong className="ml-1" style={{ color: "var(--text-primary)" }}>{it.qty}</strong>
                               </span>
                             ))}
                           </div>
                         ) : (
-                          <span className="text-slate-400 text-[11px] italic">Bulk laundry</span>
+                          <span className="text-[11px] italic" style={{ color: "var(--text-subtle)" }}>Bulk laundry</span>
                         )}
                       </td>
 
-                      {/* Students */}
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <td className="text-center whitespace-nowrap">
                         {e.students ? (
-                          <span className="inline-flex items-center gap-1 font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full text-[11px]">
-                            <FiUsers size={11} /> {e.students}
+                          <span
+                            className="tabular inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
+                            style={{
+                              backgroundColor: "var(--sem-amber-bg)",
+                              borderColor: "var(--sem-amber-bd)",
+                              color: "var(--sem-amber-fg)",
+                            }}
+                          >
+                            <FiUsers size={10} /> {e.students}
                           </span>
                         ) : (
-                          <span className="text-slate-300">—</span>
+                          <span style={{ color: "var(--text-subtle)" }}>—</span>
                         )}
                       </td>
 
-                      {/* Calculated Revenue */}
-                      <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                        <div className="font-black text-slate-900 text-sm">
+                      <td className="tabular text-right whitespace-nowrap">
+                        <div className="text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                           ₹{(e.calculatedRevenue || 0).toLocaleString("en-IN", {
                             minimumFractionDigits: Number.isInteger(e.calculatedRevenue) ? 0 : 2,
                             maximumFractionDigits: 2,
                           })}
                         </div>
                         {isOne8 && (
-                          <div className="text-[10px] text-amber-600 font-bold uppercase tracking-wider">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-amber-fg)" }}>
                             One8 Rates
                           </div>
                         )}
                         {isZolo && (
-                          <div className="text-[10px] text-blue-600 font-bold uppercase tracking-wider">
+                          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--accent-ink)" }}>
                             Zolo Rates
                           </div>
                         )}
                         {isHostel99 && (
-                          <div className="text-[10px] text-purple-600 font-bold uppercase tracking-wider">
+                          <div className="text-[10px] font-semibold" style={{ color: "var(--sem-violet-fg)" }}>
                             {e.h99BatchesOnDate > 1
                               ? `₹28k ÷ ${daysInMonth}d ÷ ${e.h99BatchesOnDate} batches`
                               : `₹28,000 ÷ ${daysInMonth} days`}
@@ -648,53 +695,41 @@ export default function AdminB2BTab() {
                         )}
                       </td>
 
-                      {/* Proof Photo Thumbnail */}
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <td className="text-center whitespace-nowrap">
                         {e.photoUrl ? (
                           <button
                             type="button"
                             onClick={() => setSelectedPhoto(e.photoUrl)}
-                            className="group relative inline-block rounded-lg overflow-hidden border border-slate-200 hover:border-blue-500 shadow-sm transition-all focus:outline-none"
+                            className="group relative inline-block overflow-hidden rounded-lg border transition-colors hover:border-[var(--accent)]"
+                            style={{ borderColor: "var(--border-hairline)" }}
                             title="Click to view full photo"
                           >
-                            <img
-                              src={e.photoUrl}
-                              alt="Challan"
-                              className="w-10 h-10 object-cover group-hover:scale-105 transition-transform"
-                            />
-                            <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white">
-                              <FiEye size={14} />
+                            <img src={e.photoUrl} alt="Challan" className="h-9 w-9 object-cover transition-transform group-hover:scale-105" />
+                            <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                              <FiEye size={13} />
                             </div>
                           </button>
                         ) : (
-                          <span className="text-slate-300 text-[11px] italic">None</span>
+                          <span className="text-[11px] italic" style={{ color: "var(--text-subtle)" }}>None</span>
                         )}
                       </td>
 
-                      {/* Status */}
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-block text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider ${
-                            isVerified
-                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                              : isCancelled
-                              ? "bg-rose-50 text-rose-700 border border-rose-200"
-                              : "bg-amber-50 text-amber-700 border border-amber-200"
-                          }`}
-                        >
-                          {e.status || "pending"}
-                        </span>
+                      <td className="text-center whitespace-nowrap">
+                        <StatusPill
+                          tone={isVerified ? "emerald" : isCancelled ? "rose" : "amber"}
+                          label={e.status || "pending"}
+                          size="xs"
+                        />
                       </td>
 
-                      {/* Actions */}
-                      <td className="py-3.5 px-4 text-center whitespace-nowrap">
+                      <td className="text-center whitespace-nowrap">
                         {!isViewer && (
                           <button
                             type="button"
                             onClick={() => setEditingEntry(e)}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 rounded-lg transition-colors border border-blue-200 shadow-sm"
+                            className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
                           >
-                            <FiEdit2 size={12} /> Edit
+                            <FiEdit2 size={11.5} /> Edit
                           </button>
                         )}
                       </td>
@@ -704,48 +739,174 @@ export default function AdminB2BTab() {
               </tbody>
             </table>
           </div>
+
+          {/* Mobile Card List */}
+          <div className="md:hidden divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+            {filteredEntries.map((e) => {
+              const isOne8 = (e.client || "").toLowerCase().includes("one8") || (e.client || "").toLowerCase().includes("one 8");
+              const isZolo = (e.client || "").toLowerCase().includes("zolo");
+              const isHostel99 = isHostel99Client(e.client);
+              const isVerified = e.status === "verified";
+              const isCancelled = e.status === "cancelled";
+
+              return (
+                <div key={e.id} className="space-y-2.5 p-4" style={{ borderColor: "var(--border-hairline)" }}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className="h-2 w-2 rounded-full"
+                          style={{ backgroundColor: isOne8 ? "#f59e0b" : isHostel99 ? "#8b5cf6" : "var(--accent)" }}
+                        />
+                        <span className="text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {isHostel99 ? "Hostel 99" : e.client}
+                        </span>
+                        <span className="tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
+                          #{e.batchNo || "1"}
+                        </span>
+                      </div>
+                      <p className="tabular mt-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                        {e.date || "—"}
+                        {isHostel99 && e.client && e.client.trim().toLowerCase() !== "hostel 99" ? ` · ${e.client}` : ""}
+                      </p>
+                    </div>
+                    <div className="shrink-0 text-right">
+                      <div className="tabular text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                        ₹{(e.calculatedRevenue || 0).toLocaleString("en-IN", {
+                          minimumFractionDigits: Number.isInteger(e.calculatedRevenue) ? 0 : 2,
+                          maximumFractionDigits: 2,
+                        })}
+                      </div>
+                      <StatusPill
+                        tone={isVerified ? "emerald" : isCancelled ? "rose" : "amber"}
+                        label={e.status || "pending"}
+                        size="xs"
+                        className="mt-1"
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[11.5px]"
+                    style={{
+                      backgroundColor: "var(--bg-surface-2)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
+                    <span className="tabular font-medium">
+                      {e.kg ? `${e.kg} kg` : "—"} · {e.clothes ? `${e.clothes} pcs` : "—"}
+                      {e.students ? ` · ${e.students} students` : ""}
+                    </span>
+                    <span className="text-[10.5px] font-semibold" style={{ color: isOne8 ? "var(--sem-amber-fg)" : isZolo ? "var(--accent-ink)" : isHostel99 ? "var(--sem-violet-fg)" : "var(--text-muted)" }}>
+                      {isOne8 ? "One8" : isZolo ? "Zolo" : isHostel99 ? "Fixed ₹28k/mo" : "Standard"}
+                    </span>
+                  </div>
+
+                  {Array.isArray(e.items) && e.items.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {e.items.slice(0, 6).map((it, idx) => (
+                        <span
+                          key={idx}
+                          className="tabular rounded border px-1.5 py-[1px] text-[10.5px]"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
+                          {it.name}: <strong>{it.qty}</strong>
+                        </span>
+                      ))}
+                      {e.items.length > 6 && (
+                        <span className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                          +{e.items.length - 6} more
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex items-center justify-between gap-2 pt-0.5">
+                    {e.photoUrl ? (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPhoto(e.photoUrl)}
+                        className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold"
+                        style={{ color: "var(--accent-ink)" }}
+                      >
+                        <FiImage size={13} /> View proof photo
+                      </button>
+                    ) : (
+                      <span className="text-[11px] italic" style={{ color: "var(--text-subtle)" }}>No proof photo</span>
+                    )}
+                    {!isViewer && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingEntry(e)}
+                        className="console-btn-secondary px-3 py-1 text-[11.5px]"
+                      >
+                        <FiEdit2 size={11.5} /> Edit
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
-      {/* 4. FULL PHOTO LIGHTBOX MODAL */}
+      {/* 4. Full Photo Lightbox Modal */}
       {selectedPhoto && (
         <div
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm animate-fade-in"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => setSelectedPhoto(null)}
         >
           <div
-            className="relative max-w-4xl max-h-[90vh] bg-white rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+            className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+              boxShadow: "var(--shadow-lg)",
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Modal Header */}
-            <div className="p-4 bg-slate-900 text-white flex items-center justify-between">
-              <span className="text-sm font-bold flex items-center gap-2">
-                <FiImage size={16} /> Challan / Batch Photo Proof
+            <div
+              className="flex items-center justify-between border-b px-4 py-3"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface-2)",
+              }}
+            >
+              <span className="flex items-center gap-2 text-[13px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                <FiImage size={15} /> Challan / Batch Photo Proof
               </span>
               <div className="flex items-center gap-3">
                 <a
                   href={selectedPhoto}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-xs text-blue-300 hover:text-white underline font-medium"
+                  className="text-[12px] font-semibold hover:underline"
+                  style={{ color: "var(--accent-ink)" }}
                 >
                   Open Original
                 </a>
                 <button
+                  type="button"
                   onClick={() => setSelectedPhoto(null)}
-                  className="p-1 rounded-lg hover:bg-slate-800 text-slate-400 hover:text-white transition-colors"
+                  className="console-btn-secondary h-7 w-7 p-0"
                 >
-                  <FiX size={18} />
+                  <FiX size={15} />
                 </button>
               </div>
             </div>
 
-            {/* Modal Image Body */}
-            <div className="p-2 bg-slate-950 flex items-center justify-center max-h-[80vh] overflow-auto">
+            <div className="flex max-h-[80vh] items-center justify-center overflow-auto bg-black/90 p-3">
               <img
                 src={selectedPhoto}
                 alt="B2B Proof"
-                className="max-h-[75vh] w-auto object-contain rounded-lg shadow-lg"
+                className="max-h-[75vh] w-auto rounded-lg object-contain"
               />
             </div>
           </div>
@@ -754,17 +915,31 @@ export default function AdminB2BTab() {
 
       {/* Toast Notification */}
       {toastMessage && (
-        <div className="fixed top-6 right-6 z-[100] bg-slate-900 text-white px-5 py-3 rounded-2xl shadow-2xl flex items-center gap-3 border border-slate-700/60 animate-slide-left">
-          <div className="w-6 h-6 rounded-full bg-emerald-500 flex items-center justify-center">
-            <FiCheck size={14} />
-          </div>
-          <span className="text-xs font-bold">{toastMessage}</span>
+        <div
+          className="fixed top-5 right-5 z-[100] flex items-center gap-2.5 rounded-xl border px-4 py-3 animate-slide-left"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-strong)",
+            color: "var(--text-primary)",
+            boxShadow: "var(--shadow-lg)",
+          }}
+        >
+          <span
+            className="flex h-5 w-5 items-center justify-center rounded-full"
+            style={{
+              backgroundColor: "var(--sem-emerald-bg)",
+              color: "var(--sem-emerald-fg)",
+              border: "1px solid var(--sem-emerald-bd)",
+            }}
+          >
+            <FiCheck size={12} />
+          </span>
+          <span className="text-[12.5px] font-semibold">{toastMessage}</span>
         </div>
       )}
 
       {showProps && <B2BPropertiesModal canDelete={canDelete} onClose={() => setShowProps(false)} />}
 
-      {/* ADD B2B ENTRY MODAL (single date or a date range) */}
       {showAdd && (
         <B2BAddModal
           clients={uniqueClients}
@@ -778,7 +953,6 @@ export default function AdminB2BTab() {
         />
       )}
 
-      {/* 5. EDIT B2B ENTRY MODAL */}
       {editingEntry && (
         <B2BEditModal
           entry={editingEntry}
@@ -805,10 +979,25 @@ function B2BPropertiesModal({ onClose, canDelete = true }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => onSnapshot(collection(db, "b2bProperties"), (snap) => {
-    setProps(snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => String(a.area || "").localeCompare(String(b.area || "")) || String(a.name).localeCompare(String(b.name))));
-  }, (err) => setError(err.message)), []);
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, "b2bProperties"),
+        (snap) => {
+          setProps(
+            snap.docs
+              .map((d) => ({ id: d.id, ...d.data() }))
+              .sort(
+                (a, b) =>
+                  String(a.area || "").localeCompare(String(b.area || "")) ||
+                  String(a.name).localeCompare(String(b.name))
+              )
+          );
+        },
+        (err) => setError(err.message)
+      ),
+    []
+  );
 
   const save = async (e) => {
     e.preventDefault();
@@ -821,10 +1010,18 @@ function B2BPropertiesModal({ onClose, canDelete = true }) {
     if (!form.id && props.some((p) => p.id === id)) return setError("A property with this name already exists.");
     setSaving(true);
     try {
-      await setDoc(doc(db, "b2bProperties", id), {
-        name, area, location: form.location.trim(), active: true, updatedAt: serverTimestamp(),
-        ...(form.id ? {} : { createdAt: serverTimestamp() }),
-      }, { merge: true });
+      await setDoc(
+        doc(db, "b2bProperties", id),
+        {
+          name,
+          area,
+          location: form.location.trim(),
+          active: true,
+          updatedAt: serverTimestamp(),
+          ...(form.id ? {} : { createdAt: serverTimestamp() }),
+        },
+        { merge: true }
+      );
       setForm({ id: null, name: "", area: "", location: "" });
     } catch (err) {
       setError(err.message || "Could not save.");
@@ -832,65 +1029,158 @@ function B2BPropertiesModal({ onClose, canDelete = true }) {
     setSaving(false);
   };
 
-  const toggle = (p) => updateDoc(doc(db, "b2bProperties", p.id), { active: p.active === false, updatedAt: serverTimestamp() }).catch((err) => setError(err.message));
+  const toggle = (p) =>
+    updateDoc(doc(db, "b2bProperties", p.id), { active: p.active === false, updatedAt: serverTimestamp() }).catch((err) =>
+      setError(err.message)
+    );
   const remove = (p) => {
     if (!window.confirm(`Delete ${p.name}? Past entries are not affected.`)) return;
     deleteDoc(doc(db, "b2bProperties", p.id)).catch((err) => setError(err.message));
   };
 
-  const inputCls = "w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500";
-  const labelCls = "block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1";
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
-      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] my-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-slate-50/70 rounded-t-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+      onClick={onClose}
+    >
+      <div
+        className="relative my-auto flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-hairline)",
+          boxShadow: "var(--shadow-lg)",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="flex items-center justify-between border-b px-5 py-4"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
           <div>
-            <h2 className="text-base font-extrabold text-slate-900 tracking-tight">B2B properties</h2>
-            <p className="text-xs text-slate-500 font-semibold">The manager sees these each day and enters their orders</p>
+            <h2 className="font-display text-[15.5px] font-semibold tracking-[-0.015em]" style={{ color: "var(--text-primary)" }}>
+              B2B properties
+            </h2>
+            <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
+              The manager sees these each day and enters their orders
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl"><FiX size={18} /></button>
+          <button type="button" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+            <FiX size={16} />
+          </button>
         </div>
 
-        <div className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
-          {error && <div className="p-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl font-bold">{error}</div>}
+        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-[12px] console-scroll">
+          {error && (
+            <div
+              className="rounded-lg border p-3 font-semibold"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
+              {error}
+            </div>
+          )}
 
-          <form onSubmit={save} className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+          <form onSubmit={save} className="grid grid-cols-1 items-end gap-3 sm:grid-cols-3">
             <div>
-              <label className={labelCls}>Property name</label>
-              <input className={inputCls} value={form.name} disabled={!!form.id} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
+              <label className={LABEL_CLS}>Property name</label>
+              <input
+                className="console-input"
+                value={form.name}
+                disabled={!!form.id}
+                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+              />
             </div>
             <div>
-              <label className={labelCls}>Area</label>
-              <input className={inputCls} value={form.area} onChange={(e) => setForm((f) => ({ ...f, area: e.target.value }))} placeholder="e.g. Baner" />
+              <label className={LABEL_CLS}>Area</label>
+              <input
+                className="console-input"
+                value={form.area}
+                onChange={(e) => setForm((f) => ({ ...f, area: e.target.value }))}
+                placeholder="e.g. Baner"
+              />
             </div>
             <div>
-              <label className={labelCls}>Location / address</label>
-              <input className={inputCls} value={form.location} onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))} placeholder="Address or map link" />
+              <label className={LABEL_CLS}>Location / address</label>
+              <input
+                className="console-input"
+                value={form.location}
+                onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
+                placeholder="Address or map link"
+              />
             </div>
-            <div className="sm:col-span-3 flex gap-2">
-              <button type="submit" disabled={saving} className="px-4 py-2 bg-blue-600 text-white font-black rounded-xl hover:bg-blue-700 disabled:opacity-60">
+            <div className="flex gap-2 sm:col-span-3">
+              <button type="submit" disabled={saving} className="console-btn-primary">
                 {saving ? "Saving…" : form.id ? "Save changes" : "Add property"}
               </button>
               {form.id && (
-                <button type="button" onClick={() => setForm({ id: null, name: "", area: "", location: "" })} className="px-4 py-2 font-bold text-slate-500 hover:bg-slate-100 rounded-xl">Cancel edit</button>
+                <button
+                  type="button"
+                  onClick={() => setForm({ id: null, name: "", area: "", location: "" })}
+                  className="console-btn-secondary"
+                >
+                  Cancel edit
+                </button>
               )}
             </div>
           </form>
 
-          <div className="border border-slate-100 rounded-xl divide-y divide-slate-100">
-            {props.length === 0 && <div className="p-4 text-slate-400 font-semibold">No properties yet.</div>}
+          <div
+            className="divide-y overflow-hidden rounded-xl border"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
+            {props.length === 0 && (
+              <div className="p-4" style={{ color: "var(--text-muted)" }}>No properties yet.</div>
+            )}
             {props.map((p) => (
-              <div key={p.id} className="flex items-center justify-between gap-3 p-3">
+              <div
+                key={p.id}
+                className="flex items-center justify-between gap-3 p-3"
+                style={{ borderColor: "var(--border-hairline)" }}
+              >
                 <div className={p.active === false ? "opacity-50" : ""}>
-                  <div className="font-extrabold text-slate-900">{p.name}</div>
-                  <div className="text-slate-500 font-semibold">{p.area}{p.location ? ` · ${p.location}` : ""}</div>
+                  <div className="font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</div>
+                  <div style={{ color: "var(--text-muted)" }}>
+                    {p.area}
+                    {p.location ? ` · ${p.location}` : ""}
+                  </div>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <button type="button" onClick={() => setForm({ id: p.id, name: p.name, area: p.area || "", location: p.location || "" })} className="px-2.5 py-1 font-bold text-blue-600 bg-blue-50 rounded-lg">Edit</button>
-                  <button type="button" onClick={() => toggle(p)} className="px-2.5 py-1 font-bold text-slate-600 bg-slate-100 rounded-lg">{p.active === false ? "Enable" : "Disable"}</button>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setForm({ id: p.id, name: p.name, area: p.area || "", location: p.location || "" })}
+                    className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent-border)",
+                      color: "var(--accent-ink)",
+                    }}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => toggle(p)}
+                    className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
+                  >
+                    {p.active === false ? "Enable" : "Disable"}
+                  </button>
                   {canDelete && (
-                    <button type="button" onClick={() => remove(p)} className="p-1.5 text-slate-400 hover:text-rose-600 rounded-lg"><FiTrash2 size={14} /></button>
+                    <button
+                      type="button"
+                      onClick={() => remove(p)}
+                      className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)]"
+                      style={{ color: "var(--text-muted)" }}
+                      aria-label={`Delete ${p.name}`}
+                    >
+                      <FiTrash2 size={14} />
+                    </button>
                   )}
                 </div>
               </div>
@@ -921,8 +1211,17 @@ const MAX_RANGE_DAYS = 62;
  */
 function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSuccess }) {
   const [form, setForm] = useState({
-    client: "", batchNo: "1", kg: "", clothes: "", students: "", note: "", status: "pending",
-    isRange: false, from: defaultDate, to: defaultDate, skipSundays: false,
+    client: "",
+    batchNo: "1",
+    kg: "",
+    clothes: "",
+    students: "",
+    note: "",
+    status: "pending",
+    isRange: false,
+    from: defaultDate,
+    to: defaultDate,
+    skipSundays: false,
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -951,9 +1250,14 @@ function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSu
       const skipped = [];
       for (const date of dates) {
         const ref = doc(db, "managerB2bEntries", `${date}__${b2bSlug(client)}__${b2bSlug(batchNo)}`);
-        if ((await getDoc(ref)).exists()) { skipped.push(date); continue; }
+        if ((await getDoc(ref)).exists()) {
+          skipped.push(date);
+          continue;
+        }
         const payload = {
-          date, client, batchNo,
+          date,
+          client,
+          batchNo,
           kg: Number(form.kg) || 0,
           clothes: Number(form.clothes) || 0,
           students: Number(form.students) || 0,
@@ -975,7 +1279,11 @@ function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSu
         });
         added += 1;
       }
-      onSuccess(`Added ${added} B2B entr${added === 1 ? "y" : "ies"}${skipped.length ? `; skipped ${skipped.length} already entered (${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? "…" : ""})` : ""}.`);
+      onSuccess(
+        `Added ${added} B2B entr${added === 1 ? "y" : "ies"}${
+          skipped.length ? `; skipped ${skipped.length} already entered (${skipped.slice(0, 3).join(", ")}${skipped.length > 3 ? "…" : ""})` : ""
+        }.`
+      );
       onClose();
     } catch (err) {
       setError(err.message || "Failed to add entry.");
@@ -983,98 +1291,187 @@ function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSu
     }
   };
 
-  const inputCls = "w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500";
-  const labelCls = "block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1";
-
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto" onClick={onClose}>
-      <div className="relative w-full max-w-xl bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] my-auto" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-slate-50/70 rounded-t-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+      onClick={onClose}
+    >
+      <div
+        className="relative my-auto flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-hairline)",
+          boxShadow: "var(--shadow-lg)",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="flex items-center justify-between border-b px-5 py-4"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
           <div>
-            <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Add B2B entry</h2>
-            <p className="text-xs text-slate-500 font-semibold">One date, or the same batch for every date in a range</p>
+            <h2 className="font-display text-[15.5px] font-semibold tracking-[-0.015em]" style={{ color: "var(--text-primary)" }}>
+              Add B2B entry
+            </h2>
+            <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
+              One date, or the same batch for every date in a range
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors">
-            <FiX size={18} />
+          <button type="button" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+            <FiX size={16} />
           </button>
         </div>
 
-        <form onSubmit={handleSave} className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
-          {error && <div className="p-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl font-bold">{error}</div>}
+        <form onSubmit={handleSave} className="flex-1 space-y-4 overflow-y-auto p-5 text-[12px] console-scroll">
+          {error && (
+            <div
+              className="rounded-lg border p-3 font-semibold"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
+              {error}
+            </div>
+          )}
 
-          <label className="flex items-center gap-2 font-bold text-slate-700 cursor-pointer">
-            <input type="checkbox" checked={form.isRange} onChange={(e) => set({ isRange: e.target.checked, to: form.to < form.from ? form.from : form.to })} />
+          <label className="flex cursor-pointer items-center gap-2 font-semibold" style={{ color: "var(--text-primary)" }}>
+            <input
+              type="checkbox"
+              checked={form.isRange}
+              onChange={(e) => set({ isRange: e.target.checked, to: form.to < form.from ? form.from : form.to })}
+              className="accent-[var(--accent)]"
+            />
             Add for a date range
           </label>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>{form.isRange ? "From" : "Date"}</label>
-              <input type="date" value={form.from} onChange={(e) => set({ from: e.target.value, to: form.to < e.target.value ? e.target.value : form.to })} className={inputCls} required />
+              <label className={LABEL_CLS}>{form.isRange ? "From" : "Date"}</label>
+              <input
+                type="date"
+                value={form.from}
+                onChange={(e) => set({ from: e.target.value, to: form.to < e.target.value ? e.target.value : form.to })}
+                className="console-input tabular"
+                required
+              />
             </div>
             {form.isRange && (
               <div>
-                <label className={labelCls}>To</label>
-                <input type="date" value={form.to} min={form.from} onChange={(e) => set({ to: e.target.value })} className={inputCls} required />
+                <label className={LABEL_CLS}>To</label>
+                <input
+                  type="date"
+                  value={form.to}
+                  min={form.from}
+                  onChange={(e) => set({ to: e.target.value })}
+                  className="console-input tabular"
+                  required
+                />
               </div>
             )}
           </div>
 
           {form.isRange && (
-            <label className="flex items-center gap-2 font-semibold text-slate-600 cursor-pointer">
-              <input type="checkbox" checked={form.skipSundays} onChange={(e) => set({ skipSundays: e.target.checked })} />
+            <label className="flex cursor-pointer items-center gap-2 font-medium" style={{ color: "var(--text-secondary)" }}>
+              <input
+                type="checkbox"
+                checked={form.skipSundays}
+                onChange={(e) => set({ skipSundays: e.target.checked })}
+                className="accent-[var(--accent)]"
+              />
               Skip Sundays
             </label>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Client</label>
-              <input list="b2b-add-clients" type="text" value={form.client} onChange={(e) => set({ client: e.target.value })} className={inputCls} required />
-              <datalist id="b2b-add-clients">{clients.map((c) => <option key={c} value={c} />)}</datalist>
+              <label className={LABEL_CLS}>Client</label>
+              <input
+                list="b2b-add-clients"
+                type="text"
+                value={form.client}
+                onChange={(e) => set({ client: e.target.value })}
+                className="console-input"
+                required
+              />
+              <datalist id="b2b-add-clients">
+                {clients.map((c) => <option key={c} value={c} />)}
+              </datalist>
             </div>
             <div>
-              <label className={labelCls}>Batch No.</label>
-              <input type="text" value={form.batchNo} onChange={(e) => set({ batchNo: e.target.value })} className={inputCls} required />
+              <label className={LABEL_CLS}>Batch No.</label>
+              <input
+                type="text"
+                value={form.batchNo}
+                onChange={(e) => set({ batchNo: e.target.value })}
+                className="console-input tabular"
+                required
+              />
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-3">
             <div>
-              <label className={labelCls}>Weight (kg)</label>
-              <input type="number" min="0" step="0.01" value={form.kg} onChange={(e) => set({ kg: e.target.value })} className={inputCls} />
+              <label className={LABEL_CLS}>Weight (kg)</label>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.kg}
+                onChange={(e) => set({ kg: e.target.value })}
+                className="console-input tabular"
+              />
             </div>
             <div>
-              <label className={labelCls}>Clothes</label>
-              <input type="number" min="0" value={form.clothes} onChange={(e) => set({ clothes: e.target.value })} className={inputCls} />
+              <label className={LABEL_CLS}>Clothes</label>
+              <input
+                type="number"
+                min="0"
+                value={form.clothes}
+                onChange={(e) => set({ clothes: e.target.value })}
+                className="console-input tabular"
+              />
             </div>
             <div>
-              <label className={labelCls}>Students</label>
-              <input type="number" min="0" value={form.students} onChange={(e) => set({ students: e.target.value })} className={inputCls} />
+              <label className={LABEL_CLS}>Students</label>
+              <input
+                type="number"
+                min="0"
+                value={form.students}
+                onChange={(e) => set({ students: e.target.value })}
+                className="console-input tabular"
+              />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className={labelCls}>Status</label>
-              <select value={form.status} onChange={(e) => set({ status: e.target.value })} className={inputCls}>
+              <label className={LABEL_CLS}>Status</label>
+              <select value={form.status} onChange={(e) => set({ status: e.target.value })} className="console-input">
                 <option value="pending">Pending</option>
                 <option value="verified">Verified</option>
               </select>
             </div>
             <div>
-              <label className={labelCls}>Note</label>
-              <input type="text" value={form.note} onChange={(e) => set({ note: e.target.value })} className={inputCls} />
+              <label className={LABEL_CLS}>Note</label>
+              <input type="text" value={form.note} onChange={(e) => set({ note: e.target.value })} className="console-input" />
             </div>
           </div>
 
-          <p className="text-slate-500 font-semibold">
+          <p className="text-[11.5px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
             {dates.length > 0
-              ? `Will add ${dates.length} entr${dates.length === 1 ? "y" : "ies"}${dates.length > 1 ? ` (${dates[0]} to ${dates[dates.length - 1]})` : ` for ${dates[0]}`}. Days already entered for this client and batch are skipped.`
+              ? `Will add ${dates.length} entr${dates.length === 1 ? "y" : "ies"}${
+                  dates.length > 1 ? ` (${dates[0]} to ${dates[dates.length - 1]})` : ` for ${dates[0]}`
+                }. Days already entered for this client and batch are skipped.`
               : "Pick a date."}
           </p>
 
-          <button type="submit" disabled={saving} className="w-full py-2.5 bg-blue-600 text-white font-black rounded-xl hover:bg-blue-700 disabled:opacity-60">
+          <button type="submit" disabled={saving} className="console-btn-primary w-full py-2.5">
             {saving ? "Saving…" : "Add entries"}
           </button>
         </form>
@@ -1110,7 +1507,16 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
       await recordDeletionReport({
         category: "order_delete",
         actionLabel: `Deleted B2B batch ${form.client} #${form.batchNo}`,
-        records: [{ id: entry.id, client: form.client, date: form.date, batchNo: form.batchNo, amount: entry.calculatedRevenue ?? entry.amount ?? "", collection: "managerB2bEntries" }],
+        records: [
+          {
+            id: entry.id,
+            client: form.client,
+            date: form.date,
+            batchNo: form.batchNo,
+            amount: entry.calculatedRevenue ?? entry.amount ?? "",
+            collection: "managerB2bEntries",
+          },
+        ],
         app: "b2b_portal",
       }).catch(() => {});
       onSuccess?.("B2B batch deleted successfully!");
@@ -1122,7 +1528,6 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
   };
 
   const isH99 = isHostel99Client(form.client);
-  const isLinen = isH99 || String(form.client || "").toLowerCase().includes("zolo");
   const partnerItems = useMemo(() => getItemsForPartner(form.client), [form.client]);
 
   const updateItems = (newItems) => {
@@ -1198,65 +1603,94 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-fade-in" onClick={onClose}>
-      <div className="relative w-full max-w-2xl bg-white rounded-2xl shadow-2xl flex flex-col max-h-[90vh] my-auto" onClick={(e) => e.stopPropagation()}>
-        {/* Header */}
-        <div className="flex items-center justify-between p-5 border-b border-slate-100 bg-slate-50/70 rounded-t-2xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 backdrop-blur-sm animate-fade-in"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+      onClick={onClose}
+    >
+      <div
+        className="relative my-auto flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-hairline)",
+          boxShadow: "var(--shadow-lg)",
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="flex items-center justify-between border-b px-5 py-4"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
           <div>
-            <h2 className="text-base font-extrabold text-slate-900 tracking-tight">Edit B2B Entry</h2>
-            <p className="text-xs text-slate-500 font-semibold">{entry.client} · Batch #{entry.batchNo} · {entry.date}</p>
+            <h2 className="font-display text-[15.5px] font-semibold tracking-[-0.015em]" style={{ color: "var(--text-primary)" }}>
+              Edit B2B Entry
+            </h2>
+            <p className="tabular text-[12px]" style={{ color: "var(--text-muted)" }}>
+              {entry.client} · Batch #{entry.batchNo} · {entry.date}
+            </p>
           </div>
-          <button type="button" onClick={onClose} className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 rounded-xl transition-colors">
-            <FiX size={18} />
+          <button type="button" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+            <FiX size={16} />
           </button>
         </div>
 
-        {/* Body */}
-        <form onSubmit={handleSave} className="p-5 space-y-4 overflow-y-auto flex-1 text-xs">
+        <form onSubmit={handleSave} className="flex-1 space-y-4 overflow-y-auto p-5 text-[12px] console-scroll">
           {error && (
-            <div className="p-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl font-bold">
+            <div
+              className="rounded-lg border p-3 font-semibold"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
               {error}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
-              <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Date</label>
+              <label className={LABEL_CLS}>Date</label>
               <input
                 type="date"
                 value={form.date}
                 onChange={(e) => setForm((f) => ({ ...f, date: e.target.value }))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500"
+                className="console-input tabular"
                 required
               />
             </div>
             <div>
-              <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Client</label>
+              <label className={LABEL_CLS}>Client</label>
               <input
                 type="text"
                 value={form.client}
                 onChange={(e) => setForm((f) => ({ ...f, client: e.target.value }))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500"
+                className="console-input"
                 required
               />
             </div>
             <div>
-              <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Batch No.</label>
+              <label className={LABEL_CLS}>Batch No.</label>
               <input
                 type="text"
                 value={form.batchNo}
                 onChange={(e) => setForm((f) => ({ ...f, batchNo: e.target.value }))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500"
+                className="console-input tabular"
                 required
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest">Weight (KG)</label>
-                {isH99 && <span className="text-[10px] text-blue-600 font-bold">Auto-calculated</span>}
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <label className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                  Weight (KG)
+                </label>
+                {isH99 && <span className="text-[10px] font-semibold" style={{ color: "var(--accent-ink)" }}>Auto</span>}
               </div>
               <input
                 type="number"
@@ -1264,37 +1698,37 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
                 min="0"
                 value={form.kg}
                 onChange={(e) => setForm((f) => ({ ...f, kg: e.target.value }))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500"
+                className="console-input tabular"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Clothes (Pcs)</label>
+              <label className={LABEL_CLS}>Clothes (Pcs)</label>
               <input
                 type="number"
                 min="0"
                 value={form.items.length ? form.items.reduce((s, it) => s + (Number(it.qty) || 0), 0) : form.clothes}
                 onChange={(e) => setForm((f) => ({ ...f, clothes: e.target.value }))}
                 disabled={form.items.length > 0}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500 disabled:opacity-70"
+                className="console-input tabular"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Students</label>
+              <label className={LABEL_CLS}>Students</label>
               <input
                 type="number"
                 min="0"
                 value={form.students}
                 onChange={(e) => setForm((f) => ({ ...f, students: e.target.value }))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500"
+                className="console-input tabular"
                 placeholder="Optional"
               />
             </div>
             <div>
-              <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Status</label>
+              <label className={LABEL_CLS}>Status</label>
               <select
                 value={form.status}
                 onChange={(e) => setForm((f) => ({ ...f, status: e.target.value }))}
-                className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500"
+                className="console-input"
               >
                 <option value="pending">Pending</option>
                 <option value="verified">Verified</option>
@@ -1303,11 +1737,10 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
             </div>
           </div>
 
-          {/* Items breakdown */}
-          <div className="pt-2">
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-[11px] font-black text-slate-400 uppercase tracking-widest">
-                Item Breakdown {isH99 ? "(Hostel 99 Linen - Weights Auto-Calculated)" : ""}
+          <div className="pt-1">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <label className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                Item Breakdown {isH99 ? "(Hostel 99 Linen — Weights Auto-Calculated)" : ""}
               </label>
               <button
                 type="button"
@@ -1316,14 +1749,18 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
                   const toAdd = partnerItems.filter((name) => !existing.has(name.toLowerCase())).map((name) => ({ name, qty: 1 }));
                   updateItems([...form.items, ...toAdd]);
                 }}
-                className="text-[10px] font-bold text-blue-600 hover:text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg"
+                className="console-btn-secondary px-2.5 py-1 text-[11px]"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  borderColor: "var(--accent-border)",
+                  color: "var(--accent-ink)",
+                }}
               >
                 + Pre-fill Catalogue
               </button>
             </div>
 
-            {/* Quick add chips */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-2 mb-2">
+            <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-1.5 console-scroll">
               {partnerItems.map((name) => (
                 <button
                   key={name}
@@ -1336,14 +1773,19 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
                       addItem(name, 1);
                     }
                   }}
-                  className="shrink-0 px-2 py-0.5 bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-600 rounded-md text-[10px] font-semibold transition-colors"
+                  className="shrink-0 rounded-md border px-2 py-0.5 text-[10.5px] font-medium transition-colors hover:border-[var(--accent-border)] hover:text-[var(--accent-ink)]"
+                  style={{
+                    backgroundColor: "var(--bg-surface-2)",
+                    borderColor: "var(--border-hairline)",
+                    color: "var(--text-secondary)",
+                  }}
                 >
                   + {name}
                 </button>
               ))}
             </div>
 
-            <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+            <div className="max-h-40 space-y-2 overflow-y-auto pr-1 console-scroll">
               {form.items.map((it, idx) => (
                 <div key={idx} className="flex items-center gap-2">
                   <input
@@ -1351,7 +1793,7 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
                     value={it.name}
                     onChange={(e) => handleItemChange(idx, "name", e.target.value)}
                     placeholder="Item name"
-                    className="flex-1 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500"
+                    className="console-input flex-1 py-1.5"
                   />
                   <input
                     type="number"
@@ -1359,12 +1801,13 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
                     value={it.qty}
                     onChange={(e) => handleItemChange(idx, "qty", e.target.value)}
                     placeholder="Qty"
-                    className="w-24 px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl font-bold text-slate-800 outline-none focus:border-blue-500 text-center"
+                    className="console-input tabular w-20 py-1.5 text-center"
                   />
                   <button
                     type="button"
                     onClick={() => removeItem(idx)}
-                    className="p-2 text-slate-400 hover:text-rose-600 hover:bg-rose-50 rounded-xl transition-colors"
+                    className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)]"
+                    style={{ color: "var(--text-muted)" }}
                   >
                     <FiTrash2 size={14} />
                   </button>
@@ -1375,59 +1818,64 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
             <button
               type="button"
               onClick={() => addItem("", 1)}
-              className="mt-2 text-xs font-bold text-blue-600 hover:text-blue-700 flex items-center gap-1"
+              className="mt-2 inline-flex items-center gap-1 text-[12px] font-semibold hover:underline"
+              style={{ color: "var(--accent-ink)" }}
             >
               <FiPlus size={13} /> Add item
             </button>
           </div>
 
           <div>
-            <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Note</label>
+            <label className={LABEL_CLS}>Note</label>
             <input
               type="text"
               value={form.note}
               onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
               placeholder="e.g. Sent for deep wash, special handling"
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 outline-none focus:border-blue-500"
+              className="console-input"
             />
           </div>
 
           <div>
-            <label className="block text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">Proof Photo URL</label>
+            <label className={LABEL_CLS}>Proof Photo URL</label>
             <input
               type="text"
               value={form.photoUrl}
               onChange={(e) => setForm((f) => ({ ...f, photoUrl: e.target.value }))}
               placeholder="https://..."
-              className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl font-medium text-slate-800 outline-none focus:border-blue-500"
+              className="console-input"
             />
           </div>
 
-          {/* Footer Actions */}
-          <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-3">
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 border-t pt-4"
+            style={{ borderColor: "var(--border-hairline)" }}
+          >
             {canDelete ? (
               <button
                 type="button"
                 onClick={handleDelete}
                 disabled={saving || deleting}
-                className="px-4 py-2 font-bold text-red-600 hover:text-red-700 hover:bg-red-50 rounded-xl transition-colors flex items-center gap-1.5"
+                className="console-btn-danger py-2"
               >
-                <FiTrash2 size={15} /> {deleting ? "Deleting..." : "Delete Batch"}
+                <FiTrash2 size={13.5} /> {deleting ? "Deleting..." : "Delete Batch"}
               </button>
-            ) : <span />}
-            <div className="flex items-center gap-3">
+            ) : (
+              <span />
+            )}
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onClose}
                 disabled={saving || deleting}
-                className="px-4 py-2 font-bold text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-xl transition-colors"
+                className="console-btn-secondary py-2"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving || deleting}
-                className="px-5 py-2 font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition-colors flex items-center gap-2"
+                className="console-btn-primary py-2 px-5"
               >
                 {saving ? "Saving..." : "Save Changes"}
               </button>

@@ -528,43 +528,66 @@ export default function AdminRiderOrdersDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex justify-end bg-slate-950/55 backdrop-blur-sm"
+      className="fixed inset-0 z-[80] flex justify-end backdrop-blur-[3px] console-font"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl"
+        className="flex h-full w-full max-w-2xl flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="border-b border-slate-200 bg-slate-50 p-5">
+        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-5">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="rounded-xl bg-[#112d25] p-2 text-[#bceb90]">
-                  <FiTruck size={16} />
+                <span
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  <FiTruck size={15} />
                 </span>
-                <h2 className="text-base font-extrabold text-slate-900">{rider.name || rider.email}</h2>
-                <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-black uppercase text-indigo-800">
+                <h2 className="font-display text-base font-bold text-[var(--text-primary)]">{rider.name || rider.email}</h2>
+                <span
+                  className="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase"
+                  style={{
+                    backgroundColor: "var(--sem-violet-bg)",
+                    borderColor: "var(--sem-violet-bd)",
+                    color: "var(--sem-violet-fg)",
+                  }}
+                >
                   {riderType}
                 </span>
                 <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                  className="rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase"
+                  style={
                     isDisabled
-                      ? "bg-rose-100 text-rose-800"
+                      ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }
                       : rider.onDuty
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-slate-200 text-slate-600"
-                  }`}
+                        ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                        : { backgroundColor: "var(--sem-slate-bg)", borderColor: "var(--sem-slate-bd)", color: "var(--sem-slate-fg)" }
+                  }
                 >
                   {isDisabled ? "Disabled" : rider.onDuty ? "On Duty" : "Off Duty"}
                 </span>
                 {linkedWorker && (
-                  <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-extrabold text-sky-800">
+                  <span
+                    className="rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent-border)",
+                      color: "var(--accent-ink)",
+                    }}
+                  >
                     Worker: {linkedWorker.name}
                   </span>
                 )}
               </div>
-              <p className="mt-1 text-xs font-medium text-slate-500">
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
                 {rider.phone || "No mobile"} · {rider.email || ""}
               </p>
               <div className="mt-2 flex flex-wrap gap-1">
@@ -572,13 +595,13 @@ export default function AdminRiderOrdersDrawer({
                   areas.map((a) => (
                     <span
                       key={a}
-                      className="inline-flex items-center gap-1 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[10.5px] font-bold text-slate-700"
+                      className="inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text-secondary)]"
                     >
-                      <FiMapPin size={9} className="text-emerald-700" /> {a}
+                      <FiMapPin size={9} style={{ color: "var(--accent)" }} /> {a}
                     </span>
                   ))
                 ) : (
-                  <span className="text-[11px] font-bold text-amber-700">No assigned areas</span>
+                  <span className="text-[11px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>No assigned areas</span>
                 )}
               </div>
               {isRiderAccount && (canManage || canDelete) && (onEditRider || onDisableRider || onReenableRider || onDeleteRider) && (
@@ -589,7 +612,12 @@ export default function AdminRiderOrdersDrawer({
                         <button
                           type="button"
                           onClick={() => onReenableRider(rider)}
-                          className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                          className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85"
+                          style={{
+                            backgroundColor: "var(--sem-emerald-bg)",
+                            borderColor: "var(--sem-emerald-bd)",
+                            color: "var(--sem-emerald-fg)",
+                          }}
                         >
                           Re-enable Account
                         </button>
@@ -598,7 +626,7 @@ export default function AdminRiderOrdersDrawer({
                         <button
                           type="button"
                           onClick={() => onDeleteRider(rider)}
-                          className="rounded-lg border border-rose-300 bg-rose-600 px-2.5 py-1 text-[11px] font-extrabold text-white hover:bg-rose-700"
+                          className="console-btn-danger py-1 px-2.5 text-[11px]"
                         >
                           Delete Permanently
                         </button>
@@ -610,7 +638,8 @@ export default function AdminRiderOrdersDrawer({
                         <button
                           type="button"
                           onClick={() => onEditRider(rider)}
-                          className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-extrabold text-blue-700 hover:bg-blue-100"
+                          className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                          style={{ color: "var(--accent-ink)" }}
                         >
                           Edit
                         </button>
@@ -619,7 +648,12 @@ export default function AdminRiderOrdersDrawer({
                         <button
                           type="button"
                           onClick={() => onDisableRider(rider)}
-                          className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-extrabold text-amber-900 hover:bg-amber-100"
+                          className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85"
+                          style={{
+                            backgroundColor: "var(--sem-amber-bg)",
+                            borderColor: "var(--sem-amber-bd)",
+                            color: "var(--sem-amber-fg)",
+                          }}
                         >
                           Disable
                         </button>
@@ -628,7 +662,12 @@ export default function AdminRiderOrdersDrawer({
                         <button
                           type="button"
                           onClick={() => onDeleteRider(rider)}
-                          className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-extrabold text-rose-700 hover:bg-rose-100"
+                          className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85"
+                          style={{
+                            backgroundColor: "var(--sem-rose-bg)",
+                            borderColor: "var(--sem-rose-bd)",
+                            color: "var(--sem-rose-fg)",
+                          }}
                         >
                           Delete
                         </button>
@@ -641,21 +680,27 @@ export default function AdminRiderOrdersDrawer({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             >
               <FiX size={18} />
             </button>
           </div>
 
           {/* Daily Load Bar */}
-          <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3">
+          <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 console-surface-sheen">
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span className="font-extrabold text-slate-800">Daily Open Load</span>
+              <span className="font-semibold text-[var(--text-primary)]">Daily Open Load</span>
               <div className="flex items-center gap-2">
                 <span
-                  className={`font-mono font-black ${
-                    load >= dailyCap ? "text-rose-700" : load >= Math.ceil(dailyCap * 0.8) ? "text-amber-700" : "text-emerald-700"
-                  }`}
+                  className="tabular font-mono font-bold"
+                  style={{
+                    color:
+                      load >= dailyCap
+                        ? "var(--sem-rose-fg)"
+                        : load >= Math.ceil(dailyCap * 0.8)
+                          ? "var(--sem-amber-fg)"
+                          : "var(--sem-emerald-fg)",
+                  }}
                 >
                   {load} / {dailyCap} orders
                 </span>
@@ -663,17 +708,17 @@ export default function AdminRiderOrdersDrawer({
                   <button
                     type="button"
                     onClick={() => onOpenMassReassign?.(rider, allOpen)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337]"
+                    className="console-btn-primary py-1 px-2.5 text-[11px]"
                   >
                     <FiRepeat size={11} /> Mass Reassign
                   </button>
                 )}
               </div>
             </div>
-            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-slate-100">
+            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
               <div
                 className={`h-full rounded-full transition-all ${
-                  load >= dailyCap ? "bg-rose-600" : load >= Math.ceil(dailyCap * 0.8) ? "bg-amber-500" : "bg-emerald-600"
+                  load >= dailyCap ? "bg-rose-500" : load >= Math.ceil(dailyCap * 0.8) ? "bg-amber-500" : "bg-[var(--accent)]"
                 }`}
                 style={{ width: `${loadPct}%` }}
               />
@@ -682,12 +727,12 @@ export default function AdminRiderOrdersDrawer({
         </div>
 
         {/* Body */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs console-scroll">
           {/* Shift Check-in / Check-out Log */}
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+          <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
-                <FiClock size={12} className="text-emerald-700" /> Shift Check-In / Out Log
+              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                <FiClock size={12} style={{ color: "var(--accent)" }} /> Shift Check-In / Out Log
               </h3>
               {canManage && (
                 <button
@@ -696,35 +741,39 @@ export default function AdminRiderOrdersDrawer({
                     const existingToday = shifts.find((s) => s.date === todayIst);
                     startEditShift(existingToday || { date: todayIst, status: rider.onDuty ? "checked_in" : "checked_out" });
                   }}
-                  className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[10.5px] font-bold text-indigo-800 hover:bg-indigo-100"
+                  className="console-btn-secondary py-1 px-2.5 text-[10.5px]"
+                  style={{ color: "var(--accent-ink)" }}
                 >
                   <FiEdit3 size={10} /> Edit Today&apos;s Shift
                 </button>
               )}
             </div>
             {loadingShifts ? (
-              <p className="text-[11px] text-slate-400">Loading shift logs...</p>
+              <p className="text-[11px] text-[var(--text-muted)]">Loading shift logs...</p>
             ) : shifts.length === 0 ? (
-              <p className="text-[11px] text-slate-400">No rider shifts logged yet.</p>
+              <p className="text-[11px] text-[var(--text-muted)]">No rider shifts logged yet.</p>
             ) : (
-              <div className="max-h-40 space-y-1.5 overflow-y-auto pr-1">
+              <div className="max-h-40 divide-y divide-[var(--border-hairline)] overflow-y-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-scroll">
                 {shifts.map((sh) => (
                   <div
                     key={sh.id || sh.date}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
                   >
                     <div>
-                      <span className="font-mono font-extrabold text-slate-900">{sh.date}</span>
+                      <span className="tabular font-mono font-bold text-[var(--text-primary)]">{sh.date}</span>
                       <span
-                        className={`ml-2 rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase ${
-                          sh.status === "checked_in" ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
-                        }`}
+                        className="ml-2 rounded border px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                        style={
+                          sh.status === "checked_in"
+                            ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                            : { backgroundColor: "var(--sem-slate-bg)", borderColor: "var(--sem-slate-bd)", color: "var(--sem-slate-fg)" }
+                        }
                       >
                         {sh.status === "checked_in" ? "Checked In" : "Checked Out"}
                       </span>
-                      <div className="mt-0.5 text-[10.5px] text-slate-600">
-                        In: <strong>{fmtIstTime(sh.check_in_at_ms || sh.check_in_at)}</strong> · Out:{" "}
-                        <strong>{fmtIstTime(sh.check_out_at_ms || sh.check_out_at)}</strong>
+                      <div className="tabular mt-0.5 text-[10.5px] text-[var(--text-muted)]">
+                        In: <strong className="text-[var(--text-primary)]">{fmtIstTime(sh.check_in_at_ms || sh.check_in_at)}</strong> · Out:{" "}
+                        <strong className="text-[var(--text-primary)]">{fmtIstTime(sh.check_out_at_ms || sh.check_out_at)}</strong>
                         {Number(sh.worked_minutes) > 0 ? ` · ${fmtDuration(sh.worked_minutes)}` : ""}
                         {sh.note ? ` · ${sh.note}` : ""}
                       </div>
@@ -733,7 +782,7 @@ export default function AdminRiderOrdersDrawer({
                       <button
                         type="button"
                         onClick={() => startEditShift(sh)}
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-100"
+                        className="console-btn-secondary py-1 px-2 text-[10.5px]"
                       >
                         Edit
                       </button>
@@ -747,11 +796,11 @@ export default function AdminRiderOrdersDrawer({
           {/* Assigned Open Orders */}
           <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                <FiPackage size={13} className="text-emerald-700" />
+              <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
+                <FiPackage size={13} style={{ color: "var(--accent)" }} />
                 Assigned Open Orders ({allOpen.length})
               </h3>
-              <div className="flex flex-wrap rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+              <div className="flex flex-wrap rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5 text-[11px] font-medium">
                 {[
                   ["all", `Due Now (${activeOrders.length})`],
                   ["pickups", `Pickups (${pickups.length})`],
@@ -764,8 +813,8 @@ export default function AdminRiderOrdersDrawer({
                     key={id}
                     type="button"
                     onClick={() => setSectionFilter(id)}
-                    className={`rounded-md px-2.5 py-1 transition ${
-                      sectionFilter === id ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:text-slate-900"
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      sectionFilter === id ? "bg-[var(--accent)] text-white font-semibold" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {label}
@@ -777,17 +826,24 @@ export default function AdminRiderOrdersDrawer({
                 value={orderSearch}
                 onChange={(e) => setOrderSearch(e.target.value)}
                 placeholder="Search #order (e.g. #3574), name, phone, bag…"
-                className="w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600"
+                className="console-input text-xs"
               />
               {delayedCount > 0 && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2.5 py-0.5 text-[10.5px] font-black text-rose-800">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   <FiAlertTriangle size={11} /> {delayedCount} Delayed (Pickup P0 first)
                 </span>
               )}
             </div>
 
             {shownOrders.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-slate-200 p-8 text-center text-xs text-slate-400">
+              <div className="rounded-xl border border-dashed border-[var(--border-hairline)] p-8 text-center text-xs text-[var(--text-muted)]">
                 {sectionFilter === "all" && upcoming.length > 0
                   ? `No orders due today or overdue. ${upcoming.length} scheduled future order(s) are tucked under Upcoming below.`
                   : "No open orders in this section."}
@@ -814,9 +870,16 @@ export default function AdminRiderOrdersDrawer({
                   return (
                     <div
                       key={`${o._collection || o.source || "ord"}-${o.id}`}
-                      className={`rounded-xl border p-3.5 space-y-2 transition ${
-                        isOverdue ? "border-rose-300 bg-rose-50/40" : delayInfo.isCustomerHold ? "border-indigo-200 bg-indigo-50/30" : o._isFuture ? "border-sky-200 bg-sky-50/20" : "border-slate-200 bg-white hover:border-slate-300"
-                      }`}
+                      className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 space-y-2 transition-colors hover:border-[var(--border-strong)]"
+                      style={
+                        isOverdue
+                          ? { boxShadow: "inset 3px 0 0 #e11d48", backgroundColor: "var(--sem-rose-bg)" }
+                          : delayInfo.isCustomerHold
+                            ? { boxShadow: "inset 3px 0 0 #8b5cf6" }
+                            : o._isFuture
+                              ? { boxShadow: "inset 3px 0 0 var(--accent)" }
+                              : undefined
+                      }
                     >
                       <div
                         className="flex flex-wrap items-start justify-between gap-2 cursor-pointer"
@@ -824,24 +887,34 @@ export default function AdminRiderOrdersDrawer({
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-xs font-black text-slate-900">
+                            <span className="tabular font-mono text-xs font-bold text-[var(--text-primary)]">
                               #{o.globalOrderNumber || o.id}
                             </span>
                             <span
-                              className={`rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase ${
-                                isDel ? "bg-indigo-100 text-indigo-800" : "bg-sky-100 text-sky-800"
-                              }`}
+                              className="rounded border px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                              style={
+                                isDel
+                                  ? { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)", color: "var(--sem-violet-fg)" }
+                                  : { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-border)", color: "var(--accent-ink)" }
+                              }
                             >
                               {isDel ? "Delivery" : "Pickup"}
                             </span>
                             {orderArea && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
+                              <span
+                                className="inline-flex items-center gap-0.5 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--sem-emerald-bg)",
+                                  borderColor: "var(--sem-emerald-bd)",
+                                  color: "var(--sem-emerald-fg)",
+                                }}
+                              >
                                 <FiMapPin size={9} /> {orderArea}
                               </span>
                             )}
                             {isOverdue && (
                               <span
-                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white ${
+                                className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-white ${
                                   delayInfo.category === "pickup_delay" ? "bg-rose-700" : "bg-amber-600"
                                 }`}
                               >
@@ -849,33 +922,34 @@ export default function AdminRiderOrdersDrawer({
                               </span>
                             )}
                             {delayInfo.isCustomerHold && (
-                              <span className="inline-flex items-center gap-0.5 rounded bg-indigo-700 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
+                              <span className="inline-flex items-center gap-0.5 rounded bg-violet-700 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-white">
                                 {delayInfo.delayText}
                               </span>
                             )}
                             {o._isFuture && (
-                              <span className="rounded bg-sky-600 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
+                              <span className="rounded bg-[var(--accent)] px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-white">
                                 Upcoming
                               </span>
                             )}
                             {o.priorityAutoEscalated && (
-                              <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
+                              <span className="rounded bg-amber-600 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-white">
                                 AUTO-SLA
                               </span>
                             )}
                             {o.slaApologyWhatsAppSent && (
-                              <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-white">
+                              <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[9.5px] font-bold uppercase text-white">
                                 WA SENT
                               </span>
                             )}
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-bold text-slate-900">
+                          <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-[var(--text-primary)]">
                             <span>{o.userName || o.customerName || "Customer"}</span>
                             {phone && (
                               <a
                                 href={`tel:${phone}`}
                                 onClick={(e) => e.stopPropagation()}
-                                className="inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold text-blue-700 hover:underline"
+                                className="tabular inline-flex items-center gap-1 font-mono text-[10.5px] font-semibold hover:underline"
+                                style={{ color: "var(--accent-ink)" }}
                               >
                                 <FiPhone size={10} /> {phone}
                               </a>
@@ -888,7 +962,7 @@ export default function AdminRiderOrdersDrawer({
                             e.stopPropagation();
                             setExpandedOrderId(isExpanded ? "" : o.id);
                           }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px] font-bold text-slate-600 hover:bg-slate-100"
+                          className="console-btn-secondary py-1 px-2 text-[10.5px]"
                         >
                           <FiEye size={11} /> {isExpanded ? "Hide" : "Details"}
                           {isExpanded ? <FiChevronUp size={11} /> : <FiChevronDown size={11} />}
@@ -896,21 +970,27 @@ export default function AdminRiderOrdersDrawer({
                       </div>
 
                       {/* Upfront Booked | Pickup | Delivery dates bar */}
-                      <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1.5 text-[10px]">
+                      <div className="grid grid-cols-3 gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-[10px]">
                         <div>
-                          <span className="block text-[9px] font-black uppercase text-slate-400">Booked</span>
-                          <span className="font-bold text-slate-800">{formatShortIstDateTime(delayInfo.bookedMs)}</span>
+                          <span className="block text-[9px] font-semibold uppercase text-[var(--text-muted)]">Booked</span>
+                          <span className="tabular font-semibold text-[var(--text-primary)]">{formatShortIstDateTime(delayInfo.bookedMs)}</span>
                         </div>
                         <div>
-                          <span className="block text-[9px] font-black uppercase text-slate-400">Pickup</span>
-                          <span className={`font-bold ${delayInfo.category === "pickup_delay" ? "text-rose-700" : "text-slate-800"}`}>
+                          <span className="block text-[9px] font-semibold uppercase text-[var(--text-muted)]">Pickup</span>
+                          <span
+                            className="tabular font-semibold"
+                            style={{ color: delayInfo.category === "pickup_delay" ? "var(--sem-rose-fg)" : "var(--text-primary)" }}
+                          >
                             {formatShortIstDate(delayInfo.pickupDay)}
                             {o.pickupSlot || o.pickupTime ? ` · ${String(o.pickupSlot || o.pickupTime).slice(0, 11)}` : ""}
                           </span>
                         </div>
                         <div>
-                          <span className="block text-[9px] font-black uppercase text-slate-400">Delivery</span>
-                          <span className={`font-bold ${delayInfo.category === "delivery_delay" ? "text-amber-700" : "text-slate-800"}`}>
+                          <span className="block text-[9px] font-semibold uppercase text-[var(--text-muted)]">Delivery</span>
+                          <span
+                            className="tabular font-semibold"
+                            style={{ color: delayInfo.category === "delivery_delay" ? "var(--sem-amber-fg)" : "var(--text-primary)" }}
+                          >
                             {formatShortIstDate(delayInfo.dropDay)}
                             {o.dropSlot || o.dropTime ? ` · ${String(o.dropSlot || o.dropTime).slice(0, 11)}` : ""}
                           </span>
@@ -919,19 +999,19 @@ export default function AdminRiderOrdersDrawer({
 
                       {/* Full Address — NO truncation */}
                       {fullAddr && (
-                        <p className="text-[11px] font-medium leading-relaxed text-slate-600 break-words whitespace-normal">
+                        <p className="text-[11px] font-medium leading-relaxed text-[var(--text-secondary)] break-words whitespace-normal">
                           {fullAddr}
                         </p>
                       )}
 
-                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-slate-500">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] text-[var(--text-muted)]">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold text-slate-700">
+                          <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-semibold text-[var(--text-secondary)]">
                             {o.rawStatus || o.status || "Pending"}
                           </span>
-                          {routeDate && <span>Date: <strong>{routeDate}</strong></span>}
+                          {routeDate && <span>Date: <strong className="tabular text-[var(--text-primary)]">{routeDate}</strong></span>}
                           {totalLabel !== "—" && (
-                            <span className="font-mono font-bold text-slate-800">{totalLabel}</span>
+                            <span className="tabular font-mono font-bold text-[var(--text-primary)]">{totalLabel}</span>
                           )}
                         </div>
                         {bagCodes.length > 0 && (
@@ -939,7 +1019,12 @@ export default function AdminRiderOrdersDrawer({
                             {bagCodes.map((code) => (
                               <span
                                 key={code}
-                                className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#bceb90]"
+                                className="rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                                style={{
+                                  backgroundColor: "var(--accent-soft)",
+                                  borderColor: "var(--accent-border)",
+                                  color: "var(--accent-ink)",
+                                }}
                               >
                                 {code}
                               </span>
@@ -950,52 +1035,52 @@ export default function AdminRiderOrdersDrawer({
 
                       {/* Expanded Order Details */}
                       {isExpanded && (
-                        <div className="mt-2 space-y-2 rounded-xl border border-slate-200 bg-slate-50/80 p-3 text-[11px] text-slate-700">
+                        <div className="mt-2 space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3 text-[11px] text-[var(--text-secondary)]">
                           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Order ID</span>
-                              <span className="font-mono font-bold text-slate-900 break-all">{o.id}</span>
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Order ID</span>
+                              <span className="font-mono font-semibold text-[var(--text-primary)] break-all">{o.id}</span>
                             </div>
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Bill / Payment</span>
-                              <span className="font-bold text-slate-900">
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Bill / Payment</span>
+                              <span className="tabular font-semibold text-[var(--text-primary)]">
                                 {totalLabel} · {o.paymentStatus || (o.paymentDone ? "Paid" : "Unpaid")}
                                 {o.paymentMethod ? ` (${o.paymentMethod})` : ""}
                               </span>
                             </div>
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Assignment</span>
-                              <span className="font-bold text-slate-900 capitalize">
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Assignment</span>
+                              <span className="font-semibold text-[var(--text-primary)] capitalize">
                                 {o.assignmentMethod || "auto"} · {o._collection || "cartdetails"}
                               </span>
                             </div>
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Pickup Slot</span>
-                              <span className="font-semibold">
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Pickup Slot</span>
+                              <span className="tabular font-medium text-[var(--text-primary)]">
                                 {o.pickupDate || "—"} {o.pickupSlot || o.pickupTime || ""}
                               </span>
                             </div>
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Drop Slot</span>
-                              <span className="font-semibold">
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Drop Slot</span>
+                              <span className="tabular font-medium text-[var(--text-primary)]">
                                 {o.dropDate || "—"} {o.dropSlot || o.dropTime || ""}
                               </span>
                             </div>
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Clothes / Weight</span>
-                              <span className="font-semibold">
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Clothes / Weight</span>
+                              <span className="tabular font-medium text-[var(--text-primary)]">
                                 {o.clothesCount ?? o.totalClothes ?? "—"} pcs · {o.weight ?? o.totalWeight ?? "—"} kg
                               </span>
                             </div>
                           </div>
                           {services.length > 0 && (
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Services / Items</span>
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Services / Items</span>
                               <div className="mt-1 flex flex-wrap gap-1">
                                 {services.map((svc, idx) => (
                                   <span
                                     key={idx}
-                                    className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10.5px] font-semibold text-slate-800"
+                                    className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-primary)]"
                                   >
                                     {svc}
                                   </span>
@@ -1005,12 +1090,17 @@ export default function AdminRiderOrdersDrawer({
                           )}
                           {linkedBags.length > 0 && (
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Linked Bags &amp; Racks</span>
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Linked Bags &amp; Racks</span>
                               <div className="mt-1 flex flex-wrap gap-1.5">
                                 {linkedBags.map((b) => (
                                   <span
                                     key={b.id}
-                                    className="rounded-md bg-slate-900 px-2 py-0.5 font-mono text-[10px] font-bold text-[#bceb90]"
+                                    className="rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold"
+                                    style={{
+                                      backgroundColor: "var(--accent-soft)",
+                                      borderColor: "var(--accent-border)",
+                                      color: "var(--accent-ink)",
+                                    }}
                                   >
                                     {bagDisplayCode(b)}{b.slot_id ? ` · Slot ${b.slot_id}` : ""}{b.bag_stage ? ` (${b.bag_stage})` : ""}
                                   </span>
@@ -1020,8 +1110,8 @@ export default function AdminRiderOrdersDrawer({
                           )}
                           {(o.instructions || o.notes || o.specialInstructions) && (
                             <div>
-                              <span className="block text-[9.5px] font-black uppercase text-slate-400">Notes</span>
-                              <p className="font-medium text-slate-700">{o.instructions || o.notes || o.specialInstructions}</p>
+                              <span className="block text-[9.5px] font-semibold uppercase text-[var(--text-muted)]">Notes</span>
+                              <p className="font-medium text-[var(--text-primary)]">{o.instructions || o.notes || o.specialInstructions}</p>
                             </div>
                           )}
                         </div>
@@ -1029,11 +1119,12 @@ export default function AdminRiderOrdersDrawer({
 
                       {/* Action Bar */}
                       {canManage && (
-                        <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2">
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-hairline)] pt-2">
                           <button
                             type="button"
                             onClick={() => setAssigningOrder(o)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[10.5px] font-extrabold text-blue-700 hover:bg-blue-100"
+                            className="console-btn-secondary py-1 px-2.5 text-[10.5px]"
+                            style={{ color: "var(--accent-ink)" }}
                           >
                             <FiRepeat size={11} /> Reassign
                           </button>
@@ -1043,7 +1134,12 @@ export default function AdminRiderOrdersDrawer({
                               setUnassignReason("");
                               setUnassignTarget(o);
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[10.5px] font-extrabold text-amber-800 hover:bg-amber-100"
+                            className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10.5px] font-semibold transition-opacity hover:opacity-85"
+                            style={{
+                              backgroundColor: "var(--sem-amber-bg)",
+                              borderColor: "var(--sem-amber-bd)",
+                              color: "var(--sem-amber-fg)",
+                            }}
                           >
                             <FiUserMinus size={11} /> Unassign
                           </button>
@@ -1056,7 +1152,7 @@ export default function AdminRiderOrdersDrawer({
                                 reason: "",
                               })
                             }
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10.5px] font-extrabold text-slate-700 hover:bg-slate-100"
+                            className="console-btn-secondary py-1 px-2.5 text-[10.5px]"
                           >
                             <FiEdit3 size={11} /> Change Status
                           </button>
@@ -1069,7 +1165,12 @@ export default function AdminRiderOrdersDrawer({
                                 reason: "",
                               })
                             }
-                            className="ml-auto inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[10.5px] font-extrabold text-rose-700 hover:bg-rose-100"
+                            className="ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10.5px] font-semibold transition-opacity hover:opacity-85"
+                            style={{
+                              backgroundColor: "var(--sem-rose-bg)",
+                              borderColor: "var(--sem-rose-bd)",
+                              color: "var(--sem-rose-fg)",
+                            }}
                           >
                             <FiSlash size={11} /> Cancel Order
                           </button>
@@ -1084,7 +1185,7 @@ export default function AdminRiderOrdersDrawer({
                                   confirmWord: "",
                                 })
                               }
-                              className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-600 px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-red-700"
+                              className="console-btn-danger py-1 px-2.5 text-[10.5px]"
                             >
                               <FiTrash2 size={11} /> Delete
                             </button>
@@ -1099,30 +1200,44 @@ export default function AdminRiderOrdersDrawer({
 
             {/* Collapsible Upcoming / Future Scheduled Section */}
             {sectionFilter !== "upcoming" && upcoming.length > 0 && (
-              <div className="rounded-xl border border-sky-200 bg-sky-50/40 overflow-hidden">
+              <div
+                className="overflow-hidden rounded-xl border"
+                style={{
+                  borderColor: "var(--accent-border)",
+                  backgroundColor: "var(--accent-soft)",
+                }}
+              >
                 <button
                   type="button"
                   onClick={() => setUpcomingOpen((v) => !v)}
-                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-extrabold text-sky-900 hover:bg-sky-50"
+                  className="flex w-full items-center justify-between px-3.5 py-2.5 text-left text-xs font-semibold"
+                  style={{ color: "var(--accent-ink)" }}
                 >
                   <span>Upcoming / Scheduled Future ({upcoming.length}) — not due today</span>
                   {upcomingOpen ? <FiChevronUp size={14} /> : <FiChevronDown size={14} />}
                 </button>
                 {upcomingOpen && (
-                  <div className="space-y-1.5 border-t border-sky-200/80 p-2.5">
+                  <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--accent-border)] bg-[var(--bg-surface)]">
                     {upcoming.map((o) => (
                       <div
                         key={`fut-${o.id}`}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-[11px]"
+                        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[11px]"
                       >
                         <div className="min-w-0">
-                          <span className="font-mono font-black text-slate-900">#{o.globalOrderNumber || o.id}</span>{" "}
-                          <span className="font-bold text-slate-700">{o.userName || o.customerName || "Customer"}</span>
-                          <span className="ml-2 rounded bg-sky-100 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-sky-800">
+                          <span className="tabular font-mono font-bold text-[var(--text-primary)]">#{o.globalOrderNumber || o.id}</span>{" "}
+                          <span className="font-semibold text-[var(--text-secondary)]">{o.userName || o.customerName || "Customer"}</span>
+                          <span
+                            className="ml-2 rounded border px-1.5 py-0.5 text-[9.5px] font-bold uppercase"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent-border)",
+                              color: "var(--accent-ink)",
+                            }}
+                          >
                             {o._leg === "delivery" ? "Delivery" : "Pickup"}
                           </span>
                         </div>
-                        <div className="text-[10.5px] font-semibold text-slate-600">
+                        <div className="tabular text-[10.5px] text-[var(--text-muted)]">
                           Booked {formatShortIstDate(o._delay.bookedMs)} · Pickup {formatShortIstDate(o._delay.pickupDay)} · Drop {formatShortIstDate(o._delay.dropDay)}
                         </div>
                       </div>
@@ -1138,35 +1253,36 @@ export default function AdminRiderOrdersDrawer({
       {/* Edit Rider Shift Modal */}
       {editingShift && (
         <div
-          className="fixed inset-0 z-[92] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[92] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !savingShift && setEditingShift(null)}
         >
           <form
             onSubmit={handleSaveShift}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            className="w-full max-w-md space-y-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-xs text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
           >
-            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
                   Edit Rider Shift · {rider.name}
                 </h3>
-                <p className="font-mono text-[11px] text-slate-500">{editingShift.date}</p>
+                <p className="tabular font-mono text-[11px] text-[var(--text-muted)]">{editingShift.date}</p>
               </div>
               <button
                 type="button"
                 onClick={() => setEditingShift(null)}
-                className="text-slate-400 hover:text-slate-700"
+                className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
                 <FiX size={16} />
               </button>
             </div>
             <div>
-              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">Status</label>
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Status</label>
               <select
                 value={shiftForm.status}
                 onChange={(e) => setShiftForm((p) => ({ ...p, status: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold"
+                className="console-input text-xs"
               >
                 <option value="checked_in">Checked In</option>
                 <option value="checked_out">Checked Out</option>
@@ -1174,39 +1290,39 @@ export default function AdminRiderOrdersDrawer({
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+                <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                   Check-In (IST)
                 </label>
                 <input
                   type="datetime-local"
                   value={shiftForm.checkInLocal}
                   onChange={(e) => setShiftForm((p) => ({ ...p, checkInLocal: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] font-bold"
+                  className="console-input tabular font-mono text-[11px]"
                 />
               </div>
               <div>
-                <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+                <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                   Check-Out (IST)
                 </label>
                 <input
                   type="datetime-local"
                   value={shiftForm.checkOutLocal}
                   onChange={(e) => setShiftForm((p) => ({ ...p, checkOutLocal: e.target.value }))}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 font-mono text-[11px] font-bold"
+                  className="console-input tabular font-mono text-[11px]"
                 />
               </div>
             </div>
             <div>
-              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">Admin Note</label>
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Admin Note</label>
               <input
                 type="text"
                 value={shiftForm.note}
                 onChange={(e) => setShiftForm((p) => ({ ...p, note: e.target.value }))}
                 placeholder="Reason for manual shift correction"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                className="console-input text-xs"
               />
             </div>
-            <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
+            <label className="flex cursor-pointer items-center gap-2 font-medium text-[var(--text-secondary)]">
               <input
                 type="checkbox"
                 checked={shiftForm.syncOnDuty}
@@ -1218,14 +1334,14 @@ export default function AdminRiderOrdersDrawer({
               <button
                 type="button"
                 onClick={() => setEditingShift(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                className="console-btn-secondary"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={savingShift}
-                className="rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] disabled:opacity-50"
+                className="console-btn-primary"
               >
                 {savingShift ? "Saving..." : "Save Shift"}
               </button>
@@ -1249,37 +1365,45 @@ export default function AdminRiderOrdersDrawer({
       {/* Unassign Confirmation Modal */}
       {unassignTarget && (
         <div
-          className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[96] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !unassignBusy && setUnassignTarget(null)}
         >
           <div
-            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            className="w-full max-w-md space-y-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-xs text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
                   Unassign Order #{unassignTarget.globalOrderNumber || unassignTarget.id}?
                 </h3>
-                <p className="text-[11px] font-semibold text-slate-500">
+                <p className="text-[11px] text-[var(--text-muted)]">
                   Removes this order from {rider.name || "this rider"} and puts it back in the Unassigned queue.
                 </p>
               </div>
-              <button type="button" onClick={() => !unassignBusy && setUnassignTarget(null)} className="text-slate-400 hover:text-slate-700">
+              <button type="button" onClick={() => !unassignBusy && setUnassignTarget(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 <FiX size={16} />
               </button>
             </div>
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
+            <div
+              className="rounded-xl border p-3 text-[11px] font-medium"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
+            >
               Auto-assignment will skip this order until a manager manually assigns a rider (or runs Re-Auto Assign).
             </div>
             <div>
-              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">Reason (optional)</label>
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Reason (optional)</label>
               <input
                 type="text"
                 value={unassignReason}
                 onChange={(e) => setUnassignReason(e.target.value)}
                 placeholder="e.g., Rider overloaded / route change"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold outline-none focus:border-amber-500"
+                className="console-input text-xs"
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
@@ -1287,7 +1411,7 @@ export default function AdminRiderOrdersDrawer({
                 type="button"
                 disabled={unassignBusy}
                 onClick={() => setUnassignTarget(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                className="console-btn-secondary"
               >
                 Keep Assigned
               </button>
@@ -1295,7 +1419,7 @@ export default function AdminRiderOrdersDrawer({
                 type="button"
                 disabled={unassignBusy}
                 onClick={handleConfirmUnassign}
-                className="rounded-xl bg-amber-600 px-4 py-2 font-extrabold text-white hover:bg-amber-700 disabled:opacity-50"
+                className="rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
               >
                 {unassignBusy ? "Unassigning..." : "Confirm Unassign"}
               </button>
@@ -1307,32 +1431,33 @@ export default function AdminRiderOrdersDrawer({
       {/* Change Order Status Modal */}
       {statusTarget && (
         <div
-          className="fixed inset-0 z-[96] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[96] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !statusBusy && setStatusTarget(null)}
         >
           <div
-            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            className="w-full max-w-md space-y-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-xs text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3 className="font-display text-sm font-bold text-[var(--text-primary)]">
                   Change Status · #{statusTarget.order.globalOrderNumber || statusTarget.order.id}
                 </h3>
-                <p className="text-[11px] font-semibold text-slate-500">
+                <p className="text-[11px] text-[var(--text-muted)]">
                   Current: {statusTarget.order.rawStatus || statusTarget.order.status || "pending"}
                 </p>
               </div>
-              <button type="button" onClick={() => !statusBusy && setStatusTarget(null)} className="text-slate-400 hover:text-slate-700">
+              <button type="button" onClick={() => !statusBusy && setStatusTarget(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 <FiX size={16} />
               </button>
             </div>
             <div>
-              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">New Status</label>
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">New Status</label>
               <select
                 value={statusTarget.nextStatus}
                 onChange={(e) => setStatusTarget((p) => ({ ...p, nextStatus: e.target.value }))}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold capitalize"
+                className="console-input text-xs capitalize"
               >
                 {ADMIN_ORDER_STATUSES.map((st) => (
                   <option key={st} value={st}>
@@ -1342,13 +1467,13 @@ export default function AdminRiderOrdersDrawer({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">Note (optional)</label>
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Note (optional)</label>
               <input
                 type="text"
                 value={statusTarget.reason}
                 onChange={(e) => setStatusTarget((p) => ({ ...p, reason: e.target.value }))}
                 placeholder="Reason for manual status update"
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+                className="console-input text-xs"
               />
             </div>
             <div className="flex justify-end gap-2 pt-1">
@@ -1356,7 +1481,7 @@ export default function AdminRiderOrdersDrawer({
                 type="button"
                 disabled={statusBusy}
                 onClick={() => setStatusTarget(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                className="console-btn-secondary"
               >
                 Cancel
               </button>
@@ -1364,7 +1489,7 @@ export default function AdminRiderOrdersDrawer({
                 type="button"
                 disabled={statusBusy}
                 onClick={handleConfirmStatusChange}
-                className="rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] disabled:opacity-50"
+                className="console-btn-primary"
               >
                 {statusBusy ? "Updating..." : "Update Status"}
               </button>
@@ -1376,34 +1501,49 @@ export default function AdminRiderOrdersDrawer({
       {/* Restricted 2-Step Cancel Order Modal */}
       {cancelTarget && (
         <div
-          className="fixed inset-0 z-[97] flex items-center justify-center bg-slate-950/65 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[97] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !cancelBusy && setCancelTarget(null)}
         >
           <div
-            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            className="w-full max-w-md space-y-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-xs text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2 border-b border-rose-100 pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <span className="inline-block rounded bg-rose-100 px-2 py-0.5 text-[10px] font-black uppercase text-rose-700">
+                <span
+                  className="inline-block rounded border px-2 py-0.5 text-[10px] font-bold uppercase"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   Step {cancelTarget.step} of 2 · Destructive Action
                 </span>
-                <h3 className="mt-1 text-sm font-extrabold text-rose-900">
+                <h3 className="font-display mt-1 text-sm font-bold text-[var(--text-primary)]">
                   Cancel Order #{cancelTarget.order.globalOrderNumber || cancelTarget.order.id}?
                 </h3>
-                <p className="text-[11px] font-semibold text-slate-500">
+                <p className="text-[11px] text-[var(--text-muted)]">
                   {cancelTarget.order.userName || cancelTarget.order.customerName || "Customer"} · {formatOrderTotal(cancelTarget.order)}
                 </p>
               </div>
-              <button type="button" onClick={() => !cancelBusy && setCancelTarget(null)} className="text-slate-400 hover:text-slate-700">
+              <button type="button" onClick={() => !cancelBusy && setCancelTarget(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 <FiX size={16} />
               </button>
             </div>
 
             {cancelTarget.step === 1 ? (
               <>
-                <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-[11px] font-semibold text-rose-900 space-y-1">
-                  <div className="font-black">Warning: Cancelling this order will:</div>
+                <div
+                  className="rounded-xl border p-3 text-[11px] font-medium space-y-1"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
+                  <div className="font-bold">Warning: Cancelling this order will:</div>
                   <ul className="list-disc pl-4 space-y-0.5">
                     <li>Mark the order as <strong>cancelled</strong> across Admin, Manager, Store &amp; User apps</li>
                     <li>Remove it from {rider.name || "the rider"}&apos;s active load immediately</li>
@@ -1411,7 +1551,7 @@ export default function AdminRiderOrdersDrawer({
                   </ul>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                     Cancellation Reason *
                   </label>
                   <div className="mb-2 flex flex-wrap gap-1">
@@ -1420,10 +1560,10 @@ export default function AdminRiderOrdersDrawer({
                         key={preset}
                         type="button"
                         onClick={() => setCancelTarget((p) => ({ ...p, reason: preset }))}
-                        className={`rounded-lg border px-2 py-1 text-[10.5px] font-bold ${
+                        className={`rounded-lg border px-2 py-1 text-[10.5px] font-semibold transition-colors ${
                           cancelTarget.reason === preset
                             ? "border-rose-600 bg-rose-600 text-white"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                         }`}
                       >
                         {preset}
@@ -1435,14 +1575,14 @@ export default function AdminRiderOrdersDrawer({
                     value={cancelTarget.reason}
                     onChange={(e) => setCancelTarget((p) => ({ ...p, reason: e.target.value }))}
                     placeholder="Type reason (min 3 characters)..."
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold outline-none focus:border-rose-500"
+                    className="console-input text-xs"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setCancelTarget(null)}
-                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                    className="console-btn-secondary"
                   >
                     Go Back
                   </button>
@@ -1450,7 +1590,7 @@ export default function AdminRiderOrdersDrawer({
                     type="button"
                     disabled={cancelTarget.reason.trim().length < 3}
                     onClick={() => setCancelTarget((p) => ({ ...p, step: 2 }))}
-                    className="rounded-xl bg-rose-600 px-4 py-2 font-extrabold text-white hover:bg-rose-700 disabled:opacity-40"
+                    className="console-btn-danger"
                   >
                     Continue to Final Warning
                   </button>
@@ -1458,12 +1598,19 @@ export default function AdminRiderOrdersDrawer({
               </>
             ) : (
               <>
-                <div className="rounded-xl border-2 border-rose-400 bg-rose-50 p-3.5 text-[11.5px] font-bold text-rose-950 space-y-1.5">
+                <div
+                  className="rounded-xl border-2 p-3.5 text-[11.5px] font-semibold space-y-1.5"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   <div>
                     Final confirmation: Cancel Order{" "}
-                    <span className="font-mono font-black">#{cancelTarget.order.globalOrderNumber || cancelTarget.order.id}</span>?
+                    <span className="tabular font-mono font-bold">#{cancelTarget.order.globalOrderNumber || cancelTarget.order.id}</span>?
                   </div>
-                  <div className="text-[11px] font-semibold text-rose-800">
+                  <div className="text-[11px] opacity-90">
                     Reason: &ldquo;{cancelTarget.reason.trim()}&rdquo;
                   </div>
                 </div>
@@ -1472,7 +1619,7 @@ export default function AdminRiderOrdersDrawer({
                     type="button"
                     disabled={cancelBusy}
                     onClick={() => setCancelTarget((p) => ({ ...p, step: 1 }))}
-                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                    className="console-btn-secondary"
                   >
                     Back
                   </button>
@@ -1480,7 +1627,7 @@ export default function AdminRiderOrdersDrawer({
                     type="button"
                     disabled={cancelBusy}
                     onClick={handleConfirmCancelOrder}
-                    className="rounded-xl bg-rose-700 px-4 py-2 font-black text-white hover:bg-rose-800 disabled:opacity-50"
+                    className="console-btn-danger"
                   >
                     {cancelBusy ? "Cancelling..." : "Yes, Cancel Order Permanently"}
                   </button>
@@ -1494,34 +1641,49 @@ export default function AdminRiderOrdersDrawer({
       {/* Restricted 2-Step Permanent Delete Order Modal */}
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-[98] flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[98] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !deleteBusy && setDeleteTarget(null)}
         >
           <div
-            className="w-full max-w-md space-y-3.5 rounded-2xl bg-white p-5 shadow-2xl text-xs"
+            className="w-full max-w-md space-y-3.5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-xs text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2 border-b border-red-100 pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
               <div>
-                <span className="inline-block rounded bg-red-100 px-2 py-0.5 text-[10px] font-black uppercase text-red-700">
+                <span
+                  className="inline-block rounded border px-2 py-0.5 text-[10px] font-bold uppercase"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   Step {deleteTarget.step} of 2 · Permanent Deletion
                 </span>
-                <h3 className="mt-1 text-sm font-extrabold text-red-900">
+                <h3 className="font-display mt-1 text-sm font-bold text-[var(--text-primary)]">
                   Delete Order #{deleteTarget.order.globalOrderNumber || deleteTarget.order.id}?
                 </h3>
-                <p className="text-[11px] font-semibold text-slate-500">
+                <p className="text-[11px] text-[var(--text-muted)]">
                   {deleteTarget.order.userName || deleteTarget.order.customerName || "Customer"} · {formatOrderTotal(deleteTarget.order)}
                 </p>
               </div>
-              <button type="button" onClick={() => !deleteBusy && setDeleteTarget(null)} className="text-slate-400 hover:text-slate-700">
+              <button type="button" onClick={() => !deleteBusy && setDeleteTarget(null)} className="text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                 <FiX size={16} />
               </button>
             </div>
 
             {deleteTarget.step === 1 ? (
               <>
-                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-[11px] font-semibold text-red-900 space-y-1">
-                  <div className="font-black">Danger: Deleting this order cannot be undone.</div>
+                <div
+                  className="rounded-xl border p-3 text-[11px] font-medium space-y-1"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
+                  <div className="font-bold">Danger: Deleting this order cannot be undone.</div>
                   <ul className="list-disc pl-4 space-y-0.5">
                     <li>Permanently removes the order from Firestore across all apps</li>
                     <li>Updates rider open load counts immediately</li>
@@ -1530,7 +1692,7 @@ export default function AdminRiderOrdersDrawer({
                   </ul>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                     Deletion Reason *
                   </label>
                   <input
@@ -1538,14 +1700,14 @@ export default function AdminRiderOrdersDrawer({
                     value={deleteTarget.reason}
                     onChange={(e) => setDeleteTarget((p) => ({ ...p, reason: e.target.value }))}
                     placeholder="e.g., Test order / duplicate entry (min 3 chars)"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold outline-none focus:border-red-500"
+                    className="console-input text-xs"
                   />
                 </div>
                 <div className="flex justify-end gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => setDeleteTarget(null)}
-                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                    className="console-btn-secondary"
                   >
                     Cancel
                   </button>
@@ -1553,7 +1715,7 @@ export default function AdminRiderOrdersDrawer({
                     type="button"
                     disabled={deleteTarget.reason.trim().length < 3}
                     onClick={() => setDeleteTarget((p) => ({ ...p, step: 2 }))}
-                    className="rounded-xl bg-red-600 px-4 py-2 font-extrabold text-white hover:bg-red-700 disabled:opacity-40"
+                    className="console-btn-danger"
                   >
                     Continue to Final Warning
                   </button>
@@ -1561,11 +1723,18 @@ export default function AdminRiderOrdersDrawer({
               </>
             ) : (
               <>
-                <div className="rounded-xl border-2 border-red-400 bg-red-50 p-3 text-[11.5px] font-bold text-red-950 space-y-1">
+                <div
+                  className="rounded-xl border-2 p-3 text-[11.5px] font-semibold space-y-1"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   <div>
-                    Type <span className="rounded bg-red-200 px-1.5 py-0.5 font-mono font-black">DELETE</span> below to permanently erase Order #{deleteTarget.order.globalOrderNumber || deleteTarget.order.id}.
+                    Type <span className="rounded bg-rose-600/20 px-1.5 py-0.5 font-mono font-bold">DELETE</span> below to permanently erase Order #{deleteTarget.order.globalOrderNumber || deleteTarget.order.id}.
                   </div>
-                  <div className="text-[11px] font-semibold text-red-800">
+                  <div className="text-[11px] opacity-90">
                     Reason: &ldquo;{deleteTarget.reason.trim()}&rdquo;
                   </div>
                 </div>
@@ -1575,14 +1744,15 @@ export default function AdminRiderOrdersDrawer({
                   value={deleteTarget.confirmWord}
                   onChange={(e) => setDeleteTarget((p) => ({ ...p, confirmWord: e.target.value }))}
                   placeholder="Type DELETE to confirm"
-                  className="w-full rounded-xl border border-red-300 bg-white px-3 py-2 font-mono font-black uppercase tracking-wider text-red-800 outline-none focus:border-red-600"
+                  className="console-input font-mono font-bold uppercase tracking-wider"
+                  style={{ borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
                 />
                 <div className="flex justify-end gap-2 pt-1">
                   <button
                     type="button"
                     disabled={deleteBusy}
                     onClick={() => setDeleteTarget((p) => ({ ...p, step: 1 }))}
-                    className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600"
+                    className="console-btn-secondary"
                   >
                     Back
                   </button>
@@ -1590,7 +1760,7 @@ export default function AdminRiderOrdersDrawer({
                     type="button"
                     disabled={deleteBusy || deleteTarget.confirmWord.trim().toUpperCase() !== "DELETE"}
                     onClick={handleConfirmDeleteOrder}
-                    className="rounded-xl bg-red-700 px-4 py-2 font-black text-white hover:bg-red-800 disabled:opacity-40"
+                    className="console-btn-danger"
                   >
                     {deleteBusy ? "Deleting..." : "Permanently Delete Order"}
                   </button>

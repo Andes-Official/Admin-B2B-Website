@@ -67,8 +67,8 @@ body {
 
 /* Leaflet map fixes for Tailwind Preflight and crisp custom pins */
 .leaflet-container {
-  font-family: 'Poppins', sans-serif !important;
-  background: #eef3f0 !important;
+  font-family: var(--font-console) !important;
+  background: var(--bg-surface-2) !important;
   z-index: 1;
 }
 .leaflet-container img,
@@ -77,23 +77,29 @@ body {
   max-height: none !important;
 }
 .leaflet-control-zoom {
-  border: 1px solid #cbd5e1 !important;
-  border-radius: 12px !important;
+  border: 1px solid var(--border-hairline) !important;
+  border-radius: 10px !important;
   overflow: hidden;
-  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08) !important;
+  box-shadow: var(--shadow-sm) !important;
 }
 .leaflet-control-zoom a {
-  color: #0f172a !important;
+  background-color: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+  border-color: var(--border-hairline) !important;
   font-weight: 700 !important;
 }
+.leaflet-control-zoom a:hover {
+  background-color: var(--bg-surface-2) !important;
+}
 .leaflet-tooltip {
-  border-radius: 10px !important;
-  border: 1px solid #e2e8f0 !important;
+  background-color: var(--bg-surface) !important;
+  border-radius: 8px !important;
+  border: 1px solid var(--border-hairline) !important;
   padding: 5px 9px !important;
   font-size: 11px !important;
-  font-weight: 700 !important;
-  color: #0f172a !important;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12) !important;
+  font-weight: 600 !important;
+  color: var(--text-primary) !important;
+  box-shadow: var(--shadow-sm) !important;
 }
 
 /* ── Mobile-native optimization (desktop >= 1024px completely untouched) ── */

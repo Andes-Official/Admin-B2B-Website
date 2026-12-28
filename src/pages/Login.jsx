@@ -2,204 +2,328 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { getFirstAllowedRouteForUser } from "../config/adminTabs";
-import { FiAlertTriangle, FiEye, FiEyeOff, FiMail, FiLock, FiLoader, FiPackage, FiBarChart2, FiUsers, FiShield } from "react-icons/fi";
-import BrandLogo from "../components/Shared/BrandLogo";
+import {
+  FiAlertTriangle,
+  FiBarChart2,
+  FiEye,
+  FiEyeOff,
+  FiLoader,
+  FiLock,
+  FiMail,
+  FiPackage,
+  FiShield,
+  FiUsers,
+} from "react-icons/fi";
+import AndesLogo from "../components/Shared/AndesLogo";
+
+const FEATURES = [
+  { icon: FiPackage, label: "Order Tracking", desc: "Real-time pickup & drop status" },
+  { icon: FiBarChart2, label: "Analytics", desc: "Reconciled unit economics" },
+  { icon: FiUsers, label: "Multi-Tenant", desc: "Store & hostel scoped views" },
+  { icon: FiShield, label: "Role-Secured", desc: "Encrypted partner access" },
+];
 
 export default function Login() {
-    const [email, setEmail] = useState("");
-    const [password, setPassword] = useState("");
-    const [showPass, setShowPass] = useState(false);
-    const [error, setError] = useState("");
-    const [submitting, setSubmitting] = useState(false);
-    const { login, client, authResolved, forcedLogoutNotice, clearForcedLogoutNotice } = useHostelAuth();
-    const navigate = useNavigate();
-    const location = useLocation();
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [showPass, setShowPass] = useState(false);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const { login, client, authResolved, forcedLogoutNotice, clearForcedLogoutNotice } = useHostelAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
 
-    const getPostLoginTarget = (userObj, roleOverride) => {
-        const from = location.state?.from;
-        const fromPath = from?.pathname
-            ? `${from.pathname}${from.search || ""}${from.hash || ""}`
-            : "";
-        if (fromPath && fromPath !== "/" && !fromPath.startsWith("/login")) {
-            return { path: fromPath, state: undefined };
-        }
-        const role = roleOverride || userObj?.role;
-        if (role && role !== "client") {
-            const first = getFirstAllowedRouteForUser(userObj || { role });
-            return { path: first.path || "/admin", state: first.tabKey ? { initialTab: first.tabKey } : undefined };
-        }
-        return { path: "/client/dashboard", state: undefined };
-    };
+  const getPostLoginTarget = (userObj, roleOverride) => {
+    const from = location.state?.from;
+    const fromPath = from?.pathname
+      ? `${from.pathname}${from.search || ""}${from.hash || ""}`
+      : "";
+    if (fromPath && fromPath !== "/" && !fromPath.startsWith("/login")) {
+      return { path: fromPath, state: undefined };
+    }
+    const role = roleOverride || userObj?.role;
+    if (role && role !== "client") {
+      const first = getFirstAllowedRouteForUser(userObj || { role });
+      return { path: first.path || "/admin", state: first.tabKey ? { initialTab: first.tabKey } : undefined };
+    }
+    return { path: "/client/dashboard", state: undefined };
+  };
 
-    useEffect(() => {
-        if (!authResolved || !client) return;
-        const dest = getPostLoginTarget(client);
-        navigate(dest.path, { replace: true, state: dest.state });
-    }, [authResolved, client]);
+  useEffect(() => {
+    if (!authResolved || !client) return;
+    const dest = getPostLoginTarget(client);
+    navigate(dest.path, { replace: true, state: dest.state });
+  }, [authResolved, client]);
 
-    const handleSubmit = async (e) => {
-        e.preventDefault();
-        setError("");
-        clearForcedLogoutNotice?.();
-        setSubmitting(true);
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    clearForcedLogoutNotice?.();
+    setSubmitting(true);
 
-        const result = await login(email.trim(), password);
+    const result = await login(email.trim(), password);
 
-        if (result.success) {
-            const dest = getPostLoginTarget(result.client || { role: result.role }, result.role);
-            navigate(dest.path, { replace: true, state: dest.state });
-        } else {
-            setError(result.error || "Invalid email or password.");
-        }
-        setSubmitting(false);
-    };
+    if (result.success) {
+      const dest = getPostLoginTarget(result.client || { role: result.role }, result.role);
+      navigate(dest.path, { replace: true, state: dest.state });
+    } else {
+      setError(result.error || "Invalid email or password.");
+    }
+    setSubmitting(false);
+  };
 
-    return (
-        <div className="min-h-screen flex" style={{ fontFamily: 'Poppins, sans-serif' }}>
-            {/* Left Panel */}
-            <div className="hidden lg:flex w-1/2 bg-gradient-to-br from-[#16654e] via-[#0f4f3c] to-[#0b3d2f] flex-col items-center justify-center p-12 relative overflow-hidden">
-                {/* Decorative circles */}
-                <div className="absolute top-[-80px] left-[-80px] w-72 h-72 bg-white/10 rounded-full" />
-                <div className="absolute bottom-[-60px] right-[-60px] w-64 h-64 bg-white/10 rounded-full" />
-                <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-white/5 rounded-full" />
+  return (
+    <div className="console-font flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      {/* Left Split Hero — Obsidian Cobalt */}
+      <aside
+        className="relative hidden w-1/2 flex-col justify-between overflow-hidden border-r p-12 lg:flex xl:p-14"
+        style={{
+          backgroundColor: "#070a12",
+          borderColor: "rgba(148, 163, 184, 0.12)",
+          backgroundImage: [
+            "radial-gradient(64% 62% at 22% 14%, rgba(19, 144, 241, 0.24), rgba(56, 189, 248, 0.06) 46%, transparent 72%)",
+            "radial-gradient(48% 52% at 86% 88%, rgba(14, 165, 233, 0.14), transparent 70%)",
+          ].join(", "),
+        }}
+      >
+        {/* Subtle hairline grid overlay */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 opacity-[0.06]"
+          style={{
+            backgroundImage:
+              "linear-gradient(to right, rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(to bottom, rgba(255,255,255,0.6) 1px, transparent 1px)",
+            backgroundSize: "56px 56px",
+          }}
+        />
 
-                <div className="relative z-10 text-center">
-                    {/* Logo */}
-                    <div className="flex items-center justify-center gap-3 mb-8">
-                        <div className="w-14 h-14 rounded-2xl bg-white flex items-center justify-center shadow-lg">
-                            <BrandLogo className="w-10 h-10 text-[#16654e]" />
-                        </div>
-                        <span className="text-white font-bold text-3xl tracking-tight">Andes</span>
-                    </div>
-
-                    <h1 className="text-4xl font-bold text-white mb-4 leading-tight">
-                        Welcome to<br />B2B Partner Portal
-                    </h1>
-                    <p className="text-white/80 text-lg max-w-xs mx-auto leading-relaxed">
-                        Manage and track all your laundry orders in one place.
-                    </p>
-
-                    <div className="mt-12 grid grid-cols-2 gap-4 text-left">
-                        {[
-                            { icon: <FiPackage />, label: 'Order Tracking', desc: 'Real-time status' },
-                            { icon: <FiBarChart2 />, label: 'Analytics', desc: 'Monthly insights' },
-                            { icon: <FiUsers />, label: 'Multi-Tenant', desc: 'Tenant wise view' },
-                            { icon: <FiShield />, label: 'Secure', desc: 'Private data only' },
-                        ].map((f) => (
-                            <div key={f.label} className="bg-white/10 rounded-xl p-4 hover:ring-1 hover:ring-white/50 hover:scale-[1.02] transition-all duration-200">
-                                <span className="text-2xl mb-2 block">{f.icon}</span>
-                                <p className="text-white font-semibold text-sm">{f.label}</p>
-                                <p className="text-white/70 text-xs">{f.desc}</p>
-                            </div>
-                        ))}
-                    </div>
-                </div>
-            </div>
-
-            {/* Right Panel - Login Form */}
-            <div className="flex-1 flex items-center justify-center bg-[radial-gradient(circle_at_top_right,_#d9f1e3_0%,_#f3f6f2_60%)] p-6">
-                <div className="w-full max-w-md">
-                    {/* Mobile logo */}
-                    <div className="lg:hidden flex items-center gap-2 mb-8 justify-center">
-                        <BrandLogo className="w-10 h-10 text-[#16654e]" />
-                        <span className="font-bold text-[#16654e] text-2xl">Andes B2B</span>
-                    </div>
-
-                    <div className="bg-white rounded-2xl border border-brand-100 shadow-sm p-8">
-                        <div className="mb-8">
-                            <h2 className="text-2xl font-bold text-gray-900">Sign In</h2>
-                            <p className="text-gray-500 text-sm mt-1">Access your partner dashboard</p>
-                        </div>
-
-                        {forcedLogoutNotice && (
-                            <div className="mb-5 flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-950">
-                                <FiAlertTriangle size={16} className="mt-0.5 shrink-0 text-amber-600" />
-                                <div>
-                                    <p className="font-bold text-amber-900">Session signed out</p>
-                                    <p className="mt-0.5 leading-relaxed text-amber-800">{forcedLogoutNotice}</p>
-                                </div>
-                            </div>
-                        )}
-
-                        <form onSubmit={handleSubmit} className="space-y-5">
-                            {/* Email */}
-                            <div>
-                                <label className="block text-sm font-semibold text-gray-700 mb-2">Email Address</label>
-                                <div className="relative">
-                                    <FiMail size={16} className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                                    <input
-                                        id="email"
-                                        name="email"
-                                        type="email"
-                                        autoComplete="username"
-                                        required
-                                        value={email}
-                                        onChange={e => setEmail(e.target.value)}
-                                        placeholder="partner@example.com"
-                                        className="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 text-sm text-gray-900
-                      focus:border-2 focus:border-[#16654e] focus:outline-none transition-all placeholder-gray-400"
-                                    />
-                                </div>
-                            </div>
-
-                            {/* Password */}
-                            <div>
-                                <label htmlFor="password" className="block text-sm font-semibold text-gray-700 mb-2">Password</label>
-                                <div className="relative">
-                                    <FiLock size={16} className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                                    <input
-                                        id="password"
-                                        name="password"
-                                        type={showPass ? "text" : "password"}
-                                        autoComplete="current-password"
-                                        required
-                                        value={password}
-                                        onChange={e => setPassword(e.target.value)}
-                                        placeholder="Enter your password"
-                                        className="w-full pl-10 pr-10 py-3 rounded-xl border border-gray-200 text-sm text-gray-900
-                      focus:border-2 focus:border-[#16654e] focus:outline-none transition-all placeholder-gray-400"
-                                    />
-                                    <button
-                                        type="button"
-                                        onClick={() => setShowPass(v => !v)}
-                                        className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                                    >
-                                        {showPass ? <FiEyeOff size={16} /> : <FiEye size={16} />}
-                                    </button>
-                                </div>
-                            </div>
-
-                            {/* Error */}
-                            {error && (
-                                <div className="bg-red-50 border border-red-200 text-red-600 text-sm rounded-xl px-4 py-3">
-                                    {error}
-                                </div>
-                            )}
-
-                            {/* Submit */}
-                            <button
-                                type="submit"
-                                disabled={submitting}
-                                className="w-full py-3 bg-[#16654e] hover:bg-[#0f4f3c] disabled:bg-[#16654e] disabled:opacity-70
-                  text-white font-semibold rounded-xl transition-all duration-200 flex items-center justify-center gap-2"
-                            >
-                                {submitting ? (
-                                    <><FiLoader size={18} className="animate-spin" /> Signing in...</>
-                                ) : (
-                                    'Sign In'
-                                )}
-                            </button>
-                        </form>
-
-                        <div className="flex justify-center mt-6">
-                            <div className="inline-flex items-center gap-2 border border-gray-200 rounded-full px-3 py-1 bg-white">
-                                <FiLock size={12} className="text-gray-400" />
-                                <span className="text-xs text-gray-400 font-medium tracking-wide">Secured by Andes Laundry · Partner Access Only</span>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
+        {/* Brand mark */}
+        <div className="relative z-10 flex items-center gap-3">
+          <div
+            className="flex h-11 w-11 items-center justify-center rounded-xl border"
+            style={{
+              backgroundColor: "rgba(255, 255, 255, 0.04)",
+              borderColor: "rgba(148, 163, 184, 0.18)",
+              boxShadow: "0 0 28px rgba(19, 144, 241, 0.22)",
+            }}
+          >
+            <AndesLogo size={36} />
+          </div>
+          <div className="flex flex-col leading-tight">
+            <span className="font-display text-[20px] font-bold tracking-[-0.02em] text-white">
+              Andes
+            </span>
+            <span className="text-[11px] font-medium uppercase tracking-[0.14em] text-slate-400">
+              Operations Console
+            </span>
+          </div>
         </div>
-    );
+
+        {/* Hero Copy + Feature Tiles */}
+        <div className="relative z-10 my-auto max-w-lg py-10">
+          <div
+            className="inline-flex items-center gap-2 rounded-full border px-3 py-1 text-[11px] font-medium text-sky-200"
+            style={{
+              borderColor: "rgba(56, 189, 248, 0.28)",
+              backgroundColor: "rgba(19, 144, 241, 0.12)",
+            }}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8]" aria-hidden="true" />
+            Unified B2B &amp; Operations Portal
+          </div>
+
+          <h1 className="font-display mt-6 text-[clamp(32px,3.4vw,44px)] font-bold leading-[1.08] tracking-[-0.03em] text-white">
+            Precision laundry operations, in one workspace.
+          </h1>
+          <p className="mt-4 max-w-md text-[14.5px] leading-relaxed text-slate-300">
+            Track pickups, monitor dark store SLA, reconcile partner billing, and manage every facility in real time.
+          </p>
+
+          <div className="mt-10 grid grid-cols-2 gap-3">
+            {FEATURES.map(({ icon: Icon, label, desc }) => (
+              <div
+                key={label}
+                className="rounded-xl border p-4 transition-colors duration-200 hover:bg-white/[0.055]"
+                style={{
+                  backgroundColor: "rgba(255, 255, 255, 0.03)",
+                  borderColor: "rgba(148, 163, 184, 0.14)",
+                }}
+              >
+                <div
+                  className="mb-3 inline-flex h-8 w-8 items-center justify-center rounded-lg border"
+                  style={{
+                    backgroundColor: "rgba(19, 144, 241, 0.14)",
+                    borderColor: "rgba(56, 189, 248, 0.24)",
+                    color: "#38bdf8",
+                  }}
+                >
+                  <Icon size={15} />
+                </div>
+                <p className="text-[13px] font-semibold tracking-[-0.01em] text-white">{label}</p>
+                <p className="mt-0.5 text-[11.5px] leading-snug text-slate-400">{desc}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Footer trust line */}
+        <div
+          className="relative z-10 flex items-center justify-between border-t pt-5 text-[11.5px] text-slate-500"
+          style={{ borderColor: "rgba(148, 163, 184, 0.12)" }}
+        >
+          <span>Andes Laundry · Pune</span>
+          <span className="tabular">IST (+05:30)</span>
+        </div>
+      </aside>
+
+      {/* Right Panel — Adaptive Alabaster / Obsidian Form */}
+      <main className="flex flex-1 flex-col items-center justify-center bg-[var(--bg-canvas)] p-6 sm:p-10">
+        <div className="w-full max-w-[400px]">
+          {/* Mobile Brand Header */}
+          <div className="mb-8 flex items-center justify-center gap-3 lg:hidden">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen">
+              <AndesLogo size={36} />
+            </div>
+            <div className="flex flex-col leading-tight">
+              <span className="font-display text-[20px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+                Andes
+              </span>
+              <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
+                B2B Partner Portal
+              </span>
+            </div>
+          </div>
+
+          <div
+            className="rounded-2xl border p-7 sm:p-8 console-surface-sheen"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+            }}
+          >
+            <div className="mb-7">
+              <h2 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[var(--text-primary)]">
+                Sign in
+              </h2>
+              <p className="mt-1 text-[13px] text-[var(--text-secondary)]">
+                Enter your credentials to access the dashboard.
+              </p>
+            </div>
+
+            {forcedLogoutNotice && (
+              <div
+                className="mb-5 flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[12px]"
+                style={{
+                  borderColor: "var(--sem-amber-bd)",
+                  backgroundColor: "var(--sem-amber-bg)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
+                <FiAlertTriangle size={15} className="mt-0.5 shrink-0" />
+                <div>
+                  <p className="font-semibold">Session signed out</p>
+                  <p className="mt-0.5 leading-relaxed opacity-90">{forcedLogoutNotice}</p>
+                </div>
+              </div>
+            )}
+
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <label
+                  htmlFor="email"
+                  className="mb-1.5 block text-[12px] font-semibold text-[var(--text-secondary)]"
+                >
+                  Email address
+                </label>
+                <div className="relative">
+                  <FiMail
+                    size={15}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+                  />
+                  <input
+                    id="email"
+                    name="email"
+                    type="email"
+                    autoComplete="username"
+                    required
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="partner@example.com"
+                    className="console-input !py-2.5 !pl-9 !pr-3.5"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="password"
+                  className="mb-1.5 block text-[12px] font-semibold text-[var(--text-secondary)]"
+                >
+                  Password
+                </label>
+                <div className="relative">
+                  <FiLock
+                    size={15}
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]"
+                  />
+                  <input
+                    id="password"
+                    name="password"
+                    type={showPass ? "text" : "password"}
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="Enter your password"
+                    className="console-input !py-2.5 !pl-9 !pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((v) => !v)}
+                    aria-label={showPass ? "Hide password" : "Show password"}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)]"
+                  >
+                    {showPass ? <FiEyeOff size={15} /> : <FiEye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  className="rounded-xl border px-3.5 py-2.5 text-[12.5px] font-medium"
+                  style={{
+                    borderColor: "var(--sem-rose-bd)",
+                    backgroundColor: "var(--sem-rose-bg)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
+                  {error}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="console-btn-primary mt-2 w-full !py-2.5 !text-[13px]"
+              >
+                {submitting ? (
+                  <>
+                    <FiLoader size={15} className="animate-spin" />
+                    <span>Signing in...</span>
+                  </>
+                ) : (
+                  "Sign in"
+                )}
+              </button>
+            </form>
+
+            <div className="mt-6 flex items-center justify-center gap-1.5 border-t border-[var(--border-hairline)] pt-5 text-[11.5px] font-medium text-[var(--text-muted)]">
+              <FiLock size={11.5} />
+              <span>Secured by Andes Laundry · Partner Access Only</span>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+  );
 }

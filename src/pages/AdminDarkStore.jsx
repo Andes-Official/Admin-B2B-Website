@@ -26,7 +26,6 @@ import {
   FiGrid,
   FiLayers,
   FiMapPin,
-  FiMenu,
   FiPackage,
   FiPlus,
   FiShield,
@@ -36,6 +35,8 @@ import {
   FiUsers,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import FloorPlanCanvas from "../components/DarkStore/FloorPlanCanvas";
 import BagStickerManager from "../components/DarkStore/BagStickerManager";
 import LaneMappingEditor from "../components/DarkStore/LaneMappingEditor";
@@ -1910,17 +1911,17 @@ export default function AdminDarkStore() {
 
   if (!canViewDarkStore) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-        <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-6 text-center shadow-sm">
-          <FiShield size={32} className="mx-auto text-rose-600" />
-          <h1 className="mt-3 text-base font-extrabold text-slate-900">Dark Store Access Required</h1>
-          <p className="mt-1 text-xs text-slate-500">
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bg-canvas)] p-6 text-[var(--text-primary)] console-font console-shell">
+        <div className="console-card max-w-md p-6 text-center">
+          <FiShield size={32} className="mx-auto" style={{ color: "var(--sem-rose-fg)" }} />
+          <h1 className="font-display mt-3 text-base font-bold text-[var(--text-primary)]">Dark Store Access Required</h1>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--text-secondary)]">
             Your account does not have Dark Store Operations access enabled. Contact an Admin or Developer to grant the Dark Store tab.
           </p>
           <button
             type="button"
             onClick={() => navigate("/admin")}
-            className="mt-4 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white"
+            className="console-btn-primary mt-4"
           >
             Back to Dashboard
           </button>
@@ -1929,8 +1930,12 @@ export default function AdminDarkStore() {
     );
   }
 
+  const conflictCount = bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length;
+  const activeBagCount = bags.filter(bagIsInCirculation).length;
+  const onFloorCount = todayShifts.filter((s) => s.check_in_at && !s.check_out_at && s.status !== "reopened").length;
+
   return (
-    <div className="min-h-screen bg-[#f5f7f6] lg:pl-[var(--admin-rail-w,212px)]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="darkStore"
         user={client}
@@ -1939,112 +1944,136 @@ export default function AdminDarkStore() {
         setIsMobileOpen={setMobileMenuOpen}
       />
 
-      {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 px-4 py-3.5 backdrop-blur-sm lg:px-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(true)}
-              className="rounded-lg border border-slate-200 p-2 text-slate-700 lg:hidden"
-            >
-              <FiMenu size={18} />
-            </button>
-            <div>
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Dark Store Operations"
+          subtitle="Ground Floor Racks (A–J · 150 racks), 5-Lane Service Routing, 60×60mm Jute Bag QR Studio & Worker 4-Digit PINs."
+          onMenuClick={() => setMobileMenuOpen(true)}
+          actions={(
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => navigate("/admin/live-tracking")}
+                className="console-btn-secondary whitespace-nowrap"
+              >
+                <FiMapPin size={13} />
+                <span className="hidden sm:inline">Live Map</span>
+              </button>
+              {canEditDarkStoreOrders && (
+                <button
+                  type="button"
+                  onClick={() => setCreateOrderModal({ initialBag: null })}
+                  className="console-btn-primary whitespace-nowrap"
+                >
+                  <FiPlus size={14} />
+                  <span className="hidden sm:inline">Create Order</span>
+                </button>
+              )}
+            </div>
+          )}
+        />
+
+        <StoreScopeGate>
+          {/* Hairline Status & Sub-Tab Band */}
+          <div className="console-band mt-2 border-t border-[var(--border-hairline)]">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] px-4 py-2.5 lg:px-6 text-[11.5px]">
               <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-lg font-extrabold tracking-tight text-slate-900">
-                  Dark Store Operations Control
-                </h1>
-                <span className="rounded-full bg-[#bceb90] px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#112d25]">
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.03em]"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--accent)" }} />
                   B2C Live
                 </span>
                 {queuePolicy?.transitionQuietMode && (
-                  <span className="rounded-full border border-amber-300 bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-900">
-                    Quiet Mode ON (Customer Alerts Paused)
+                  <span
+                    className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.03em]"
+                    style={{
+                      backgroundColor: "var(--sem-amber-bg)",
+                      borderColor: "var(--sem-amber-bd)",
+                      color: "var(--sem-amber-fg)",
+                    }}
+                  >
+                    Quiet Mode ON · Alerts Paused
                   </span>
                 )}
+                {conflictCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const first = bags.find((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag));
+                      setTab("floor");
+                      if (first?.slot_id) setSelectedRack(String(first.slot_id).replace(/[0-9U]+$/i, "") || selectedRack);
+                      if (first) setInspectingBag(first);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-opacity hover:opacity-85"
+                    style={{
+                      backgroundColor: "var(--sem-violet-bg)",
+                      borderColor: "var(--sem-violet-bd)",
+                      color: "var(--sem-violet-fg)",
+                    }}
+                  >
+                    <FiAlertTriangle size={12} />
+                    {conflictCount} Conflict{conflictCount === 1 ? "" : "s"}
+                  </button>
+                )}
               </div>
-              <p className="text-xs text-slate-500">
-                Ground Floor Racks (A–J · 150 racks), 5-Lane Service Routing, Jute Bag QR Studio &amp; Worker 4-Digit PINs
-              </p>
+
+              <div className="flex flex-wrap items-center gap-4 text-[12px] text-[var(--text-secondary)]">
+                <span className="inline-flex items-center gap-1.5">
+                  <FiLayers size={13} className="text-[var(--text-muted)]" />
+                  <span className="tabular font-semibold text-[var(--text-primary)]">{activeBagCount}</span>
+                  <span>active /</span>
+                  <span className="tabular font-medium">{bags.length}</span>
+                  <span>bags</span>
+                </span>
+                <span className="h-3.5 w-px bg-[var(--border-hairline)]" aria-hidden="true" />
+                <span className="inline-flex items-center gap-1.5">
+                  <FiUsers size={13} className="text-[var(--text-muted)]" />
+                  <span className="tabular font-semibold text-[var(--text-primary)]">{onFloorCount}</span>
+                  <span>on floor</span>
+                </span>
+              </div>
             </div>
+
+            {/* Hairline Underline Navigation Tabs */}
+            <nav className="flex items-center gap-1 overflow-x-auto px-4 lg:px-6 console-scroll" role="tablist" aria-label="Dark Store sections">
+              {SUB_TABS.map((t) => {
+                const Icon = t.icon;
+                const active = tab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(t.id)}
+                    className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-3 text-[12.5px] font-medium transition-colors ${
+                      active
+                        ? "text-[var(--text-primary)] font-semibold"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <Icon size={13.5} style={active ? { color: "var(--accent)" } : undefined} />
+                    <span>{t.label}</span>
+                    {active && (
+                      <span
+                        className="absolute inset-x-1 bottom-0 h-[2px] rounded-full"
+                        style={{ backgroundColor: "var(--accent)" }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            {canEditDarkStoreOrders && (
-              <button
-                type="button"
-                onClick={() => setCreateOrderModal({ initialBag: null })}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-1.5 font-extrabold text-[#bceb90] shadow-sm hover:bg-[#193d33]"
-              >
-                <FiPlus size={14} /> Create Order
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => navigate("/admin/live-tracking")}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 font-extrabold text-emerald-800 shadow-sm hover:bg-emerald-100"
-            >
-              <FiMapPin size={13} /> Live Map
-            </button>
-            {bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  const first = bags.find((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag));
-                  setTab("floor");
-                  if (first?.slot_id) setSelectedRack(String(first.slot_id).replace(/[0-9U]+$/i, "") || selectedRack);
-                  if (first) setInspectingBag(first);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 font-extrabold shadow-sm"
-                style={{ backgroundColor: "#fdf4ff", borderColor: "#e879f9", color: "#a21caf" }}
-              >
-                <FiAlertTriangle size={13} />
-                {bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length} Conflict
-                {bags.filter((b) => !b?.retired_legacy_bag && Boolean(b?.conflict_flag)).length === 1 ? "" : "s"}
-              </button>
-            )}
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700">
-              <FiLayers size={13} className="text-emerald-700" />
-              {bags.filter(bagIsInCirculation).length} Active Bags / {bags.length} Total
-            </span>
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 font-bold text-slate-700">
-              <FiUsers size={13} className="text-emerald-700" />
-              {todayShifts.filter((s) => s.check_in_at && !s.check_out_at && s.status !== "reopened").length} On Floor
-            </span>
-          </div>
-        </div>
-
-        {/* Sub-tab bar */}
-        <div className="mt-3 flex gap-1.5 overflow-x-auto pb-0.5">
-          {SUB_TABS.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={`inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition ${
-                  active
-                    ? "bg-[#112d25] text-white shadow-sm"
-                    : "bg-slate-100 text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
-                }`}
-              >
-                <Icon size={13} /> {t.label}
-              </button>
-            );
-          })}
-        </div>
-      </header>
-
-      {toast && (
-        <div className="fixed bottom-5 right-5 z-50 rounded-xl bg-[#112d25] px-4 py-2.5 text-xs font-bold text-white shadow-xl">
-          {toast}
-        </div>
-      )}
-
-      <main className="mx-auto max-w-[1440px] p-4 lg:p-7 space-y-4">
+          <div className="mx-auto w-full max-w-[1480px] flex-1 space-y-4 px-4 py-5 lg:px-6">
         {cancelledBagsInStore.length > 0 && (
           <div
             role="alert"
@@ -2079,14 +2108,21 @@ export default function AdminDarkStore() {
                 : null;
           if (!alertData) return null;
           return (
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-rose-300 bg-rose-50 px-4 py-3 text-xs text-rose-950 shadow-sm">
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs"
+            style={{
+              backgroundColor: "var(--sem-rose-bg)",
+              borderColor: "var(--sem-rose-bd)",
+              color: "var(--sem-rose-fg)",
+            }}
+          >
               <div className="flex items-start gap-2.5">
-                <FiAlertTriangle size={16} className="mt-0.5 shrink-0 text-rose-600" />
+                <FiAlertTriangle size={16} className="mt-0.5 shrink-0" />
                 <div>
-                  <div className="font-extrabold">
+                  <div className="font-semibold">
                     Past-Days Overdue Orders: {alertData.total} open order{Number(alertData.total) === 1 ? "" : "s"} from before today ({todayIst()})
                   </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-rose-800">
+                  <div className="mt-0.5 text-[11.5px] opacity-90">
                     {alertData.message ||
                       `${alertData.openPickups || 0} open pickup(s) · ${alertData.openDeliveries || 0} open deliver${Number(alertData.openDeliveries || 0) === 1 ? "y" : "ies"}`}
                   </div>
@@ -2096,14 +2132,14 @@ export default function AdminDarkStore() {
                 <button
                   type="button"
                   onClick={() => navigate("/admin/riders")}
-                  className="rounded-xl bg-rose-700 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-800"
+                  className="console-btn-danger py-1.5 px-3 text-[11.5px]"
                 >
                   Open Riders &amp; Reassign
                 </button>
                 <button
                   type="button"
                   onClick={() => setTab("settings")}
-                  className="rounded-xl border border-rose-300 bg-white px-3 py-1.5 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                  className="console-btn-secondary py-1.5 px-3 text-[11.5px]"
                 >
                   Alert Settings
                 </button>
@@ -2222,28 +2258,28 @@ export default function AdminDarkStore() {
         {tab === "priority" && (
           <div className="space-y-4">
             {/* Admin Floor Queue Cutoff & Customer Quiet Mode Controls */}
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+            <div className="console-card p-4 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
-                  <h2 className="text-sm font-extrabold text-slate-900">
+                  <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
                     Floor Worker Queue Cutoff &amp; Customer Transition Quiet Mode
                   </h2>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-[var(--text-secondary)]">
                     Keep floor workers focused on current orders first and suppress WhatsApp / ready pushes while re-tagging older backlog bags.
                   </p>
                 </div>
                 {!canManageQueuePolicy && (
-                  <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-500">
+                  <span className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)]">
                     View Only (Admin / canManageQueuePolicy)
                   </span>
                 )}
               </div>
 
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5">
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-slate-900">Worker Floor Queue Filtering</span>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-slate-800">
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">Worker Floor Queue Filtering</span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--text-primary)]">
                       <input
                         type="checkbox"
                         disabled={!canManageQueuePolicy || savingQueuePolicy}
@@ -2254,12 +2290,12 @@ export default function AdminDarkStore() {
                     </label>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <span className="font-semibold text-slate-600">Hide backlog older than:</span>
+                    <span className="font-medium text-[var(--text-secondary)]">Hide backlog older than:</span>
                     <select
                       disabled={!canManageQueuePolicy || savingQueuePolicy || !queuePolicy.workerNewOrdersOnly}
                       value={Number(queuePolicy.workerMaxOrderAgeHours ?? 72)}
                       onChange={(e) => handleSaveQueuePolicy({ workerMaxOrderAgeHours: Number(e.target.value) })}
-                      className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)]"
                     >
                       <option value={24}>24 hours</option>
                       <option value={48}>48 hours</option>
@@ -2271,7 +2307,7 @@ export default function AdminDarkStore() {
                       type="button"
                       disabled={!canManageQueuePolicy || savingQueuePolicy}
                       onClick={() => handleSaveQueuePolicy({ workerQueueCutoffAt: new Date().toISOString() }, "Set floor worker cutoff to right now")}
-                      className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-40"
+                      className="console-btn-secondary py-1 px-2.5 text-[11px]"
                     >
                       Set Cutoff = Now
                     </button>
@@ -2280,13 +2316,13 @@ export default function AdminDarkStore() {
                         type="button"
                         disabled={!canManageQueuePolicy || savingQueuePolicy}
                         onClick={() => handleSaveQueuePolicy({ workerQueueCutoffAt: null }, "Cleared timestamp cutoff")}
-                        className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-100"
+                        className="console-btn-secondary py-1 px-2 text-[11px]"
                       >
                         Clear Cutoff ({String(queuePolicy.workerQueueCutoffAt).slice(0, 10)})
                       </button>
                     )}
                   </div>
-                  <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-semibold text-slate-700">
+                  <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-medium text-[var(--text-secondary)]">
                     <input
                       type="checkbox"
                       disabled={!canManageQueuePolicy || savingQueuePolicy}
@@ -2297,10 +2333,17 @@ export default function AdminDarkStore() {
                   </label>
                 </div>
 
-                <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3 space-y-2.5">
+                <div
+                  className="rounded-xl border p-3.5 space-y-2.5"
+                  style={{
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-extrabold text-amber-950">Customer Notification Safeguards</span>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-bold text-rose-900">
+                    <span className="text-xs font-semibold">Customer Notification Safeguards</span>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-semibold">
                       <input
                         type="checkbox"
                         disabled={!canManageQueuePolicy || savingQueuePolicy}
@@ -2311,7 +2354,7 @@ export default function AdminDarkStore() {
                     </label>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-800">
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium">
                       <input
                         type="checkbox"
                         disabled={!canManageQueuePolicy || savingQueuePolicy}
@@ -2324,7 +2367,7 @@ export default function AdminDarkStore() {
                       disabled={!canManageQueuePolicy || savingQueuePolicy || !queuePolicy.suppressLegacyCustomerAlerts}
                       value={Number(queuePolicy.legacyAlertMaxAgeHours ?? 72)}
                       onChange={(e) => handleSaveQueuePolicy({ legacyAlertMaxAgeHours: Number(e.target.value) })}
-                      className="rounded-lg border border-amber-200 bg-white px-2 py-1 text-xs font-bold text-slate-800"
+                      className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--text-primary)]"
                     >
                       <option value={24}>24h</option>
                       <option value={48}>48h</option>
@@ -2332,7 +2375,7 @@ export default function AdminDarkStore() {
                       <option value={168}>7 days</option>
                     </select>
                   </div>
-                  <p className="text-[11px] text-amber-900">
+                  <p className="text-[11px] opacity-90">
                     {queuePolicy.transitionQuietMode
                       ? "ACTIVE: ALL customer ready/count/invoice alerts are paused globally during QR transition."
                       : queuePolicy.suppressLegacyCustomerAlerts
@@ -2343,15 +2386,15 @@ export default function AdminDarkStore() {
               </div>
             </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="console-card p-4">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900">
+                <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
                   {showStaleOnly
                     ? `Stale / Stuck Bags (> ${maxStaleHours}h) · ${visiblePriorityQueue.length}`
                     : `Live Priority Queue (${visiblePriorityQueue.length} Active Bags)`}
                 </h2>
-                <p className="text-xs text-slate-500">
+                <p className="text-xs text-[var(--text-secondary)]">
                   Sort ascending or descending by Priority Score, Age, Rack, Bag ID, or Stage, and filter by lane or flag.
                 </p>
               </div>
@@ -2361,12 +2404,12 @@ export default function AdminDarkStore() {
                   value={pqSearch}
                   onChange={(e) => setPqSearch(e.target.value)}
                   placeholder="Search bag, order, customer, rack..."
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 placeholder:text-slate-400"
+                  className="console-input w-56 py-1.5 text-xs"
                 />
                 <select
                   value={pqStatusFilter}
                   onChange={(e) => setPqStatusFilter(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
                 >
                   <option value="all">All flags</option>
                   <option value="pinned">Pinned / High Priority</option>
@@ -2383,7 +2426,7 @@ export default function AdminDarkStore() {
                   <select
                     value={pqLaneFilter}
                     onChange={(e) => setPqLaneFilter(e.target.value)}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                    className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
                   >
                     <option value="all">All lanes</option>
                     {priorityLanes.map((lk) => (
@@ -2396,7 +2439,7 @@ export default function AdminDarkStore() {
                 <select
                   value={pqSortBy}
                   onChange={(e) => setPqSortBy(e.target.value)}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
                 >
                   <option value="score">Sort: Priority Score</option>
                   <option value="age">Sort: Age / Wait Time</option>
@@ -2407,7 +2450,7 @@ export default function AdminDarkStore() {
                 <button
                   type="button"
                   onClick={() => setPqSortDir((d) => (d === "desc" ? "asc" : "desc"))}
-                  className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-1.5 text-xs font-extrabold text-slate-800 hover:bg-slate-200"
+                  className="console-btn-secondary py-1.5 px-3 text-xs"
                   title="Toggle ascending / descending order"
                 >
                   {pqSortDir === "desc" ? "Descending ↓" : "Ascending ↑"}
@@ -2418,7 +2461,7 @@ export default function AdminDarkStore() {
                     setMaxStaleHours(Number(e.target.value));
                     setShowStaleOnly(false);
                   }}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+                  className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
                 >
                   <option value={100}>Hide stale &gt; 100 hrs</option>
                   <option value={168}>Hide stale &gt; 7 days (168h)</option>
@@ -2430,11 +2473,7 @@ export default function AdminDarkStore() {
                   <button
                     type="button"
                     onClick={() => setShowStaleOnly((v) => !v)}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold ${
-                      showStaleOnly
-                        ? "bg-slate-900 text-white"
-                        : "border border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                    }`}
+                    className={showStaleOnly ? "console-btn-primary py-1.5 px-3 text-xs" : "console-btn-secondary py-1.5 px-3 text-xs"}
                   >
                     {showStaleOnly ? "Back to Active Queue" : `${stalePriorityBags.length} Stale Hidden · Inspect`}
                   </button>
@@ -2443,7 +2482,7 @@ export default function AdminDarkStore() {
                   <button
                     type="button"
                     onClick={handleBulkFreeStale}
-                    className="rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+                    className="console-btn-danger py-1.5 px-3 text-xs"
                   >
                     Free All {stalePriorityBags.length} Stale Bags
                   </button>
@@ -2452,11 +2491,11 @@ export default function AdminDarkStore() {
             </div>
 
             {visiblePriorityQueue.length === 0 ? (
-              <p className="py-10 text-center text-xs text-slate-400">
+              <p className="py-10 text-center text-xs text-[var(--text-muted)]">
                 {showStaleOnly ? "No stale bags found." : "No active bags in this window."}
               </p>
             ) : (
-              <div className="space-y-2">
+              <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] divide-y divide-[var(--border-hairline)]">
                 {visiblePriorityQueue.map((b, idx) => {
                   const lm = laneMeta(b.service_lane);
                   const sm = stageMeta(b.bag_stage);
@@ -2464,32 +2503,40 @@ export default function AdminDarkStore() {
                     <div
                       key={b.id}
                       onClick={() => setInspectingBag(b)}
-                      className={`flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-xl border p-3 transition hover:border-emerald-400 ${
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] px-3.5 py-3 transition-colors hover:bg-[var(--bg-surface-hover)]"
+                      style={
                         b.isCancelledBag
-                          ? "border-2 border-red-600 bg-red-50"
+                          ? { boxShadow: "inset 3px 0 0 #e11d48", backgroundColor: "var(--sem-rose-bg)" }
                           : b.priority_pinned
-                            ? "border-rose-300 bg-rose-50/50"
+                            ? { boxShadow: "inset 3px 0 0 #f43f5e" }
                             : b.isDelayed
-                              ? "border-amber-300 bg-amber-50/40"
-                              : "border-slate-200 bg-white"
-                      }`}
+                              ? { boxShadow: "inset 3px 0 0 #f59e0b" }
+                              : undefined
+                      }
                     >
                       {b.isCancelledBag && (
-                        <div className="flex w-full items-center gap-2 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-black text-white">
+                        <div className="flex w-full items-center gap-2 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white">
                           <FiAlertTriangle size={14} /> CANCELLED · DO NOT PROCESS
                         </div>
                       )}
                       <div className="flex items-center gap-3">
-                        <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-xs font-black text-white">
+                        <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[11.5px] font-bold text-[var(--text-primary)]">
                           #{idx + 1}
                         </span>
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-sm font-black text-slate-900">
+                            <span className="font-mono text-sm font-bold text-[var(--text-primary)]">
                               {bagDisplayCode(b)}
                             </span>
                             {b.slot_id && (
-                              <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#bceb90]">
+                              <span
+                                className="rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                                style={{
+                                  backgroundColor: "var(--accent-soft)",
+                                  borderColor: "var(--accent-border)",
+                                  color: "var(--accent-ink)",
+                                }}
+                              >
                                 {b.slot_id}
                               </span>
                             )}
@@ -2499,60 +2546,68 @@ export default function AdminDarkStore() {
                             >
                               {lm.label}
                             </span>
-                            <span className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-600">
+                            <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                               {sm.label}
                             </span>
                             {b.assigned_worker_name && (
-                              <span className="rounded border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                              <span
+                                className="rounded border px-2 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--accent-soft)",
+                                  borderColor: "var(--accent-border)",
+                                  color: "var(--accent-ink)",
+                                }}
+                              >
                                 {b.assigned_worker_name}
                               </span>
                             )}
                             {b.isOverdueStartInIntake && (
-                              <span className="rounded bg-rose-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              <span className="rounded bg-rose-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                                 OVERDUE START
                               </span>
                             )}
                             {b.needsSameDayStart && (
-                              <span className="rounded bg-orange-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              <span className="rounded bg-orange-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                                 START TODAY
                               </span>
                             )}
                             {b.autoSla && (
-                              <span className="rounded bg-fuchsia-700 px-1.5 py-0.5 text-[10px] font-black text-white" title={b.priorityReason || "SLA Auto-Escalated"}>
+                              <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[10px] font-bold text-white" title={b.priorityReason || "SLA Auto-Escalated"}>
                                 AUTO-SLA
                               </span>
                             )}
                             {b.waSent && (
-                              <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
                                 WA SENT
                               </span>
                             )}
                             {b.fullCheck && b.fullCheck.totalCount > 0 && (
                               <span
-                                className={`rounded px-1.5 py-0.5 text-[10px] font-black ${
+                                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                                style={
                                   b.fullCheck.allReady
-                                    ? "bg-emerald-600 text-white"
-                                    : "border border-amber-300 bg-amber-100 text-amber-900"
-                                }`}
+                                    ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                                    : { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
+                                }
                               >
                                 FULL DELIVERY ({b.fullCheck.readyCount}/{b.fullCheck.totalCount} READY)
                               </span>
                             )}
                             {b.isDelayed && (
-                              <span className="rounded bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">
+                              <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
                                 DELAYED ({Math.round(b.ageHours)}h / {b.slaHours}h)
                               </span>
                             )}
                             {b.priority_pinned && (
-                              <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
+                              <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
                                 PINNED{b.priority_pin_note ? ` · ${b.priority_pin_note}` : ""}
                               </span>
                             )}
                           </div>
-                          <p className="mt-0.5 text-xs text-slate-600">
-                            <strong>{b.current_customer_name || "Customer"}</strong>
+                          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                            <strong className="text-[var(--text-primary)]">{b.current_customer_name || "Customer"}</strong>
                             {b.order_number ? <> · Order <span className="font-mono">#{b.order_number}</span></> : null}{" "}
-                            · Age {Math.round(b.ageHours)}h
+                            · Age <span className="tabular">{Math.round(b.ageHours)}h</span>
                           </p>
                         </div>
                       </div>
@@ -2561,7 +2616,7 @@ export default function AdminDarkStore() {
                         <button
                           type="button"
                           onClick={() => setInspectingBag(b)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                          className="console-btn-secondary py-1.5 px-2.5 text-xs"
                         >
                           <FiEdit2 size={12} /> {canEditDarkStoreOrders ? "Edit Order / Bag" : "Inspect"}
                         </button>
@@ -2581,11 +2636,20 @@ export default function AdminDarkStore() {
                                 handleTogglePinBag(b, true, note.trim());
                               }
                             }}
-                            className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
                               b.priority_pinned
-                                ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                                : "bg-amber-500 text-white hover:bg-amber-600"
+                                ? ""
+                                : "border-amber-500/40 bg-amber-500 text-white hover:bg-amber-600"
                             }`}
+                            style={
+                              b.priority_pinned
+                                ? {
+                                    backgroundColor: "var(--sem-rose-bg)",
+                                    borderColor: "var(--sem-rose-bd)",
+                                    color: "var(--sem-rose-fg)",
+                                  }
+                                : undefined
+                            }
                           >
                             <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin to Top"}
                           </button>
@@ -2599,7 +2663,18 @@ export default function AdminDarkStore() {
           </div>
           </div>
         )}
+          </div>
+        </StoreScopeGate>
       </main>
+
+      {toast && (
+        <div
+          className="fixed bottom-5 right-5 z-50 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-4 py-2.5 text-xs font-semibold text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+          style={{ backgroundColor: "var(--bg-surface)", color: "var(--text-primary)" }}
+        >
+          {toast}
+        </div>
+      )}
 
       {liveInspectingBag && (
         <ManualBagOrderEditModal

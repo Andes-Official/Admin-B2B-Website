@@ -1,14 +1,18 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  FiCalendar,
+  FiClock,
   FiCreditCard,
   FiEdit2,
   FiEye,
   FiFilter,
+  FiPlus,
   FiSearch,
+  FiUserPlus,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminTopBar from "../components/Layout/AdminTopBar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
@@ -171,8 +175,10 @@ export default function AdminSalaries() {
     setShowPaymentModal(true);
   };
 
+  const activePeriodLabel = monthOptions.find((o) => o.val === selectedMonth)?.label || "Selected Period";
+
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="salaries"
         setActiveTab={handleSidebarTabChange}
@@ -182,17 +188,19 @@ export default function AdminSalaries() {
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
-        <AdminTopBar
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
           title="Salaries"
-          hideDateFilter
+          subtitle={`Daily-wage payroll ledger (÷ 26, Thursday weekly off) for ${activePeriodLabel}. Separate from Staff Accounts & Staffs.`}
+          hideStoreSwitcher
           onMenuClick={() => setIsMobileMenuOpen(true)}
           actions={
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <select
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="console-input w-auto py-1.5 px-3 text-[12px]"
+                aria-label="Select payroll month"
+                className="console-input h-8 w-auto py-0 px-2.5 text-[12px]"
               >
                 {monthOptions.map((opt) => (
                   <option key={opt.val} value={opt.val}>{opt.label}</option>
@@ -200,21 +208,21 @@ export default function AdminSalaries() {
               </select>
               {!isViewer && (
                 <>
-                  <button type="button" onClick={() => setShowAttendanceModal(true)} className="console-btn-secondary py-1.5 px-3 text-[12px]">
-                    Attendance
-                  </button>
-                  <button type="button" onClick={() => handleOpenAdjustment()} className="console-btn-secondary py-1.5 px-3 text-[12px]">
-                    Overtime
-                  </button>
-                  <button type="button" onClick={() => handleOpenPayment()} className="console-btn-primary py-1.5 px-3 text-[12px]">
-                    Record Payment
+                  <button
+                    type="button"
+                    onClick={() => handleOpenPayment()}
+                    className="console-btn-primary h-8 whitespace-nowrap px-3 text-[12px]"
+                  >
+                    <FiCreditCard size={13} />
+                    <span className="hidden sm:inline">Record Payment</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => { setEditingWorker(null); setShowAddWorkerModal(true); }}
-                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
+                    className="console-btn-secondary h-8 whitespace-nowrap px-2.5 text-[12px]"
                   >
-                    Add Worker
+                    <FiUserPlus size={13} />
+                    <span className="hidden md:inline">Add Worker</span>
                   </button>
                 </>
               )}
@@ -222,58 +230,78 @@ export default function AdminSalaries() {
           }
         />
 
-        <div className="flex-1 space-y-5 p-4 sm:p-6 lg:p-8">
-          <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
-            Payroll ledger for {monthOptions.find((o) => o.val === selectedMonth)?.label || "the selected period"}. Separate from Staff Accounts &amp; Staffs.
-          </p>
-
-          {/* Payroll Summary */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div className="console-card p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Earned</p>
-              <p className="mt-2 font-display text-[28px] font-bold leading-none text-[var(--text-primary)]">
+        {/* Hairline Payroll KPI Band */}
+        <section className="console-band console-hero-aura hairline-t">
+          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+            <div className="px-4 py-4 lg:px-6 lg:py-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Earned Accrued
+              </p>
+              <p className="mt-1.5 font-display text-[clamp(24px,2.8vw,32px)] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
                 <RollingNumber value={metrics.currentMonthAccrued} prefix="₹" formatINR />
               </p>
               <p className="tabular mt-2 text-[12px] text-[var(--text-muted)]">
-                {metrics.totalWorkers} workers ({hiddenZeroCount} ₹0/test)
+                {metrics.totalWorkers} workers tracked
+                {hiddenZeroCount > 0 ? ` · ${hiddenZeroCount} ₹0/test hidden` : ""}
               </p>
             </div>
-            <div className="console-card p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Paid</p>
-              <p className="mt-2 font-display text-[28px] font-bold leading-none text-emerald-600 dark:text-emerald-400">
+
+            <div className="px-4 py-4 lg:px-6 lg:py-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Total Paid
+              </p>
+              <p
+                className="mt-1.5 font-display text-[clamp(24px,2.8vw,32px)] font-semibold leading-none tracking-[-0.03em]"
+                style={{ color: "var(--sem-emerald-fg)" }}
+              >
                 <RollingNumber value={metrics.totalPaid} prefix="₹" formatINR />
               </p>
-              <p className="mt-2 text-[12px] text-[var(--text-muted)]">This period</p>
+              <p className="mt-2 text-[12px] text-[var(--text-muted)]">
+                Disbursed in {activePeriodLabel}
+              </p>
             </div>
-            <div className="console-card p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Outstanding</p>
-              <p className="mt-2 font-display text-[28px] font-bold leading-none text-rose-600 dark:text-rose-400">
+
+            <div className="px-4 py-4 lg:px-6 lg:py-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                Outstanding Balance
+              </p>
+              <p
+                className="mt-1.5 font-display text-[clamp(24px,2.8vw,32px)] font-semibold leading-none tracking-[-0.03em]"
+                style={{ color: "var(--sem-rose-fg)" }}
+              >
                 <RollingNumber value={metrics.totalRemaining} prefix="₹" formatINR />
               </p>
-              <p className="mt-2 text-[12px] text-[var(--text-muted)]">Still to pay</p>
+              <p className="mt-2 text-[12px] text-[var(--text-muted)]">
+                Remaining payable balance
+              </p>
             </div>
           </div>
+        </section>
 
-          {/* Search & Filter Bar */}
-          <div className="console-card flex flex-wrap items-center justify-between gap-3 p-4">
-            <div className="flex flex-1 flex-wrap items-center gap-2.5">
-              <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
-                <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
+        {/* Action & Filter Bar */}
+        <section className="console-band px-4 py-3 lg:px-6">
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-1 flex-wrap items-center gap-2">
+              <div className="relative min-w-[200px] flex-1 sm:max-w-[260px]">
+                <FiSearch
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]"
+                  size={13.5}
+                />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search worker or role…"
-                  className="console-input pl-9"
+                  className="console-input py-1.5 pl-8 text-[12.5px]"
                 />
               </div>
 
               <div className="flex items-center gap-1.5">
-                <FiFilter size={13} className="hidden text-[var(--text-subtle)] sm:block" />
+                <FiFilter size={12.5} className="hidden text-[var(--text-subtle)] sm:block" />
                 <select
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
-                  className="console-input w-auto py-2 px-3 text-[12px]"
+                  className="console-input w-auto py-1.5 px-2.5 text-[12px]"
                 >
                   {uniqueRoles.map((r) => (
                     <option key={r} value={r}>{r === "All" ? "All Roles" : r}</option>
@@ -284,7 +312,7 @@ export default function AdminSalaries() {
               <select
                 value={paymentFilter}
                 onChange={(e) => setPaymentFilter(e.target.value)}
-                className="console-input w-auto py-2 px-3 text-[12px]"
+                className="console-input w-auto py-1.5 px-2.5 text-[12px]"
               >
                 <option value="All">All Payment Status</option>
                 <option value="Pending">Pending Payment</option>
@@ -292,31 +320,66 @@ export default function AdminSalaries() {
                 <option value="Paid">Fully Settled</option>
               </select>
 
-              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2 text-[12px] font-semibold text-[var(--text-primary)]">
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-primary)]">
                 <input
                   type="checkbox"
                   checked={hideZeroRows}
                   onChange={(e) => setHideZeroRows(e.target.checked)}
+                  className="rounded accent-[var(--accent)]"
                 />
                 <span>Hide ₹0 / Test Rows</span>
                 {hiddenZeroCount > 0 && (
-                  <span className="tabular rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--text-muted)]">
+                  <span className="tabular rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-[1px] text-[10.5px] font-semibold text-[var(--text-muted)]">
                     {hiddenZeroCount}
                   </span>
                 )}
               </label>
             </div>
 
-            <div className="tabular text-[12px] font-medium text-[var(--text-muted)]">
-              Showing <strong className="text-[var(--text-primary)]">{filteredSummaries.length}</strong> of{" "}
-              <strong className="text-[var(--text-primary)]">{metrics.totalWorkers}</strong> workers
+            <div className="flex flex-wrap items-center gap-2">
+              {!isViewer && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setShowAttendanceModal(true)}
+                    className="console-btn-secondary py-1.5 px-2.5 text-[12px]"
+                  >
+                    <FiCalendar size={12.5} />
+                    <span>Attendance</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleOpenAdjustment()}
+                    className="console-btn-secondary py-1.5 px-2.5 text-[12px]"
+                  >
+                    <FiPlus size={12.5} />
+                    <span>Overtime</span>
+                  </button>
+                </>
+              )}
+              <span className="tabular text-[12px] font-medium text-[var(--text-muted)]">
+                Showing <strong className="text-[var(--text-primary)]">{filteredSummaries.length}</strong> /{" "}
+                <strong className="text-[var(--text-primary)]">{metrics.totalWorkers}</strong>
+              </span>
             </div>
           </div>
+        </section>
 
+        {/* Worker Payroll Table */}
+        <div className="flex-1 px-4 py-4 lg:px-6 lg:py-5">
           {salaryLoading && workers.length === 0 ? (
             <ConsoleSkeleton variant="table" rows={6} />
           ) : (
             <div className="console-card overflow-hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-2.5">
+                <span className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                  Worker Ledger
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+                  <FiClock size={12} />
+                  Weekly off: Thursday
+                </span>
+              </div>
               <div className="console-table-wrap">
                 <table className="console-table">
                   <thead>
@@ -343,7 +406,7 @@ export default function AdminSalaries() {
                             <button
                               type="button"
                               onClick={() => setHideZeroRows(false)}
-                              className="ml-2 font-semibold text-[var(--accent)] underline"
+                              className="ml-2 font-semibold text-[var(--accent)] hover:underline"
                             >
                               Show {hiddenZeroCount} hidden row{hiddenZeroCount === 1 ? "" : "s"}
                             </button>
@@ -361,11 +424,11 @@ export default function AdminSalaries() {
                           >
                             <td>
                               <div className="flex items-center gap-2.5">
-                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[12px] font-bold text-[var(--text-primary)]">
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[12px] font-semibold text-[var(--text-primary)]">
                                   {summary.workerName.charAt(0)}
                                 </div>
-                                <div>
-                                  <span className="block font-semibold text-[var(--text-primary)]">
+                                <div className="min-w-0">
+                                  <span className="block truncate font-semibold text-[var(--text-primary)]">
                                     {summary.workerName}
                                   </span>
                                   <span className="tabular block text-[11px] text-[var(--text-muted)]">
@@ -377,22 +440,30 @@ export default function AdminSalaries() {
                             <td>
                               <StatusPill tone="slate" label={summary.role || "Worker"} size="xs" />
                             </td>
-                            <td className="tabular text-right font-semibold text-[var(--text-primary)]">
+                            <td className="tabular text-right font-medium text-[var(--text-primary)]">
                               {formatCurrency(summary.currentMonthlySalary)}
                             </td>
                             <td className="tabular text-right text-[var(--text-secondary)]">
                               {formatCurrency(summary.currentDailyWage)}
                             </td>
                             <td className="tabular text-center">
-                              <span className="font-bold text-[var(--text-primary)]">{summary.daysWorked}</span>
+                              <span className="font-semibold text-[var(--text-primary)]">{summary.daysWorked}</span>
                               {summary.thursdaysWorked > 0 && (
-                                <span className="block text-[10.5px] font-semibold text-violet-600 dark:text-violet-400">
+                                <span
+                                  className="block text-[10.5px] font-semibold"
+                                  style={{ color: "var(--sem-violet-fg)" }}
+                                >
                                   +{summary.thursdaysWorked} Thu
                                 </span>
                               )}
                             </td>
                             <td className="tabular text-right">
-                              <span className={`font-semibold ${summary.todayCost > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--text-subtle)]"}`}>
+                              <span
+                                className="font-semibold"
+                                style={{
+                                  color: summary.todayCost > 0 ? "var(--sem-emerald-fg)" : "var(--text-subtle)",
+                                }}
+                              >
                                 {formatCurrency(summary.todayCost)}
                               </span>
                               <span className="block text-[10.5px] text-[var(--text-muted)]">
@@ -403,18 +474,29 @@ export default function AdminSalaries() {
                                 {summary.todayStatus === "half_day" && "Half Day"}
                               </span>
                             </td>
-                            <td className="tabular text-right font-bold text-[var(--accent-ink)]">
+                            <td className="tabular text-right font-semibold text-[var(--accent-ink)]">
                               {formatCurrency(summary.totalAccrued)}
                             </td>
-                            <td className="tabular text-right font-semibold text-violet-600 dark:text-violet-400">
+                            <td
+                              className="tabular text-right font-semibold"
+                              style={{ color: "var(--sem-violet-fg)" }}
+                            >
                               {summary.overtime + summary.additionalPayments > 0
                                 ? formatCurrency(summary.overtime + summary.additionalPayments)
                                 : "—"}
                             </td>
-                            <td className="tabular text-right font-semibold text-emerald-600 dark:text-emerald-400">
+                            <td
+                              className="tabular text-right font-semibold"
+                              style={{ color: "var(--sem-emerald-fg)" }}
+                            >
                               {summary.totalPaid > 0 ? formatCurrency(summary.totalPaid) : "—"}
                             </td>
-                            <td className="tabular text-right font-bold text-rose-600 dark:text-rose-400">
+                            <td
+                              className="tabular text-right font-semibold"
+                              style={{
+                                color: summary.remainingAmount > 0 ? "var(--sem-rose-fg)" : "var(--text-muted)",
+                              }}
+                            >
                               {summary.remainingAmount > 0 ? formatCurrency(summary.remainingAmount) : "₹0"}
                             </td>
                             <td className="text-center" onClick={(e) => e.stopPropagation()}>
@@ -422,20 +504,20 @@ export default function AdminSalaries() {
                                 <button
                                   type="button"
                                   onClick={() => handleOpenDetail(summary)}
-                                  className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--accent)]"
+                                  className="rounded-lg border border-transparent p-1.5 text-[var(--text-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--accent)]"
                                   title="View detailed salary ledger"
                                 >
-                                  <FiEye size={14} />
+                                  <FiEye size={13.5} />
                                 </button>
                                 {!isViewer && (
                                   <>
                                     <button
                                       type="button"
                                       onClick={() => handleOpenPayment(summary.workerId)}
-                                      className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-emerald-600"
+                                      className="rounded-lg border border-transparent p-1.5 text-[var(--text-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--sem-emerald-fg)]"
                                       title="Record salary payment"
                                     >
-                                      <FiCreditCard size={14} />
+                                      <FiCreditCard size={13.5} />
                                     </button>
                                     <button
                                       type="button"
@@ -445,10 +527,10 @@ export default function AdminSalaries() {
                                           setShowAddWorkerModal(true);
                                         }
                                       }}
-                                      className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+                                      className="rounded-lg border border-transparent p-1.5 text-[var(--text-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
                                       title="Edit worker configuration"
                                     >
-                                      <FiEdit2 size={14} />
+                                      <FiEdit2 size={13.5} />
                                     </button>
                                   </>
                                 )}

@@ -1,35 +1,60 @@
 import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, where } from "firebase/firestore";
-import { FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser, FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft, FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck } from "react-icons/fi";
+import {
+  FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser,
+  FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft,
+  FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck,
+} from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { db } from "../../firebase";
 import EmptyState from "../Shared/EmptyState";
 import AdminOrderModal from "../Shared/AdminOrderModal";
-import RiderAssignModal, { canonicalAreaForOrder, computeRiderOpenOrderCounts, fullAddressForOrder, getActiveRiderIdForOrder } from "../Shared/RiderAssignModal";
+import RiderAssignModal, {
+  canonicalAreaForOrder,
+  computeRiderOpenOrderCounts,
+  fullAddressForOrder,
+  getActiveRiderIdForOrder,
+} from "../Shared/RiderAssignModal";
 import { classifyOrderDelay } from "../../utils/delayClassification";
 import { ALL_AREA_NAMES } from "../../utils/puneAreas";
 import FilterPills from "../Shared/FilterPills";
-import TabSectionCard from "../Shared/TabSectionCard";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { calculateTAT } from "../../utils/dateUtils";
 import { normalizeOrder } from "../../utils/orderNormalization";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { StatusPill } from "../ui";
 
-const CHANNEL_ICONS = { App: FiSmartphone, Auto: FiMapPin, Website: FiShoppingBag, WhatsApp: FiMessageSquare, Outlet: FiShoppingBag, Call: FiPhone, Student: FiUser };
-const CHANNEL_COLORS = { App: "#16654e", Auto: "#0EA5E9", Website: "#6366F1", WhatsApp: "#25D366", Outlet: "#D97706", Call: "#7C3AED", Student: "#059669" };
-const STATUS_BADGE = {
-  Delivered:      "bg-emerald-50 text-emerald-700 border-emerald-100",
-  Confirmed:      "bg-blue-50 text-blue-700 border-blue-100",
-  Pending:        "bg-amber-50 text-amber-700 border-amber-100",
-  Processing:     "bg-indigo-50 text-indigo-700 border-indigo-100",
-  "Pickup Done":  "bg-cyan-50 text-cyan-700 border-cyan-100",
-  "In Progress":  "bg-violet-50 text-violet-700 border-violet-100",
-  Cancelled:      "bg-red-50 text-red-600 border-red-100",
-  Resolved:       "bg-teal-50 text-teal-700 border-teal-100",
-  Abandoned:      "bg-gray-50 text-gray-400 border-gray-100",
+const CHANNEL_ICONS = {
+  App: FiSmartphone,
+  Auto: FiMapPin,
+  Website: FiShoppingBag,
+  WhatsApp: FiMessageSquare,
+  Outlet: FiShoppingBag,
+  Call: FiPhone,
+  Student: FiUser,
+};
+const CHANNEL_COLORS = {
+  App: "#1390f1",
+  Auto: "#0ea5e9",
+  Website: "#6366f1",
+  WhatsApp: "#25d366",
+  Outlet: "#d97706",
+  Call: "#7c3aed",
+  Student: "#059669",
+};
+const STATUS_TONE = {
+  Delivered: "emerald",
+  Confirmed: "blue",
+  Pending: "amber",
+  Processing: "violet",
+  "Pickup Done": "blue",
+  "In Progress": "violet",
+  Cancelled: "rose",
+  Resolved: "emerald",
+  Abandoned: "slate",
 };
 const ITEMS_PER_PAGE = 15;
 
@@ -53,12 +78,12 @@ function getFormattedCreatedDate(order) {
   }
 
   const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  
+
   const hours = d.getHours();
   const minutes = d.getMinutes();
   const seconds = d.getSeconds();
   const hasTime = hours !== 0 || minutes !== 0 || seconds !== 0;
-  
+
   const timeStr = hasTime ? formatTimeSlot(d) : "";
 
   return { dateStr, timeStr };
@@ -89,7 +114,10 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const clearSearch = useCallback(() => setSearchQuery(""), []);
   const [searchFocused, setSearchFocused] = useState(false);
   const searchWrapRef = useRef(null);
-  const { history: searchHistory, addHistory, removeHistory, clearHistory } = useSearchHistory("andes_b2b_orders_search_history_v1", searchQuery);
+  const { history: searchHistory, addHistory, removeHistory, clearHistory } = useSearchHistory(
+    "andes_b2b_orders_search_history_v1",
+    searchQuery
+  );
 
   useEffect(() => {
     const onDocDown = (e) => {
@@ -139,7 +167,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
 
   useEffect(() => {
     if (!trimmedQuery || dbLookup.query !== trimmedQuery) {
-      setDbLookup((prev) => (prev.results.length || prev.error || prev.query ? { loading: false, query: "", results: [], error: "" } : prev));
+      setDbLookup((prev) =>
+        prev.results.length || prev.error || prev.query ? { loading: false, query: "", results: [], error: "" } : prev
+      );
     }
   }, [trimmedQuery]);
 
@@ -187,25 +217,13 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     const st = String(o?.status || o?.rawStatus || "").toLowerCase();
     return st.includes("delivered") || st.includes("completed") || st === "resolved";
   };
-  const regularPool = useMemo(
-    () => (currentOrders || []).filter((o) => o.type === "regular"),
-    [currentOrders]
-  );
-  const hiddenCancelledCount = useMemo(
-    () => regularPool.filter(isOrderCancelled).length,
-    [regularPool]
-  );
+  const regularPool = useMemo(() => (currentOrders || []).filter((o) => o.type === "regular"), [currentOrders]);
+  const hiddenCancelledCount = useMemo(() => regularPool.filter(isOrderCancelled).length, [regularPool]);
   const unassignedActiveCount = useMemo(
-    () =>
-      regularPool.filter(
-        (o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !getActiveRiderIdForOrder(o)
-      ).length,
+    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !getActiveRiderIdForOrder(o)).length,
     [regularPool]
   );
-  const conflictCount = useMemo(
-    () => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag)).length,
-    [currentOrders]
-  );
+  const conflictCount = useMemo(() => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag)).length, [currentOrders]);
   const overdueCount = useMemo(
     () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && classifyOrderDelay(o).isOperationalDelay).length,
     [regularPool]
@@ -286,13 +304,26 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
       });
     }
     return base;
-  }, [conflictsOnly, searchedOrders, regularPool, statusFilter, hideCancelled, unassignedOnly, channelFilter, deferredSearch, areaFilter, riderFilter, categoryFilter, subPassOnly]);
+  }, [
+    conflictsOnly,
+    searchedOrders,
+    regularPool,
+    statusFilter,
+    hideCancelled,
+    unassignedOnly,
+    channelFilter,
+    deferredSearch,
+    areaFilter,
+    riderFilter,
+    categoryFilter,
+    subPassOnly,
+  ]);
   const isSearchStale = searchQuery !== deferredSearch;
 
-  // Reset page when filters change
-  useEffect(() => { setCurrentPage(1); }, [channelFilter, deferredSearch, conflictsOnly, statusFilter, hideCancelled, unassignedOnly, areaFilter, riderFilter, categoryFilter, subPassOnly]);
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [channelFilter, deferredSearch, conflictsOnly, statusFilter, hideCancelled, unassignedOnly, areaFilter, riderFilter, categoryFilter, subPassOnly]);
 
-  // ─── Pagination ───
   const totalPages = Math.max(1, Math.ceil(displayedOrders.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
   const paginatedOrders = useMemo(
@@ -302,9 +333,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const startItem = displayedOrders.length === 0 ? 0 : (safePage - 1) * ITEMS_PER_PAGE + 1;
   const endItem = Math.min(safePage * ITEMS_PER_PAGE, displayedOrders.length);
 
-  // ─── Optimization #2: Single-pass partition & sort for channels ───
   const { activeChannels, zeroChannels } = useMemo(() => {
-    const active = [], zero = [];
+    const active = [];
+    const zero = [];
     for (const c of REGULAR_CHANNELS) {
       if (c === "All") continue;
       ((channelStats[c]?.count || 0) > 0 ? active : zero).push(c);
@@ -314,7 +345,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   }, [channelStats]);
 
   const handleChannelChipClick = useCallback((channel) => {
-    setChannelFilter(prev => prev === channel ? "All" : channel);
+    setChannelFilter((prev) => (prev === channel ? "All" : channel));
   }, []);
 
   const handleFilterPillChange = useCallback((value) => {
@@ -324,10 +355,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
 
   const toggleExpandOrder = useCallback((orderId, e) => {
     e.stopPropagation();
-    setExpandedOrderId(prev => prev === orderId ? null : orderId);
+    setExpandedOrderId((prev) => (prev === orderId ? null : orderId));
   }, []);
 
-  // ─── Optimization #4: Single-pass pagination page numbers ───
   const pageNumbers = useMemo(() => {
     const result = [];
     let last = 0;
@@ -341,54 +371,174 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     return result;
   }, [totalPages, safePage]);
 
+  const renderPaymentBadge = (order, compact = false) => {
+    if (order.isCashPayment) {
+      return (
+        <div className={`flex flex-col ${compact ? "items-end" : "items-center"}`}>
+          <StatusPill
+            tone="amber"
+            label={order.isRiderPayment ? "Cash (Rider)" : "Cash (COD)"}
+            size="xs"
+          />
+          {!compact && (
+            <span
+              className="mt-0.5 text-[10px] font-semibold"
+              style={{ color: order.isPaid ? "var(--sem-emerald-fg)" : "var(--sem-amber-fg)" }}
+            >
+              {order.isPaid ? "● Paid" : "○ Pending"}
+            </span>
+          )}
+        </div>
+      );
+    }
+    if (order.isOnlinePayment) {
+      return (
+        <div className={`flex flex-col ${compact ? "items-end" : "items-center"}`}>
+          <StatusPill
+            tone="emerald"
+            label={order.paymentMethodLabel || (order.isRiderPayment ? "Online (Rider)" : "Online")}
+            size="xs"
+          />
+          {!compact && (
+            <>
+              <span
+                className="mt-0.5 text-[10px] font-semibold"
+                style={{ color: order.isPaid ? "var(--sem-emerald-fg)" : "var(--sem-amber-fg)" }}
+              >
+                {order.isPaid ? "● Paid" : "○ Pending"}
+              </span>
+              {order.paymentId && (
+                <span
+                  className="mt-0.5 max-w-[110px] truncate font-mono text-[9.5px]"
+                  style={{ color: "var(--text-muted)" }}
+                  title={`Payment ID: ${order.paymentId}`}
+                >
+                  {order.paymentId}
+                </span>
+              )}
+            </>
+          )}
+        </div>
+      );
+    }
+    return (
+      <div className={`flex flex-col ${compact ? "items-end" : "items-center"}`}>
+        <StatusPill tone="slate" label={order.paymentMethodLabel || "Pending"} size="xs" />
+      </div>
+    );
+  };
+
   return (
-    <div className="animate-fade-in space-y-4">
+    <div className="animate-fade-in space-y-4 console-font">
       {assignToast && (
-        <div className="fixed bottom-5 right-5 z-[95] rounded-xl bg-[#112d25] px-4 py-2.5 text-xs font-bold text-[#bceb90] shadow-xl">
+        <div
+          className="fixed bottom-5 right-5 z-[95] rounded-xl border px-4 py-2.5 text-[12.5px] font-semibold"
+          style={{
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--accent-border)",
+            color: "var(--text-primary)",
+            boxShadow: "var(--shadow-lg)",
+          }}
+        >
           {assignToast}
         </div>
       )}
-      {/* ═══════════ Optimization #1: Consolidated Channel Chip Rendering ═══════════ */}
-      <div className="flex flex-wrap items-center gap-2">
-        {(showZeroChannels ? [...activeChannels, ...zeroChannels] : activeChannels).map(channel => {
-          const Icon = CHANNEL_ICONS[channel];
-          const stats = channelStats[channel] || { count: 0, revenue: 0 };
-          const isActive = channelFilter === channel;
-          const isZero = stats.count === 0;
 
-          return (
+      {/* Channel Chips & Status / Facet Filters */}
+      <div className="console-card p-3.5 space-y-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {(showZeroChannels ? [...activeChannels, ...zeroChannels] : activeChannels).map((channel) => {
+            const Icon = CHANNEL_ICONS[channel];
+            const stats = channelStats[channel] || { count: 0, revenue: 0 };
+            const isActive = channelFilter === channel;
+            const isZero = stats.count === 0;
+
+            return (
+              <button
+                key={channel}
+                type="button"
+                onClick={() => handleChannelChipClick(channel)}
+                className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-medium transition-colors"
+                style={
+                  isActive
+                    ? {
+                        backgroundColor: "var(--accent)",
+                        borderColor: "transparent",
+                        color: "#ffffff",
+                        boxShadow: "var(--accent-glow)",
+                      }
+                    : isZero
+                      ? {
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-subtle)",
+                        }
+                      : {
+                          backgroundColor: "var(--bg-surface)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }
+                }
+              >
+                {Icon && <Icon size={12.5} style={!isActive && !isZero ? { color: CHANNEL_COLORS[channel] } : undefined} />}
+                <span>{channel}</span>
+                <span className="tabular font-semibold" style={!isActive && !isZero ? { color: "var(--text-primary)" } : undefined}>
+                  {stats.count}
+                </span>
+                {!isZero && (
+                  <span className="tabular text-[10.5px] opacity-80">
+                    ₹{stats.revenue.toLocaleString("en-IN")}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+
+          {(conflictCount > 0 || conflictsOnly) && (
             <button
-              key={channel}
-              onClick={() => handleChannelChipClick(channel)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-[12px] font-bold transition-all ${
-                isActive ? "bg-blue-600 text-white shadow-sm" : isZero ? "bg-slate-50 border border-gray-100 text-slate-400 hover:border-gray-200" : "bg-white border border-gray-200 text-slate-600 hover:border-blue-300 hover:bg-blue-50/50"
-              }`}
+              type="button"
+              onClick={() => setConflictsOnly((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] font-semibold transition-colors"
+              style={
+                conflictsOnly
+                  ? { backgroundColor: "var(--sem-violet-fg)", borderColor: "transparent", color: "#ffffff" }
+                  : {
+                      backgroundColor: "var(--sem-violet-bg)",
+                      borderColor: "var(--sem-violet-bd)",
+                      color: "var(--sem-violet-fg)",
+                    }
+              }
             >
-              {Icon && <Icon size={13} style={!isActive && !isZero ? { color: CHANNEL_COLORS[channel] } : {}} />}
-              <span>{channel}</span>
-              <span className={`font-black ${isActive ? "text-white/90" : isZero ? "text-slate-400" : "text-slate-900"}`}>{stats.count}</span>
-              {!isZero && <span className={`text-[10px] ${isActive ? "text-white/70" : "text-slate-400"}`}>₹{stats.revenue.toLocaleString()}</span>}
+              <span>Conflicts</span>
+              <span className="tabular">{conflictCount}</span>
             </button>
-          );
-        })}
+          )}
 
-        {(conflictCount > 0 || conflictsOnly) && (
-          <button
-            type="button"
-            onClick={() => setConflictsOnly((prev) => !prev)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-black border-2 transition-all"
-            style={
-              conflictsOnly
-                ? { backgroundColor: "#a21caf", borderColor: "#a21caf", color: "#ffffff" }
-                : { backgroundColor: "#fdf4ff", borderColor: "#e879f9", color: "#a21caf" }
-            }
-          >
-            <span>Conflicts</span>
-            <span>{conflictCount}</span>
-          </button>
-        )}
+          {zeroChannels.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowZeroChannels((prev) => !prev)}
+              className="inline-flex items-center gap-1 rounded-lg border border-dashed px-2.5 py-1 text-[11px] font-medium transition-colors"
+              style={{
+                borderColor: "var(--border-strong)",
+                color: "var(--text-muted)",
+              }}
+            >
+              {showZeroChannels ? (
+                "Show less"
+              ) : (
+                <>
+                  +{zeroChannels.length} more <span className="opacity-70">(0)</span>
+                </>
+              )}
+            </button>
+          )}
+        </div>
 
-        <div className="flex flex-wrap items-center gap-1.5 pl-1 border-l border-slate-200">
+        <div
+          className="flex flex-wrap items-center gap-1.5 border-t pt-3"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
           {[
             ["all", "All Status"],
             ["active", "Active"],
@@ -397,71 +547,108 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
             ["in_progress", "In Progress"],
             ["completed", "Completed"],
             ["cancelled", "Cancelled"],
-          ].map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => {
-                setStatusFilter(id);
-                if (id === "cancelled") setHideCancelled(false);
-              }}
-              className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
-                statusFilter === id
-                  ? id === "overdue" ? "bg-rose-600 border-rose-600 text-white" : "bg-[#112d25] border-[#112d25] text-[#bceb90]"
-                  : id === "overdue" && overdueCount > 0 ? "bg-rose-50 border-rose-200 text-rose-700" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-              }`}
+          ].map(([id, label]) => {
+            const active = statusFilter === id;
+            const isOverdueHot = id === "overdue" && overdueCount > 0;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => {
+                  setStatusFilter(id);
+                  if (id === "cancelled") setHideCancelled(false);
+                }}
+                className="tabular rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
+                style={
+                  active
+                    ? id === "overdue"
+                      ? { backgroundColor: "#e11d48", borderColor: "transparent", color: "#ffffff" }
+                      : { backgroundColor: "var(--accent)", borderColor: "transparent", color: "#ffffff" }
+                    : isOverdueHot
+                      ? {
+                          backgroundColor: "var(--sem-rose-bg)",
+                          borderColor: "var(--sem-rose-bd)",
+                          color: "var(--sem-rose-fg)",
+                        }
+                      : {
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }
+                }
+              >
+                {label}
+              </button>
+            );
+          })}
+
+          <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+            <select
+              value={riderFilter}
+              onChange={(e) => setRiderFilter(e.target.value)}
+              className="console-input w-auto py-1 pl-2.5 pr-7 text-[11.5px]"
             >
-              {label}
-            </button>
-          ))}
-          <select
-            value={riderFilter}
-            onChange={(e) => setRiderFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
-          >
-            <option value="all">All Riders</option>
-            <option value="unassigned">Unassigned ({unassignedActiveCount})</option>
-            {riderFilterOptions.map(([rn, cnt]) => (
-              <option key={rn} value={rn}>{rn} ({cnt})</option>
-            ))}
-          </select>
-          <select
-            value={areaFilter}
-            onChange={(e) => setAreaFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
-          >
-            <option value="all">All Areas (19)</option>
-            {ALL_AREA_NAMES.map((a) => <option key={a} value={a}>{a}</option>)}
-          </select>
-          <select
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700"
-          >
-            <option value="all">All Categories</option>
-            <option value="wash_fold">Wash &amp; Fold</option>
-            <option value="wash_iron">Wash &amp; Iron</option>
-            <option value="dry_clean">Dry Clean</option>
-            <option value="iron">Iron Only</option>
-            <option value="shoes">Shoes &amp; Bags</option>
-          </select>
+              <option value="all">All Riders</option>
+              <option value="unassigned">Unassigned ({unassignedActiveCount})</option>
+              {riderFilterOptions.map(([rn, cnt]) => (
+                <option key={rn} value={rn}>{rn} ({cnt})</option>
+              ))}
+            </select>
+            <select
+              value={areaFilter}
+              onChange={(e) => setAreaFilter(e.target.value)}
+              className="console-input w-auto py-1 pl-2.5 pr-7 text-[11.5px]"
+            >
+              <option value="all">All Areas (19)</option>
+              {ALL_AREA_NAMES.map((a) => (
+                <option key={a} value={a}>{a}</option>
+              ))}
+            </select>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="console-input w-auto py-1 pl-2.5 pr-7 text-[11.5px]"
+            >
+              <option value="all">All Categories</option>
+              <option value="wash_fold">Wash &amp; Fold</option>
+              <option value="wash_iron">Wash &amp; Iron</option>
+              <option value="dry_clean">Dry Clean</option>
+              <option value="iron">Iron Only</option>
+              <option value="shoes">Shoes &amp; Bags</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setSubPassOnly((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
-              subPassOnly ? "bg-indigo-700 border-indigo-700 text-white" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
-            }`}
+            className="rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
+            style={
+              subPassOnly
+                ? { backgroundColor: "var(--sem-violet-fg)", borderColor: "transparent", color: "#ffffff" }
+                : {
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--border-hairline)",
+                    color: "var(--text-secondary)",
+                  }
+            }
           >
             Sub / Pass
           </button>
           <button
             type="button"
             onClick={() => setUnassignedOnly((v) => !v)}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
+            className="tabular rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
+            style={
               unassignedOnly
-                ? "bg-amber-600 border-amber-600 text-white"
-                : "bg-amber-50 border-amber-200 text-amber-800 hover:bg-amber-100"
-            }`}
+                ? { backgroundColor: "#d97706", borderColor: "transparent", color: "#ffffff" }
+                : {
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }
+            }
           >
             Unassigned Only ({unassignedActiveCount})
           </button>
@@ -474,71 +661,114 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                 return next;
               });
             }}
-            className={`px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold border transition-all ${
+            className="tabular rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
+            style={
               hideCancelled
-                ? "bg-slate-800 border-slate-800 text-white"
-                : "bg-rose-50 border-rose-200 text-rose-700 hover:bg-rose-100"
-            }`}
+                ? {
+                    backgroundColor: "var(--bg-surface-2)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }
+                : {
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }
+            }
           >
             {hideCancelled ? `Cancelled: Hidden (${hiddenCancelledCount})` : "Cancelled: Shown"}
           </button>
         </div>
-
-        {zeroChannels.length > 0 && (
-          <button
-            onClick={() => setShowZeroChannels(prev => !prev)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[11px] font-bold text-slate-400 bg-slate-50 border border-dashed border-slate-200 hover:border-slate-300 hover:text-slate-500 transition-all"
-          >
-            {showZeroChannels ? (
-              "Show less"
-            ) : (
-              <>+{zeroChannels.length} more <span className="text-[10px] text-slate-300">(0 orders)</span></>
-            )}
-          </button>
-        )}
       </div>
 
-      {/* ═══════════ Filters + Search + Action Button ═══════════ */}
-      <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 flex-1 min-w-0">
+      {/* Filter Pills + Search + Action Button */}
+      <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-1 flex-col items-stretch gap-2.5 sm:flex-row sm:items-center">
           <FilterPills options={REGULAR_CHANNELS} activeValue={channelFilter} onChange={handleFilterPillChange} />
-          <div ref={searchWrapRef} className="relative w-full sm:w-72 shrink-0">
-            <FiSearch size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <div ref={searchWrapRef} className="relative w-full shrink-0 sm:w-72">
+            <FiSearch
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
+              style={{ color: "var(--text-muted)" }}
+            />
             <input
               type="text"
               value={searchQuery}
               onFocus={() => setSearchFocused(true)}
               onChange={(e) => setSearchQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && searchQuery.trim()) { addHistory(searchQuery); setSearchFocused(false); }
+                if (e.key === "Enter" && searchQuery.trim()) {
+                  addHistory(searchQuery);
+                  setSearchFocused(false);
+                }
                 if (e.key === "Escape") setSearchFocused(false);
               }}
               style={isSearchStale ? { opacity: 0.8 } : undefined}
               placeholder="Search name, phone, #ID, payment ID…"
-              className="w-full pl-10 pr-9 py-2 bg-white border border-gray-200 rounded-xl text-[13px] font-medium text-slate-700 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 transition-all shadow-sm"
+              className="console-input pl-9 pr-8 py-2 text-[12.5px]"
             />
             {searchQuery && (
-              <button onClick={clearSearch} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors">
-                <FiX size={15} />
+              <button
+                type="button"
+                onClick={clearSearch}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2"
+                style={{ color: "var(--text-muted)" }}
+              >
+                <FiX size={14} />
               </button>
             )}
             {searchFocused && searchHistory.length > 0 && (
-              <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 rounded-xl border border-slate-200 bg-white shadow-xl overflow-hidden">
-                <div className="flex items-center justify-between px-3 py-1.5 border-b border-slate-100 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              <div
+                className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border"
+                style={{
+                  backgroundColor: "var(--bg-elevated)",
+                  borderColor: "var(--border-hairline)",
+                  boxShadow: "var(--shadow-lg)",
+                }}
+              >
+                <div
+                  className="flex items-center justify-between border-b px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.05em]"
+                  style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
+                >
                   <span>Recent searches (this device)</span>
-                  <button type="button" onClick={clearHistory} className="text-red-500 hover:text-red-700">Clear</button>
+                  <button
+                    type="button"
+                    onClick={clearHistory}
+                    className="font-semibold hover:underline"
+                    style={{ color: "var(--sem-rose-fg)" }}
+                  >
+                    Clear
+                  </button>
                 </div>
-                <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                <div className="max-h-48 overflow-y-auto divide-y console-scroll" style={{ borderColor: "var(--border-hairline)" }}>
                   {searchHistory
                     .filter((item) => !searchQuery.trim() || item.toLowerCase().includes(searchQuery.trim().toLowerCase()))
                     .map((item) => (
                       <div
                         key={item}
-                        onClick={() => { setSearchQuery(item); addHistory(item); setSearchFocused(false); }}
-                        className="flex items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        onClick={() => {
+                          setSearchQuery(item);
+                          addHistory(item);
+                          setSearchFocused(false);
+                        }}
+                        className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[12px] transition-colors hover:bg-[var(--bg-hover)]"
+                        style={{ color: "var(--text-secondary)", borderColor: "var(--border-hairline)" }}
                       >
-                        <span className="inline-flex items-center gap-2 truncate"><FiClock size={12} className="text-slate-400 shrink-0" />{item}</span>
-                        <button type="button" onClick={(e) => { e.stopPropagation(); removeHistory(item); }} className="text-slate-400 hover:text-slate-700"><FiX size={12} /></button>
+                        <span className="inline-flex items-center gap-2 truncate">
+                          <FiClock size={12} style={{ color: "var(--text-muted)" }} className="shrink-0" />
+                          {item}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            removeHistory(item);
+                          }}
+                          style={{ color: "var(--text-muted)" }}
+                        >
+                          <FiX size={12} />
+                        </button>
                       </div>
                     ))}
                 </div>
@@ -548,55 +778,93 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         </div>
         {!isViewer && onAddOrder && (
           <button
+            type="button"
             onClick={onAddOrder}
-            className="flex items-center justify-center gap-2.5 px-5 py-2.5 bg-blue-600 text-white text-[13px] font-black rounded-xl hover:bg-blue-700 transition-all shadow-lg active:scale-95 uppercase tracking-widest whitespace-nowrap"
+            className="console-btn-primary h-9 whitespace-nowrap px-4"
           >
-            <FiPlus size={16} /> Log New Order
+            <FiPlus size={14} /> Log New Order
           </button>
         )}
       </div>
 
-      {/* Whole-database lookup bar when searching a number / order ID / phone */}
+      {/* Whole-database lookup bar */}
       {canLookupDb && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50/70 px-3.5 py-2.5 text-xs text-blue-900">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-[12px]"
+          style={{
+            backgroundColor: "var(--accent-soft)",
+            borderColor: "var(--accent-border)",
+            color: "var(--accent-ink)",
+          }}
+        >
           <span>
-            Searching loaded date range only. Need an older order for <b>"{trimmedQuery}"</b>?
-            <span className="ml-1 text-blue-700/80">(Exact indexed lookup · uses 1–2 DB reads)</span>
+            Searching loaded date range only. Need an older order for <b>“{trimmedQuery}”</b>?
+            <span className="ml-1 opacity-80">(Exact indexed lookup · uses 1–2 DB reads)</span>
           </span>
           <button
             type="button"
             disabled={dbLookup.loading}
             onClick={runDbLookup}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+            className="console-btn-primary py-1.5 text-[12px]"
           >
             <FiDatabase size={13} /> {dbLookup.loading ? "Searching DB…" : `Search full DB for "${trimmedQuery}"`}
           </button>
         </div>
       )}
-      {dbLookup.error && <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">{dbLookup.error}</p>}
+      {dbLookup.error && (
+        <p
+          className="rounded-xl border p-3 text-[12px] font-semibold"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          {dbLookup.error}
+        </p>
+      )}
       {dbLookup.query && !dbLookup.loading && (
-        <div className="rounded-xl border border-blue-200 bg-white p-3 shadow-sm space-y-2">
-          <div className="flex items-center justify-between text-xs font-bold text-slate-700">
-            <span>Full database results for "{dbLookup.query}": {dbLookup.results.length} found</span>
-            <button type="button" onClick={() => setDbLookup({ loading: false, query: "", results: [], error: "" })} className="text-slate-400 hover:text-slate-700">Dismiss</button>
+        <div className="console-card space-y-2 p-3.5">
+          <div className="flex items-center justify-between text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
+            <span>Full database results for “{dbLookup.query}”: {dbLookup.results.length} found</span>
+            <button
+              type="button"
+              onClick={() => setDbLookup({ loading: false, query: "", results: [], error: "" })}
+              className="text-[11.5px] font-medium hover:underline"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Dismiss
+            </button>
           </div>
           {dbLookup.results.length > 0 && (
-            <div className="divide-y divide-slate-100">
+            <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
               {dbLookup.results.map((ord) => (
                 <div
                   key={ord.id}
-                  onClick={() => { setSelectedDrilldownOrder(ord); setIsDrilldownOpen(true); }}
-                  className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs hover:bg-slate-50 cursor-pointer rounded-lg px-2"
+                  onClick={() => {
+                    setSelectedDrilldownOrder(ord);
+                    setIsDrilldownOpen(true);
+                  }}
+                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-2 text-[12px] transition-colors hover:bg-[var(--bg-surface-hover)]"
+                  style={{ borderColor: "var(--border-hairline)" }}
                 >
                   <div>
-                    <span className="font-bold text-slate-900">{ord.customerName || "Customer"}</span>
-                    <span className="ml-2 text-slate-500">{ord.customerNumber || ""}</span>
-                    <span className="ml-2 font-mono text-[10px] text-slate-400">#{ord.globalOrderNumber || ord.id.slice(-6)}</span>
+                    <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
+                      {ord.customerName || "Customer"}
+                    </span>
+                    <span className="tabular ml-2" style={{ color: "var(--text-muted)" }}>
+                      {ord.customerNumber || ""}
+                    </span>
+                    <span className="ml-2 font-mono text-[10.5px]" style={{ color: "var(--text-subtle)" }}>
+                      #{ord.globalOrderNumber || ord.id.slice(-6)}
+                    </span>
                   </div>
                   <div className="flex items-center gap-3">
-                    <span className="font-bold text-emerald-700">₹{Number(ord.amount || 0).toLocaleString("en-IN")}</span>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{ord.paymentMethodLabel || "Pending"}</span>
-                    <span className="text-slate-400">{ord.date || "—"}</span>
+                    <span className="tabular font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                      ₹{Number(ord.amount || 0).toLocaleString("en-IN")}
+                    </span>
+                    <StatusPill tone="slate" label={ord.paymentMethodLabel || "Pending"} size="xs" />
+                    <span className="tabular" style={{ color: "var(--text-muted)" }}>{ord.date || "—"}</span>
                   </div>
                 </div>
               ))}
@@ -605,450 +873,225 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         </div>
       )}
 
-      {/* ═══════════ Table Card ═══════════ */}
-      <TabSectionCard
-        title="Placed Orders"
-        subtitle={
-          deferredSearch
-            ? `${displayedOrders.length} results for "${deferredSearch}"`
-            : displayedOrders.length > 0
-              ? `Showing ${startItem}–${endItem} of ${displayedOrders.length} orders`
-              : "0 orders found"
-        }
-      >
-        {/* ── Desktop Table ── */}
-        <div className="hidden md:block overflow-x-auto max-h-[600px] overflow-y-auto">
-          <table className="w-full min-w-full">
-            <thead className="bg-[#f3f6f2] sticky top-0 z-10">
+      {/* Orders Ledger Card */}
+      <div className="console-card overflow-hidden">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3.5 sm:px-5"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
+          <div>
+            <h3
+              className="font-display text-[15px] font-semibold tracking-[-0.015em]"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Placed Orders
+            </h3>
+            <p className="tabular mt-0.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              {deferredSearch
+                ? `${displayedOrders.length} results for "${deferredSearch}"`
+                : displayedOrders.length > 0
+                  ? `Showing ${startItem}–${endItem} of ${displayedOrders.length} orders`
+                  : "0 orders found"}
+            </p>
+          </div>
+        </div>
+
+        {/* Desktop Table */}
+        <div className="hidden md:block console-table-wrap max-h-[620px] overflow-y-auto console-scroll">
+          <table className="console-table min-w-full">
+            <thead
+              className="sticky top-0 z-10"
+              style={{ backgroundColor: "var(--bg-surface-2)" }}
+            >
               <tr>
-                <th className="text-left text-[11px] font-black text-[#58706a] px-2.5 py-3.5 uppercase tracking-[0.08em]">Customer</th>
-                <th className="text-left text-[11px] font-black text-[#58706a] px-2.5 py-3.5 uppercase tracking-[0.08em]">Service</th>
-                <th className="text-right text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em] whitespace-nowrap">KG / PCS</th>
-                <th className="text-right text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em]">Amount</th>
-                <th className="text-center text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em]">Payment</th>
-                <th className="text-left text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em]">Placed On</th>
-                <th className="text-left text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em]">Pickup</th>
-                <th className="text-left text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em]">Delivery</th>
-                <th className="text-center text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em]">Status</th>
-                <th className="hidden 2xl:table-cell text-center text-[11px] font-black text-[#58706a] px-2 py-3.5 uppercase tracking-[0.08em]">TAT</th>
+                <th>Customer</th>
+                <th>Service</th>
+                <th className="!text-right whitespace-nowrap">KG / PCS</th>
+                <th className="!text-right">Amount</th>
+                <th className="!text-center">Payment</th>
+                <th>Placed On</th>
+                <th>Pickup</th>
+                <th>Delivery</th>
+                <th className="!text-center">Status</th>
+                <th className="hidden 2xl:table-cell !text-center">TAT</th>
                 {!isViewer && (
-                  <th className="text-right text-[11px] font-black text-[#58706a] px-2.5 py-3.5 uppercase tracking-[0.08em] sticky right-0 bg-[#f3f6f2] z-20 shadow-[-4px_0_8px_rgba(0,0,0,0.04)]">Actions</th>
+                  <th
+                    className="!text-right sticky right-0 z-20"
+                    style={{
+                      backgroundColor: "var(--bg-surface-2)",
+                      boxShadow: "-6px 0 12px -6px rgba(0,0,0,0.08)",
+                    }}
+                  >
+                    Actions
+                  </th>
                 )}
               </tr>
             </thead>
             <tbody>
               {paginatedOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={!isViewer ? 11 : 10} className="px-4 py-12">
+                  <td colSpan={!isViewer ? 11 : 10} className="py-12">
                     <EmptyState
                       icon={deferredSearch ? FiSearch : FiInbox}
                       title={deferredSearch ? "No results found" : "No matching transactions"}
-                      message={deferredSearch ? `No orders match "${deferredSearch}". Try a different name, phone, or address.` : "Adjust your filters or start by logging a new customer order."}
+                      message={
+                        deferredSearch
+                          ? `No orders match "${deferredSearch}". Try a different name, phone, or address.`
+                          : "Adjust your filters or start by logging a new customer order."
+                      }
                     />
                   </td>
                 </tr>
-              ) : paginatedOrders.map((order) => (
-                <Fragment key={order.id}>
-                  <tr
-                    onClick={() => { setSelectedDrilldownOrder(order); setIsDrilldownOpen(true); }}
-                    className={`border-b border-gray-50 hover:bg-[#f3f6f2] transition-colors group cursor-pointer ${
-                      (order.status === "Cancelled" || order.type === "abandoned") ? "opacity-50" : ""
-                    }`}
-                  >
-                    {/* Customer */}
-                    <td className="px-2.5 py-3 max-w-[260px]">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <p className="text-[13px] font-black text-[#172c28] tracking-tight">{order.customerName || "Anonymous"}</p>
-                        {order.priorityAutoEscalated && (
-                          <span className="rounded bg-fuchsia-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">AUTO-SLA</span>
-                        )}
-                        {order.slaApologyWhatsAppSent && (
-                          <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">WA SENT</span>
-                        )}
-                      </div>
-                      <p className="text-[11px] font-medium text-slate-400">{order.customerNumber || "no contact"}</p>
-                      {(() => {
-                        const canonArea = canonicalAreaForOrder(order);
-                        const fullAddr = fullAddressForOrder(order);
-                        return (
-                          <div className="mt-1 space-y-0.5">
-                            {canonArea && (
-                              <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-800">
-                                <FiMapPin size={9} /> {canonArea}
-                              </span>
-                            )}
-                            {fullAddr && (
-                              <p className="text-[10.5px] font-medium leading-snug text-slate-500 break-words whitespace-normal">
-                                {fullAddr}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })()}
-                    </td>
-                    {/* Service — compact: title + "+N more" badge + channel badge */}
-                    <td className="px-2.5 py-3">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-[13px] font-bold text-slate-700">{getServiceLabel(order.service)}</p>
-                        {order.serviceBreakdown?.length > 1 && (
-                          <button
-                            onClick={(e) => toggleExpandOrder(order.id, e)}
-                            className="text-[9px] font-black px-1.5 py-0.5 rounded bg-blue-50 text-blue-600 border border-blue-100 hover:bg-blue-100 transition-colors whitespace-nowrap"
-                          >
-                            +{order.serviceBreakdown.length - 1} more
-                          </button>
-                        )}
-                        <span className="text-[9px] font-black px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 uppercase tracking-tighter whitespace-nowrap">
-                          {order.channel || "direct"}
-                        </span>
-                      </div>
-                    </td>
-                    {/* Stats */}
-                    <td className="px-2 py-3 text-right whitespace-nowrap">
-                      <p className="text-[13px] font-black text-slate-800">{order.weight?.toFixed(1) || "0.0"} <span className="text-[10px] text-slate-400">kg</span></p>
-                      <p className="text-[11px] font-bold text-slate-400">{order.items || "—"} pcs</p>
-                    </td>
-                    {/* Amount */}
-                    <td className="px-2 py-3 text-right">
-                      <div className="flex items-center justify-end gap-0.5 text-[14px] font-black text-blue-600 tracking-tight">
-                        <BiRupee size={13} className="mb-0.5" />
-                        <span>{order.amount?.toLocaleString()}</span>
-                      </div>
-                      {(order.walletAmountUsed > 0) && (
-                        <div className="text-[9px] font-bold text-violet-500 mt-0.5 text-right whitespace-nowrap">💳 ₹{order.walletAmountUsed?.toLocaleString()}</div>
-                      )}
-                      {order.couponDiscount > 0 && (
-                        <div className="text-[9px] font-bold text-emerald-500 mt-0.5 text-right whitespace-nowrap">🏷️ -₹{order.couponDiscount?.toLocaleString()}</div>
-                      )}
-                    </td>
-                    {/* Payment: Cash vs Online + Rider confirmation */}
-                    <td className="px-2 py-3 text-center">
-                      {order.isCashPayment ? (
-                        <div className="flex flex-col items-center">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-amber-50 text-amber-800 border border-amber-200">
-                            💵 {order.isRiderPayment ? "Cash (Rider)" : "Cash (COD)"}
-                          </span>
-                          <span className={`text-[9px] font-bold mt-0.5 ${order.isPaid ? "text-emerald-600" : "text-amber-600"}`}>
-                            {order.isPaid ? "● Paid" : "○ Pending"}
-                          </span>
-                        </div>
-                      ) : order.isOnlinePayment ? (
-                        <div className="flex flex-col items-center">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-800 border border-emerald-200">
-                            💳 {order.paymentMethodLabel || (order.isRiderPayment ? "Online (Rider)" : "Online")}
-                          </span>
-                          <span className={`text-[9px] font-bold mt-0.5 ${order.isPaid ? "text-emerald-600" : "text-amber-600"}`}>
-                            {order.isPaid ? "● Paid" : "○ Pending"}
-                          </span>
-                          {order.paymentId && (
+              ) : (
+                paginatedOrders.map((order) => (
+                  <Fragment key={order.id}>
+                    <tr
+                      onClick={() => {
+                        setSelectedDrilldownOrder(order);
+                        setIsDrilldownOpen(true);
+                      }}
+                      className={`group cursor-pointer ${
+                        order.status === "Cancelled" || order.type === "abandoned" ? "opacity-55" : ""
+                      }`}
+                    >
+                      {/* Customer */}
+                      <td className="max-w-[260px]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--text-primary)" }}>
+                            {order.customerName || "Anonymous"}
+                          </p>
+                          {order.priorityAutoEscalated && (
                             <span
-                              className="mt-0.5 max-w-[110px] truncate font-mono text-[9px] text-slate-400"
-                              title={`Payment ID: ${order.paymentId}`}
+                              className="rounded px-1.5 py-[1px] text-[9px] font-bold uppercase text-white"
+                              style={{ backgroundColor: "#a21caf" }}
                             >
-                              {order.paymentId}
+                              AUTO-SLA
+                            </span>
+                          )}
+                          {order.slaApologyWhatsAppSent && (
+                            <span
+                              className="rounded px-1.5 py-[1px] text-[9px] font-bold uppercase text-white"
+                              style={{ backgroundColor: "#059669" }}
+                            >
+                              WA SENT
                             </span>
                           )}
                         </div>
-                      ) : (
-                        <div className="flex flex-col items-center">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold text-slate-400 bg-slate-50 border border-slate-200">
-                            {order.paymentMethodLabel || "Pending"}
-                          </span>
-                        </div>
-                      )}
-                    </td>
-                    {/* Dates */}
-                    {(() => {
-                      const placed = getFormattedCreatedDate(order);
-                      return (
-                        <td className="px-2 py-3">
-                          <p className="text-[12px] font-black text-slate-700">{placed.dateStr}</p>
-                          {placed.timeStr && <p className="text-[10px] font-medium text-slate-400">{placed.timeStr}</p>}
-                        </td>
-                      );
-                    })()}
-                    <td className="px-2 py-3">
-                      <p className="text-[12px] font-bold text-slate-700">{formatTimeSlot(order.pickupDate || order.date) || "—"}</p>
-                      <p className="text-[10px] font-bold text-indigo-600 flex items-center gap-1 mt-0.5" title="Pickup Rider">
-                        <span>🚴</span>
-                        <span>{order.pickupRiderName || order.riderName || "Not assigned"}</span>
-                      </p>
-                      {!isViewer && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setAssignModalOrder(order);
-                          }}
-                          className="mt-1 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-blue-700 hover:bg-blue-100"
-                        >
-                          <FiTruck size={9} /> {order.riderId || order.deliveryRiderId ? "Reassign" : "Assign"}
-                        </button>
-                      )}
-                    </td>
-                    <td className="px-2 py-3 text-[12px] font-bold text-slate-500">{formatTimeSlot(order.deliveryDate) || "Pending"}</td>
-                    {/* Status */}
-                    <td className="px-2 py-3 text-center">
-                      <div className="inline-flex flex-col items-center gap-1">
-                        <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border whitespace-nowrap ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
-                          {order.status}
-                        </span>
+                        <p className="tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
+                          {order.customerNumber || "no contact"}
+                        </p>
                         {(() => {
-                          const d = classifyOrderDelay(order);
-                          if (!d.isOperationalDelay && !d.isCustomerHold) return null;
+                          const canonArea = canonicalAreaForOrder(order);
+                          const fullAddr = fullAddressForOrder(order);
                           return (
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white whitespace-nowrap ${
-                                d.isCustomerHold ? "bg-indigo-600" : d.category === "pickup_delay" ? "bg-rose-700" : "bg-amber-600"
-                              }`}
-                            >
-                              {d.delayText}
-                            </span>
+                            <div className="mt-1 space-y-0.5">
+                              {canonArea && (
+                                <span
+                                  className="inline-flex items-center gap-0.5 rounded-full border px-2 py-[1px] text-[9.5px] font-semibold"
+                                  style={{
+                                    backgroundColor: "var(--sem-emerald-bg)",
+                                    borderColor: "var(--sem-emerald-bd)",
+                                    color: "var(--sem-emerald-fg)",
+                                  }}
+                                >
+                                  <FiMapPin size={9} /> {canonArea}
+                                </span>
+                              )}
+                              {fullAddr && (
+                                <p className="break-words whitespace-normal text-[10.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                                  {fullAddr}
+                                </p>
+                              )}
+                            </div>
                           );
                         })()}
-                        {order.conflictFlag && (
+                      </td>
+
+                      {/* Service */}
+                      <td>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <p className="text-[12.5px] font-medium" style={{ color: "var(--text-primary)" }}>
+                            {getServiceLabel(order.service)}
+                          </p>
+                          {order.serviceBreakdown?.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => toggleExpandOrder(order.id, e)}
+                              className="whitespace-nowrap rounded border px-1.5 py-[1px] text-[9.5px] font-semibold transition-colors"
+                              style={{
+                                backgroundColor: "var(--accent-soft)",
+                                borderColor: "var(--accent-border)",
+                                color: "var(--accent-ink)",
+                              }}
+                            >
+                              +{order.serviceBreakdown.length - 1} more
+                            </button>
+                          )}
                           <span
-                            className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white whitespace-nowrap"
-                            style={{ backgroundColor: "#a21caf" }}
-                            title={order.conflictReason || "Bag conflict"}
+                            className="whitespace-nowrap rounded border px-1.5 py-[1px] text-[9.5px] font-medium uppercase tracking-[0.03em]"
+                            style={{
+                              backgroundColor: "var(--bg-surface-2)",
+                              borderColor: "var(--border-hairline)",
+                              color: "var(--text-muted)",
+                            }}
                           >
-                            CONFLICT
+                            {order.channel || "direct"}
                           </span>
-                        )}
-                      </div>
-                    </td>
-                    {/* TAT */}
-                    <td className="hidden 2xl:table-cell px-2 py-3 text-center">
-                      <span className="text-[12px] font-bold text-slate-500 whitespace-nowrap">
-                        {calculateTAT(order.createdAtRaw, order.updatedAtRaw)}
-                      </span>
-                    </td>
-                    {/* Actions — sticky right with Tailwind arbitrary shadow */}
-                    {!isViewer && (
-                      <td className="px-4 py-3 text-right sticky right-0 bg-white z-20 group-hover:bg-[#f3f6f2] transition-colors shadow-[-4px_0_8px_rgba(0,0,0,0.04)]">
-                        <div className="flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            title="Open Full Order Editor"
-                            onClick={(e) => { e.stopPropagation(); navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`); }}
-                            className="rounded-lg bg-[#112d25] px-2 py-1 text-[10px] font-extrabold text-[#bceb90] hover:bg-[#1a4337] whitespace-nowrap"
-                          >
-                            Full Editor
-                          </button>
-                          {onEditOrder && (
-                            <button onClick={(e) => { e.stopPropagation(); onEditOrder(order); }} className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-all" title="Quick Edit">
-                              <FiEdit2 size={14} />
-                            </button>
-                          )}
-                          {onDeleteOrder && (
-                            <button onClick={(e) => { e.stopPropagation(); onDeleteOrder(order); }} className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-all">
-                              <FiTrash2 size={14} />
-                            </button>
-                          )}
-                          <FiChevronRight size={14} className="text-slate-300 ml-0.5" />
                         </div>
                       </td>
-                    )}
-                  </tr>
-                  {/* ── Expandable Service Breakdown Row ── */}
-                  {expandedOrderId === order.id && order.serviceBreakdown?.length > 1 && (
-                    <tr className="bg-slate-50/50 border-b border-gray-50">
-                      <td colSpan="10" className="px-4 py-3">
-                        <div className="flex flex-wrap gap-2 pl-4 border-l-2 border-blue-200">
-                          {order.serviceBreakdown.map((line, index) => {
-                            const qty = Number(line.quantity);
-                            const wt = Number(line.weight);
-                            return (
-                              <span key={`${line.name}-${index}`} className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-white text-slate-600 border border-slate-100 shadow-sm">
-                                {humanizeServiceLabel(line.name)}
-                                {(qty > 0 || wt > 0) && " • "}
-                                {qty > 0 && `${qty} pcs`}
-                                {qty > 0 && wt > 0 && " / "}
-                                {wt > 0 && `${wt.toFixed(1)} kg`}
-                              </span>
-                            );
-                          })}
-                          {order.notes && (
-                            <span className="text-[11px] font-medium text-slate-400 italic self-center ml-2">
-                              {order.notes}
-                            </span>
-                          )}
-                        </div>
+
+                      {/* Stats */}
+                      <td className="tabular whitespace-nowrap text-right">
+                        <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                          {order.weight?.toFixed(1) || "0.0"}{" "}
+                          <span className="text-[10px] font-normal" style={{ color: "var(--text-muted)" }}>kg</span>
+                        </p>
+                        <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                          {order.items || "—"} pcs
+                        </p>
                       </td>
-                    </tr>
-                  )}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
 
-        {/* ── Desktop Pagination ── */}
-        {displayedOrders.length > ITEMS_PER_PAGE && (
-          <div className="hidden md:flex items-center justify-between px-6 py-3 border-t border-gray-100 bg-[#FAFBFC]">
-            <p className="text-[12px] font-bold text-slate-400">
-              Showing {startItem}–{endItem} of {displayedOrders.length} orders
-            </p>
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-                disabled={safePage <= 1}
-                className="p-1.5 rounded-lg border border-gray-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
-              >
-                <FiChevronLeft size={16} />
-              </button>
-              {pageNumbers.map((p, i) =>
-                p === "..." ? (
-                  <span key={`dots-${i}`} className="px-1.5 text-slate-300 text-[12px] select-none">…</span>
-                ) : (
-                  <button
-                    key={p}
-                    onClick={() => setCurrentPage(p)}
-                    className={`min-w-[32px] h-8 rounded-lg text-[12px] font-bold transition-all ${
-                      p === safePage
-                        ? "bg-blue-600 text-white shadow-sm"
-                        : "text-slate-500 hover:bg-slate-100"
-                    }`}
-                  >
-                    {p}
-                  </button>
-                )
-              )}
-              <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-                disabled={safePage >= totalPages}
-                className="p-1.5 rounded-lg border border-gray-200 text-slate-500 hover:bg-slate-50 disabled:opacity-30 disabled:cursor-not-allowed transition-all"
-              >
-                <FiChevronRight size={16} />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* ── Mobile View ── */}
-        <div className="md:hidden divide-y divide-gray-50">
-          {paginatedOrders.length === 0 ? (
-            <div className="p-8 text-center text-slate-400 text-xs italic uppercase">
-              {deferredSearch ? `No results for "${deferredSearch}"` : "No matching transactions"}
-            </div>
-          ) : paginatedOrders.map((order) => (
-            <div
-              key={order.id}
-              onClick={() => { setSelectedDrilldownOrder(order); setIsDrilldownOpen(true); }}
-              className={`p-4 active:bg-slate-50 transition-colors cursor-pointer ${
-                (order.status === "Cancelled" || order.type === "abandoned") ? "opacity-50" : ""
-              }`}
-            >
-              <div className="flex justify-between items-start mb-3">
-                <div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <h4 className="text-sm font-black text-[#172c28]">{order.customerName || "Anonymous"}</h4>
-                    {order.priorityAutoEscalated && (
-                      <span className="rounded bg-fuchsia-700 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-white">AUTO-SLA</span>
-                    )}
-                    {order.slaApologyWhatsAppSent && (
-                      <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[8.5px] font-black uppercase text-white">WA SENT</span>
-                    )}
-                  </div>
-                  <p className="text-[10px] font-bold text-slate-400 uppercase">{order.customerNumber || "NO CONTACT"}</p>
-                  {(() => {
-                    const canonArea = canonicalAreaForOrder(order);
-                    const fullAddr = fullAddressForOrder(order);
-                    return (
-                      <div className="mt-1 space-y-0.5">
-                        {canonArea && (
-                          <span className="inline-flex items-center gap-0.5 rounded-full border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-[9px] font-extrabold text-emerald-800">
-                            <FiMapPin size={8} /> {canonArea}
-                          </span>
+                      {/* Amount */}
+                      <td className="tabular text-right">
+                        <div className="inline-flex items-center justify-end gap-0.5 text-[13.5px] font-semibold" style={{ color: "var(--accent-ink)" }}>
+                          <BiRupee size={13} />
+                          <span>{order.amount?.toLocaleString("en-IN")}</span>
+                        </div>
+                        {order.walletAmountUsed > 0 && (
+                          <div className="mt-0.5 whitespace-nowrap text-[9.5px] font-semibold" style={{ color: "var(--sem-violet-fg)" }}>
+                            Wallet ₹{order.walletAmountUsed?.toLocaleString("en-IN")}
+                          </div>
                         )}
-                        {fullAddr && (
-                          <p className="text-[10px] leading-snug text-slate-500 break-words whitespace-normal">{fullAddr}</p>
+                        {order.couponDiscount > 0 && (
+                          <div className="mt-0.5 whitespace-nowrap text-[9.5px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                            Promo -₹{order.couponDiscount?.toLocaleString("en-IN")}
+                          </div>
                         )}
-                      </div>
-                    );
-                  })()}
-                </div>
-                <div className="flex flex-col items-end">
-                  <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider border mb-1.5 ${STATUS_BADGE[order.status] || "bg-gray-100 text-gray-500 border-gray-200"}`}>
-                    {order.status}
-                  </span>
-                  {(() => {
-                    const d = classifyOrderDelay(order);
-                    if (!d.isOperationalDelay && !d.isCustomerHold) return null;
-                    return (
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white mb-1 ${
-                          d.isCustomerHold ? "bg-indigo-600" : d.category === "pickup_delay" ? "bg-rose-700" : "bg-amber-600"
-                        }`}
-                      >
-                        {d.delayText}
-                      </span>
-                    );
-                  })()}
-                  {order.conflictFlag && (
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider text-white mb-1"
-                      style={{ backgroundColor: "#a21caf" }}
-                    >
-                      CONFLICT
-                    </span>
-                  )}
-                  <div className="text-[9px] font-bold text-slate-400 mb-1 uppercase">
-                    TAT: {calculateTAT(order.createdAtRaw, order.updatedAtRaw)}
-                  </div>
-                  <div className="flex items-center gap-0.5 text-sm font-black text-blue-600">
-                    <BiRupee size={12} className="text-blue-400" />
-                    <span>{order.amount?.toLocaleString()}</span>
-                  </div>
-                  <div className="mt-1">
-                    {order.isCashPayment ? (
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-50 text-amber-800 border border-amber-200">
-                        💵 {order.isRiderPayment ? "Cash (Rider)" : "Cash (COD)"}
-                      </span>
-                    ) : order.isOnlinePayment ? (
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        💳 {order.isRiderPayment ? (order.paymentMethodLabel || "Online (Rider)") : "Online"}
-                      </span>
-                    ) : (
-                      <span className="px-2 py-0.5 rounded-full text-[9px] font-bold text-slate-400 bg-slate-50 border border-slate-200">
-                        {order.paymentMethodLabel || "Pending"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              </div>
+                      </td>
 
-              <div className="bg-slate-50/50 rounded-xl p-3 border border-slate-100/50 flex items-center justify-between mb-3">
-                <div className="flex flex-col">
-                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest mb-0.5">Service</span>
-                  <span className="text-[11px] font-bold text-slate-700">{getServiceLabel(order.service)}</span>
-                </div>
-                <div className="text-right">
-                  <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block mb-0.5">Metric</span>
-                  <span className="text-[11px] font-black text-slate-700">{order.weight?.toFixed(1)} KG / {order.items} PCS</span>
-                </div>
-              </div>
+                      {/* Payment */}
+                      <td className="text-center">{renderPaymentBadge(order)}</td>
 
-              {(() => {
-                const placed = getFormattedCreatedDate(order);
-                return (
-                  <div className="flex flex-col gap-1.5 text-[10px] font-bold text-slate-500 mt-3 pt-2 border-t border-slate-100/60">
-                    <div className="flex justify-between items-center">
-                      <div className="flex items-center gap-1.5 text-slate-700">
-                        <FiCalendar size={12} className="text-blue-600" />
-                        <span>Placed: <strong className="text-slate-900 font-black">{placed.dateStr}</strong> {placed.timeStr && <span className="text-[9px] font-medium text-slate-400">({placed.timeStr})</span>}</span>
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-center">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[9px] uppercase tracking-widest text-slate-400">Pickup:</span>
-                        <span className="text-slate-700 font-bold">{formatTimeSlot(order.pickupDate || order.date) || "—"}</span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <div className="flex items-center gap-1 text-[10px] font-bold text-indigo-600" title="Pickup Rider">
-                          <span>🚴</span>
+                      {/* Placed On */}
+                      {(() => {
+                        const placed = getFormattedCreatedDate(order);
+                        return (
+                          <td className="tabular whitespace-nowrap">
+                            <p className="text-[12px] font-medium" style={{ color: "var(--text-primary)" }}>{placed.dateStr}</p>
+                            {placed.timeStr && <p className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>{placed.timeStr}</p>}
+                          </td>
+                        );
+                      })()}
+
+                      {/* Pickup */}
+                      <td className="whitespace-nowrap">
+                        <p className="tabular text-[12px] font-medium" style={{ color: "var(--text-primary)" }}>
+                          {formatTimeSlot(order.pickupDate || order.date) || "—"}
+                        </p>
+                        <p className="mt-0.5 flex items-center gap-1 text-[10.5px] font-medium" style={{ color: "var(--sem-violet-fg)" }} title="Pickup Rider">
+                          <FiTruck size={10} />
                           <span>{order.pickupRiderName || order.riderName || "Not assigned"}</span>
-                        </div>
+                        </p>
                         {!isViewer && (
                           <button
                             type="button"
@@ -1056,47 +1099,442 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                               e.stopPropagation();
                               setAssignModalOrder(order);
                             }}
-                            className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9px] font-extrabold text-blue-700"
+                            className="mt-1 inline-flex items-center gap-1 rounded border px-1.5 py-[2px] text-[9.5px] font-semibold transition-colors"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent-border)",
+                              color: "var(--accent-ink)",
+                            }}
                           >
-                            {order.riderId || order.deliveryRiderId ? "Reassign" : "Assign"}
+                            <FiTruck size={9} /> {order.riderId || order.deliveryRiderId ? "Reassign" : "Assign"}
                           </button>
                         )}
+                      </td>
+
+                      {/* Delivery */}
+                      <td className="tabular whitespace-nowrap text-[12px]" style={{ color: "var(--text-secondary)" }}>
+                        {formatTimeSlot(order.deliveryDate) || "Pending"}
+                      </td>
+
+                      {/* Status */}
+                      <td className="text-center">
+                        <div className="inline-flex flex-col items-center gap-1">
+                          <StatusPill tone={STATUS_TONE[order.status] || "slate"} label={order.status} size="xs" />
+                          {(() => {
+                            const d = classifyOrderDelay(order);
+                            if (!d.isOperationalDelay && !d.isCustomerHold) return null;
+                            return (
+                              <span
+                                className="whitespace-nowrap rounded-full px-2 py-[1px] text-[9px] font-bold uppercase tracking-[0.03em] text-white"
+                                style={{
+                                  backgroundColor: d.isCustomerHold
+                                    ? "#4f46e5"
+                                    : d.category === "pickup_delay"
+                                      ? "#e11d48"
+                                      : "#d97706",
+                                }}
+                              >
+                                {d.delayText}
+                              </span>
+                            );
+                          })()}
+                          {order.conflictFlag && (
+                            <span
+                              className="whitespace-nowrap rounded-full px-2 py-[1px] text-[9px] font-bold uppercase tracking-[0.03em] text-white"
+                              style={{ backgroundColor: "#a21caf" }}
+                              title={order.conflictReason || "Bag conflict"}
+                            >
+                              CONFLICT
+                            </span>
+                          )}
+                        </div>
+                      </td>
+
+                      {/* TAT */}
+                      <td className="hidden 2xl:table-cell tabular whitespace-nowrap text-center text-[12px]" style={{ color: "var(--text-muted)" }}>
+                        {calculateTAT(order.createdAtRaw, order.updatedAtRaw)}
+                      </td>
+
+                      {/* Actions */}
+                      {!isViewer && (
+                        <td
+                          className="sticky right-0 z-20 bg-[var(--bg-surface)] text-right transition-colors group-hover:bg-[var(--bg-surface-2)]"
+                          style={{ boxShadow: "-6px 0 12px -6px rgba(0,0,0,0.08)" }}
+                        >
+                          <div className="flex items-center justify-end gap-1">
+                            <button
+                              type="button"
+                              title="Open Full Order Editor"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
+                              }}
+                              className="console-btn-primary whitespace-nowrap px-2.5 py-1 text-[10.5px]"
+                            >
+                              Full Editor
+                            </button>
+                            {onEditOrder && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onEditOrder(order);
+                                }}
+                                className="rounded-lg p-1.5 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent-ink)]"
+                                style={{ color: "var(--text-muted)" }}
+                                title="Quick Edit"
+                              >
+                                <FiEdit2 size={13.5} />
+                              </button>
+                            )}
+                            {onDeleteOrder && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onDeleteOrder(order);
+                                }}
+                                className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)]"
+                                style={{ color: "var(--text-muted)" }}
+                                title="Delete Order"
+                              >
+                                <FiTrash2 size={13.5} />
+                              </button>
+                            )}
+                            <FiChevronRight size={13} style={{ color: "var(--text-subtle)" }} />
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+
+                    {/* Expandable Service Breakdown Row */}
+                    {expandedOrderId === order.id && order.serviceBreakdown?.length > 1 && (
+                      <tr style={{ backgroundColor: "var(--bg-surface-2)" }}>
+                        <td colSpan={!isViewer ? 11 : 10} className="py-2.5 px-4">
+                          <div
+                            className="flex flex-wrap gap-2 border-l-2 pl-3"
+                            style={{ borderColor: "var(--accent)" }}
+                          >
+                            {order.serviceBreakdown.map((line, index) => {
+                              const qty = Number(line.quantity);
+                              const wt = Number(line.weight);
+                              return (
+                                <span
+                                  key={`${line.name}-${index}`}
+                                  className="tabular rounded-md border px-2 py-1 text-[11px] font-medium"
+                                  style={{
+                                    backgroundColor: "var(--bg-surface)",
+                                    borderColor: "var(--border-hairline)",
+                                    color: "var(--text-secondary)",
+                                  }}
+                                >
+                                  {humanizeServiceLabel(line.name)}
+                                  {(qty > 0 || wt > 0) && " • "}
+                                  {qty > 0 && `${qty} pcs`}
+                                  {qty > 0 && wt > 0 && " / "}
+                                  {wt > 0 && `${wt.toFixed(1)} kg`}
+                                </span>
+                              );
+                            })}
+                            {order.notes && (
+                              <span className="self-center ml-1 text-[11px] italic" style={{ color: "var(--text-muted)" }}>
+                                {order.notes}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Desktop Pagination */}
+        {displayedOrders.length > ITEMS_PER_PAGE && (
+          <div
+            className="hidden md:flex items-center justify-between border-t px-5 py-3"
+            style={{
+              borderColor: "var(--border-hairline)",
+              backgroundColor: "var(--bg-surface-2)",
+            }}
+          >
+            <p className="tabular text-[12px]" style={{ color: "var(--text-muted)" }}>
+              Showing {startItem}–{endItem} of {displayedOrders.length} orders
+            </p>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                disabled={safePage <= 1}
+                className="console-btn-secondary h-8 w-8 p-0"
+                aria-label="Previous page"
+              >
+                <FiChevronLeft size={15} />
+              </button>
+              {pageNumbers.map((p, i) =>
+                p === "..." ? (
+                  <span key={`dots-${i}`} className="select-none px-1.5 text-[12px]" style={{ color: "var(--text-subtle)" }}>
+                    …
+                  </span>
+                ) : (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setCurrentPage(p)}
+                    className="tabular h-8 min-w-[32px] rounded-lg border px-2 text-[12px] font-semibold transition-colors"
+                    style={
+                      p === safePage
+                        ? { backgroundColor: "var(--accent)", borderColor: "transparent", color: "#ffffff" }
+                        : {
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--text-secondary)",
+                          }
+                    }
+                  >
+                    {p}
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                disabled={safePage >= totalPages}
+                className="console-btn-secondary h-8 w-8 p-0"
+                aria-label="Next page"
+              >
+                <FiChevronRight size={15} />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Mobile Card List */}
+        <div className="md:hidden divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+          {paginatedOrders.length === 0 ? (
+            <div className="p-8 text-center text-[12px] italic" style={{ color: "var(--text-muted)" }}>
+              {deferredSearch ? `No results for "${deferredSearch}"` : "No matching transactions"}
+            </div>
+          ) : (
+            paginatedOrders.map((order) => (
+              <div
+                key={order.id}
+                onClick={() => {
+                  setSelectedDrilldownOrder(order);
+                  setIsDrilldownOpen(true);
+                }}
+                className={`cursor-pointer p-4 transition-colors active:bg-[var(--bg-surface-hover)] ${
+                  order.status === "Cancelled" || order.type === "abandoned" ? "opacity-55" : ""
+                }`}
+                style={{ borderColor: "var(--border-hairline)" }}
+              >
+                <div className="mb-3 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h4 className="text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                        {order.customerName || "Anonymous"}
+                      </h4>
+                      {order.priorityAutoEscalated && (
+                        <span className="rounded px-1.5 py-[1px] text-[8.5px] font-bold uppercase text-white" style={{ backgroundColor: "#a21caf" }}>
+                          AUTO-SLA
+                        </span>
+                      )}
+                      {order.slaApologyWhatsAppSent && (
+                        <span className="rounded px-1.5 py-[1px] text-[8.5px] font-bold uppercase text-white" style={{ backgroundColor: "#059669" }}>
+                          WA SENT
+                        </span>
+                      )}
+                    </div>
+                    <p className="tabular mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      {order.customerNumber || "NO CONTACT"}
+                    </p>
+                    {(() => {
+                      const canonArea = canonicalAreaForOrder(order);
+                      const fullAddr = fullAddressForOrder(order);
+                      return (
+                        <div className="mt-1 space-y-0.5">
+                          {canonArea && (
+                            <span
+                              className="inline-flex items-center gap-0.5 rounded-full border px-1.5 py-[1px] text-[9px] font-semibold"
+                              style={{
+                                backgroundColor: "var(--sem-emerald-bg)",
+                                borderColor: "var(--sem-emerald-bd)",
+                                color: "var(--sem-emerald-fg)",
+                              }}
+                            >
+                              <FiMapPin size={8} /> {canonArea}
+                            </span>
+                          )}
+                          {fullAddr && (
+                            <p className="break-words whitespace-normal text-[10.5px] leading-snug" style={{ color: "var(--text-muted)" }}>
+                              {fullAddr}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  <div className="flex shrink-0 flex-col items-end gap-1">
+                    <StatusPill tone={STATUS_TONE[order.status] || "slate"} label={order.status} size="xs" />
+                    {(() => {
+                      const d = classifyOrderDelay(order);
+                      if (!d.isOperationalDelay && !d.isCustomerHold) return null;
+                      return (
+                        <span
+                          className="rounded-full px-2 py-[1px] text-[8.5px] font-bold uppercase tracking-[0.03em] text-white"
+                          style={{
+                            backgroundColor: d.isCustomerHold
+                              ? "#4f46e5"
+                              : d.category === "pickup_delay"
+                                ? "#e11d48"
+                                : "#d97706",
+                          }}
+                        >
+                          {d.delayText}
+                        </span>
+                      );
+                    })()}
+                    {order.conflictFlag && (
+                      <span className="rounded-full px-2 py-[1px] text-[8.5px] font-bold uppercase text-white" style={{ backgroundColor: "#a21caf" }}>
+                        CONFLICT
+                      </span>
+                    )}
+                    <div className="tabular flex items-center text-[14px] font-semibold" style={{ color: "var(--accent-ink)" }}>
+                      <BiRupee size={13} />
+                      <span>{order.amount?.toLocaleString("en-IN")}</span>
+                    </div>
+                    {renderPaymentBadge(order, true)}
+                  </div>
+                </div>
+
+                <div
+                  className="mb-2.5 flex items-center justify-between rounded-lg border px-3 py-2"
+                  style={{
+                    backgroundColor: "var(--bg-surface-2)",
+                    borderColor: "var(--border-hairline)",
+                  }}
+                >
+                  <div className="flex flex-col">
+                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                      Service
+                    </span>
+                    <span className="text-[12px] font-medium" style={{ color: "var(--text-primary)" }}>
+                      {getServiceLabel(order.service)}
+                    </span>
+                  </div>
+                  <div className="tabular text-right">
+                    <span className="block text-[9.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                      Metric · TAT {calculateTAT(order.createdAtRaw, order.updatedAtRaw)}
+                    </span>
+                    <span className="text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                      {order.weight?.toFixed(1)} kg / {order.items} pcs
+                    </span>
+                  </div>
+                </div>
+
+                {(() => {
+                  const placed = getFormattedCreatedDate(order);
+                  return (
+                    <div
+                      className="space-y-1.5 border-t pt-2.5 text-[11px]"
+                      style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="tabular inline-flex items-center gap-1.5" style={{ color: "var(--text-secondary)" }}>
+                          <FiCalendar size={11} style={{ color: "var(--accent)" }} />
+                          Placed <strong style={{ color: "var(--text-primary)" }}>{placed.dateStr}</strong>
+                          {placed.timeStr && <span className="opacity-75">({placed.timeStr})</span>}
+                        </span>
+                        <span className="tabular">
+                          Drop:{" "}
+                          <strong style={{ color: order.deliveryDate ? "var(--text-primary)" : "var(--sem-amber-fg)" }}>
+                            {formatTimeSlot(order.deliveryDate) || "TBD"}
+                          </strong>
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="tabular">
+                          Pickup: <strong style={{ color: "var(--text-primary)" }}>{formatTimeSlot(order.pickupDate || order.date) || "—"}</strong>
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="inline-flex items-center gap-1 font-medium" style={{ color: "var(--sem-violet-fg)" }}>
+                            <FiTruck size={11} />
+                            {order.pickupRiderName || order.riderName || "Not assigned"}
+                          </span>
+                          {!isViewer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setAssignModalOrder(order);
+                              }}
+                              className="rounded border px-2 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                backgroundColor: "var(--accent-soft)",
+                                borderColor: "var(--accent-border)",
+                                color: "var(--accent-ink)",
+                              }}
+                            >
+                              {order.riderId || order.deliveryRiderId ? "Reassign" : "Assign"}
+                            </button>
+                          )}
+                          {!isViewer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
+                              }}
+                              className="console-btn-primary px-2 py-0.5 text-[10px]"
+                            >
+                              Edit
+                            </button>
+                          )}
+                        </div>
                       </div>
                     </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-[9px] uppercase tracking-widest text-slate-400">Delivery:</span>
-                      <span className={order.deliveryDate ? "text-slate-700 font-bold" : "text-amber-500 font-bold"}>{formatTimeSlot(order.deliveryDate) || "TBD"}</span>
-                    </div>
-                  </div>
-                );
-              })()}
-            </div>
-          ))}
+                  );
+                })()}
+              </div>
+            ))
+          )}
 
-          {/* Mobile Pagination */}
           {displayedOrders.length > ITEMS_PER_PAGE && (
-            <div className="flex items-center justify-between px-4 py-3 bg-[#FAFBFC]">
+            <div
+              className="flex items-center justify-between border-t px-4 py-3"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface-2)",
+              }}
+            >
               <button
-                onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={safePage <= 1}
-                className="px-3 py-1.5 rounded-lg border border-gray-200 text-[12px] font-bold text-slate-500 disabled:opacity-30 transition-all"
+                className="console-btn-secondary px-3 py-1.5 text-[12px]"
               >
                 ← Prev
               </button>
-              <span className="text-[11px] font-bold text-slate-400">
+              <span className="tabular text-[11.5px] font-medium" style={{ color: "var(--text-muted)" }}>
                 {safePage} / {totalPages}
               </span>
               <button
-                onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
+                type="button"
+                onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
                 disabled={safePage >= totalPages}
-                className="px-3 py-1.5 rounded-lg border border-gray-200 text-[12px] font-bold text-slate-500 disabled:opacity-30 transition-all"
+                className="console-btn-secondary px-3 py-1.5 text-[12px]"
               >
                 Next →
               </button>
             </div>
           )}
         </div>
-      </TabSectionCard>
+      </div>
 
       <AdminOrderModal
         isOpen={isDrilldownOpen}

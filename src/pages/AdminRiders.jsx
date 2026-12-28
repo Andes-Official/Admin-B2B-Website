@@ -7,6 +7,8 @@ import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { httpsCallable } from "firebase/functions";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
+import { RollingNumber, SlidingTabs, StatusPill } from "../components/ui";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
@@ -85,8 +87,8 @@ async function uploadDoc(riderId, type, file) {
   });
 }
 
-const inputCls = "w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-800 outline-none focus:border-blue-500";
-const labelCls = "mb-1 block text-[11px] font-black uppercase tracking-widest text-slate-400";
+const inputCls = "console-input";
+const labelCls = "mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
 function SystemAreasPicker({ selectedAreas, onChange, allRiders = [], currentRiderId = "" }) {
   const [search, setSearch] = useState("");
@@ -139,7 +141,7 @@ function SystemAreasPicker({ selectedAreas, onChange, allRiders = [], currentRid
         placeholder="Filter our 19 system areas…"
         className={inputCls}
       />
-      <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+      <div className="flex max-h-44 flex-wrap gap-1.5 overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 console-scroll">
         {visibleAreas.map((areaName) => {
           const active = selectedAreas.some((a) => normalizeAreaKey(a) === normalizeAreaKey(areaName));
           const otherOwner = ownerMap.get(areaName);
@@ -151,12 +153,12 @@ function SystemAreasPicker({ selectedAreas, onChange, allRiders = [], currentRid
               disabled={lockedByOther}
               onClick={() => toggle(areaName)}
               title={lockedByOther ? `Assigned to ${otherOwner}` : areaName}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+              className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                 active
-                  ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
                   : lockedByOther
-                    ? "cursor-not-allowed border-slate-200 bg-slate-100 text-slate-400"
-                    : "border-slate-200 bg-white text-slate-700 hover:border-blue-300 hover:bg-blue-50/60"
+                    ? "cursor-not-allowed border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-subtle)] opacity-60"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--accent-border)] hover:text-[var(--text-primary)]"
               }`}
             >
               {active ? "✓ " : "+ "}
@@ -166,7 +168,7 @@ function SystemAreasPicker({ selectedAreas, onChange, allRiders = [], currentRid
           );
         })}
       </div>
-      <p className="text-[11px] font-semibold text-slate-500">
+      <p className="text-[11px] text-[var(--text-muted)]">
         Only our 19 activated system areas are selectable. Uncovered areas route to the nearest auto-assign rider by proximity.
       </p>
     </div>
@@ -175,13 +177,13 @@ function SystemAreasPicker({ selectedAreas, onChange, allRiders = [], currentRid
 
 function AutoAssignToggle({ enabled, onChange, hasAreas }) {
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3">
+    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <div className="text-[11px] font-black uppercase tracking-widest text-slate-500">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-secondary)]">
             Auto-Assignment
           </div>
-          <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+          <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
             {!hasAreas
               ? "Riders without a region are never auto-assigned."
               : enabled
@@ -189,12 +191,12 @@ function AutoAssignToggle({ enabled, onChange, hasAreas }) {
                 : "No — skipped during auto-assignment (manual assignment only)."}
           </div>
         </div>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-white p-0.5 text-xs font-extrabold">
+        <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-xs font-semibold">
           <button
             type="button"
             onClick={() => onChange(true)}
-            className={`rounded-lg px-3 py-1 transition ${
-              enabled ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
+            className={`rounded-md px-3 py-1 transition-colors ${
+              enabled ? "bg-[var(--accent)] text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             Yes
@@ -202,8 +204,8 @@ function AutoAssignToggle({ enabled, onChange, hasAreas }) {
           <button
             type="button"
             onClick={() => onChange(false)}
-            className={`rounded-lg px-3 py-1 transition ${
-              !enabled ? "bg-slate-800 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
+            className={`rounded-md px-3 py-1 transition-colors ${
+              !enabled ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-inset ring-[var(--border-strong)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
             No
@@ -217,17 +219,17 @@ function AutoAssignToggle({ enabled, onChange, hasAreas }) {
 function DocPicker({ label, file, onFile, existing, onView }) {
   return (
     <div>
-      <label className={labelCls}>{label} <span className="normal-case tracking-normal font-semibold text-slate-400">(optional)</span></label>
+      <label className={labelCls}>{label} <span className="normal-case tracking-normal font-medium text-[var(--text-subtle)]">(optional)</span></label>
       {existing && (
-        <div className="mb-1 flex items-center gap-2 text-xs font-semibold text-emerald-700">
+        <div className="mb-1 flex items-center gap-2 text-xs font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
           ✓ Uploaded{existing.name ? `: ${existing.name}` : ""}
           <button type="button" className="underline" onClick={onView}>View</button>
         </div>
       )}
       <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf"
         onChange={(e) => onFile(e.target.files && e.target.files[0] ? e.target.files[0] : null)}
-        className="block w-full text-xs file:mr-3 file:rounded-lg file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-bold file:text-slate-700" />
-      {file && <div className="mt-1 text-[11px] font-semibold text-slate-500">{file.name}</div>}
+        className="block w-full text-xs text-[var(--text-secondary)] file:mr-3 file:rounded-lg file:border file:border-[var(--border-hairline)] file:bg-[var(--bg-surface-2)] file:px-3 file:py-1.5 file:font-semibold file:text-[var(--text-primary)]" />
+      {file && <div className="mt-1 text-[11px] text-[var(--text-muted)]">{file.name}</div>}
     </div>
   );
 }
@@ -252,16 +254,29 @@ function fmtShiftShort(val) {
 
 function Modal({ title, subtitle, onClose, children }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="relative my-auto flex max-h-[90vh] w-full max-w-xl flex-col rounded-2xl bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between rounded-t-2xl border-b border-slate-100 bg-slate-50/70 p-5">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 backdrop-blur-[3px] console-font"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+      onClick={onClose}
+    >
+      <div
+        className="relative my-auto flex max-h-[90vh] w-full max-w-xl flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between rounded-t-2xl border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-5">
           <div>
-            <h2 className="text-base font-extrabold tracking-tight text-slate-900">{title}</h2>
-            {subtitle && <p className="text-xs font-semibold text-slate-500">{subtitle}</p>}
+            <h2 className="font-display text-base font-bold tracking-tight text-[var(--text-primary)]">{title}</h2>
+            {subtitle && <p className="text-xs text-[var(--text-muted)]">{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} className="rounded-xl p-2 text-slate-400 hover:bg-slate-200/60 hover:text-slate-700">✕</button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            ✕
+          </button>
         </div>
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">{children}</div>
+        <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs console-scroll">{children}</div>
       </div>
     </div>
   );
@@ -344,7 +359,7 @@ function AddRiderModal({ allRiders, onClose, onDone }) {
             <DocPicker key={t.key} label={t.label} file={files[t.key]} onFile={(file) => setFiles((x) => ({ ...x, [t.key]: file }))} />
           ))}
         </div>
-        <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 py-2.5 font-black text-white hover:bg-blue-700 disabled:opacity-60">
+        <button type="submit" disabled={saving} className="console-btn-primary w-full py-2.5 text-xs">
           {saving ? "Adding…" : "Add rider"}
         </button>
       </form>
@@ -470,9 +485,15 @@ function EditRiderModal({
       <form onSubmit={submit} className="space-y-4">
         {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-bold text-rose-700">{error}</div>}
         {canEditProfile && (
-          <div className="space-y-3 rounded-xl border border-blue-100 bg-blue-50/40 p-3">
+          <div
+            className="space-y-3 rounded-xl border p-3.5"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--accent-border)",
+            }}
+          >
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-black uppercase tracking-widest text-blue-900">
+              <span className="text-[10.5px] font-bold uppercase tracking-[0.04em]" style={{ color: "var(--accent-ink)" }}>
                 Rider Profile Details (Admin / Dev)
               </span>
               <button
@@ -481,7 +502,8 @@ function EditRiderModal({
                   setShowPasswordReset((v) => !v);
                   if (showPasswordReset) setNewPassword("");
                 }}
-                className="text-[11px] font-bold text-blue-700 hover:underline"
+                className="text-[11px] font-semibold hover:underline"
+                style={{ color: "var(--accent-ink)" }}
               >
                 {showPasswordReset ? "Hide Password Reset" : "Reset Password"}
               </button>
@@ -504,16 +526,16 @@ function EditRiderModal({
                 <input className={inputCls} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional admin note" maxLength={300} />
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-2.5">
+            <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <div className="text-[10px] font-black uppercase tracking-widest text-slate-400">Saved Login Password (Admin Only)</div>
+                  <div className="text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Saved Login Password (Admin Only)</div>
                   {savedPassword ? (
-                    <div className="mt-0.5 font-mono text-xs font-extrabold text-slate-800">
+                    <div className="mt-0.5 font-mono text-xs font-bold text-[var(--text-primary)]">
                       {revealCurrentPassword ? savedPassword : "••••••••••••"}
                     </div>
                   ) : (
-                    <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                    <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                       Not saved yet (created before password vault). Use Reset Password to set &amp; save one.
                     </div>
                   )}
@@ -523,7 +545,7 @@ function EditRiderModal({
                     <button
                       type="button"
                       onClick={() => setRevealCurrentPassword((v) => !v)}
-                      className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                      className="console-btn-secondary py-1 px-2.5 text-[11px]"
                     >
                       {revealCurrentPassword ? "Hide" : "Show"}
                     </button>
@@ -535,7 +557,8 @@ function EditRiderModal({
                           window.setTimeout(() => setCopiedCurrentPassword(false), 1800);
                         }).catch(() => {});
                       }}
-                      className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100"
+                      className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                      style={{ color: "var(--accent-ink)" }}
                     >
                       {copiedCurrentPassword ? "Copied" : "Copy"}
                     </button>
@@ -544,8 +567,15 @@ function EditRiderModal({
               </div>
             </div>
             {showPasswordReset && (
-              <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-2.5">
-                <div className="text-[11px] font-bold text-amber-900">
+              <div
+                className="space-y-2 rounded-xl border p-2.5"
+                style={{
+                  backgroundColor: "var(--sem-amber-bg)",
+                  borderColor: "var(--sem-amber-bd)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
+                <div className="text-[11px] font-medium">
                   Warning: Changing this rider&apos;s password signs out all active Rider App sessions immediately. They must sign in again with the new password.
                 </div>
                 <div>
@@ -603,18 +633,18 @@ function EditRiderModal({
           </div>
           <div>
             <label className={labelCls}>Duty status</label>
-            <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1 text-xs font-extrabold">
+            <div className="flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => setOnDuty(true)}
-                className={`flex-1 rounded-lg py-1.5 transition ${onDuty ? "bg-emerald-600 text-white" : "text-slate-500"}`}
+                className={`flex-1 rounded-md py-1.5 transition-colors ${onDuty ? "bg-emerald-600 text-white" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`}
               >
                 On duty
               </button>
               <button
                 type="button"
                 onClick={() => setOnDuty(false)}
-                className={`flex-1 rounded-lg py-1.5 transition ${!onDuty ? "bg-slate-700 text-white" : "text-slate-500"}`}
+                className={`flex-1 rounded-md py-1.5 transition-colors ${!onDuty ? "bg-[var(--bg-elevated)] text-[var(--text-primary)] ring-1 ring-inset ring-[var(--border-strong)]" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`}
               >
                 Off duty
               </button>
@@ -632,9 +662,9 @@ function EditRiderModal({
           onChange={setAutoAssignEnabled}
           hasAreas={selectedAreas.length > 0}
         />
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+        <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3">
           <label className={labelCls}>Store Rack Hub &amp; Floor Permissions</label>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs font-semibold text-slate-700">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 text-xs font-medium text-[var(--text-secondary)]">
             {[
               ["canUseRackHub", "Use Store Rack Hub tab"],
               ["canOverrideRackSlot", "Put in alternate slot when rack full"],
@@ -658,7 +688,7 @@ function EditRiderModal({
               existing={rider.documents && rider.documents[t.key]} onView={() => viewDoc(rider.documents[t.key], setError)} />
           ))}
         </div>
-        <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 py-2.5 font-black text-white hover:bg-blue-700 disabled:opacity-60">
+        <button type="submit" disabled={saving} className="console-btn-primary w-full py-2.5 text-xs">
           {saving ? "Saving…" : "Save changes"}
         </button>
       </form>
@@ -741,24 +771,28 @@ function MassReassignModal({ sourceRider, initialOrders = [], allRiders = [], ri
           <button
             type="button"
             onClick={() => setMode("auto_by_area")}
-            className={`rounded-xl border p-3 text-left transition ${
-              mode === "auto_by_area" ? "border-[#112d25] bg-[#112d25] text-white" : "border-slate-200 bg-slate-50 text-slate-700"
+            className={`rounded-xl border p-3 text-left transition-colors ${
+              mode === "auto_by_area"
+                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)]"
             }`}
           >
-            <div className="text-xs font-extrabold">Auto by Area</div>
-            <div className={`mt-0.5 text-[10px] ${mode === "auto_by_area" ? "text-[#bceb90]" : "text-slate-500"}`}>
+            <div className="text-xs font-bold">Auto by Area</div>
+            <div className={`mt-0.5 text-[10.5px] ${mode === "auto_by_area" ? "text-white/85" : "text-[var(--text-muted)]"}`}>
               Spread orders by area &amp; cap
             </div>
           </button>
           <button
             type="button"
             onClick={() => setMode("to_rider")}
-            className={`rounded-xl border p-3 text-left transition ${
-              mode === "to_rider" ? "border-[#112d25] bg-[#112d25] text-white" : "border-slate-200 bg-slate-50 text-slate-700"
+            className={`rounded-xl border p-3 text-left transition-colors ${
+              mode === "to_rider"
+                ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)]"
             }`}
           >
-            <div className="text-xs font-extrabold">To Specific Rider</div>
-            <div className={`mt-0.5 text-[10px] ${mode === "to_rider" ? "text-[#bceb90]" : "text-slate-500"}`}>
+            <div className="text-xs font-bold">To Specific Rider</div>
+            <div className={`mt-0.5 text-[10.5px] ${mode === "to_rider" ? "text-white/85" : "text-[var(--text-muted)]"}`}>
               Hand orders to one rider
             </div>
           </button>
@@ -792,23 +826,30 @@ function MassReassignModal({ sourceRider, initialOrders = [], allRiders = [], ri
                 </button>
               )}
             </div>
-            <div className="max-h-36 space-y-1 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-2">
+            <div className="max-h-36 divide-y divide-[var(--border-hairline)] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] console-scroll">
               {initialOrders.map((o) => (
-                <label key={o.id} className="flex cursor-pointer items-center gap-2 rounded-lg bg-white px-2.5 py-1.5 text-[11px]">
+                <label key={o.id} className="flex cursor-pointer items-center gap-2 bg-[var(--bg-surface)] px-3 py-2 text-[11px] transition-colors hover:bg-[var(--bg-surface-hover)]">
                   <input
                     type="checkbox"
                     checked={selectedOrderIds.has(o.id)}
                     onChange={() => toggleOrder(o.id)}
                   />
-                  <span className="font-mono font-black">#{o.globalOrderNumber || o.id}</span>
-                  <span className="truncate text-slate-600">{o.userName || o.customerName || "Customer"}</span>
+                  <span className="tabular font-mono font-bold text-[var(--text-primary)]">#{o.globalOrderNumber || o.id}</span>
+                  <span className="truncate text-[var(--text-secondary)]">{o.userName || o.customerName || "Customer"}</span>
                 </label>
               ))}
             </div>
           </div>
         )}
 
-        <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-bold text-amber-950">
+        <label
+          className="flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-xs font-semibold"
+          style={{
+            backgroundColor: "var(--sem-amber-bg)",
+            borderColor: "var(--sem-amber-bd)",
+            color: "var(--sem-amber-fg)",
+          }}
+        >
           <input
             type="checkbox"
             checked={markUnavailable}
@@ -818,10 +859,10 @@ function MassReassignModal({ sourceRider, initialOrders = [], allRiders = [], ri
         </label>
 
         <div className="flex justify-end gap-2">
-          <button type="button" disabled={busy} onClick={onClose} className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100">
+          <button type="button" disabled={busy} onClick={onClose} className="console-btn-secondary">
             Cancel
           </button>
-          <button type="submit" disabled={busy} className="rounded-xl bg-[#112d25] px-4 py-2 font-black text-[#bceb90] disabled:opacity-50">
+          <button type="submit" disabled={busy} className="console-btn-primary">
             {busy ? "Reassigning…" : "Confirm Mass Reassign"}
           </button>
         </div>
@@ -876,9 +917,27 @@ function ReenableRiderModal({ rider, onPasswordSaved, onClose, onDone }) {
       onClose={() => !busy && onClose?.()}
     >
       <form onSubmit={submit} className="space-y-4">
-        {error && <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 font-bold text-rose-700">{error}</div>}
-        <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3.5 text-emerald-950 space-y-1">
-          <div className="text-[11px] font-black uppercase tracking-wider text-emerald-800">What re-enabling does</div>
+        {error && (
+          <div
+            className="rounded-xl border p-3 font-semibold"
+            style={{
+              backgroundColor: "var(--sem-rose-bg)",
+              borderColor: "var(--sem-rose-bd)",
+              color: "var(--sem-rose-fg)",
+            }}
+          >
+            {error}
+          </div>
+        )}
+        <div
+          className="rounded-xl border p-3.5 space-y-1"
+          style={{
+            backgroundColor: "var(--sem-emerald-bg)",
+            borderColor: "var(--sem-emerald-bd)",
+            color: "var(--sem-emerald-fg)",
+          }}
+        >
+          <div className="text-[10.5px] font-bold uppercase tracking-[0.04em]">What re-enabling does</div>
           <ul className="list-disc space-y-1 pl-4 text-[11.5px] font-medium leading-relaxed">
             <li>Re-enables this rider&apos;s login and restores the <span className="font-bold">rider</span> role.</li>
             <li>Clears disabled flags and restores their active profile and public mirror.</li>
@@ -886,7 +945,7 @@ function ReenableRiderModal({ rider, onPasswordSaved, onClose, onDone }) {
           </ul>
         </div>
 
-        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs font-bold text-slate-800">
+        <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3 text-xs font-semibold text-[var(--text-primary)]">
           <input
             type="checkbox"
             checked={setPassword}
@@ -899,8 +958,15 @@ function ReenableRiderModal({ rider, onPasswordSaved, onClose, onDone }) {
         </label>
 
         {setPassword && (
-          <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3">
-            <div className="text-[11px] font-bold text-amber-900">
+          <div
+            className="space-y-2 rounded-xl border p-3"
+            style={{
+              backgroundColor: "var(--sem-amber-bg)",
+              borderColor: "var(--sem-amber-bd)",
+              color: "var(--sem-amber-fg)",
+            }}
+          >
+            <div className="text-[11px] font-medium">
               Warning: Changing this rider&apos;s password signs out any active Rider App sessions immediately. They must sign in again with the new password.
             </div>
             <div>
@@ -925,14 +991,14 @@ function ReenableRiderModal({ rider, onPasswordSaved, onClose, onDone }) {
             type="button"
             disabled={busy}
             onClick={onClose}
-            className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100"
+            className="console-btn-secondary"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={busy}
-            className="rounded-xl bg-emerald-600 px-4 py-2 font-black text-white hover:bg-emerald-700 disabled:opacity-60"
+            className="rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-60"
           >
             {busy ? "Re-enabling…" : "Re-enable Rider"}
           </button>
@@ -996,23 +1062,28 @@ function RidersPanel({
       return (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[10.5px]"
+          className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-1 text-[10.5px]"
         >
-          <span className="font-bold uppercase tracking-wider text-slate-400">PW</span>
-          <span className="font-mono font-extrabold text-slate-800 select-all">
+          <span className="font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">PW</span>
+          <span className="font-mono font-bold text-[var(--text-primary)] select-all">
             {revealed ? pw : "••••••••"}
           </span>
           <button
             type="button"
             onClick={() => toggleRevealPassword(r.id)}
-            className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+            className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
           >
             {revealed ? "Hide" : "Show"}
           </button>
           <button
             type="button"
             onClick={() => copyRiderPassword(r.id, pw)}
-            className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-blue-700 hover:bg-blue-100"
+            className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--accent-border)",
+              color: "var(--accent-ink)",
+            }}
           >
             {copiedId === r.id ? "Copied" : "Copy"}
           </button>
@@ -1020,21 +1091,22 @@ function RidersPanel({
       );
     }
     if (passwordsLoading) {
-      return <div className="mt-1 text-[10px] font-semibold text-slate-400">Loading password…</div>;
+      return <div className="mt-1 text-[10px] text-[var(--text-muted)]">Loading password…</div>;
     }
     return (
       <div
         onClick={(e) => e.stopPropagation()}
-        className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-400"
+        className="mt-1.5 inline-flex flex-wrap items-center gap-1.5 text-[10.5px] text-[var(--text-muted)]"
       >
-        <span className="font-semibold">PW not saved</span>
+        <span>PW not saved</span>
         <button
           type="button"
           onClick={() => {
             setEditingResetOpen(true);
             setEditing(r);
           }}
-          className="font-bold text-blue-600 hover:underline"
+          className="font-semibold hover:underline"
+          style={{ color: "var(--accent-ink)" }}
         >
           Set / Reset
         </button>
@@ -1311,28 +1383,51 @@ function RidersPanel({
 
   return (
     <div className="space-y-4">
-      {error && <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm font-bold text-rose-700"><span>{error}</span><button onClick={() => setError("")}>✕</button></div>}
-      {toast && <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm font-bold text-emerald-800">{toast}</div>}
+      {error && (
+        <div
+          className="flex items-start justify-between gap-3 rounded-lg border px-4 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          <span>{error}</span>
+          <button onClick={() => setError("")}>✕</button>
+        </div>
+      )}
+      {toast && (
+        <div
+          className="rounded-lg border px-4 py-2.5 text-xs font-medium"
+          style={{
+            backgroundColor: "var(--sem-emerald-bg)",
+            borderColor: "var(--sem-emerald-bd)",
+            color: "var(--sem-emerald-fg)",
+          }}
+        >
+          {toast}
+        </div>
+      )}
 
       {/* Global Auto-Assignment Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+      <div className="console-card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
         <div>
           <div className="flex items-center gap-2">
-            <span className="text-xs font-black uppercase tracking-wider text-slate-700">
+            <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--text-primary)]">
               System Auto-Assignment
             </span>
-            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-              autoAssignmentEnabled ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-            }`}>
-              {autoAssignmentEnabled ? "Active" : "Paused"}
-            </span>
+            <StatusPill
+              size="xs"
+              tone={autoAssignmentEnabled ? "emerald" : "amber"}
+              label={autoAssignmentEnabled ? "Active" : "Paused"}
+            />
           </div>
-          <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
+          <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
             Matches order backend area to configured riders (or nearest configured rider by proximity). Riders without regions or set to No are skipped.
           </p>
         </div>
         {canManageRiders && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               disabled={globalBusy}
@@ -1340,7 +1435,7 @@ function RidersPanel({
                 setResetManualLocks(false);
                 setReAutoConfirmOpen(true);
               }}
-              className="rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-extrabold text-indigo-800 hover:bg-indigo-100 disabled:opacity-60"
+              className="console-btn-secondary py-1.5 px-3 text-[12px]"
             >
               Re-Auto Assign All
             </button>
@@ -1348,7 +1443,7 @@ function RidersPanel({
               type="button"
               disabled={globalBusy}
               onClick={() => setMassReassignState({ rider: null, orders: [] })}
-              className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-extrabold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+              className="console-btn-secondary py-1.5 px-3 text-[12px]"
             >
               Mass Reassign
             </button>
@@ -1356,7 +1451,8 @@ function RidersPanel({
               type="button"
               disabled={globalBusy}
               onClick={runAutoAssignNow}
-              className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 disabled:opacity-60"
+              className="console-btn-secondary py-1.5 px-3 text-[12px]"
+              style={{ color: "var(--accent-ink)" }}
             >
               {globalBusy ? "Working…" : "Auto-Assign Now"}
             </button>
@@ -1364,9 +1460,7 @@ function RidersPanel({
               type="button"
               disabled={globalBusy}
               onClick={toggleGlobalAutoAssign}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-white shadow-sm disabled:opacity-60 ${
-                autoAssignmentEnabled ? "bg-slate-800 hover:bg-slate-900" : "bg-emerald-600 hover:bg-emerald-700"
-              }`}
+              className={autoAssignmentEnabled ? "console-btn-secondary py-1.5 px-3 text-[12px]" : "console-btn-primary py-1.5 px-3 text-[12px]"}
             >
               {autoAssignmentEnabled ? "Turn OFF" : "Turn ON"}
             </button>
@@ -1375,65 +1469,52 @@ function RidersPanel({
       </div>
 
       {reAutoResult && (
-        <div className="rounded-2xl border border-indigo-200 bg-indigo-50/70 p-4 text-xs text-indigo-950 space-y-2">
+        <div
+          className="rounded-xl border p-4 text-xs space-y-2"
+          style={{
+            backgroundColor: "var(--sem-violet-bg)",
+            borderColor: "var(--sem-violet-bd)",
+            color: "var(--sem-violet-fg)",
+          }}
+        >
           <div className="flex items-center justify-between gap-2">
-            <div className="font-extrabold">
+            <div className="font-bold">
               Last Re-Auto Assign All Summary (Cap: {reAutoResult.cap ?? dailyCap})
             </div>
-            <button type="button" onClick={() => setReAutoResult(null)} className="text-indigo-700 hover:underline font-bold">
+            <button type="button" onClick={() => setReAutoResult(null)} className="font-semibold hover:underline">
               Dismiss
             </button>
           </div>
-          <div className="flex flex-wrap gap-2 font-bold">
-            <span className="rounded-lg bg-white px-2.5 py-1 border border-indigo-200">Reassigned: {reAutoResult.reassigned ?? 0}</span>
-            <span className="rounded-lg bg-white px-2.5 py-1 border border-indigo-200">Unchanged: {reAutoResult.unchanged ?? 0}</span>
-            <span className="rounded-lg bg-amber-100 px-2.5 py-1 border border-amber-300 text-amber-900">Queued at Cap: {reAutoResult.queuedAtCap ?? 0}</span>
-            <span className="rounded-lg bg-rose-100 px-2.5 py-1 border border-rose-300 text-rose-900">Past-Day Overdue: {reAutoResult.pastDayOverdueCount ?? 0}</span>
+          <div className="flex flex-wrap gap-2 font-semibold">
+            <StatusPill size="xs" tone="slate" label={`Reassigned: ${reAutoResult.reassigned ?? 0}`} />
+            <StatusPill size="xs" tone="slate" label={`Unchanged: ${reAutoResult.unchanged ?? 0}`} />
+            <StatusPill size="xs" tone="amber" label={`Queued at Cap: ${reAutoResult.queuedAtCap ?? 0}`} />
+            <StatusPill size="xs" tone="rose" label={`Past-Day Overdue: ${reAutoResult.pastDayOverdueCount ?? 0}`} />
           </div>
         </div>
       )}
 
       <div className="flex flex-wrap items-center gap-2.5">
-        <div className="inline-flex flex-wrap items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-extrabold">
-          {[
+        <SlidingTabs
+          tabs={[
             { id: "active", label: "Active", count: activeCount },
-            { id: "disabled", label: "Disabled", count: disabledCount, highlight: disabledCount > 0 },
+            { id: "disabled", label: "Disabled", count: disabledCount },
             { id: "all", label: "All", count: activeCount + disabledCount },
-          ].map((item) => {
-            const active = statusFilter === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setStatusFilter(item.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition ${
-                  active ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
-                }`}
-              >
-                <span>{item.label}</span>
-                <span
-                  className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] font-black leading-none ${
-                    item.highlight
-                      ? active
-                        ? "bg-rose-600 text-white"
-                        : "bg-rose-100 text-rose-700"
-                      : active
-                        ? "bg-slate-200 text-slate-800"
-                        : "bg-slate-200/70 text-slate-600"
-                  }`}
-                >
-                  {item.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-        <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, mobile, area…"
-          className="w-full max-w-xs rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold outline-none focus:ring-1 focus:ring-blue-500" />
+          ]}
+          activeId={statusFilter}
+          onChange={setStatusFilter}
+          layoutId="riders-status-tabs"
+        />
+        <input
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          placeholder="Search name, mobile, area…"
+          className="console-input w-full max-w-xs py-1.5 text-xs"
+        />
         <select
           value={areaFilter}
           onChange={(e) => setAreaFilter(e.target.value)}
-          className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-700"
+          className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)]"
         >
           <option value="all">All Areas</option>
           <option value="none">No Region</option>
@@ -1441,31 +1522,33 @@ function RidersPanel({
             <option key={a} value={a}>{a}</option>
           ))}
         </select>
-        <div className="flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold">
+        <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5 text-xs font-medium">
           <button
             type="button"
             onClick={() => setViewMode("table")}
-            className={`rounded-md px-2.5 py-1 ${viewMode === "table" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+            className={`rounded-md px-2.5 py-1 transition-colors ${viewMode === "table" ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)] font-semibold" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`}
           >
             Table
           </button>
           <button
             type="button"
             onClick={() => setViewMode("rider_wise")}
-            className={`rounded-md px-2.5 py-1 ${viewMode === "rider_wise" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+            className={`rounded-md px-2.5 py-1 transition-colors ${viewMode === "rider_wise" ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)] font-semibold" : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"}`}
           >
             Rider-Wise
           </button>
         </div>
         {canManageRiders && (
-          <button onClick={() => setAdding(true)} className="ml-auto rounded-lg bg-blue-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-blue-700">+ Add rider</button>
+          <button onClick={() => setAdding(true)} className="console-btn-primary ml-auto py-1.5 px-3.5 text-[12px]">
+            + Add rider
+          </button>
         )}
       </div>
 
       {riders === null && !error ? (
-        <div className="rounded-xl border border-slate-100 p-8 text-center text-sm font-semibold text-slate-400">Loading riders…</div>
+        <div className="console-card p-8 text-center text-sm font-medium text-[var(--text-muted)]">Loading riders…</div>
       ) : list.length === 0 ? (
-        <div className="rounded-xl border border-slate-100 p-8 text-center text-sm font-semibold text-slate-400">
+        <div className="console-card p-8 text-center text-sm font-medium text-[var(--text-muted)]">
           {statusFilter === "disabled" ? "No disabled riders." : statusFilter === "all" ? "No riders match your filters." : "No active riders yet."}
         </div>
       ) : viewMode === "rider_wise" ? (
@@ -1484,68 +1567,60 @@ function RidersPanel({
               <div
                 key={r.id}
                 onClick={() => setDrawerRider(r)}
-                className={`cursor-pointer rounded-2xl border bg-white p-4 shadow-sm transition space-y-2.5 ${
-                  removed ? "border-rose-200 bg-rose-50/20 hover:border-rose-300" : "border-slate-200 hover:border-emerald-400"
-                }`}
+                className="console-card console-card-interactive cursor-pointer p-4 space-y-2.5"
+                style={removed ? { borderColor: "var(--sem-rose-bd)", boxShadow: "inset 3px 0 0 #e11d48" } : undefined}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="truncate text-sm font-extrabold text-slate-900">{r.name || "—"}</span>
-                      <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-800">
-                        {String(r.riderType || "b2c").toUpperCase()}
-                      </span>
-                      {removed && (
-                        <span className="rounded-full border border-rose-200 bg-rose-100 px-2 py-0.5 text-[9.5px] font-black uppercase text-rose-700">
-                          Disabled
-                        </span>
-                      )}
+                      <span className="truncate font-display text-sm font-semibold text-[var(--text-primary)]">{r.name || "—"}</span>
+                      <StatusPill size="xs" tone="violet" label={String(r.riderType || "b2c").toUpperCase()} />
+                      {removed && <StatusPill size="xs" tone="rose" label="Disabled" />}
                     </div>
-                    <div className="truncate text-[11px] text-slate-500">{r.phone || "No mobile"} · {r.email || "—"}</div>
+                    <div className="truncate text-[11px] text-[var(--text-muted)]">{r.phone || "No mobile"} · {r.email || "—"}</div>
                     {removed && removedMs > 0 && (
-                      <div className="mt-0.5 text-[10px] font-semibold text-rose-600/80">Disabled {fmtIstDateTime(removedMs)}</div>
+                      <div className="mt-0.5 text-[10px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>Disabled {fmtIstDateTime(removedMs)}</div>
                     )}
                     {renderAdminPasswordStrip(r)}
                   </div>
                   <span
-                    className={`shrink-0 rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
-                      load >= dailyCap ? "bg-rose-100 text-rose-800" : "bg-emerald-100 text-emerald-800"
-                    }`}
+                    className="tabular shrink-0 rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                    style={
+                      load >= dailyCap
+                        ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }
+                        : { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                    }
                   >
                     {load} / {dailyCap}
                   </span>
                 </div>
-                <div className="flex flex-wrap gap-1.5 text-[10px] font-extrabold">
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-800">
-                    Pickup: {rTasks.pickups.length}
-                  </span>
-                  <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-indigo-800">
-                    Delivery: {rTasks.deliveries.length}
-                  </span>
+                <div className="flex flex-wrap gap-1.5 text-[10px] font-semibold">
+                  <StatusPill size="xs" tone="amber" label={`Pickup: ${rTasks.pickups.length}`} />
+                  <StatusPill size="xs" tone="violet" label={`Delivery: ${rTasks.deliveries.length}`} />
                 </div>
-                <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
                   <div
-                    className={`h-full rounded-full ${load >= dailyCap ? "bg-rose-600" : load >= Math.ceil(dailyCap * 0.8) ? "bg-amber-500" : "bg-emerald-600"}`}
+                    className={`h-full rounded-full ${load >= dailyCap ? "bg-rose-500" : load >= Math.ceil(dailyCap * 0.8) ? "bg-amber-500" : "bg-[var(--accent)]"}`}
                     style={{ width: `${loadPct}%` }}
                   />
                 </div>
                 <div className="flex flex-wrap gap-1">
                   {areas.length ? areas.map((a) => (
-                    <span key={a} className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{a}</span>
-                  )) : <span className="text-[10px] font-bold text-amber-700">No region</span>}
+                    <span key={a} className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">{a}</span>
+                  )) : <span className="text-[10px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>No region</span>}
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2 text-[10.5px] text-slate-500">
-                  <span>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2 text-[10.5px] text-[var(--text-muted)]">
+                  <span className="tabular">
                     {sh ? `In ${fmtShiftShort(sh.check_in_at_ms || sh.check_in_at)} · Out ${fmtShiftShort(sh.check_out_at_ms || sh.check_out_at)}` : "No shift today"}
                   </span>
-                  {linkedW && <span className="rounded bg-sky-50 px-1.5 py-0.5 font-bold text-sky-800">Worker: {linkedW.name}</span>}
+                  {linkedW && <StatusPill size="xs" tone="blue" label={`Worker: ${linkedW.name}`} />}
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5" onClick={(e) => e.stopPropagation()}>
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-hairline)] pt-2.5" onClick={(e) => e.stopPropagation()}>
                   {(!removed || load > 0) && (
                     <button
                       type="button"
                       onClick={() => setDrawerRider(r)}
-                      className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                      className="console-btn-secondary py-1 px-2.5 text-[11px]"
                     >
                       Orders ({load})
                     </button>
@@ -1557,7 +1632,12 @@ function RidersPanel({
                           type="button"
                           disabled={busyId === r.id}
                           onClick={() => setReenabling(r)}
-                          className="rounded-lg border border-emerald-300 bg-emerald-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60"
+                          className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-60"
+                          style={{
+                            backgroundColor: "var(--sem-emerald-bg)",
+                            borderColor: "var(--sem-emerald-bd)",
+                            color: "var(--sem-emerald-fg)",
+                          }}
                         >
                           Re-enable
                         </button>
@@ -1567,7 +1647,7 @@ function RidersPanel({
                           type="button"
                           disabled={busyId === r.id}
                           onClick={() => startPermanentDelete(r)}
-                          className="rounded-lg border border-rose-300 bg-rose-600 px-2.5 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700 disabled:opacity-60"
+                          className="console-btn-danger py-1 px-2.5 text-[11px]"
                         >
                           {busyId === r.id ? "Checking…" : "Delete"}
                         </button>
@@ -1584,14 +1664,15 @@ function RidersPanel({
                             );
                             setMassReassignState({ rider: r, orders: rOrders });
                           }}
-                          className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                          className="console-btn-secondary py-1 px-2.5 text-[11px]"
                         >
                           Reassign
                         </button>
                         <button
                           type="button"
                           onClick={() => { setEditingResetOpen(false); setEditing(r); }}
-                          className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 hover:bg-blue-100"
+                          className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                          style={{ color: "var(--accent-ink)" }}
                         >
                           Edit
                         </button>
@@ -1642,67 +1723,51 @@ function RidersPanel({
                 <div
                   key={r.id}
                   onClick={() => setDrawerRider(r)}
-                  className={`cursor-pointer rounded-2xl border bg-white p-4 shadow-sm space-y-3 ${
-                    removed ? "border-rose-200 bg-rose-50/20" : "border-slate-200"
-                  }`}
+                  className="console-card cursor-pointer p-4 space-y-3"
+                  style={removed ? { borderColor: "var(--sem-rose-bd)", boxShadow: "inset 3px 0 0 #e11d48" } : undefined}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="truncate text-sm font-extrabold text-slate-900">{r.name || "—"}</span>
-                        <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-700 border border-indigo-100">
-                          {String(r.riderType || "b2c").toUpperCase()}
-                        </span>
-                        {linkedW && (
-                          <span className="rounded bg-sky-50 px-1.5 py-0.5 text-[9.5px] font-extrabold text-sky-800 border border-sky-200">
-                            Worker: {linkedW.name}
-                          </span>
-                        )}
+                        <span className="truncate font-display text-sm font-semibold text-[var(--text-primary)]">{r.name || "—"}</span>
+                        <StatusPill size="xs" tone="violet" label={String(r.riderType || "b2c").toUpperCase()} />
+                        {linkedW && <StatusPill size="xs" tone="blue" label={`Worker: ${linkedW.name}`} />}
                       </div>
-                      <div className="mt-0.5 truncate text-[11px] text-slate-500">
+                      <div className="mt-0.5 truncate text-[11px] text-[var(--text-muted)]">
                         {r.phone || "—"} · {r.email || "—"}{!isRider ? ` · ${roleLabel(r)}` : ""}
                       </div>
                       {renderAdminPasswordStrip(r)}
                     </div>
-                    <span
-                      className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase ${
-                        removed
-                          ? "border-rose-200 bg-rose-100 text-rose-700"
-                          : r.onDuty
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                            : "border-slate-200 bg-slate-50 text-slate-500"
-                      }`}
-                    >
-                      {removed ? "Disabled" : r.onDuty ? "On duty" : "Off duty"}
-                    </span>
+                    <StatusPill
+                      size="xs"
+                      tone={removed ? "rose" : r.onDuty ? "emerald" : "slate"}
+                      label={removed ? "Disabled" : r.onDuty ? "On duty" : "Off duty"}
+                    />
                   </div>
 
                   {removed && removedMs > 0 && (
-                    <div className="text-[10.5px] font-semibold text-rose-700/80">
+                    <div className="text-[10.5px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>
                       Disabled {fmtIstDateTime(removedMs)}
                     </div>
                   )}
 
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                     <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
+                      className="tabular rounded-full border px-2 py-0.5 font-mono text-[10.5px] font-bold"
+                      style={
                         load >= dailyCap
-                          ? "bg-rose-100 text-rose-800"
+                          ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }
                           : load >= Math.ceil(dailyCap * 0.8)
-                            ? "bg-amber-100 text-amber-800"
-                            : "bg-emerald-100 text-emerald-800"
-                      }`}
+                            ? { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
+                            : { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                      }
                     >
                       {load} / {dailyCap} load
                     </span>
-                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">
-                      P: {rTasks.pickups.length}
-                    </span>
-                    <span className="rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
-                      D: {rTasks.deliveries.length}
-                    </span>
+                    <StatusPill size="xs" tone="amber" label={`P: ${rTasks.pickups.length}`} />
+                    <StatusPill size="xs" tone="violet" label={`D: ${rTasks.deliveries.length}`} />
                     {sh && (
-                      <span className="text-slate-500">
+                      <span className="tabular text-[var(--text-muted)]">
                         In {fmtShiftShort(sh.check_in_at_ms || sh.check_in_at)} · Out {fmtShiftShort(sh.check_out_at_ms || sh.check_out_at)}
                       </span>
                     )}
@@ -1711,9 +1776,12 @@ function RidersPanel({
                         type="button"
                         disabled={busyId === r.id}
                         onClick={(e) => { e.stopPropagation(); toggleRiderAutoAssign(r); }}
-                        className={`ml-auto rounded-lg border px-2 py-0.5 text-[10.5px] font-extrabold ${
-                          rawToggleOn ? "border-blue-200 bg-blue-50 text-blue-700" : "border-slate-200 bg-slate-100 text-slate-600"
-                        }`}
+                        className="ml-auto rounded-lg border px-2 py-0.5 text-[10.5px] font-semibold"
+                        style={
+                          rawToggleOn
+                            ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-border)", color: "var(--accent-ink)" }
+                            : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-muted)" }
+                        }
                       >
                         Auto: {rawToggleOn ? "Yes" : "No"}
                       </button>
@@ -1722,21 +1790,29 @@ function RidersPanel({
 
                   <div className="flex flex-wrap gap-1">
                     {areas.length ? areas.map((a) => (
-                      <span key={a} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">{a}</span>
-                    )) : <span className="text-[10.5px] font-bold text-amber-700">No region</span>}
+                      <span key={a} className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]">{a}</span>
+                    )) : <span className="text-[10.5px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>No region</span>}
                     {DOC_TYPES.map((t) => (
-                      <span key={t.key} className={`rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${docs[t.key] ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-400"}`}>
+                      <span
+                        key={t.key}
+                        className="rounded-full border px-2 py-0.5 text-[9.5px] font-semibold"
+                        style={
+                          docs[t.key]
+                            ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                            : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-subtle)" }
+                        }
+                      >
                         {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "—"}
                       </span>
                     ))}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 pt-2.5" onClick={(e) => e.stopPropagation()}>
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-hairline)] pt-2.5" onClick={(e) => e.stopPropagation()}>
                     {(!removed || load > 0) && (
                       <button
                         type="button"
                         onClick={() => setDrawerRider(r)}
-                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                        className="console-btn-secondary py-1 px-2.5 text-[11px]"
                       >
                         Orders ({load})
                       </button>
@@ -1748,7 +1824,12 @@ function RidersPanel({
                             type="button"
                             disabled={busyId === r.id}
                             onClick={() => setReenabling(r)}
-                            className="rounded-lg border border-emerald-300 bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60"
+                            className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60"
+                            style={{
+                              backgroundColor: "var(--sem-emerald-bg)",
+                              borderColor: "var(--sem-emerald-bd)",
+                              color: "var(--sem-emerald-fg)",
+                            }}
                           >
                             Re-enable
                           </button>
@@ -1758,7 +1839,7 @@ function RidersPanel({
                             type="button"
                             disabled={busyId === r.id}
                             onClick={() => startPermanentDelete(r)}
-                            className="rounded-lg border border-rose-300 bg-rose-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-rose-700 disabled:opacity-60"
+                            className="console-btn-danger py-1 px-2.5 text-[11px]"
                           >
                             {busyId === r.id ? "Checking…" : "Delete"}
                           </button>
@@ -1775,14 +1856,15 @@ function RidersPanel({
                               );
                               setMassReassignState({ rider: r, orders: rOrders });
                             }}
-                            className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                            className="console-btn-secondary py-1 px-2.5 text-[11px]"
                           >
                             Reassign
                           </button>
                           <button
                             type="button"
                             onClick={() => { setEditingResetOpen(false); setEditing(r); }}
-                            className="rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-[11px] font-bold text-blue-600 hover:bg-blue-100"
+                            className="console-btn-secondary py-1 px-2.5 text-[11px]"
+                            style={{ color: "var(--accent-ink)" }}
                           >
                             Edit
                           </button>
@@ -1792,7 +1874,12 @@ function RidersPanel({
                                 type="button"
                                 disabled={busyId === r.id}
                                 onClick={() => remove(r)}
-                                className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100 disabled:opacity-60"
+                                className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60"
+                                style={{
+                                  backgroundColor: "var(--sem-amber-bg)",
+                                  borderColor: "var(--sem-amber-bd)",
+                                  color: "var(--sem-amber-fg)",
+                                }}
                               >
                                 {busyId === r.id ? "Working…" : "Disable"}
                               </button>
@@ -1800,7 +1887,12 @@ function RidersPanel({
                                 type="button"
                                 disabled={busyId === r.id}
                                 onClick={() => startPermanentDelete(r)}
-                                className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100 disabled:opacity-60"
+                                className="rounded-lg border px-2.5 py-1 text-[11px] font-semibold disabled:opacity-60"
+                                style={{
+                                  backgroundColor: "var(--sem-rose-bg)",
+                                  borderColor: "var(--sem-rose-bd)",
+                                  color: "var(--sem-rose-fg)",
+                                }}
                               >
                                 Delete
                               </button>
@@ -1905,18 +1997,18 @@ function RidersPanel({
                         {areas.length ? (
                           <div className="flex flex-wrap gap-1">
                             {areas.map((a) => (
-                              <span key={a} className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10.5px] font-bold text-slate-700">
+                              <span key={a} className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]">
                                 {a}
                               </span>
                             ))}
                           </div>
                         ) : (
-                          <span className="text-amber-700 font-bold">No region</span>
+                          <span className="font-semibold" style={{ color: "var(--sem-amber-fg)" }}>No region</span>
                         )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                         {removed || !isRider ? (
-                          <span className="text-slate-300">—</span>
+                          <span className="text-[var(--text-subtle)]">—</span>
                         ) : (
                           <div className="flex flex-col items-start gap-1">
                             {canManageRiders ? (
@@ -1925,43 +2017,52 @@ function RidersPanel({
                                 disabled={busyId === r.id}
                                 onClick={() => toggleRiderAutoAssign(r)}
                                 title="Toggle per-rider auto-assignment (Yes / No)"
-                                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-extrabold transition disabled:opacity-50 ${
+                                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-50"
+                                style={
                                   rawToggleOn
-                                    ? "border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100"
-                                    : "border-slate-200 bg-slate-100 text-slate-600 hover:bg-slate-200"
-                                }`}
+                                    ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-border)", color: "var(--accent-ink)" }
+                                    : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-muted)" }
+                                }
                               >
                                 {rawToggleOn ? "Yes" : "No"}
                               </button>
                             ) : (
-                              <span className={`rounded-lg px-2 py-0.5 text-[10.5px] font-bold ${rawToggleOn ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}>
-                                {rawToggleOn ? "Yes" : "No"}
-                              </span>
+                              <StatusPill size="xs" tone={rawToggleOn ? "blue" : "slate"} label={rawToggleOn ? "Yes" : "No"} />
                             )}
                             {areas.length === 0 && (
-                              <span className="text-[10px] font-semibold text-amber-700">
+                              <span className="text-[10px] font-medium" style={{ color: "var(--sem-amber-fg)" }}>
                                 Skipped (no region)
                               </span>
                             )}
                             {areas.length > 0 && !autoAssignOn && (
-                              <span className="text-[10px] font-semibold text-slate-400">Manual only</span>
+                              <span className="text-[10px] text-[var(--text-muted)]">Manual only</span>
                             )}
                           </div>
                         )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {DOC_TYPES.map((t) => (
-                          <span key={t.key} className={`mr-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-bold ${docs[t.key] ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-400"}`}>
+                          <span
+                            key={t.key}
+                            className="mr-1 inline-block rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                            style={
+                              docs[t.key]
+                                ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                                : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-subtle)" }
+                            }
+                          >
                             {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "—"}
                           </span>
                         ))}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
-                        <span className={`rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase ${removed ? "border-rose-200 bg-rose-100 text-rose-700" : r.onDuty ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-500"}`}>
-                          {removed ? "Disabled" : r.onDuty ? "On duty" : "Off duty"}
-                        </span>
+                        <StatusPill
+                          size="xs"
+                          tone={removed ? "rose" : r.onDuty ? "emerald" : "slate"}
+                          label={removed ? "Disabled" : r.onDuty ? "On duty" : "Off duty"}
+                        />
                         {removed && removedMs > 0 && (
-                          <div className="mt-1 text-[10px] font-semibold text-rose-600/80">
+                          <div className="mt-1 text-[10px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>
                             Removed {fmtIstDateTime(removedMs)}
                           </div>
                         )}
@@ -2068,25 +2169,25 @@ function RidersPanel({
 
       {removing && (
         <Modal title={`Disable ${removing.rider.name}?`} subtitle={`${removing.orders.length} order${removing.orders.length === 1 ? " is" : "s are"} still assigned to this rider`} onClose={() => setRemoving(null)}>
-          <div className="max-h-64 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-100">
+          <div className="max-h-64 divide-y divide-[var(--border-hairline)] overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] console-scroll">
             {removing.orders.map((o) => (
               <div key={`${o.collection}-${o.id}`} className="flex items-center justify-between gap-3 p-3">
                 <div>
-                  <div className="font-extrabold text-slate-900">#{o.number}{o.collection === "hostels_orders" ? " · Hostel" : ""}</div>
-                  <div className="text-slate-500 font-semibold">{o.area || "No area"} · pickup {o.pickupDate || "—"} · drop {o.dropDate || "—"}</div>
+                  <div className="tabular font-bold text-[var(--text-primary)]">#{o.number}{o.collection === "hostels_orders" ? " · Hostel" : ""}</div>
+                  <div className="text-[var(--text-muted)]">{o.area || "No area"} · pickup {o.pickupDate || "—"} · drop {o.dropDate || "—"}</div>
                 </div>
-                <span className="shrink-0 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[10px] font-bold uppercase text-slate-600">{o.status || "new"}</span>
+                <StatusPill size="xs" tone="slate" label={o.status || "new"} />
               </div>
             ))}
           </div>
-          <p className="font-semibold text-slate-600">
+          <p className="text-[var(--text-secondary)]">
             If you disable them, these orders are taken off {removing.rider.name} and appear under “Needs a rider” in the rider app until a manager assigns someone. Their login is switched off and you can re-enable them later from the Disabled tab.
           </p>
           <div className="flex gap-2">
-            <button disabled={busyId === removing.rider.id} onClick={() => doRemove(removing.rider, true)} className="flex-1 rounded-xl bg-amber-600 py-2.5 font-black text-white hover:bg-amber-700 disabled:opacity-60">
+            <button disabled={busyId === removing.rider.id} onClick={() => doRemove(removing.rider, true)} className="flex-1 rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60">
               {busyId === removing.rider.id ? "Disabling…" : "Unassign orders and disable"}
             </button>
-            <button onClick={() => setRemoving(null)} className="rounded-xl px-4 py-2.5 font-bold text-slate-500 hover:bg-slate-100">Cancel</button>
+            <button onClick={() => setRemoving(null)} className="console-btn-secondary">Cancel</button>
           </div>
         </Modal>
       )}
@@ -2195,7 +2296,7 @@ function RidersPanel({
                 type="button"
                 disabled={globalBusy}
                 onClick={() => setReAutoConfirmOpen(false)}
-                className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100"
+                className="console-btn-secondary"
               >
                 Cancel
               </button>
@@ -2203,7 +2304,7 @@ function RidersPanel({
                 type="button"
                 disabled={globalBusy}
                 onClick={handleRunReAutoAssignAll}
-                className="rounded-xl bg-indigo-700 px-4 py-2 font-black text-white hover:bg-indigo-800 disabled:opacity-50"
+                className="console-btn-primary"
               >
                 {globalBusy ? "Running…" : "Confirm Re-Auto Assign All"}
               </button>
@@ -2268,7 +2369,7 @@ function RidersPanel({
               <button
                 type="button"
                 onClick={() => setPendingConfirm(null)}
-                className="rounded-xl px-4 py-2 font-bold text-slate-500 hover:bg-slate-100"
+                className="console-btn-secondary"
               >
                 Cancel
               </button>
@@ -2279,9 +2380,7 @@ function RidersPanel({
                   setPendingConfirm(null);
                   fn?.();
                 }}
-                className={`rounded-xl px-4 py-2 font-black text-white shadow-sm ${
-                  pendingConfirm.tone === "amber" ? "bg-amber-600 hover:bg-amber-700" : "bg-blue-600 hover:bg-blue-700"
-                }`}
+                className={pendingConfirm.tone === "amber" ? "rounded-lg bg-amber-600 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-700" : "console-btn-primary"}
               >
                 {pendingConfirm.confirmLabel || "Confirm"}
               </button>
@@ -2475,11 +2574,32 @@ export default function AdminRiders() {
 
   const onSidebar = useCallback((next) => navigate("/admin", { state: { initialTab: next } }), [navigate]);
 
+  const activeRiderCount = useMemo(
+    () => (riders || []).filter((r) => !isRiderDisabled(r)).length,
+    [riders]
+  );
+  const onDutyRiderCount = useMemo(
+    () => (riders || []).filter((r) => !isRiderDisabled(r) && r.onDuty === true).length,
+    [riders]
+  );
+  const disabledRiderCount = useMemo(
+    () => (riders || []).filter((r) => isRiderDisabled(r)).length,
+    [riders]
+  );
+
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
-      <AdminSidebar activeTab="riders" setActiveTab={onSidebar} user={client} onLogout={logout}
-        isCollapsed={collapsed} setIsCollapsed={setCollapsed} isMobileOpen={mobileOpen} setIsMobileOpen={setMobileOpen} />
-      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${"lg:ml-[var(--admin-rail-w,212px)]"} ml-0`}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
+      <AdminSidebar
+        activeTab="riders"
+        setActiveTab={onSidebar}
+        user={client}
+        onLogout={logout}
+        isCollapsed={collapsed}
+        setIsCollapsed={setCollapsed}
+        isMobileOpen={mobileOpen}
+        setIsMobileOpen={setMobileOpen}
+      />
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="Riders"
           subtitle="Manage delivery riders, assigned stores, service area coverage, auto-assignment, and live transit tracking."
@@ -2495,77 +2615,146 @@ export default function AdminRiders() {
             </a>
           )}
         />
-        <div className="px-4 pb-10 pt-5 lg:px-10 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
-            <div className="flex flex-wrap items-center gap-2">
+        <StoreScopeGate>
+          {/* Hairline KPI Hero Band */}
+          <section className="console-hero-aura console-band mt-2 border-t border-[var(--border-hairline)]">
+            <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] lg:grid-cols-4 lg:divide-y-0">
+              <div className="px-4 py-3.5 lg:px-6 lg:py-4">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Active Riders</p>
+                <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none text-[var(--text-primary)]">
+                  <RollingNumber value={activeRiderCount} />
+                </p>
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">Enabled login accounts</p>
+              </div>
+              <div className="px-4 py-3.5 lg:px-6 lg:py-4">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">On Duty Now</p>
+                <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none" style={{ color: "var(--sem-emerald-fg)" }}>
+                  <RollingNumber value={onDutyRiderCount} />
+                </p>
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">Ready for live dispatch</p>
+              </div>
+              <div className="px-4 py-3.5 lg:px-6 lg:py-4">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Open Order Load</p>
+                <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none" style={{ color: "var(--accent)" }}>
+                  <RollingNumber value={openOrders.length} />
+                </p>
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">Daily cap {dailyCap} orders / rider</p>
+              </div>
+              <div className="px-4 py-3.5 lg:px-6 lg:py-4">
+                <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Disabled Accounts</p>
+                <p
+                  className="tabular font-display mt-1.5 text-[24px] font-bold leading-none"
+                  style={{ color: disabledRiderCount > 0 ? "var(--sem-rose-fg)" : "var(--text-secondary)" }}
+                >
+                  <RollingNumber value={disabledRiderCount} />
+                </p>
+                <p className="mt-1 text-[11px] text-[var(--text-secondary)]">Reversible from Disabled tab</p>
+              </div>
+            </div>
+          </section>
+
+          {/* Hairline Sub-Tab Band */}
+          <div className="console-band flex flex-wrap items-center justify-between gap-2 px-4 lg:px-6">
+            <nav className="flex items-center gap-1 overflow-x-auto console-scroll" role="tablist" aria-label="Riders views">
               {[
                 { id: "directory", label: "Riders Directory" },
                 { id: "areas", label: "Area Assignment Map" },
                 { id: "live-tracking", label: "Live Map" },
-              ].map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={tab === item.id ? "console-btn-primary py-1.5 px-3.5 text-[12px]" : "console-btn-secondary py-1.5 px-3.5 text-[12px]"}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <a
-              href={getManagerPortalUrl({ tab: "live-map" })}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="console-btn-secondary py-1.5 px-3 text-[12px] sm:hidden"
-            >
-              Open Live Map in Manager ↗
-            </a>
+              ].map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setTab(item.id)}
+                    className={`relative shrink-0 whitespace-nowrap px-3 py-3 text-[12.5px] transition-colors ${
+                      active
+                        ? "font-semibold text-[var(--text-primary)]"
+                        : "font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {active && (
+                      <span
+                        className="absolute inset-x-1 bottom-0 h-[2px] rounded-full"
+                        style={{ backgroundColor: "var(--accent)" }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+            <StatusPill
+              size="xs"
+              tone={autoAssignmentEnabled ? "emerald" : "amber"}
+              label={autoAssignmentEnabled ? "Auto-Assign ON" : "Auto-Assign OFF"}
+            />
           </div>
 
-          {tab !== "directory" && error && (
-            <div className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-bold text-rose-700">
-              <span>{error}</span>
-              <button type="button" onClick={() => setError("")}>✕</button>
-            </div>
-          )}
-          {tab !== "directory" && toast && (
-            <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-xs font-bold text-emerald-800">{toast}</div>
-          )}
+          <div className="px-4 pb-10 pt-5 lg:px-6 space-y-4">
+            {tab !== "directory" && error && (
+              <div
+                className="flex items-start justify-between gap-3 rounded-lg border px-4 py-2.5 text-xs font-medium"
+                style={{
+                  backgroundColor: "var(--sem-rose-bg)",
+                  borderColor: "var(--sem-rose-bd)",
+                  color: "var(--sem-rose-fg)",
+                }}
+              >
+                <span>{error}</span>
+                <button type="button" onClick={() => setError("")}>✕</button>
+              </div>
+            )}
+            {tab !== "directory" && toast && (
+              <div
+                className="rounded-lg border px-4 py-2.5 text-xs font-medium"
+                style={{
+                  backgroundColor: "var(--sem-emerald-bg)",
+                  borderColor: "var(--sem-emerald-bd)",
+                  color: "var(--sem-emerald-fg)",
+                }}
+              >
+                {toast}
+              </div>
+            )}
 
-          {tab === "areas" ? (
-            <SectionErrorBoundary section="rider-areas" title="Area map could not be displayed">
-              <RiderAreaMap riders={riders} canManageRiders={canManageRiders} onToast={say} onError={setError} />
-            </SectionErrorBoundary>
-          ) : tab === "live-tracking" ? (
-            <SectionErrorBoundary section="rider-live-tracking" title="Live tracking could not be displayed">
-              <AdminLiveTracking embedded />
-            </SectionErrorBoundary>
-          ) : (
-            <SectionErrorBoundary section="riders" title="Riders could not be displayed">
-              <RidersPanel
-                riders={riders}
-                workers={workers}
-                todayRiderShifts={todayRiderShifts}
-                openOrders={openOrders}
-                bagsByOrder={bagsByOrder}
-                dailyCap={dailyCap}
-                error={error}
-                setError={setError}
-                toast={toast}
-                say={say}
-                canManageRiders={canManageRiders}
-                canEditRiderProfile={canViewRiderPasswords}
-                canDeleteRiders={canDeleteRiders}
-                autoAssignmentEnabled={autoAssignmentEnabled}
-                riderPasswords={riderPasswords}
-                passwordsLoading={passwordsLoading}
-                onPasswordSaved={handlePasswordSaved}
-                onOpenDeletionReports={() => navigate("/admin/deletion-reports")}
-              />
-            </SectionErrorBoundary>
-          )}
-        </div>
+            {tab === "areas" ? (
+              <SectionErrorBoundary section="rider-areas" title="Area map could not be displayed">
+                <RiderAreaMap riders={riders} canManageRiders={canManageRiders} onToast={say} onError={setError} />
+              </SectionErrorBoundary>
+            ) : tab === "live-tracking" ? (
+              <SectionErrorBoundary section="rider-live-tracking" title="Live tracking could not be displayed">
+                <AdminLiveTracking embedded />
+              </SectionErrorBoundary>
+            ) : (
+              <SectionErrorBoundary section="riders" title="Riders could not be displayed">
+                <RidersPanel
+                  riders={riders}
+                  workers={workers}
+                  todayRiderShifts={todayRiderShifts}
+                  openOrders={openOrders}
+                  bagsByOrder={bagsByOrder}
+                  dailyCap={dailyCap}
+                  error={error}
+                  setError={setError}
+                  toast={toast}
+                  say={say}
+                  canManageRiders={canManageRiders}
+                  canEditRiderProfile={canViewRiderPasswords}
+                  canDeleteRiders={canDeleteRiders}
+                  autoAssignmentEnabled={autoAssignmentEnabled}
+                  riderPasswords={riderPasswords}
+                  passwordsLoading={passwordsLoading}
+                  onPasswordSaved={handlePasswordSaved}
+                  onOpenDeletionReports={() => navigate("/admin/deletion-reports")}
+                />
+              </SectionErrorBoundary>
+            )}
+          </div>
+        </StoreScopeGate>
       </main>
     </div>
   );

@@ -25,6 +25,7 @@ export default function AdminPageHeader({
         style={{
           backgroundColor: "var(--bg-topbar)",
           borderColor: "var(--border-hairline)",
+          boxShadow: "var(--surface-sheen)",
         }}
       >
         <div className="flex min-w-0 items-center gap-2.5">
@@ -55,6 +56,7 @@ export default function AdminPageHeader({
             >
               {storeOptions.map((opt) => {
                 const active = activeStoreId === opt.id;
+                const soon = Boolean(opt.isComingSoon || opt.status === "coming_soon");
                 return (
                   <button
                     key={opt.id}
@@ -62,13 +64,24 @@ export default function AdminPageHeader({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveStoreId(opt.id)}
-                    className={`rounded-md px-2 py-[3px] text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 rounded-md px-2 py-[3px] text-[11.5px] font-medium transition-colors whitespace-nowrap ${
                       active
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)]"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)] dark:bg-[var(--bg-elevated)] dark:ring-[var(--border-strong)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {optionLabel(opt)}
+                    <span>{optionLabel(opt)}</span>
+                    {soon && (
+                      <span
+                        className="rounded px-1 py-[1px] text-[9.5px] font-semibold uppercase tracking-[0.03em]"
+                        style={{
+                          backgroundColor: "var(--sem-amber-bg)",
+                          color: "var(--sem-amber-fg)",
+                        }}
+                      >
+                        15 Jan
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -115,6 +128,7 @@ export default function AdminPageHeader({
         >
           {storeOptions.map((opt) => {
             const active = activeStoreId === opt.id;
+            const soon = Boolean(opt.isComingSoon || opt.status === "coming_soon");
             return (
               <button
                 key={opt.id}
@@ -122,13 +136,25 @@ export default function AdminPageHeader({
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveStoreId(opt.id)}
-                className={`shrink-0 rounded-md border px-2.5 py-1 text-[11.5px] font-medium ${
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11.5px] font-medium ${
                   active
                     ? "border-[var(--accent)] bg-[var(--accent)] text-white"
                     : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
                 }`}
               >
-                {optionLabel(opt)}
+                <span>{optionLabel(opt)}</span>
+                {soon && (
+                  <span
+                    className="rounded px-1 text-[9px] font-semibold uppercase"
+                    style={
+                      active
+                        ? { backgroundColor: "rgba(255,255,255,0.2)", color: "#ffffff" }
+                        : { backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }
+                    }
+                  >
+                    15 Jan
+                  </span>
+                )}
               </button>
             );
           })}

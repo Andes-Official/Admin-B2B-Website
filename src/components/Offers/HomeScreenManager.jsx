@@ -7,6 +7,7 @@ import {
   FiAlertCircle, FiArrowDown, FiArrowUp, FiEdit2, FiEye, FiEyeOff, FiImage, FiPlus, FiSave, FiTrash2, FiX,
 } from "react-icons/fi";
 import { db, storage } from "../../firebase";
+import { SlidingTabs, StatusPill } from "../ui";
 
 // What the customer app shows on Home. The app reads these on launch and on
 // pull-to-refresh, so a save here is live without an app release.
@@ -37,8 +38,7 @@ const BUNDLED_SLIDES = ["laundry_festival", "wash_iron", "blazers_dry_cleaning",
 const BUCKET = "andesuser-792d4.firebasestorage.app";
 const storageUrl = (name) => `https://firebasestorage.googleapis.com/v0/b/${BUCKET}/o/General%2Fhome%2F${name}.jpg?alt=media`;
 
-const field = "w-full rounded-lg border border-slate-200 px-3 py-2 text-sm";
-const label = "block text-[11px] font-bold uppercase tracking-wider text-slate-500 mb-1";
+const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
 const toLocalInput = (v) => {
   const d = v?.toDate ? v.toDate() : v ? new Date(v) : null;
@@ -75,11 +75,30 @@ function ImagePicker({ value, onChange, setError, disabled }) {
   };
   return (
     <div className="space-y-2">
-      {value && <img src={value} alt="" className="max-h-40 w-full rounded-lg bg-slate-100 object-contain" />}
-      <input type="file" accept="image/jpeg,image/png" disabled={disabled || busy} onChange={pick} className="text-xs" />
-      {busy && <span className="ml-2 text-xs text-slate-500">Uploading…</span>}
-      <input className={field} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)}
-        placeholder="…or paste a picture link (https://…)" />
+      {value && (
+        <img
+          src={value}
+          alt=""
+          className="max-h-40 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] object-contain"
+        />
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <input
+          type="file"
+          accept="image/jpeg,image/png"
+          disabled={disabled || busy}
+          onChange={pick}
+          className="text-[11.5px] text-[var(--text-secondary)] file:mr-2.5 file:rounded-lg file:border file:border-[var(--border-hairline)] file:bg-[var(--bg-surface)] file:px-2.5 file:py-1 file:text-[11.5px] file:font-semibold file:text-[var(--text-primary)] hover:file:bg-[var(--bg-surface-hover)]"
+        />
+        {busy && <span className="text-[11.5px] text-[var(--text-muted)]">Uploading…</span>}
+      </div>
+      <input
+        className="console-input"
+        disabled={disabled}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder="…or paste a picture link (https://…)"
+      />
     </div>
   );
 }
@@ -142,41 +161,93 @@ function CarouselPanel({ readOnly, toast }) {
     setBusy(false);
   };
 
-  if (saved === undefined && !error) return <p className="text-sm text-slate-500">Loading…</p>;
+  if (saved === undefined && !error) {
+    return <p className="text-[12.5px] text-[var(--text-muted)]">Loading…</p>;
+  }
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-4 py-3 text-[12px] text-[var(--text-secondary)]">
         {saved === null
           ? "The app is currently showing its 4 built-in banners (one of them is the old Laundry Festival dates). Add your own below to replace them."
           : `The app is showing the ${saved.length} banner${saved.length === 1 ? "" : "s"} below, in this order.`}
       </div>
-      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+
+      {error && (
+        <p
+          className="rounded-xl border px-3 py-2 text-[12.5px] font-semibold"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          {error}
+        </p>
+      )}
 
       {slides.length === 0 && !readOnly && (
-        <button type="button" onClick={() => edit(() => BUNDLED_SLIDES.map((n) => ({ image: storageUrl(n), targetType: "", targetId: "", extra: {} })))}
-          className="rounded-xl border border-dashed border-slate-300 px-4 py-3 text-xs font-bold text-slate-600 hover:bg-slate-50">
+        <button
+          type="button"
+          onClick={() => edit(() => BUNDLED_SLIDES.map((n) => ({ image: storageUrl(n), targetType: "", targetId: "", extra: {} })))}
+          className="w-full rounded-xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 py-3 text-[12px] font-semibold text-[var(--text-secondary)] transition-colors hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+        >
           Start from the 4 banners already uploaded to Storage
         </button>
       )}
 
       {slides.map((s, i) => (
-        <div key={i} className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-extrabold text-slate-700">Slide {i + 1}</span>
+        <div key={i} className="console-card space-y-3 p-4">
+          <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-2.5">
+            <span className="text-[12px] font-semibold uppercase tracking-[0.05em] text-[var(--text-primary)]">
+              Slide {i + 1}
+            </span>
             {!readOnly && (
               <div className="flex gap-1">
-                <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up" className="rounded p-1.5 hover:bg-slate-100 disabled:opacity-30"><FiArrowUp /></button>
-                <button type="button" disabled={i === slides.length - 1} onClick={() => move(i, 1)} aria-label="Move down" className="rounded p-1.5 hover:bg-slate-100 disabled:opacity-30"><FiArrowDown /></button>
-                <button type="button" onClick={() => edit((l) => l.filter((_, j) => j !== i))} aria-label="Remove slide" className="rounded p-1.5 text-red-600 hover:bg-red-50"><FiTrash2 /></button>
+                <button
+                  type="button"
+                  disabled={i === 0}
+                  onClick={() => move(i, -1)}
+                  aria-label="Move up"
+                  className="console-btn-secondary h-7 w-7 p-0"
+                >
+                  <FiArrowUp size={13} />
+                </button>
+                <button
+                  type="button"
+                  disabled={i === slides.length - 1}
+                  onClick={() => move(i, 1)}
+                  aria-label="Move down"
+                  className="console-btn-secondary h-7 w-7 p-0"
+                >
+                  <FiArrowDown size={13} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => edit((l) => l.filter((_, j) => j !== i))}
+                  aria-label="Remove slide"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors hover:opacity-85"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
+                  <FiTrash2 size={13} />
+                </button>
               </div>
             )}
           </div>
           <ImagePicker value={s.image} onChange={(v) => set(i, { image: v })} setError={setError} disabled={readOnly} />
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label className={label}>When tapped</label>
-              <select className={field} disabled={readOnly} value={s.targetType} onChange={(e) => set(i, { targetType: e.target.value })}>
+              <label className={labelCls}>When tapped</label>
+              <select
+                className="console-input"
+                disabled={readOnly}
+                value={s.targetType}
+                onChange={(e) => set(i, { targetType: e.target.value })}
+              >
                 <option value="">Nothing</option>
                 <option value="service">Open a service</option>
                 <option value="category">Open a category</option>
@@ -184,9 +255,14 @@ function CarouselPanel({ readOnly, toast }) {
             </div>
             {s.targetType && (
               <div>
-                <label className={label}>{s.targetType === "service" ? "Service name" : "Category"}</label>
-                <input className={field} disabled={readOnly} value={s.targetId} onChange={(e) => set(i, { targetId: e.target.value })}
-                  placeholder={s.targetType === "service" ? "Wash & Fold" : "dry cleaning"} />
+                <label className={labelCls}>{s.targetType === "service" ? "Service name" : "Category"}</label>
+                <input
+                  className="console-input"
+                  disabled={readOnly}
+                  value={s.targetId}
+                  onChange={(e) => set(i, { targetId: e.target.value })}
+                  placeholder={s.targetType === "service" ? "Wash & Fold" : "dry cleaning"}
+                />
               </div>
             )}
           </div>
@@ -195,12 +271,32 @@ function CarouselPanel({ readOnly, toast }) {
 
       {!readOnly && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <button type="button" onClick={() => edit((l) => [...l, { image: "", targetType: "", targetId: "", extra: {} }])}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"><FiPlus /> Add a slide</button>
-          <div className="flex gap-2">
-            {saved !== null && <button type="button" disabled={busy} onClick={reset} className="rounded-xl px-4 py-2 text-xs font-bold text-slate-500 hover:bg-slate-100">Go back to built-in banners</button>}
-            <button type="button" disabled={busy || !dirty} onClick={save}
-              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-5 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"><FiSave /> {busy ? "Saving…" : "Save & make live"}</button>
+          <button
+            type="button"
+            onClick={() => edit((l) => [...l, { image: "", targetType: "", targetId: "", extra: {} }])}
+            className="console-btn-secondary"
+          >
+            <FiPlus size={14} /> Add a slide
+          </button>
+          <div className="flex flex-wrap gap-2">
+            {saved !== null && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={reset}
+                className="console-btn-secondary text-[var(--text-muted)]"
+              >
+                Go back to built-in banners
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy || !dirty}
+              onClick={save}
+              className="console-btn-primary"
+            >
+              <FiSave size={14} /> {busy ? "Saving…" : "Save & make live"}
+            </button>
           </div>
         </div>
       )}
@@ -255,41 +351,100 @@ function ItemModal({ item, type, onClose, toast }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-4">
-      <form onSubmit={submit} className="my-8 w-full max-w-lg space-y-4 rounded-2xl bg-white p-5 shadow-xl">
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold text-slate-900">{isNew ? "New Home offer" : "Edit Home offer"}</h2>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 hover:bg-slate-100"><FiX /></button>
+    <div
+      className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto p-4 backdrop-blur-[3px]"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+    >
+      <form
+        onSubmit={submit}
+        className="my-8 w-full max-w-lg space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+      >
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-3">
+          <h2 className="font-display text-[15px] font-bold tracking-tight text-[var(--text-primary)]">
+            {isNew ? "New Home offer" : "Edit Home offer"}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+          >
+            <FiX size={16} />
+          </button>
         </div>
         <div>
-          <label className={label}>Where on Home</label>
-          <select className={field} value={f.type} onChange={set("type")}>{ITEM_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</select>
+          <label className={labelCls}>Where on Home</label>
+          <select className="console-input" value={f.type} onChange={set("type")}>
+            {ITEM_TYPES.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+          </select>
         </div>
         <div>
-          <label className={label}>Picture</label>
+          <label className={labelCls}>Picture</label>
           <ImagePicker value={f.imageUrl} onChange={(v) => setF((p) => ({ ...p, imageUrl: v }))} setError={setError} />
-          <p className="mt-1 text-[11px] text-slate-400">Same shape as the old picture, JPG or PNG, under about 300 KB. Each upload gets a new file name automatically.</p>
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+            Same shape as the old picture, JPG or PNG, under about 300 KB. Each upload gets a new file name automatically.
+          </p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className={label}>Title (optional)</label><input className={field} value={f.title} onChange={set("title")} /></div>
-          <div><label className={label}>Subtitle (optional)</label><input className={field} value={f.subtitle} onChange={set("subtitle")} /></div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelCls}>Title (optional)</label>
+            <input className="console-input" value={f.title} onChange={set("title")} />
+          </div>
+          <div>
+            <label className={labelCls}>Subtitle (optional)</label>
+            <input className="console-input" value={f.subtitle} onChange={set("subtitle")} />
+          </div>
         </div>
-        <div><label className={label}>Button text (optional)</label><input className={field} value={f.ctaText} onChange={set("ctaText")} placeholder="Book now" /></div>
         <div>
-          <label className={label}>When tapped</label>
-          <select className={field} value={f.actionType} onChange={set("actionType")}>{ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}</select>
-          {act.needsTarget && <input className={`${field} mt-2`} value={f.actionTarget} onChange={set("actionTarget")} placeholder={act.hint} />}
+          <label className={labelCls}>Button text (optional)</label>
+          <input className="console-input" value={f.ctaText} onChange={set("ctaText")} placeholder="Book now" />
+        </div>
+        <div>
+          <label className={labelCls}>When tapped</label>
+          <select className="console-input" value={f.actionType} onChange={set("actionType")}>
+            {ACTIONS.map((a) => <option key={a.id} value={a.id}>{a.label}</option>)}
+          </select>
+          {act.needsTarget && (
+            <input
+              className="console-input mt-2"
+              value={f.actionTarget}
+              onChange={set("actionTarget")}
+              placeholder={act.hint}
+            />
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label className={labelCls}>Starts (optional)</label>
+            <input className="console-input" type="datetime-local" value={f.startAt} onChange={set("startAt")} />
+          </div>
+          <div>
+            <label className={labelCls}>Ends (optional)</label>
+            <input className="console-input" type="datetime-local" value={f.endAt} onChange={set("endAt")} />
+          </div>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <div><label className={label}>Starts (optional)</label><input className={field} type="datetime-local" value={f.startAt} onChange={set("startAt")} /></div>
-          <div><label className={label}>Ends (optional)</label><input className={field} type="datetime-local" value={f.endAt} onChange={set("endAt")} /></div>
+          <div>
+            <label className={labelCls}>Position (small = first)</label>
+            <input className="console-input tabular" type="number" value={f.order} onChange={set("order")} placeholder="1" />
+          </div>
+          <label className="flex items-center gap-2 pt-5 text-[12.5px] font-medium text-[var(--text-primary)]">
+            <input type="checkbox" checked={f.visible} onChange={set("visible")} /> Live on Home
+          </label>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <div><label className={label}>Position (small = first)</label><input className={field} type="number" value={f.order} onChange={set("order")} placeholder="1" /></div>
-          <label className="flex items-center gap-2 pt-6 text-sm"><input type="checkbox" checked={f.visible} onChange={set("visible")} /> Live on Home</label>
-        </div>
-        {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        <button type="submit" disabled={saving} className="w-full rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-50">
+        {error && (
+          <p
+            className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+            style={{
+              backgroundColor: "var(--sem-rose-bg)",
+              borderColor: "var(--sem-rose-bd)",
+              color: "var(--sem-rose-fg)",
+            }}
+          >
+            {error}
+          </p>
+        )}
+        <button type="submit" disabled={saving} className="console-btn-primary w-full py-2.5">
           {saving ? "Saving…" : isNew ? "Add to Home" : "Save changes"}
         </button>
       </form>
@@ -327,49 +482,129 @@ function ItemsPanel({ readOnly, toast }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-1.5">
-        {ITEM_TYPES.map((t) => (
-          <button key={t.id} type="button" onClick={() => { setList(null); setType(t.id); }}
-            className={`rounded-full px-3 py-1.5 text-xs font-bold ${type === t.id ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}>{t.label}</button>
-        ))}
-      </div>
-      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {!readOnly && (
-        <div className="flex justify-end">
-          <button type="button" onClick={() => setEditing(null)} className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"><FiPlus /> New offer</button>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-1.5">
+          {ITEM_TYPES.map((t) => {
+            const active = type === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => { setList(null); setType(t.id); }}
+                className={`rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors ${
+                  active
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
         </div>
+        {!readOnly && (
+          <button type="button" onClick={() => setEditing(null)} className="console-btn-primary shrink-0">
+            <FiPlus size={14} /> New offer
+          </button>
+        )}
+      </div>
+
+      {error && (
+        <p
+          className="rounded-xl border px-3 py-2 text-[12.5px] font-semibold"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          {error}
+        </p>
       )}
-      {list === null ? <p className="text-sm text-slate-500">Loading…</p>
-        : list.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">Nothing here yet.</p>
-          : list.map((it) => {
+
+      {list === null ? (
+        <p className="text-[12.5px] text-[var(--text-muted)]">Loading…</p>
+      ) : list.length === 0 ? (
+        <div className="console-card border-dashed p-8 text-center text-[12.5px] text-[var(--text-muted)]">
+          Nothing here yet.
+        </div>
+      ) : (
+        <div className="console-card divide-y divide-[var(--border-hairline)] overflow-hidden">
+          {list.map((it) => {
             const on = it.visible !== false;
             const img = it.imageUrl || it.image;
             const st = on ? windowState(it) : "Off";
             return (
-              <div key={it.id} className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-3">
-                {img && /^https?:/.test(img)
-                  ? <img src={img} alt="" className="h-12 w-20 rounded-lg bg-slate-100 object-cover" />
-                  : <span className="flex h-12 w-20 items-center justify-center rounded-lg bg-slate-100 text-slate-400"><FiImage /></span>}
+              <div
+                key={it.id}
+                className="flex items-center gap-3 px-4 py-3 transition-colors hover:bg-[var(--bg-surface-hover)]"
+              >
+                {img && /^https?:/.test(img) ? (
+                  <img
+                    src={img}
+                    alt=""
+                    className="h-12 w-20 shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] object-cover"
+                  />
+                ) : (
+                  <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-subtle)]">
+                    <FiImage />
+                  </span>
+                )}
                 <div className="min-w-0 flex-1">
-                  <div className="truncate text-sm font-bold text-slate-900">
-                    {it.title || it.id}{" "}
-                    <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${st === "Live" ? "bg-emerald-50 text-emerald-700" : st === "Off" ? "bg-slate-100 text-slate-500" : "bg-amber-50 text-amber-700"}`}>{st}</span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                      {it.title || it.id}
+                    </span>
+                    <StatusPill
+                      tone={st === "Live" ? "emerald" : st === "Off" ? "slate" : "amber"}
+                      label={st}
+                      size="xs"
+                    />
                   </div>
-                  <div className="truncate text-[11px] text-slate-500">
-                    Position {it.order ?? 0}{it.action?.type ? ` · opens ${it.action.type}${it.action.target ? `: ${it.action.target}` : ""}` : ""}
+                  <div className="tabular truncate text-[11.5px] text-[var(--text-muted)]">
+                    Position {it.order ?? 0}
+                    {it.action?.type ? ` · opens ${it.action.type}${it.action.target ? `: ${it.action.target}` : ""}` : ""}
                     {img && !/^https?:/.test(img) ? " · picture is built into the app" : ""}
                   </div>
                 </div>
                 {!readOnly && (
-                  <div className="flex items-center gap-1">
-                    <button type="button" onClick={() => toggle(it)} title={on ? "Turn off" : "Turn on"} className="rounded p-2 hover:bg-slate-100">{on ? <FiEye /> : <FiEyeOff />}</button>
-                    <button type="button" onClick={() => setEditing(it)} title="Edit" className="rounded p-2 hover:bg-slate-100"><FiEdit2 /></button>
-                    <button type="button" onClick={() => remove(it)} title="Delete" className="rounded p-2 text-red-600 hover:bg-red-50"><FiTrash2 /></button>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => toggle(it)}
+                      title={on ? "Turn off" : "Turn on"}
+                      className="console-btn-secondary h-8 w-8 p-0"
+                    >
+                      {on ? <FiEye size={13} /> : <FiEyeOff size={13} />}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(it)}
+                      title="Edit"
+                      className="console-btn-secondary h-8 w-8 p-0"
+                    >
+                      <FiEdit2 size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => remove(it)}
+                      title="Delete"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors hover:opacity-85"
+                      style={{
+                        backgroundColor: "var(--sem-rose-bg)",
+                        borderColor: "var(--sem-rose-bd)",
+                        color: "var(--sem-rose-fg)",
+                      }}
+                    >
+                      <FiTrash2 size={13} />
+                    </button>
                   </div>
                 )}
               </div>
             );
           })}
+        </div>
+      )}
       {editing !== undefined && <ItemModal item={editing} type={type} toast={toast} onClose={() => setEditing(undefined)} />}
     </div>
   );
@@ -401,24 +636,57 @@ export default function HomeScreenManager({ isViewer, showToast }) {
 
   return (
     <div className="space-y-4">
-      {layoutError && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{layoutError}</p>}
+      {layoutError && (
+        <p
+          className="rounded-xl border px-3 py-2 text-[12.5px] font-semibold"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          {layoutError}
+        </p>
+      )}
       {layout && layout.enabled !== true && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
-          <FiAlertCircle className="mt-0.5 shrink-0" /> The new Home screen is switched off in the app, so Home offer cards and the coupon strip are not shown yet.
+        <div
+          className="flex items-start gap-2 rounded-xl border px-4 py-3 text-[12px] font-medium"
+          style={{
+            backgroundColor: "var(--sem-amber-bg)",
+            borderColor: "var(--sem-amber-bd)",
+            color: "var(--sem-amber-fg)",
+          }}
+        >
+          <FiAlertCircle className="mt-0.5 shrink-0" />
+          <span>The new Home screen is switched off in the app, so Home offer cards and the coupon strip are not shown yet.</span>
         </div>
       )}
       {couponsHidden && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-[12px] font-medium"
+          style={{
+            backgroundColor: "var(--sem-amber-bg)",
+            borderColor: "var(--sem-amber-bd)",
+            color: "var(--sem-amber-fg)",
+          }}
+        >
           <span>The coupon strip is switched <b>off</b> on Home, so coupons marked “Home Banner” are not shown there.</span>
-          {!isViewer && <button type="button" onClick={showCoupons} className="rounded-lg bg-amber-600 px-3 py-1.5 font-bold text-white">Switch it on</button>}
+          {!isViewer && (
+            <button type="button" onClick={showCoupons} className="console-btn-primary px-3 py-1.5 text-[11.5px]">
+              Switch it on
+            </button>
+          )}
         </div>
       )}
-      <div className="inline-flex gap-1.5 rounded-2xl bg-slate-200/70 p-1.5">
-        {[["carousel", "Top banners"], ["items", "Offer cards"]].map(([id, text]) => (
-          <button key={id} type="button" onClick={() => setSub(id)}
-            className={`rounded-xl px-4 py-2 text-xs font-bold ${sub === id ? "bg-white text-blue-600 shadow-sm" : "text-slate-600 hover:text-slate-900"}`}>{text}</button>
-        ))}
-      </div>
+      <SlidingTabs
+        tabs={[
+          { id: "carousel", label: "Top banners" },
+          { id: "items", label: "Offer cards" },
+        ]}
+        activeId={sub}
+        onChange={setSub}
+        layoutId="home-screen-sub-tabs"
+      />
       {sub === "carousel" ? <CarouselPanel readOnly={isViewer} toast={showToast} /> : <ItemsPanel readOnly={isViewer} toast={showToast} />}
     </div>
   );

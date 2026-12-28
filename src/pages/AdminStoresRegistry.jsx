@@ -2,15 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { collection, doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import {
   Building2,
+  Clock,
   ExternalLink,
   Layers,
   MapPin,
   Plus,
+  SlidersHorizontal,
   Store,
   X,
 } from "lucide-react";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminTopBar from "../components/Layout/AdminTopBar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { ConsoleSkeleton, RollingNumber, SlideOverDrawer, StatusPill } from "../components/ui";
 import { isAdminOrDeveloperUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
@@ -26,6 +28,7 @@ const DEFAULT_META_BY_ID = {
     city: "Pune",
     address: "Kothrud Processing Hub, Pune",
     acceptingOrders: true,
+    isComingSoon: false,
     dailyCap: 250,
     radiusKm: 10,
     rackCount: 152,
@@ -38,12 +41,15 @@ const DEFAULT_META_BY_ID = {
     type: "outlet",
     city: "Pune",
     address: "Bhugaon Walk-In Counter, Pune",
-    acceptingOrders: true,
-    dailyCap: 80,
+    acceptingOrders: false,
+    isComingSoon: true,
+    launchDate: "2027-01-15",
+    launchLabel: "Launching 15 Jan 2027",
+    dailyCap: 0,
     radiusKm: 0,
     rackCount: 0,
-    shelfSlots: 20,
-    status: "active",
+    shelfSlots: 0,
+    status: "coming_soon",
   },
 };
 
@@ -57,10 +63,20 @@ function mergeStoreRecords(docs) {
     const data = docSnap.data() || {};
     const fallback = DEFAULT_META_BY_ID[docSnap.id] || {};
     const type = String(data.type || fallback.type || (docSnap.id.includes("dark") ? "dark_store" : "outlet"));
-    const acceptingOrders =
-      typeof data.acceptingOrders === "boolean"
+    const isPreLaunchBhugaon = docSnap.id === "bhugaon-outlet" && data.launched !== true;
+    const isComingSoon =
+      isPreLaunchBhugaon ||
+      Boolean(data.isComingSoon) ||
+      String(data.status || "").toLowerCase() === "coming_soon";
+    const acceptingOrders = isComingSoon
+      ? false
+      : typeof data.acceptingOrders === "boolean"
         ? data.acceptingOrders
         : data.status !== "paused" && data.status !== "inactive" && data.active !== false;
+    const status = isComingSoon
+      ? "coming_soon"
+      : String(data.status || (acceptingOrders ? "active" : "paused"));
+
     map.set(docSnap.id, {
       ...fallback,
       ...data,
@@ -69,18 +85,28 @@ function mergeStoreRecords(docs) {
       shortName: String(data.shortName || fallback.shortName || data.name || docSnap.id),
       type,
       city: String(data.city || fallback.city || "Pune"),
+      address: String(data.address || fallback.address || ""),
+      isComingSoon,
+      launchDate: isComingSoon
+        ? String(data.launchDate || fallback.launchDate || "2027-01-15")
+        : data.launchDate || null,
+      launchLabel: isComingSoon
+        ? String(data.launchLabel || fallback.launchLabel || "Launching 15 Jan 2027")
+        : null,
       acceptingOrders,
-      dailyCap: Number(data.dailyCap ?? fallback.dailyCap ?? 100) || 0,
+      dailyCap: Number(data.dailyCap ?? fallback.dailyCap ?? (isComingSoon ? 0 : 100)) || 0,
       radiusKm: Number(data.radiusKm ?? fallback.radiusKm ?? 0) || 0,
       rackCount: Number(data.rackCount ?? fallback.rackCount ?? 0) || 0,
       shelfSlots: Number(data.shelfSlots ?? data.shelfCount ?? fallback.shelfSlots ?? 0) || 0,
-      status: String(data.status || (acceptingOrders ? "active" : "paused")),
+      status,
       fromFirestore: true,
     });
   }
   return Array.from(map.values()).sort((a, b) => {
     if (a.type === "dark_store" && b.type !== "dark_store") return -1;
     if (a.type !== "dark_store" && b.type === "dark_store") return 1;
+    if (a.isComingSoon && !b.isComingSoon) return 1;
+    if (!a.isComingSoon && b.isComingSoon) return -1;
     return a.name.localeCompare(b.name);
   });
 }
@@ -153,63 +179,79 @@ export default function AdminStoresRegistry() {
     return () => window.clearTimeout(t);
   }, [notice]);
 
+  // Honest stats: never count pre-launch / coming-soon outlets in active capacity, racks, or shelf totals.
   const stats = useMemo(() => {
     let activeCount = 0;
+    let comingSoonCount = 0;
     let totalCap = 0;
     let totalRacks = 0;
     let totalShelves = 0;
     for (const s of stores) {
+      if (s.isComingSoon) {
+        comingSoonCount += 1;
+        continue;
+      }
       if (s.acceptingOrders) activeCount += 1;
       totalCap += Number(s.dailyCap) || 0;
       totalRacks += Number(s.rackCount) || 0;
       totalShelves += Number(s.shelfSlots) || 0;
     }
-    return { total: stores.length, activeCount, totalCap, totalRacks, totalShelves };
+    return {
+      total: stores.length,
+      activeCount,
+      comingSoonCount,
+      totalCap,
+      totalRacks,
+      totalShelves,
+    };
   }, [stores]);
 
   const actorEmail = String(client?.email || "admin").trim();
   const actorName = String(client?.name || actorEmail.split("@")[0] || "Admin").trim();
 
-  const handleToggleAccepting = useCallback(async (store) => {
-    if (!canManage || savingId) return;
-    const nextAccepting = !store.acceptingOrders;
-    setSavingId(store.id);
-    setErrorMsg("");
-    try {
-      await setDoc(
-        doc(db, "store_locations", store.id),
-        {
-          id: store.id,
-          name: store.name,
-          shortName: store.shortName,
-          type: store.type,
-          city: store.city,
-          acceptingOrders: nextAccepting,
-          status: nextAccepting ? "active" : "paused",
-          dailyCap: Number(store.dailyCap) || 0,
-          radiusKm: Number(store.radiusKm) || 0,
-          rackCount: Number(store.rackCount) || 0,
-          shelfSlots: Number(store.shelfSlots) || 0,
-          updatedAt: serverTimestamp(),
-          updatedBy: actorEmail,
-        },
-        { merge: true }
-      );
-      await logStaffActivity({
-        action: "store_location_status_toggled",
-        portal: "b2b",
-        category: "settings",
-        role: client?.role || "",
-        details: `${nextAccepting ? "Opened" : "Paused"} orders for ${store.name} (${store.id})`,
-        metadata: { storeId: store.id, acceptingOrders: nextAccepting },
-      });
-      setNotice(`${store.shortName || store.name} is now ${nextAccepting ? "accepting orders" : "paused"}.`);
-    } catch (err) {
-      setErrorMsg(err?.message || "Could not update store status.");
-    } finally {
-      setSavingId("");
-    }
-  }, [actorEmail, canManage, client?.role, savingId]);
+  const handleToggleAccepting = useCallback(
+    async (store) => {
+      if (!canManage || savingId || store.isComingSoon) return;
+      const nextAccepting = !store.acceptingOrders;
+      setSavingId(store.id);
+      setErrorMsg("");
+      try {
+        await setDoc(
+          doc(db, "store_locations", store.id),
+          {
+            id: store.id,
+            name: store.name,
+            shortName: store.shortName,
+            type: store.type,
+            city: store.city,
+            acceptingOrders: nextAccepting,
+            status: nextAccepting ? "active" : "paused",
+            dailyCap: Number(store.dailyCap) || 0,
+            radiusKm: Number(store.radiusKm) || 0,
+            rackCount: Number(store.rackCount) || 0,
+            shelfSlots: Number(store.shelfSlots) || 0,
+            updatedAt: serverTimestamp(),
+            updatedBy: actorEmail,
+          },
+          { merge: true }
+        );
+        await logStaffActivity({
+          action: "store_location_status_toggled",
+          portal: "b2b",
+          category: "settings",
+          role: client?.role || "",
+          details: `${nextAccepting ? "Opened" : "Paused"} orders for ${store.name} (${store.id})`,
+          metadata: { storeId: store.id, acceptingOrders: nextAccepting },
+        });
+        setNotice(`${store.shortName || store.name} is now ${nextAccepting ? "accepting orders" : "paused"}.`);
+      } catch (err) {
+        setErrorMsg(err?.message || "Could not update store status.");
+      } finally {
+        setSavingId("");
+      }
+    },
+    [actorEmail, canManage, client?.role, savingId]
+  );
 
   const openEditDrawer = (store) => {
     setEditingStore(store);
@@ -218,6 +260,7 @@ export default function AdminStoresRegistry() {
       shortName: store.shortName || "",
       address: store.address || "",
       city: store.city || "Pune",
+      launchDate: store.launchDate || "2027-01-15",
       dailyCap: String(store.dailyCap ?? 0),
       radiusKm: String(store.radiusKm ?? 0),
       rackCount: String(store.rackCount ?? 0),
@@ -242,6 +285,14 @@ export default function AdminStoresRegistry() {
         radiusKm: Math.max(0, Number(editDraft.radiusKm) || 0),
         rackCount: Math.max(0, Math.round(Number(editDraft.rackCount) || 0)),
         shelfSlots: Math.max(0, Math.round(Number(editDraft.shelfSlots) || 0)),
+        ...(editingStore.isComingSoon
+          ? {
+              isComingSoon: true,
+              status: "coming_soon",
+              acceptingOrders: false,
+              launchDate: String(editDraft.launchDate || editingStore.launchDate || "2027-01-15").trim(),
+            }
+          : {}),
         updatedAt: serverTimestamp(),
         updatedBy: actorEmail,
       };
@@ -317,7 +368,7 @@ export default function AdminStoresRegistry() {
   };
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="stores"
         user={client}
@@ -325,10 +376,12 @@ export default function AdminStoresRegistry() {
         isMobileOpen={isMobileOpen}
         setIsMobileOpen={setIsMobileOpen}
       />
-      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
-        <AdminTopBar
+
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
           title="Stores Registry"
-          hideDateFilter
+          subtitle="Directory backed by store_locations. Live dark store operations and floor blueprints open in the Manager Portal."
+          hideStoreSwitcher
           onMenuClick={() => setIsMobileOpen(true)}
           actions={
             canManage ? (
@@ -338,38 +391,69 @@ export default function AdminStoresRegistry() {
                   setForm(EMPTY_FORM);
                   setAddOpen(true);
                 }}
-                className="console-btn-primary"
+                className="console-btn-primary whitespace-nowrap"
               >
-                <Plus size={14} /> Add New Store
+                <Plus size={14} />
+                <span className="hidden sm:inline">Add Store</span>
               </button>
             ) : null
           }
         />
 
-        <div className="space-y-5 p-4 sm:p-6 lg:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
-                Registry backed by <code className="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[11.5px] text-[var(--text-primary)]">store_locations</code>. Floor ops and live outlet counters open in the Manager Portal.
+        {/* Hairline KPI Hero Band */}
+        <section className="console-hero-aura console-band mt-2 border-t border-[var(--border-hairline)]">
+          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] lg:grid-cols-4 lg:divide-y-0">
+            <div className="px-4 py-4 lg:px-6 lg:py-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Registered Locations
+              </p>
+              <p className="tabular font-display mt-2 text-[26px] font-bold leading-none tracking-[-0.025em] text-[var(--text-primary)]">
+                <RollingNumber value={stats.total} />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)]">
+                {stats.activeCount} live{stats.comingSoonCount > 0 ? ` · ${stats.comingSoonCount} pre-launch` : ""}
               </p>
             </div>
-            {canManage && (
-              <button
-                type="button"
-                onClick={() => {
-                  setForm(EMPTY_FORM);
-                  setAddOpen(true);
-                }}
-                className="console-btn-primary sm:hidden"
-              >
-                <Plus size={14} /> Add New Store
-              </button>
-            )}
+            <div className="px-4 py-4 lg:px-6 lg:py-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Live Daily Cap
+              </p>
+              <p className="tabular font-display mt-2 text-[26px] font-bold leading-none tracking-[-0.025em] text-[var(--text-primary)]">
+                <RollingNumber value={stats.totalCap} suffix=" orders" />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)]">
+                Active hubs only
+              </p>
+            </div>
+            <div className="px-4 py-4 lg:px-6 lg:py-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Active Racks
+              </p>
+              <p className="tabular font-display mt-2 text-[26px] font-bold leading-none tracking-[-0.025em] text-[var(--text-primary)]">
+                <RollingNumber value={stats.totalRacks} />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)]">
+                Kothrud ground floor capacity
+              </p>
+            </div>
+            <div className="px-4 py-4 lg:px-6 lg:py-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Under Works
+              </p>
+              <p className="tabular font-display mt-2 text-[26px] font-bold leading-none tracking-[-0.025em] text-[var(--text-primary)]">
+                <RollingNumber value={stats.comingSoonCount} />
+              </p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-secondary)]">
+                {stats.comingSoonCount > 0 ? "Bhugaon · Launching 15 Jan 2027" : "All locations open"}
+              </p>
+            </div>
           </div>
+        </section>
 
+        <div className="flex-1 space-y-4 px-4 py-5 lg:px-6">
           {errorMsg && (
             <div
-              className="flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[12.5px] font-semibold"
+              className="flex items-center justify-between gap-3 rounded-lg border px-4 py-2.5 text-[12.5px] font-medium"
               style={{
                 backgroundColor: "var(--sem-rose-bg)",
                 borderColor: "var(--sem-rose-bd)",
@@ -385,7 +469,7 @@ export default function AdminStoresRegistry() {
 
           {notice && (
             <div
-              className="rounded-xl border px-4 py-3 text-[12.5px] font-semibold"
+              className="rounded-lg border px-4 py-2.5 text-[12.5px] font-medium"
               style={{
                 backgroundColor: "var(--sem-emerald-bg)",
                 borderColor: "var(--sem-emerald-bd)",
@@ -396,172 +480,317 @@ export default function AdminStoresRegistry() {
             </div>
           )}
 
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
-            <div className="console-card p-4 sm:p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Registered Stores
-              </p>
-              <p className="mt-2 font-display text-[26px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={stats.total} />
-              </p>
-              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
-                {stats.activeCount} accepting orders
-              </p>
-            </div>
-            <div className="console-card p-4 sm:p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Combined Daily Cap
-              </p>
-              <p className="mt-2 font-display text-[26px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={stats.totalCap} suffix=" orders" />
-              </p>
-              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Across all active hubs</p>
-            </div>
-            <div className="console-card p-4 sm:p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Dark Store Racks
-              </p>
-              <p className="mt-2 font-display text-[26px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={stats.totalRacks} />
-              </p>
-              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Ground floor capacity</p>
-            </div>
-            <div className="console-card p-4 sm:p-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Outlet Shelf Slots
-              </p>
-              <p className="mt-2 font-display text-[26px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={stats.totalShelves} />
-              </p>
-              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Walk-in pickup shelves</p>
-            </div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12px] text-[var(--text-muted)]">
+              Collection:{" "}
+              <code className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)]">
+                store_locations
+              </code>{" "}
+              (separate from Store Mobile App auth collection)
+            </p>
+            {stats.comingSoonCount > 0 && (
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                style={{
+                  borderColor: "var(--sem-amber-bd)",
+                  backgroundColor: "var(--sem-amber-bg)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
+                <Clock size={11} />
+                Bhugaon orders currently served by Kothrud HQ
+              </span>
+            )}
           </div>
 
           {loading ? (
-            <ConsoleSkeleton variant="cards" rows={2} />
+            <ConsoleSkeleton variant="table" rows={3} />
           ) : (
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-              {stores.map((store) => {
-                const isDarkStore = store.type === "dark_store";
-                const Icon = isDarkStore ? Building2 : Store;
-                const deepLinkUrl = getManagerPortalUrl({
-                  tab: isDarkStore ? "floor" : "counter",
-                  storeId: store.id,
-                });
-                const isBusy = savingId === store.id;
+            <section className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen">
+              {/* Desktop Hairline Ledger */}
+              <div className="hidden md:block console-table-wrap">
+                <table className="console-table">
+                  <thead>
+                    <tr>
+                      <th>Location</th>
+                      <th>Type &amp; City</th>
+                      <th>Status</th>
+                      <th>Capacity / Setup</th>
+                      <th className="text-right">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stores.map((store) => {
+                      const isDarkStore = store.type === "dark_store";
+                      const isSoon = Boolean(store.isComingSoon);
+                      const Icon = isDarkStore ? Building2 : Store;
+                      const isBusy = savingId === store.id;
+                      const deepLinkUrl = !isSoon
+                        ? getManagerPortalUrl({
+                            tab: isDarkStore ? "floor" : "counter",
+                            storeId: store.id,
+                          })
+                        : "";
 
-                return (
-                  <article key={store.id} className="console-card flex flex-col justify-between p-5 sm:p-6">
-                    <div className="space-y-4">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex min-w-0 items-start gap-3">
-                          <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--accent)]">
-                            <Icon size={18} />
+                      return (
+                        <tr key={store.id}>
+                          <td>
+                            <div className="flex items-start gap-3 py-1">
+                              <span
+                                className="mt-0.5 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]"
+                                style={{ color: isSoon ? "var(--sem-amber-fg)" : "var(--accent)" }}
+                              >
+                                <Icon size={16} />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="font-display text-[14px] font-semibold tracking-[-0.01em] text-[var(--text-primary)]">
+                                  {store.name}
+                                </div>
+                                <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
+                                  <code className="font-mono text-[11px] text-[var(--text-secondary)]">
+                                    {store.id}
+                                  </code>
+                                  {store.address && <span>· {store.address}</span>}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap">
+                            <div className="text-[12.5px] font-medium text-[var(--text-primary)]">
+                              {isDarkStore ? "Dark Store Hub" : "Retail Outlet"}
+                            </div>
+                            <div className="mt-0.5 inline-flex items-center gap-1 text-[11.5px] text-[var(--text-muted)]">
+                              <MapPin size={11} />
+                              {store.city}
+                            </div>
+                          </td>
+                          <td className="whitespace-nowrap">
+                            {isSoon ? (
+                              <StatusPill
+                                tone="amber"
+                                label="Under works · Launching 15 Jan 2027"
+                              />
+                            ) : (
+                              <StatusPill
+                                status={store.acceptingOrders ? "active" : "paused"}
+                                label={store.acceptingOrders ? "Active · Accepting Orders" : "Paused"}
+                              />
+                            )}
+                          </td>
+                          <td>
+                            {isSoon ? (
+                              <div className="text-[12px] leading-snug">
+                                <div className="font-medium text-[var(--text-primary)]">
+                                  No live capacity yet
+                                </div>
+                                <div className="text-[11.5px] text-[var(--text-muted)]">
+                                  Fulfilled by Kothrud Dark Store HQ
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
+                                <div>
+                                  <span className="text-[var(--text-muted)]">Cap </span>
+                                  <span className="tabular font-semibold text-[var(--text-primary)]">
+                                    {store.dailyCap}/day
+                                  </span>
+                                </div>
+                                {isDarkStore ? (
+                                  <>
+                                    <div>
+                                      <span className="text-[var(--text-muted)]">Radius </span>
+                                      <span className="tabular font-semibold text-[var(--text-primary)]">
+                                        {store.radiusKm} km
+                                      </span>
+                                    </div>
+                                    <div className="inline-flex items-center gap-1">
+                                      <Layers size={12} className="text-[var(--text-muted)]" />
+                                      <span className="tabular font-semibold text-[var(--text-primary)]">
+                                        {store.rackCount} racks
+                                      </span>
+                                    </div>
+                                  </>
+                                ) : (
+                                  <div>
+                                    <span className="text-[var(--text-muted)]">Shelves </span>
+                                    <span className="tabular font-semibold text-[var(--text-primary)]">
+                                      {store.shelfSlots} slots
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </td>
+                          <td className="text-right whitespace-nowrap">
+                            <div className="inline-flex items-center justify-end gap-1.5">
+                              {canManage && !isSoon && (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() => handleToggleAccepting(store)}
+                                  className="console-btn-secondary py-1.5 px-2.5 text-[12px]"
+                                >
+                                  {isBusy ? "Saving…" : store.acceptingOrders ? "Pause" : "Resume"}
+                                </button>
+                              )}
+                              {canManage && (
+                                <button
+                                  type="button"
+                                  onClick={() => openEditDrawer(store)}
+                                  className="console-btn-secondary py-1.5 px-2.5 text-[12px]"
+                                >
+                                  <SlidersHorizontal size={12} />
+                                  <span>{isSoon ? "Pre-launch Setup" : "Configure"}</span>
+                                </button>
+                              )}
+                              {!isSoon && deepLinkUrl && (
+                                <a
+                                  href={deepLinkUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="console-btn-primary py-1.5 px-2.5 text-[12px]"
+                                >
+                                  <span>{isDarkStore ? "Floor Blueprint" : "Outlet Counter"}</span>
+                                  <ExternalLink size={12} />
+                                </a>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Mobile Hairline List */}
+              <div className="divide-y divide-[var(--border-hairline)] md:hidden">
+                {stores.map((store) => {
+                  const isDarkStore = store.type === "dark_store";
+                  const isSoon = Boolean(store.isComingSoon);
+                  const Icon = isDarkStore ? Building2 : Store;
+                  const isBusy = savingId === store.id;
+                  const deepLinkUrl = !isSoon
+                    ? getManagerPortalUrl({
+                        tab: isDarkStore ? "floor" : "counter",
+                        storeId: store.id,
+                      })
+                    : "";
+
+                  return (
+                    <article key={store.id} className="space-y-3 p-4">
+                      <div className="flex items-start justify-between gap-2.5">
+                        <div className="flex min-w-0 items-start gap-2.5">
+                          <span
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]"
+                            style={{ color: isSoon ? "var(--sem-amber-fg)" : "var(--accent)" }}
+                          >
+                            <Icon size={16} />
                           </span>
                           <div className="min-w-0">
-                            <h2 className="truncate font-display text-[16px] font-bold text-[var(--text-primary)]">
+                            <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
                               {store.name}
                             </h2>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
-                              <code className="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-secondary)]">
-                                {store.id}
-                              </code>
-                              <span className="inline-flex items-center gap-1">
-                                <MapPin size={11} /> {store.city}
-                              </span>
-                            </div>
+                            <p className="font-mono text-[11px] text-[var(--text-muted)]">
+                              {store.id} · {store.city}
+                            </p>
                           </div>
                         </div>
                         <StatusPill
-                          status={store.acceptingOrders ? "active" : "paused"}
-                          label={store.acceptingOrders ? "Accepting Orders" : "Paused"}
+                          size="xs"
+                          tone={isSoon ? "amber" : store.acceptingOrders ? "emerald" : "slate"}
+                          label={isSoon ? "Launching 15 Jan 2027" : store.acceptingOrders ? "Active" : "Paused"}
                         />
                       </div>
 
-                      {store.address && (
-                        <p className="text-[12.5px] text-[var(--text-secondary)]">{store.address}</p>
+                      {isSoon ? (
+                        <div
+                          className="rounded-lg border px-3 py-2 text-[12px]"
+                          style={{
+                            borderColor: "var(--sem-amber-bd)",
+                            backgroundColor: "var(--sem-amber-bg)",
+                            color: "var(--sem-amber-fg)",
+                          }}
+                        >
+                          Under works · No live outlet data yet. Served by Kothrud Dark Store HQ.
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-3 gap-2 border-y border-[var(--border-hairline)] py-2.5 text-[12px]">
+                          <div>
+                            <div className="text-[10.5px] uppercase tracking-[0.04em] text-[var(--text-muted)]">Cap</div>
+                            <div className="tabular font-semibold">{store.dailyCap}</div>
+                          </div>
+                          <div>
+                            <div className="text-[10.5px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                              {isDarkStore ? "Radius" : "Channel"}
+                            </div>
+                            <div className="tabular font-semibold">
+                              {isDarkStore ? `${store.radiusKm} km` : "Walk-In"}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10.5px] uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                              {isDarkStore ? "Racks" : "Shelves"}
+                            </div>
+                            <div className="tabular font-semibold">
+                              {isDarkStore ? store.rackCount : store.shelfSlots}
+                            </div>
+                          </div>
+                        </div>
                       )}
 
-                      <div className="grid grid-cols-3 gap-3 border-y border-[var(--border-hairline)] py-3.5">
-                        <div>
-                          <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                            Daily Cap
-                          </p>
-                          <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">
-                            {store.dailyCap}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                            {isDarkStore ? "Radius" : "Channel"}
-                          </p>
-                          <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">
-                            {isDarkStore ? `${store.radiusKm} km` : "Walk-In"}
-                          </p>
-                        </div>
-                        <div>
-                          <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                            {isDarkStore ? "Racks" : "Shelf Slots"}
-                          </p>
-                          <p className="tabular mt-1 inline-flex items-center gap-1 text-[15px] font-bold text-[var(--text-primary)]">
-                            <Layers size={13} className="text-[var(--text-muted)]" />
-                            {isDarkStore ? store.rackCount : store.shelfSlots}
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="mt-4 flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex flex-wrap items-center gap-2">
-                        {canManage && (
+                        {canManage && !isSoon && (
                           <button
                             type="button"
                             disabled={isBusy}
                             onClick={() => handleToggleAccepting(store)}
-                            className="console-btn-secondary"
+                            className="console-btn-secondary py-1.5 px-2.5 text-[12px]"
                           >
-                            {isBusy
-                              ? "Saving…"
-                              : store.acceptingOrders
-                                ? "Pause Orders"
-                                : "Resume Orders"}
+                            {isBusy ? "Saving…" : store.acceptingOrders ? "Pause Orders" : "Resume Orders"}
                           </button>
                         )}
                         {canManage && (
                           <button
                             type="button"
                             onClick={() => openEditDrawer(store)}
-                            className="console-btn-secondary"
+                            className="console-btn-secondary py-1.5 px-2.5 text-[12px]"
                           >
-                            Configure
+                            {isSoon ? "Pre-launch Setup" : "Configure"}
                           </button>
                         )}
+                        {!isSoon && deepLinkUrl && (
+                          <a
+                            href={deepLinkUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="console-btn-primary py-1.5 px-2.5 text-[12px]"
+                          >
+                            <span>{isDarkStore ? "Floor Blueprint" : "Outlet Counter"}</span>
+                            <ExternalLink size={12} />
+                          </a>
+                        )}
                       </div>
-
-                      <a
-                        href={deepLinkUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="console-btn-primary"
-                      >
-                        <span>{isDarkStore ? "Open Floor Blueprint" : "Open Outlet Counter"}</span>
-                        <ExternalLink size={13} />
-                      </a>
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
           )}
         </div>
       </main>
 
-      {/* Edit Drawer */}
+      {/* Edit / Pre-Launch Setup Drawer */}
       <SlideOverDrawer
         open={Boolean(editingStore)}
         onClose={() => setEditingStore(null)}
-        title={editingStore ? `Configure ${editingStore.shortName || editingStore.name}` : "Configure Store"}
+        title={
+          editingStore
+            ? editingStore.isComingSoon
+              ? `Pre-launch Setup · ${editingStore.shortName || editingStore.name}`
+              : `Configure ${editingStore.shortName || editingStore.name}`
+            : "Configure Store"
+        }
         subtitle={editingStore ? `store_locations/${editingStore.id}` : ""}
         footer={
           <div className="flex justify-end gap-2">
@@ -581,6 +810,19 @@ export default function AdminStoresRegistry() {
       >
         {editingStore && (
           <form id="store-edit-form" onSubmit={handleSaveEdit} className="space-y-4">
+            {editingStore.isComingSoon && (
+              <div
+                className="rounded-lg border px-3.5 py-2.5 text-[12px] leading-relaxed"
+                style={{
+                  borderColor: "var(--sem-amber-bd)",
+                  backgroundColor: "var(--sem-amber-bg)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
+                <strong>Under works · Launching 15 Jan 2027.</strong> Editing metadata here updates pre-launch setup only. This outlet remains closed to live orders and continues to route customers to Kothrud HQ.
+              </div>
+            )}
+
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                 Display Name
@@ -592,6 +834,7 @@ export default function AdminStoresRegistry() {
                 required
               />
             </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
@@ -614,6 +857,7 @@ export default function AdminStoresRegistry() {
                 />
               </div>
             </div>
+
             <div>
               <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                 Address
@@ -624,10 +868,25 @@ export default function AdminStoresRegistry() {
                 onChange={(e) => setEditDraft((d) => ({ ...d, address: e.target.value }))}
               />
             </div>
+
+            {editingStore.isComingSoon && (
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                  Target Launch Date
+                </label>
+                <input
+                  type="date"
+                  className="console-input tabular"
+                  value={editDraft.launchDate}
+                  onChange={(e) => setEditDraft((d) => ({ ...d, launchDate: e.target.value }))}
+                />
+              </div>
+            )}
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                  Daily Order Cap
+                  {editingStore.isComingSoon ? "Planned Daily Cap" : "Daily Order Cap"}
                 </label>
                 <input
                   type="number"
@@ -668,7 +927,7 @@ export default function AdminStoresRegistry() {
               ) : (
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Shelf Slots
+                    {editingStore.isComingSoon ? "Planned Shelf Slots" : "Shelf Slots"}
                   </label>
                   <input
                     type="number"
@@ -684,181 +943,177 @@ export default function AdminStoresRegistry() {
         )}
       </SlideOverDrawer>
 
-      {/* Add New Store Modal */}
-      {addOpen && (
-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-label="Add new store">
-          <div className="fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]" onClick={() => !creating && setAddOpen(false)} />
-          <div className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)]">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
-              <div>
-                <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Add New Store</h3>
-                <p className="text-[11.5px] text-[var(--text-muted)]">Creates a record in <code className="font-mono">store_locations</code>.</p>
-              </div>
-              <button
-                type="button"
-                disabled={creating}
-                onClick={() => setAddOpen(false)}
-                className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)]"
-                aria-label="Close modal"
-              >
-                <X size={16} />
-              </button>
+      {/* Add New Store Slide-Over Drawer */}
+      <SlideOverDrawer
+        open={addOpen}
+        onClose={() => !creating && setAddOpen(false)}
+        title="Add New Store"
+        subtitle="Creates a record in store_locations."
+        footer={
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={creating}
+              onClick={() => setAddOpen(false)}
+              className="console-btn-secondary"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              form="store-add-form"
+              disabled={creating}
+              className="console-btn-primary"
+            >
+              {creating ? "Creating…" : "Create Store"}
+            </button>
+          </div>
+        }
+      >
+        <form id="store-add-form" onSubmit={handleCreateStore} className="space-y-4">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Store Name
+              </label>
+              <input
+                className="console-input"
+                placeholder="e.g. Baner · Dark Store"
+                value={form.name}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setForm((f) => ({
+                    ...f,
+                    name: val,
+                    id: f.id ? f.id : slugifyStoreId(val),
+                  }));
+                }}
+                required
+              />
             </div>
-            <form onSubmit={handleCreateStore} className="space-y-4 p-5">
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <div className="sm:col-span-2">
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Document ID (slug)
+              </label>
+              <input
+                className="console-input font-mono"
+                placeholder="baner-dark-store"
+                value={form.id}
+                onChange={(e) => setForm((f) => ({ ...f, id: slugifyStoreId(e.target.value) }))}
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Store Type
+              </label>
+              <select
+                className="console-input"
+                value={form.type}
+                onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))}
+              >
+                <option value="dark_store">Dark Store</option>
+                <option value="outlet">Retail Outlet</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Short Label
+              </label>
+              <input
+                className="console-input"
+                placeholder="Baner Hub"
+                value={form.shortName}
+                onChange={(e) => setForm((f) => ({ ...f, shortName: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                City
+              </label>
+              <input
+                className="console-input"
+                value={form.city}
+                onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
+              />
+            </div>
+            <div className="sm:col-span-2">
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Address
+              </label>
+              <input
+                className="console-input"
+                placeholder="Street, landmark, pincode"
+                value={form.address}
+                onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Daily Cap
+              </label>
+              <input
+                type="number"
+                min="0"
+                className="console-input tabular"
+                value={form.dailyCap}
+                onChange={(e) => setForm((f) => ({ ...f, dailyCap: e.target.value }))}
+              />
+            </div>
+            {form.type === "dark_store" ? (
+              <>
+                <div>
                   <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Store Name
+                    Radius (km)
                   </label>
                   <input
-                    className="console-input"
-                    placeholder="e.g. Baner · Dark Store"
-                    value={form.name}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setForm((f) => ({
-                        ...f,
-                        name: val,
-                        id: f.id ? f.id : slugifyStoreId(val),
-                      }));
-                    }}
-                    required
+                    type="number"
+                    min="0"
+                    step="0.5"
+                    className="console-input tabular"
+                    value={form.radiusKm}
+                    onChange={(e) => setForm((f) => ({ ...f, radiusKm: e.target.value }))}
                   />
                 </div>
                 <div>
                   <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Document ID (slug)
-                  </label>
-                  <input
-                    className="console-input font-mono"
-                    placeholder="baner-dark-store"
-                    value={form.id}
-                    onChange={(e) => setForm((f) => ({ ...f, id: slugifyStoreId(e.target.value) }))}
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Store Type
-                  </label>
-                  <select
-                    className="console-input"
-                    value={form.type}
-                    onChange={(e) => setForm((f) => ({ ...f, type: e.target.value }))}
-                  >
-                    <option value="dark_store">Dark Store</option>
-                    <option value="outlet">Retail Outlet</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Short Label
-                  </label>
-                  <input
-                    className="console-input"
-                    placeholder="Baner Hub"
-                    value={form.shortName}
-                    onChange={(e) => setForm((f) => ({ ...f, shortName: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    City
-                  </label>
-                  <input
-                    className="console-input"
-                    value={form.city}
-                    onChange={(e) => setForm((f) => ({ ...f, city: e.target.value }))}
-                  />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Address
-                  </label>
-                  <input
-                    className="console-input"
-                    placeholder="Street, landmark, pincode"
-                    value={form.address}
-                    onChange={(e) => setForm((f) => ({ ...f, address: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Daily Cap
+                    Rack Count
                   </label>
                   <input
                     type="number"
                     min="0"
                     className="console-input tabular"
-                    value={form.dailyCap}
-                    onChange={(e) => setForm((f) => ({ ...f, dailyCap: e.target.value }))}
+                    value={form.rackCount}
+                    onChange={(e) => setForm((f) => ({ ...f, rackCount: e.target.value }))}
                   />
                 </div>
-                {form.type === "dark_store" ? (
-                  <>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                        Radius (km)
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        className="console-input tabular"
-                        value={form.radiusKm}
-                        onChange={(e) => setForm((f) => ({ ...f, radiusKm: e.target.value }))}
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                        Rack Count
-                      </label>
-                      <input
-                        type="number"
-                        min="0"
-                        className="console-input tabular"
-                        value={form.rackCount}
-                        onChange={(e) => setForm((f) => ({ ...f, rackCount: e.target.value }))}
-                      />
-                    </div>
-                  </>
-                ) : (
-                  <div>
-                    <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                      Shelf Slots
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      className="console-input tabular"
-                      value={form.shelfSlots}
-                      onChange={(e) => setForm((f) => ({ ...f, shelfSlots: e.target.value }))}
-                    />
-                  </div>
-                )}
-              </div>
-
-              <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] font-semibold text-[var(--text-primary)]">
+              </>
+            ) : (
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                  Shelf Slots
+                </label>
                 <input
-                  type="checkbox"
-                  checked={form.acceptingOrders}
-                  onChange={(e) => setForm((f) => ({ ...f, acceptingOrders: e.target.checked }))}
+                  type="number"
+                  min="0"
+                  className="console-input tabular"
+                  value={form.shelfSlots}
+                  onChange={(e) => setForm((f) => ({ ...f, shelfSlots: e.target.value }))}
                 />
-                <span>Start accepting orders immediately</span>
-              </label>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" disabled={creating} onClick={() => setAddOpen(false)} className="console-btn-secondary">
-                  Cancel
-                </button>
-                <button type="submit" disabled={creating} className="console-btn-primary">
-                  {creating ? "Creating…" : "Create Store"}
-                </button>
               </div>
-            </form>
+            )}
           </div>
-        </div>
-      )}
+
+          <label className="inline-flex cursor-pointer items-center gap-2 text-[12.5px] font-medium text-[var(--text-primary)]">
+            <input
+              type="checkbox"
+              checked={form.acceptingOrders}
+              onChange={(e) => setForm((f) => ({ ...f, acceptingOrders: e.target.checked }))}
+            />
+            <span>Start accepting orders immediately</span>
+          </label>
+        </form>
+      </SlideOverDrawer>
     </div>
   );
 }

@@ -10,13 +10,11 @@ import {
   deleteDoc,
   Timestamp,
   query,
-  where,
   limit,
   orderBy,
   getDocs,
 } from "firebase/firestore";
 import {
-  FiMenu,
   FiPlus,
   FiSearch,
   FiTag,
@@ -28,22 +26,20 @@ import {
   FiAlertCircle,
   FiCheckCircle,
   FiPercent,
-  FiCalendar,
   FiShoppingBag,
   FiLayers,
   FiEye,
   FiEyeOff,
   FiSave,
   FiRefreshCw,
-  FiArrowRight,
-  FiDollarSign,
 } from "react-icons/fi";
 import { db } from "../firebase";
 import { recordDeletionReport } from "../utils/deletionReports";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import DashboardSkeleton from "../components/Shared/DashboardSkeleton";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { ConsoleSkeleton, RollingNumber, SlidingTabs, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import HomeScreenManager from "../components/Offers/HomeScreenManager";
 import CashbackSettings from "../components/Offers/CashbackSettings";
@@ -110,6 +106,28 @@ function getCouponLifecycle(coupon, nowMs = Date.now()) {
   return "inactive";
 }
 
+function ToggleSwitch({ checked, disabled, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={Boolean(checked)}
+      aria-label={label}
+      disabled={disabled}
+      onClick={(e) => onChange(e)}
+      className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+        checked ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
+      }`}
+    >
+      <span
+        className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
+          checked ? "translate-x-4" : "translate-x-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
 export default function AdminCouponsOffers() {
   const navigate = useNavigate();
   const { client, logout, isViewer, permissions } = useHostelAuth();
@@ -119,12 +137,12 @@ export default function AdminCouponsOffers() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Sub-view tabs: 'coupons' | 'categories' | 'orders'
+  // Sub-view tabs: 'coupons' | 'categories' | 'home' | 'orders'
   const [activeTab, setActiveTab] = useUrlState("tab", "coupons");
 
   // Coupons State
   const [coupons, setCoupons] = useState(null);
-  const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'active' | 'inactive'
+  const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'active' | 'scheduled' | 'expired'
   const [searchQuery, setSearchQuery] = useState("");
   const [editingCoupon, setEditingCoupon] = useState(undefined); // undefined: closed, null: new, obj: editing
   const [deleteConfirm, setDeleteConfirm] = useState(null); // coupon to delete
@@ -132,7 +150,7 @@ export default function AdminCouponsOffers() {
   const [copiedCode, setCopiedCode] = useState(null);
 
   // Category Promotions State (store_settings/config.promotion)
-  const [promotionConfig, setPromotionConfig] = useState(null);
+  const [, setPromotionConfig] = useState(null);
   const [promoForm, setPromoForm] = useState(null);
   const [isSavingPromo, setIsSavingPromo] = useState(false);
 
@@ -216,8 +234,6 @@ export default function AdminCouponsOffers() {
   const loadRecentCouponOrders = useCallback(async () => {
     setLoadingOrders(true);
     try {
-      // Query cartdetails for orders with coupon discounts or coupon code
-      // Read last 150 orders to identify ones with discounts
       const q = query(collection(db, "cartdetails"), orderBy("orderDate", "desc"), limit(150));
       const snap = await getDocs(q);
       const orders = [];
@@ -405,7 +421,6 @@ export default function AdminCouponsOffers() {
       if (statusFilter === "expired" && life !== "expired") return false;
       if (statusFilter === "inactive" && c.isActive) return false;
 
-      // Query filter
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase().trim();
         const code = (c.code || "").toLowerCase();
@@ -491,21 +506,48 @@ export default function AdminCouponsOffers() {
     });
   }, [couponOrders, orderSearchQuery]);
 
+  const discountLabelOf = (coupon) => {
+    const isPercentage = Number(coupon.discountPercentage) > 0;
+    const isFlat = Number(coupon.discount) > 0;
+    const isFreeDel = coupon.freeDelivery === true;
+    if (isPercentage) return `${coupon.discountPercentage}% OFF${Number(coupon.upto) > 0 ? ` (up to ₹${coupon.upto})` : ""}`;
+    if (isFlat) return `Flat ₹${coupon.discount} OFF`;
+    if (isFreeDel) return "Free Delivery";
+    return "Special Promotion";
+  };
+
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       {/* Toast Alert */}
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-50 flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-2xl text-sm font-semibold transition-all duration-300 animate-slide-up ${
+          className="fixed bottom-6 right-6 z-[110] flex items-center gap-3 rounded-xl border px-4 py-3 text-[12.5px] font-semibold shadow-[var(--shadow-lg)]"
+          style={
             toast.type === "error"
-              ? "bg-red-600 text-white shadow-red-500/20"
-              : "bg-slate-900 text-white shadow-slate-900/20"
-          }`}
+              ? {
+                  backgroundColor: "var(--sem-rose-bg)",
+                  borderColor: "var(--sem-rose-bd)",
+                  color: "var(--sem-rose-fg)",
+                }
+              : {
+                  backgroundColor: "var(--bg-surface)",
+                  borderColor: "var(--border-strong)",
+                  color: "var(--text-primary)",
+                }
+          }
         >
-          {toast.type === "error" ? <FiAlertCircle size={18} /> : <FiCheckCircle size={18} className="text-emerald-400" />}
+          {toast.type === "error" ? (
+            <FiAlertCircle size={16} />
+          ) : (
+            <FiCheckCircle size={16} style={{ color: "var(--sem-emerald-fg)" }} />
+          )}
           <span>{toast.message}</span>
-          <button onClick={() => setToast(null)} className="ml-2 text-white/70 hover:text-white">
-            <FiX size={16} />
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            className="ml-1 opacity-70 transition-opacity hover:opacity-100"
+          >
+            <FiX size={14} />
           </button>
         </div>
       )}
@@ -524,151 +566,90 @@ export default function AdminCouponsOffers() {
       />
 
       {/* Main Content */}
-      <main
-        className={`flex-1 flex flex-col min-w-0 transition-all duration-300 ease-in-out ${
-          "lg:ml-[var(--admin-rail-w,212px)]"
-        }`}
-      >
-        {/* Top Bar */}
-        <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/80 px-6 py-4 flex items-center justify-between shadow-sm">
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setIsMobileMenuOpen(true)}
-              className="lg:hidden p-2 rounded-xl text-slate-600 hover:bg-slate-100 transition-colors"
-              aria-label="Open navigation menu"
-            >
-              <FiMenu size={22} />
-            </button>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="p-1.5 rounded-lg bg-blue-50 text-blue-600">
-                  <FiPercent size={20} />
-                </span>
-                <h1 className="text-xl font-extrabold text-slate-900 tracking-tight">Coupons & Promotional Offers</h1>
-              </div>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Manage active and inactive promo codes, category deals, and view order redemptions across all apps.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {!isViewer && (
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Coupons & Promotional Offers"
+          subtitle="Manage active and inactive promo codes, cashback & category deals, home banners, and redemption logs."
+          hideStoreSwitcher
+          onMenuClick={() => setIsMobileMenuOpen(true)}
+          actions={
+            !isViewer ? (
               <button
+                type="button"
                 onClick={() => setEditingCoupon(null)}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm hover:shadow transition-all cursor-pointer active:scale-95"
+                className="console-btn-primary h-8 px-3 text-[12px] whitespace-nowrap"
               >
-                <FiPlus size={18} />
+                <FiPlus size={14} />
                 <span>Create Coupon</span>
               </button>
-            )}
+            ) : null
+          }
+        />
+
+        {/* Hairline 4-Metric KPI Band */}
+        <section className="console-band console-hero-aura mt-1">
+          <div className="grid grid-cols-2 divide-y divide-[var(--border-hairline)] lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+            <div className="px-4 py-4 lg:px-6">
+              <div className="flex items-center justify-between text-[var(--text-muted)]">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em]">Total Coupons</span>
+                <FiTag size={14} className="text-[var(--accent)]" />
+              </div>
+              <div className="mt-1.5 font-display text-[24px] font-semibold tracking-tight text-[var(--text-primary)]">
+                <RollingNumber value={stats.total} formatINR />
+              </div>
+              <div className="text-[11px] text-[var(--text-subtle)]">Codes created in Firestore</div>
+            </div>
+
+            <div className="px-4 py-4 lg:px-6">
+              <div className="flex items-center justify-between text-[var(--text-muted)]">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em]">Active Coupons</span>
+                <FiCheckCircle size={14} style={{ color: "var(--sem-emerald-fg)" }} />
+              </div>
+              <div className="mt-1.5 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
+                <RollingNumber value={stats.active} formatINR />
+              </div>
+              <div className="text-[11px] text-[var(--text-subtle)]">Live &amp; usable in customer app</div>
+            </div>
+
+            <div className="px-4 py-4 lg:px-6">
+              <div className="flex items-center justify-between text-[var(--text-muted)]">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em]">Inactive / Paused</span>
+                <FiEyeOff size={14} style={{ color: "var(--sem-amber-fg)" }} />
+              </div>
+              <div className="mt-1.5 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-amber-fg)" }}>
+                <RollingNumber value={stats.inactive} formatINR />
+              </div>
+              <div className="text-[11px] text-[var(--text-subtle)]">Disabled from public checkout</div>
+            </div>
+
+            <div className="px-4 py-4 lg:px-6">
+              <div className="flex items-center justify-between text-[var(--text-muted)]">
+                <span className="text-[10.5px] font-semibold uppercase tracking-[0.06em]">Featured on Home</span>
+                <FiLayers size={14} style={{ color: "var(--sem-violet-fg)" }} />
+              </div>
+              <div className="mt-1.5 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-violet-fg)" }}>
+                <RollingNumber value={stats.onHome} formatINR />
+              </div>
+              <div className="text-[11px] text-[var(--text-subtle)]">Active on home carousel</div>
+            </div>
           </div>
-        </header>
+        </section>
 
-        {/* Content Container */}
-        <div className="p-6 max-w-7xl w-full mx-auto space-y-6">
-          {/* Key KPI Cards */}
-          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider">Total Coupons</span>
-                <span className="p-2 rounded-xl bg-blue-50 text-blue-600">
-                  <FiTag size={16} />
-                </span>
-              </div>
-              <div className="text-2xl font-black text-slate-900">{stats.total}</div>
-              <div className="text-[11px] text-slate-400 mt-1">Codes created in Firestore</div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
-              <div className="flex items-center justify-between text-emerald-600 mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Coupons</span>
-                <span className="p-2 rounded-xl bg-emerald-50 text-emerald-600">
-                  <FiCheckCircle size={16} />
-                </span>
-              </div>
-              <div className="text-2xl font-black text-emerald-600">{stats.active}</div>
-              <div className="text-[11px] text-emerald-600/80 mt-1">Live & usable in customer app</div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider">Inactive / Paused</span>
-                <span className="p-2 rounded-xl bg-amber-50 text-amber-600">
-                  <FiEyeOff size={16} />
-                </span>
-              </div>
-              <div className="text-2xl font-black text-amber-600">{stats.inactive}</div>
-              <div className="text-[11px] text-slate-400 mt-1">Disabled from public checkout</div>
-            </div>
-
-            <div className="bg-white p-5 rounded-2xl border border-slate-200/70 shadow-sm">
-              <div className="flex items-center justify-between text-slate-500 mb-2">
-                <span className="text-xs font-bold uppercase tracking-wider">Featured on Home</span>
-                <span className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
-                  <FiLayers size={16} />
-                </span>
-              </div>
-              <div className="text-2xl font-black text-indigo-600">{stats.onHome}</div>
-              <div className="text-[11px] text-slate-400 mt-1">Active on home carousel</div>
-            </div>
-          </div>
-
-          {/* Sub-View Navigation Tabs */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 pb-3">
-            <div className="inline-flex flex-wrap items-center gap-1.5 bg-slate-200/70 p-1.5 rounded-2xl max-w-full overflow-x-auto">
-              <button
-                type="button"
-                onClick={() => setActiveTab("coupons")}
-                className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                  activeTab === "coupons"
-                    ? "bg-white text-blue-600 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <FiTag size={15} />
-                <span>Coupons Directory ({stats.total})</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab("categories")}
-                className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                  activeTab === "categories"
-                    ? "bg-white text-blue-600 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <FiLayers size={15} />
-                <span>Category Offers</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab("home")}
-                className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                  activeTab === "home"
-                    ? "bg-white text-blue-600 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <FiEye size={15} />
-                <span>Home Screen Banners</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setActiveTab("orders")}
-                className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                  activeTab === "orders"
-                    ? "bg-white text-blue-600 shadow-sm"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                <FiShoppingBag size={15} />
-                <span>Coupon Orders Log</span>
-              </button>
-            </div>
+        {/* Main Content */}
+        <div className="space-y-5 px-4 py-5 lg:px-6">
+          {/* Hairline Navigation Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
+            <SlidingTabs
+              tabs={[
+                { id: "coupons", label: "Coupons Directory", icon: FiTag, count: stats.total },
+                { id: "categories", label: "Category Offers", icon: FiLayers },
+                { id: "home", label: "Home Screen Banners", icon: FiEye },
+                { id: "orders", label: "Coupon Orders Log", icon: FiShoppingBag },
+              ]}
+              activeId={activeTab}
+              onChange={setActiveTab}
+              layoutId="coupons-main-tabs"
+            />
           </div>
 
           {/* TAB 1: COUPONS DIRECTORY */}
@@ -676,7 +657,14 @@ export default function AdminCouponsOffers() {
             <div className="space-y-4">
               {/* Hygiene Warning Banner */}
               {(hygiene.placeholders.length > 0 || hygiene.expiredUnarchived.length > 0) && (
-                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-950">
+                <div
+                  className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[12px] font-medium"
+                  style={{
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
                   <div className="space-y-0.5">
                     {hygiene.placeholders.length > 0 && (
                       <p>
@@ -695,7 +683,8 @@ export default function AdminCouponsOffers() {
                     <button
                       type="button"
                       onClick={handleAutoArchiveExpired}
-                      className="rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-800"
+                      className="console-btn-secondary shrink-0 px-3 py-1.5 text-[11.5px]"
+                      style={{ borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
                     >
                       Auto-Archive Expired ({hygiene.expiredUnarchived.length})
                     </button>
@@ -704,321 +693,392 @@ export default function AdminCouponsOffers() {
               )}
 
               {/* Search & Filter Bar */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/70 shadow-sm">
-                {/* Status Filter Pills */}
-                <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl">
-                  <button
-                    onClick={() => setStatusFilter("all")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "all" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    All ({stats.total})
-                  </button>
-                  <button
-                    onClick={() => setStatusFilter("active")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "active" ? "bg-emerald-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    Active ({stats.active})
-                  </button>
-                  <button
-                    onClick={() => setStatusFilter("scheduled")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "scheduled" ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    Scheduled ({stats.scheduled})
-                  </button>
-                  <button
-                    onClick={() => setStatusFilter("expired")}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "expired" ? "bg-amber-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    Expired / Archived ({stats.expired})
-                  </button>
+              <div className="console-card flex flex-col items-stretch justify-between gap-3 p-3.5 sm:flex-row sm:items-center">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    ["all", `All`, stats.total],
+                    ["active", `Active`, stats.active],
+                    ["scheduled", `Scheduled`, stats.scheduled],
+                    ["expired", `Expired / Archived`, stats.expired],
+                  ].map(([id, lbl, count]) => {
+                    const active = statusFilter === id;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => setStatusFilter(id)}
+                        className={`rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors ${
+                          active
+                            ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {lbl} <span className="tabular opacity-75">{count}</span>
+                      </button>
+                    );
+                  })}
                 </div>
 
-                {/* Search Input */}
-                <div className="relative flex-1 max-w-md">
-                  <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+                <div className="relative flex-1 sm:max-w-sm">
+                  <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
                   <input
                     type="text"
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Search by coupon code, title, or description..."
-                    className="w-full pl-10 pr-9 py-2 text-xs font-medium bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                    placeholder="Search code, title, or description…"
+                    className="console-input pl-9 pr-8 text-[12px]"
                   />
                   {searchQuery && (
                     <button
+                      type="button"
                       onClick={() => setSearchQuery("")}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] hover:text-[var(--text-primary)]"
                     >
-                      <FiX size={14} />
+                      <FiX size={13} />
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Coupons List */}
+              {/* Coupons Table (desktop) & Cards (mobile) */}
               {coupons === null ? (
-                <DashboardSkeleton />
+                <ConsoleSkeleton variant="table" rows={6} />
               ) : filteredCoupons.length === 0 ? (
-                <div className="bg-white rounded-2xl border border-slate-200/70 p-12 text-center">
-                  <div className="w-14 h-14 bg-slate-100 text-slate-400 rounded-full flex items-center justify-center mx-auto mb-3">
-                    <FiTag size={26} />
+                <div className="console-card border-dashed p-12 text-center">
+                  <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-subtle)]">
+                    <FiTag size={22} />
                   </div>
-                  <h3 className="text-base font-bold text-slate-800">No coupons found</h3>
-                  <p className="text-xs text-slate-500 mt-1 max-w-sm mx-auto">
+                  <h3 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">No coupons found</h3>
+                  <p className="mx-auto mt-1 max-w-sm text-[12px] text-[var(--text-muted)]">
                     {searchQuery
                       ? "No coupons match your search query. Try searching for something else."
                       : statusFilter !== "all"
-                      ? `There are currently no ${statusFilter} coupons.`
-                      : "Create your first promotional coupon to offer discounts to your customers."}
+                        ? `There are currently no ${statusFilter} coupons.`
+                        : "Create your first promotional coupon to offer discounts to your customers."}
                   </p>
                   {!isViewer && (
                     <button
+                      type="button"
                       onClick={() => setEditingCoupon(null)}
-                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl transition-all cursor-pointer"
+                      className="console-btn-primary mt-4"
                     >
-                      <FiPlus size={15} />
+                      <FiPlus size={14} />
                       <span>Create New Coupon</span>
                     </button>
                   )}
                 </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {filteredCoupons.map((coupon) => {
-                    const isPercentage = Number(coupon.discountPercentage) > 0;
-                    const isFlat = Number(coupon.discount) > 0;
-                    const isFreeDel = coupon.freeDelivery === true;
+                <>
+                  {/* Desktop Hairline Table */}
+                  <div className="console-card hidden overflow-hidden md:block">
+                    <div className="console-table-wrap">
+                      <table className="console-table text-[12px]">
+                        <thead>
+                          <tr>
+                            <th>Code</th>
+                            <th>Offer &amp; Copy</th>
+                            <th>Discount</th>
+                            <th>Rules</th>
+                            <th>Lifecycle / Visibility</th>
+                            <th className="text-center">Active</th>
+                            <th className="text-right">Actions</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredCoupons.map((coupon) => {
+                            const life = getCouponLifecycle(coupon);
+                            const flaggedPlaceholder = hasPlaceholderCouponCopy(coupon.title) || hasPlaceholderCouponCopy(coupon.description);
+                            return (
+                              <tr key={coupon.id}>
+                                <td className="whitespace-nowrap">
+                                  <div className="flex items-center gap-1.5">
+                                    <span
+                                      className="rounded-lg border px-2.5 py-1 font-mono text-[12px] font-bold tracking-wider select-all"
+                                      style={{
+                                        backgroundColor: "var(--accent-soft)",
+                                        borderColor: "var(--accent-border)",
+                                        color: "var(--accent-ink)",
+                                      }}
+                                    >
+                                      {coupon.code}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleCopyCode(coupon.code, e)}
+                                      title="Copy code"
+                                      className="rounded-md p-1.5 text-[var(--text-subtle)] transition-colors hover:bg-[var(--bg-surface-2)] hover:text-[var(--accent)]"
+                                    >
+                                      {copiedCode === coupon.code ? (
+                                        <FiCheck size={13} style={{ color: "var(--sem-emerald-fg)" }} />
+                                      ) : (
+                                        <FiCopy size={13} />
+                                      )}
+                                    </button>
+                                  </div>
+                                </td>
+                                <td className="max-w-[260px]">
+                                  <p className="truncate font-semibold text-[var(--text-primary)]">{coupon.title || coupon.code}</p>
+                                  <p className="line-clamp-1 text-[11px] text-[var(--text-muted)]">
+                                    {coupon.description || "No description provided."}
+                                  </p>
+                                  {flaggedPlaceholder && (
+                                    <div className="mt-1">
+                                      <StatusPill tone="amber" label="Placeholder copy" size="xs" />
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="whitespace-nowrap">
+                                  <span
+                                    className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11.5px] font-semibold"
+                                    style={{
+                                      backgroundColor: "var(--accent-soft)",
+                                      borderColor: "var(--accent-border)",
+                                      color: "var(--accent-ink)",
+                                    }}
+                                  >
+                                    <FiPercent size={11} />
+                                    {discountLabelOf(coupon)}
+                                  </span>
+                                </td>
+                                <td className="tabular whitespace-nowrap text-[11.5px] text-[var(--text-secondary)]">
+                                  <div>Min: <b className="text-[var(--text-primary)]">{Number(coupon.minOrder) > 0 ? `₹${coupon.minOrder}` : "None"}</b></div>
+                                  <div>
+                                    {coupon.maxUsesPerUser ? `${coupon.maxUsesPerUser}/user` : "Unlimited"} · {formatDisplayDate(coupon.validUntil)}
+                                  </div>
+                                </td>
+                                <td>
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    <StatusPill
+                                      tone={
+                                        life === "active"
+                                          ? "emerald"
+                                          : life === "scheduled"
+                                            ? "blue"
+                                            : life === "expired"
+                                              ? "amber"
+                                              : "slate"
+                                      }
+                                      label={life}
+                                      size="xs"
+                                    />
+                                    <StatusPill
+                                      tone={coupon.hidden ? "amber" : "slate"}
+                                      label={coupon.hidden ? "Direct Code" : "Public"}
+                                      size="xs"
+                                    />
+                                    {coupon.showOnHome && (
+                                      <StatusPill tone="violet" label="Home Banner" size="xs" />
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="text-center">
+                                  <div className="inline-flex items-center justify-center">
+                                    <ToggleSwitch
+                                      checked={coupon.isActive}
+                                      disabled={isViewer}
+                                      label={coupon.isActive ? `Deactivate ${coupon.code}` : `Activate ${coupon.code}`}
+                                      onChange={(e) => handleToggleActive(coupon, e)}
+                                    />
+                                  </div>
+                                </td>
+                                <td className="whitespace-nowrap text-right">
+                                  {!isViewer && (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setEditingCoupon(coupon)}
+                                        className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
+                                      >
+                                        <FiEdit2 size={12} /> Edit
+                                      </button>
+                                      {canDeleteCoupons && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setDeleteConfirm(coupon)}
+                                          aria-label={`Delete ${coupon.code}`}
+                                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border transition-colors hover:opacity-85"
+                                          style={{
+                                            backgroundColor: "var(--sem-rose-bg)",
+                                            borderColor: "var(--sem-rose-bd)",
+                                            color: "var(--sem-rose-fg)",
+                                          }}
+                                        >
+                                          <FiTrash2 size={12} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
 
-                    return (
-                      <div
-                        key={coupon.id}
-                        className={`bg-white rounded-2xl border transition-all duration-200 flex flex-col justify-between overflow-hidden shadow-sm hover:shadow-md ${
-                          coupon.isActive ? "border-slate-200/80 hover:border-blue-300" : "border-slate-200/60 opacity-80 bg-slate-50/50"
-                        }`}
-                      >
-                        {/* Card Top Banner */}
-                        <div className="p-5 pb-3">
-                          <div className="flex items-start justify-between gap-3 mb-3">
-                            {/* Code Badge with Copy */}
-                            <div className="flex items-center gap-2">
-                              <span className="font-mono text-base font-black px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200/80 rounded-xl tracking-wider select-all">
+                  {/* Mobile Cards */}
+                  <div className="grid grid-cols-1 gap-3 md:hidden">
+                    {filteredCoupons.map((coupon) => {
+                      const life = getCouponLifecycle(coupon);
+                      return (
+                        <div key={coupon.id} className="console-card space-y-3 p-4 text-[12px]">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5">
+                              <span
+                                className="rounded-lg border px-2.5 py-1 font-mono text-[13px] font-bold tracking-wider"
+                                style={{
+                                  backgroundColor: "var(--accent-soft)",
+                                  borderColor: "var(--accent-border)",
+                                  color: "var(--accent-ink)",
+                                }}
+                              >
                                 {coupon.code}
                               </span>
                               <button
+                                type="button"
                                 onClick={(e) => handleCopyCode(coupon.code, e)}
-                                title="Copy code"
-                                className="p-1.5 text-slate-400 hover:text-blue-600 rounded-lg hover:bg-blue-50 transition-colors"
+                                className="rounded-md p-1.5 text-[var(--text-subtle)] hover:text-[var(--accent)]"
                               >
-                                {copiedCode === coupon.code ? <FiCheck size={14} className="text-emerald-600" /> : <FiCopy size={14} />}
+                                {copiedCode === coupon.code ? <FiCheck size={13} /> : <FiCopy size={13} />}
                               </button>
                             </div>
-
-                            {/* Active Switch Toggle */}
-                            <div className="flex items-center gap-2">
+                            <ToggleSwitch
+                              checked={coupon.isActive}
+                              disabled={isViewer}
+                              label={coupon.isActive ? `Deactivate ${coupon.code}` : `Activate ${coupon.code}`}
+                              onChange={(e) => handleToggleActive(coupon, e)}
+                            />
+                          </div>
+                          <div>
+                            <h4 className="font-semibold text-[var(--text-primary)]">{coupon.title || coupon.code}</h4>
+                            <p className="mt-0.5 line-clamp-2 text-[11.5px] text-[var(--text-muted)]">
+                              {coupon.description || "No description provided."}
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StatusPill tone="blue" label={discountLabelOf(coupon)} size="xs" />
+                            <StatusPill
+                              tone={life === "active" ? "emerald" : life === "scheduled" ? "blue" : life === "expired" ? "amber" : "slate"}
+                              label={life}
+                              size="xs"
+                            />
+                            {coupon.hidden && <StatusPill tone="amber" label="Direct Code" size="xs" />}
+                            {coupon.showOnHome && <StatusPill tone="violet" label="Home Banner" size="xs" />}
+                          </div>
+                          <div className="tabular flex items-center justify-between border-t border-[var(--border-hairline)] pt-2.5 text-[11px] text-[var(--text-muted)]">
+                            <span>Min: {Number(coupon.minOrder) > 0 ? `₹${coupon.minOrder}` : "None"}</span>
+                            <span>{formatDisplayDate(coupon.validUntil)}</span>
+                          </div>
+                          {!isViewer && (
+                            <div className="flex items-center justify-end gap-2">
                               <button
                                 type="button"
-                                disabled={isViewer}
-                                onClick={(e) => handleToggleActive(coupon, e)}
-                                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                                  coupon.isActive ? "bg-emerald-500" : "bg-slate-300"
-                                }`}
-                                role="switch"
-                                aria-checked={coupon.isActive}
-                                title={coupon.isActive ? "Click to deactivate" : "Click to activate"}
-                              >
-                                <span
-                                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                                    coupon.isActive ? "translate-x-5" : "translate-x-0"
-                                  }`}
-                                />
-                              </button>
-                              <span
-                                className={`text-[11px] font-bold uppercase tracking-wider ${
-                                  coupon.isActive ? "text-emerald-600" : "text-slate-400"
-                                }`}
-                              >
-                                {coupon.isActive ? "Active" : "Inactive"}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Title & Description */}
-                          <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-1">{coupon.title || coupon.code}</h4>
-                          <p className="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                            {coupon.description || "No description provided."}
-                          </p>
-
-                          {/* Discount Feature Pill */}
-                          <div className="mt-3.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-gradient-to-r from-blue-500/10 to-indigo-500/10 border border-blue-200/50 text-blue-700 text-xs font-extrabold">
-                            <FiPercent size={13} />
-                            <span>
-                              {isPercentage && `${coupon.discountPercentage}% OFF`}
-                              {isPercentage && Number(coupon.upto) > 0 && ` (up to ₹${coupon.upto})`}
-                              {isFlat && `Flat ₹${coupon.discount} OFF`}
-                              {isFreeDel && "Free Delivery"}
-                              {!isPercentage && !isFlat && !isFreeDel && "Special Promotion"}
-                            </span>
-                          </div>
-                        </div>
-
-                        {/* Conditions & Details */}
-                        <div className="px-5 py-3 border-t border-slate-100 bg-slate-50/50 space-y-2 text-[11px] text-slate-600">
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400">Min Order:</span>
-                            <span className="font-bold text-slate-800">
-                              {Number(coupon.minOrder) > 0 ? `₹${coupon.minOrder}` : "None"}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400">Usage Limit:</span>
-                            <span className="font-bold text-slate-800">
-                              {coupon.maxUsesPerUser ? `${coupon.maxUsesPerUser} per customer` : "Unlimited"}
-                            </span>
-                          </div>
-
-                          <div className="flex items-center justify-between">
-                            <span className="text-slate-400">Validity:</span>
-                            <span className="font-bold text-slate-800">
-                              {formatDisplayDate(coupon.validUntil)}
-                            </span>
-                          </div>
-
-                          {/* Badges: Visibility & Carousel */}
-                          <div className="flex items-center gap-1.5 pt-1 flex-wrap">
-                            {coupon.hidden ? (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                                <FiEyeOff size={11} />
-                                Secret / Direct Code
-                              </span>
-                            ) : (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                <FiEye size={11} />
-                                Public in App
-                              </span>
-                            )}
-
-                            {coupon.showOnHome && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                <FiLayers size={11} />
-                                Home Banner
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Actions Footer */}
-                        <div className="px-5 py-3 border-t border-slate-100 flex items-center justify-end gap-2 bg-white">
-                          {!isViewer && (
-                            <>
-                              <button
                                 onClick={() => setEditingCoupon(coupon)}
-                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                                className="console-btn-secondary px-3 py-1.5 text-[11.5px]"
                               >
-                                <FiEdit2 size={13} />
-                                <span>Edit</span>
+                                <FiEdit2 size={12} /> Edit
                               </button>
                               {canDeleteCoupons && (
                                 <button
+                                  type="button"
                                   onClick={() => setDeleteConfirm(coupon)}
-                                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors"
+                                  className="inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-[11.5px] font-semibold"
+                                  style={{
+                                    backgroundColor: "var(--sem-rose-bg)",
+                                    borderColor: "var(--sem-rose-bd)",
+                                    color: "var(--sem-rose-fg)",
+                                  }}
                                 >
-                                  <FiTrash2 size={13} />
-                                  <span>Delete</span>
+                                  <FiTrash2 size={12} /> Delete
                                 </button>
                               )}
-                            </>
+                            </div>
                           )}
                         </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                </>
               )}
             </div>
           )}
 
           {/* TAB 2: CATEGORY PROMOTIONS */}
           {activeTab === "categories" && (
-            <div className="bg-white rounded-2xl border border-slate-200/70 p-6 shadow-sm space-y-6">
+            <div className="console-card space-y-5 p-5">
               <div>
-                <h3 className="text-base font-bold text-slate-900">Automatic Category Promotions</h3>
-                <p className="text-xs text-slate-500 mt-0.5">
+                <h3 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+                  Automatic Category Promotions
+                </h3>
+                <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
                   These promotional deals are applied automatically to customer carts when qualifying items are added (configured in{" "}
-                  <code className="text-blue-600 font-mono">store_settings/config.promotion</code>).
+                  <code className="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-ink)]">
+                    store_settings/config.promotion
+                  </code>
+                  ).
                 </p>
               </div>
 
               <CashbackSettings isViewer={isViewer} showToast={showToast} />
 
               {promoForm && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 flex items-start justify-between gap-4">
-                  <div className="text-xs text-amber-900 space-y-1">
-                    <div className="font-bold text-sm">Offers campaign switch — keep this ON</div>
-                    <p>
+                <div
+                  className="flex items-start justify-between gap-4 rounded-xl border p-4"
+                  style={{
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
+                  <div className="space-y-1 text-[12px]">
+                    <div className="text-[13px] font-semibold">Offers campaign switch — keep this ON</div>
+                    <p className="opacity-90">
                       Each offer below has its own switch. If this main switch is turned OFF, the customer app ignores
                       all of them and falls back to its built-in defaults, where the ₹30 Dry Clean offer is ON. To
                       switch an offer off, use that offer&apos;s own switch.
                     </p>
-                    <p className="text-amber-700">
+                    <p className="opacity-75">
                       The laundry, dry cleaning and footwear cards below are no longer used by the current app.
                     </p>
                   </div>
-                  <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                    <input
-                      type="checkbox"
-                      disabled={isViewer}
-                      checked={Boolean(promoForm.enabled)}
-                      onChange={(e) => setPromoForm((prev) => ({ ...prev, enabled: e.target.checked }))}
-                      className="sr-only peer"
-                    />
-                    <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                  </label>
+                  <ToggleSwitch
+                    checked={Boolean(promoForm.enabled)}
+                    disabled={isViewer}
+                    label="Offers campaign main switch"
+                    onChange={() => setPromoForm((prev) => ({ ...prev, enabled: !prev.enabled }))}
+                  />
                 </div>
               )}
 
               {!promoForm ? (
-                <DashboardSkeleton />
+                <ConsoleSkeleton variant="cards" rows={4} />
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                   {/* 1. Laundry Promotion */}
-                  <div className="p-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 space-y-4">
+                  <div className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-xl bg-blue-100 text-blue-600 flex items-center justify-center font-bold text-xs">
-                          🧺
-                        </span>
-                        <div>
-                          <h4 className="font-bold text-slate-800 text-sm">Laundry Promotion</h4>
-                          <span className="text-[11px] text-slate-400">e.g. ₹1 Laundry Offer</span>
-                        </div>
-                      </div>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          disabled={isViewer}
-                          checked={Boolean(promoForm.laundry?.enabled)}
-                          onChange={(e) =>
-                            setPromoForm((prev) => ({
-                              ...prev,
-                              laundry: { ...prev.laundry, enabled: e.target.checked },
-                            }))
-                          }
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Promo Quantity (kg)</label>
+                        <h4 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Laundry Promotion</h4>
+                        <span className="text-[11px] text-[var(--text-muted)]">e.g. ₹1 Laundry Offer</span>
+                      </div>
+                      <ToggleSwitch
+                        checked={Boolean(promoForm.laundry?.enabled)}
+                        disabled={isViewer}
+                        label="Toggle laundry promotion"
+                        onChange={() =>
+                          setPromoForm((prev) => ({
+                            ...prev,
+                            laundry: { ...prev.laundry, enabled: !prev.laundry?.enabled },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-[12px]">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Promo Quantity (kg)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1029,11 +1089,13 @@ export default function AdminCouponsOffers() {
                               laundry: { ...prev.laundry, promotionalQuantity: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Promo Rate (₹/kg)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Promo Rate (₹/kg)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1044,11 +1106,13 @@ export default function AdminCouponsOffers() {
                               laundry: { ...prev.laundry, promotionalUnitPrice: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div className="col-span-2">
-                        <label className="block font-medium text-slate-600 mb-1">Min Order Value (₹)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Min Order Value (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1059,44 +1123,36 @@ export default function AdminCouponsOffers() {
                               laundry: { ...prev.laundry, minimumOrderValue: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                     </div>
                   </div>
 
                   {/* 2. Dry Cleaning Promotion */}
-                  <div className="p-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 space-y-4">
+                  <div className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-xl bg-purple-100 text-purple-600 flex items-center justify-center font-bold text-xs">
-                          👔
-                        </span>
-                        <div>
-                          <h4 className="font-bold text-slate-800 text-sm">Dry Cleaning Promotion</h4>
-                          <span className="text-[11px] text-slate-400">e.g. ₹30 Dry Clean Items</span>
-                        </div>
-                      </div>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          disabled={isViewer}
-                          checked={Boolean(promoForm.dryCleaning?.enabled)}
-                          onChange={(e) =>
-                            setPromoForm((prev) => ({
-                              ...prev,
-                              dryCleaning: { ...prev.dryCleaning, enabled: e.target.checked },
-                            }))
-                          }
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Promo Quantity (pcs)</label>
+                        <h4 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Dry Cleaning Promotion</h4>
+                        <span className="text-[11px] text-[var(--text-muted)]">e.g. ₹30 Dry Clean Items</span>
+                      </div>
+                      <ToggleSwitch
+                        checked={Boolean(promoForm.dryCleaning?.enabled)}
+                        disabled={isViewer}
+                        label="Toggle dry cleaning promotion"
+                        onChange={() =>
+                          setPromoForm((prev) => ({
+                            ...prev,
+                            dryCleaning: { ...prev.dryCleaning, enabled: !prev.dryCleaning?.enabled },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-[12px]">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Promo Quantity (pcs)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1107,11 +1163,13 @@ export default function AdminCouponsOffers() {
                               dryCleaning: { ...prev.dryCleaning, promotionalQuantity: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Promo Rate (₹/pc)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Promo Rate (₹/pc)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1122,11 +1180,13 @@ export default function AdminCouponsOffers() {
                               dryCleaning: { ...prev.dryCleaning, promotionalUnitPrice: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Flat Discount (₹)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Flat Discount (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1137,11 +1197,13 @@ export default function AdminCouponsOffers() {
                               dryCleaning: { ...prev.dryCleaning, flatDiscount: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Min Order Value (₹)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Min Order Value (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1152,44 +1214,36 @@ export default function AdminCouponsOffers() {
                               dryCleaning: { ...prev.dryCleaning, minimumOrderValue: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                     </div>
                   </div>
 
                   {/* 3. Footwear Promotion */}
-                  <div className="p-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 space-y-4">
+                  <div className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-xl bg-amber-100 text-amber-600 flex items-center justify-center font-bold text-xs">
-                          👟
-                        </span>
-                        <div>
-                          <h4 className="font-bold text-slate-800 text-sm">Footwear Promotion</h4>
-                          <span className="text-[11px] text-slate-400">e.g. Flat ₹50 off shoes</span>
-                        </div>
-                      </div>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          disabled={isViewer}
-                          checked={Boolean(promoForm.footwear?.enabled)}
-                          onChange={(e) =>
-                            setPromoForm((prev) => ({
-                              ...prev,
-                              footwear: { ...prev.footwear, enabled: e.target.checked },
-                            }))
-                          }
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Flat Discount (₹)</label>
+                        <h4 className="text-[13.5px] font-semibold text-[var(--text-primary)]">Footwear Promotion</h4>
+                        <span className="text-[11px] text-[var(--text-muted)]">e.g. Flat ₹50 off shoes</span>
+                      </div>
+                      <ToggleSwitch
+                        checked={Boolean(promoForm.footwear?.enabled)}
+                        disabled={isViewer}
+                        label="Toggle footwear promotion"
+                        onChange={() =>
+                          setPromoForm((prev) => ({
+                            ...prev,
+                            footwear: { ...prev.footwear, enabled: !prev.footwear?.enabled },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-[12px]">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Flat Discount (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1200,11 +1254,13 @@ export default function AdminCouponsOffers() {
                               footwear: { ...prev.footwear, flatDiscount: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Min Order Value (₹)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Min Order Value (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1215,44 +1271,36 @@ export default function AdminCouponsOffers() {
                               footwear: { ...prev.footwear, minimumOrderValue: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                     </div>
                   </div>
 
-                  {/* 3b. ₹30 Dry Clean one-time offer (promotion.dryClean30) */}
-                  <div className="p-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 space-y-4">
+                  {/* 3b. ₹30 Dry Clean one-time offer */}
+                  <div className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-xl bg-rose-100 text-rose-600 flex items-center justify-center font-bold text-xs">
-                          ₹30
-                        </span>
-                        <div>
-                          <h4 className="font-bold text-slate-800 text-sm">₹30 Dry Clean Offer</h4>
-                          <span className="text-[11px] text-slate-400">One-time: 1 kurta, 1 shirt &amp; 1 pant at ₹30 each</span>
-                        </div>
-                      </div>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          disabled={isViewer}
-                          checked={Boolean(promoForm.dryClean30?.enabled)}
-                          onChange={(e) =>
-                            setPromoForm((prev) => ({
-                              ...prev,
-                              dryClean30: { ...prev.dryClean30, enabled: e.target.checked },
-                            }))
-                          }
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Price per item (₹)</label>
+                        <h4 className="text-[13.5px] font-semibold text-[var(--text-primary)]">₹30 Dry Clean Offer</h4>
+                        <span className="text-[11px] text-[var(--text-muted)]">One-time: 1 kurta, 1 shirt &amp; 1 pant at ₹30 each</span>
+                      </div>
+                      <ToggleSwitch
+                        checked={Boolean(promoForm.dryClean30?.enabled)}
+                        disabled={isViewer}
+                        label="Toggle ₹30 dry clean offer"
+                        onChange={() =>
+                          setPromoForm((prev) => ({
+                            ...prev,
+                            dryClean30: { ...prev.dryClean30, enabled: !prev.dryClean30?.enabled },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-2 gap-3 text-[12px]">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Price per item (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1263,11 +1311,13 @@ export default function AdminCouponsOffers() {
                               dryClean30: { ...prev.dryClean30, promotionalUnitPrice: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Rest of cart must reach (₹)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Rest of cart must reach (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1279,44 +1329,36 @@ export default function AdminCouponsOffers() {
                               dryClean30: { ...prev.dryClean30, otherItemsMinValue: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                     </div>
                   </div>
 
                   {/* 4. New User Promotion */}
-                  <div className="p-5 rounded-2xl border border-slate-200/80 bg-slate-50/50 space-y-4">
+                  <div className="space-y-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4 md:col-span-2">
                     <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center font-bold text-xs">
-                          🎉
-                        </span>
-                        <div>
-                          <h4 className="font-bold text-slate-800 text-sm">New User Promotion</h4>
-                          <span className="text-[11px] text-slate-400">e.g. ₹99 first order deal</span>
-                        </div>
-                      </div>
-                      <label className="relative inline-flex items-center cursor-pointer">
-                        <input
-                          type="checkbox"
-                          disabled={isViewer}
-                          checked={Boolean(promoForm.newUser?.enabled)}
-                          onChange={(e) =>
-                            setPromoForm((prev) => ({
-                              ...prev,
-                              newUser: { ...prev.newUser, enabled: e.target.checked },
-                            }))
-                          }
-                          className="sr-only peer"
-                        />
-                        <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-                      </label>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-3 text-xs">
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Max Kg</label>
+                        <h4 className="text-[13.5px] font-semibold text-[var(--text-primary)]">New User Promotion</h4>
+                        <span className="text-[11px] text-[var(--text-muted)]">e.g. ₹99 first order deal</span>
+                      </div>
+                      <ToggleSwitch
+                        checked={Boolean(promoForm.newUser?.enabled)}
+                        disabled={isViewer}
+                        label="Toggle new user promotion"
+                        onChange={() =>
+                          setPromoForm((prev) => ({
+                            ...prev,
+                            newUser: { ...prev.newUser, enabled: !prev.newUser?.enabled },
+                          }))
+                        }
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Max Kg
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1327,11 +1369,13 @@ export default function AdminCouponsOffers() {
                               newUser: { ...prev.newUser, maxKg: Number(e.target.value), promotionalQuantity: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                       <div>
-                        <label className="block font-medium text-slate-600 mb-1">Price per Kg (₹)</label>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Price per Kg (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1342,11 +1386,13 @@ export default function AdminCouponsOffers() {
                               newUser: { ...prev.newUser, pricePerKg: Number(e.target.value), promotionalUnitPrice: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
-                      <div className="col-span-2">
-                        <label className="block font-medium text-slate-600 mb-1">Min Order Value (₹)</label>
+                      <div>
+                        <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                          Min Order Value (₹)
+                        </label>
                         <input
                           type="number"
                           disabled={isViewer}
@@ -1357,7 +1403,7 @@ export default function AdminCouponsOffers() {
                               newUser: { ...prev.newUser, minimumOrderValue: Number(e.target.value) },
                             }))
                           }
-                          className="w-full px-3 py-2 bg-white border border-slate-200 rounded-xl"
+                          className="console-input tabular bg-[var(--bg-surface)]"
                         />
                       </div>
                     </div>
@@ -1366,13 +1412,14 @@ export default function AdminCouponsOffers() {
               )}
 
               {!isViewer && (
-                <div className="flex justify-end pt-4 border-t border-slate-100">
+                <div className="flex justify-end border-t border-[var(--border-hairline)] pt-4">
                   <button
+                    type="button"
                     onClick={handleSavePromotionConfig}
                     disabled={isSavingPromo}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                    className="console-btn-primary px-5 py-2.5"
                   >
-                    <FiSave size={16} />
+                    <FiSave size={14} />
                     <span>{isSavingPromo ? "Saving..." : "Save Category Offers"}</span>
                   </button>
                 </div>
@@ -1385,30 +1432,33 @@ export default function AdminCouponsOffers() {
 
           {/* TAB 3: COUPON ORDERS LOG */}
           {activeTab === "orders" && (
-            <div className="bg-white rounded-2xl border border-slate-200/70 p-6 shadow-sm space-y-4">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+            <div className="console-card space-y-4 p-5">
+              <div className="flex flex-col items-stretch justify-between gap-3 sm:flex-row sm:items-center">
                 <div>
-                  <h3 className="text-base font-bold text-slate-900">Orders with Coupons & Promotional Offers</h3>
-                  <p className="text-xs text-slate-500 mt-0.5">
+                  <h3 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    Orders with Coupons &amp; Promotional Offers
+                  </h3>
+                  <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
                     Live log of B2C customer orders where a coupon code or promotion discount was redeemed.
                   </p>
                 </div>
 
                 <div className="flex items-center gap-2">
                   <div className="relative">
-                    <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                    <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
                     <input
                       type="text"
                       value={orderSearchQuery}
                       onChange={(e) => setOrderSearchQuery(e.target.value)}
-                      placeholder="Search order ID, customer, coupon..."
-                      className="pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-1 focus:ring-blue-500"
+                      placeholder="Search order ID, customer, coupon…"
+                      className="console-input pl-8 text-[12px]"
                     />
                   </div>
                   <button
+                    type="button"
                     onClick={loadRecentCouponOrders}
                     title="Refresh orders"
-                    className="p-2 text-slate-600 hover:text-blue-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer"
+                    className="console-btn-secondary h-9 w-9 shrink-0 p-0"
                   >
                     <FiRefreshCw size={14} className={loadingOrders ? "animate-spin" : ""} />
                   </button>
@@ -1416,72 +1466,72 @@ export default function AdminCouponsOffers() {
               </div>
 
               {loadingOrders ? (
-                <DashboardSkeleton />
+                <ConsoleSkeleton variant="table" rows={6} />
               ) : filteredOrders.length === 0 ? (
-                <div className="text-center py-12 text-slate-500 text-xs">
+                <div className="py-12 text-center text-[12.5px] text-[var(--text-muted)]">
                   No orders with coupon discounts found.
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-xl border border-slate-200/80">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider text-[10px]">
+                <div className="console-table-wrap rounded-xl border border-[var(--border-hairline)]">
+                  <table className="console-table text-[12px]">
+                    <thead>
                       <tr>
-                        <th className="px-4 py-3">Order ID</th>
-                        <th className="px-4 py-3">Date</th>
-                        <th className="px-4 py-3">Customer</th>
-                        <th className="px-4 py-3">Coupon / Promo</th>
-                        <th className="px-4 py-3 text-right">Items Subtotal</th>
-                        <th className="px-4 py-3 text-right">Discount</th>
-                        <th className="px-4 py-3 text-right">Net Total</th>
-                        <th className="px-4 py-3 text-center">Status</th>
+                        <th>Order ID</th>
+                        <th>Date</th>
+                        <th>Customer</th>
+                        <th>Coupon / Promo</th>
+                        <th className="text-right">Items Subtotal</th>
+                        <th className="text-right">Discount</th>
+                        <th className="text-right">Net Total</th>
+                        <th className="text-center">Status</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium">
+                    <tbody>
                       {filteredOrders.map((order) => {
                         const total = Number(order.totalCost || order.total || order.amount || 0);
                         const subtotal = Number(order.subtotal || order.itemsTotal || total + (order.couponDiscount || 0));
                         return (
-                          <tr key={order.id} className="hover:bg-slate-50/70 transition-colors">
-                            <td className="px-4 py-3 font-mono font-bold text-blue-600 select-all">
-                              {order.id.slice(0, 10)}...
+                          <tr key={order.id}>
+                            <td className="font-mono font-bold text-[var(--accent-ink)] select-all">
+                              {order.id.slice(0, 10)}…
                             </td>
-                            <td className="px-4 py-3 text-slate-500 whitespace-nowrap">
+                            <td className="tabular whitespace-nowrap text-[var(--text-muted)]">
                               {order.orderDate ? formatDisplayDate(order.orderDate) : "Recent"}
                             </td>
-                            <td className="px-4 py-3 text-slate-800">
-                              <div className="font-bold">{order.name || order.userName || "Customer"}</div>
-                              <div className="text-[10px] text-slate-400">{order.phone || order.userPhone || "—"}</div>
+                            <td>
+                              <div className="font-semibold text-[var(--text-primary)]">{order.name || order.userName || "Customer"}</div>
+                              <div className="tabular text-[11px] text-[var(--text-muted)]">{order.phone || order.userPhone || "—"}</div>
                             </td>
-                            <td className="px-4 py-3">
+                            <td>
                               {order.couponCode ? (
-                                <span className="font-mono font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200 text-[11px]">
+                                <span
+                                  className="rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold"
+                                  style={{
+                                    backgroundColor: "var(--accent-soft)",
+                                    borderColor: "var(--accent-border)",
+                                    color: "var(--accent-ink)",
+                                  }}
+                                >
                                   {order.couponCode}
                                 </span>
                               ) : (
-                                <span className="text-[11px] text-purple-700 bg-purple-50 px-2 py-0.5 rounded-md font-bold">
-                                  Category Deal
-                                </span>
+                                <StatusPill tone="violet" label="Category Deal" size="xs" />
                               )}
                             </td>
-                            <td className="px-4 py-3 text-right text-slate-500 font-mono">
-                              ₹{subtotal.toLocaleString()}
+                            <td className="tabular text-right font-mono text-[var(--text-secondary)]">
+                              ₹{subtotal.toLocaleString("en-IN")}
                             </td>
-                            <td className="px-4 py-3 text-right font-mono font-bold text-emerald-600 whitespace-nowrap">
-                              🏷️ -₹{((order.couponDiscount || 0) + (order.promotionDiscount || 0)).toLocaleString()}
+                            <td
+                              className="tabular whitespace-nowrap text-right font-mono font-bold"
+                              style={{ color: "var(--sem-emerald-fg)" }}
+                            >
+                              −₹{((order.couponDiscount || 0) + (order.promotionDiscount || 0)).toLocaleString("en-IN")}
                             </td>
-                            <td className="px-4 py-3 text-right font-mono font-black text-slate-900 whitespace-nowrap">
-                              ₹{total.toLocaleString()}
+                            <td className="tabular whitespace-nowrap text-right font-mono font-bold text-[var(--text-primary)]">
+                              ₹{total.toLocaleString("en-IN")}
                             </td>
-                            <td className="px-4 py-3 text-center">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                  order.isPaid
-                                    ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                    : "bg-amber-50 text-amber-700 border border-amber-200"
-                                }`}
-                              >
-                                {order.isPaid ? "Paid" : "Pending"}
-                              </span>
+                            <td className="text-center">
+                              <StatusPill tone={order.isPaid ? "emerald" : "amber"} label={order.isPaid ? "Paid" : "Pending"} size="xs" />
                             </td>
                           </tr>
                         );
@@ -1540,7 +1590,7 @@ export default function AdminCouponsOffers() {
 }
 
 // ─── COUPON EDITOR MODAL COMPONENT ───────────────────────────────────────────
-function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
+function CouponEditorModal({ coupon, onClose, onSuccess }) {
   const isNew = !coupon || !coupon.id;
 
   const [formData, setFormData] = useState({
@@ -1620,17 +1670,12 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
         showOnHome: Boolean(formData.showOnHome),
         maxUsesPerUser: formData.maxUsesPerUser ? Number(formData.maxUsesPerUser) : null,
         maxTotalUses: formData.maxTotalUses ? Number(formData.maxTotalUses) : null,
-        // A real timestamp (end of that day, India time) so the app's Home
-        // strip hides the coupon once it expires, not just checkout.
         validUntil: formData.validUntil
           ? Timestamp.fromDate(new Date(`${formData.validUntil}T23:59:59+05:30`))
           : null,
         updatedAt: Timestamp.now(),
       };
 
-      // The Home coupon strip reads these two. Without them a flat coupon
-      // shows as "0% OFF". Only filled in when missing so a hand-written
-      // label is never overwritten.
       if (isNew || !coupon?.label) {
         if (formData.discountType === "percentage") {
           docData.labelTop = "GET";
@@ -1665,34 +1710,58 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
     }
   };
 
+  const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
-      <div className="bg-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-slate-100 my-8 space-y-5">
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center overflow-y-auto p-4 backdrop-blur-[3px]"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+    >
+      <div className="my-8 w-full max-w-lg space-y-5 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--text-primary)] shadow-[var(--shadow-lg)]">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-xl bg-blue-50 text-blue-600">
-              <FiTag size={18} />
+        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] pb-4">
+          <div className="flex items-center gap-2.5">
+            <span
+              className="grid h-8 w-8 place-items-center rounded-lg border"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent-border)",
+                color: "var(--accent-ink)",
+              }}
+            >
+              <FiTag size={15} />
             </span>
-            <h3 className="text-base font-bold text-slate-900">{isNew ? "Create New Coupon" : "Edit Coupon"}</h3>
+            <h3 className="font-display text-[15.5px] font-bold tracking-tight text-[var(--text-primary)]">
+              {isNew ? "Create New Coupon" : "Edit Coupon"}
+            </h3>
           </div>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100">
-            <FiX size={18} />
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+          >
+            <FiX size={17} />
           </button>
         </div>
 
         {error && (
-          <div className="flex items-center gap-2 p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-xl">
-            <FiAlertCircle size={15} className="flex-shrink-0" />
+          <div
+            className="flex items-center gap-2 rounded-xl border p-3 text-[12px] font-semibold"
+            style={{
+              backgroundColor: "var(--sem-rose-bg)",
+              borderColor: "var(--sem-rose-bd)",
+              color: "var(--sem-rose-fg)",
+            }}
+          >
+            <FiAlertCircle size={15} className="shrink-0" />
             <span>{error}</span>
           </div>
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs font-medium">
-          {/* Coupon Code */}
+        <form onSubmit={handleSubmit} className="space-y-4 text-[12px]">
           <div>
-            <label className="block text-slate-700 font-bold mb-1">Coupon Code *</label>
+            <label className={labelCls}>Coupon Code *</label>
             <input
               type="text"
               required
@@ -1700,102 +1769,73 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
               value={formData.code}
               onChange={(e) => setFormData({ ...formData, code: e.target.value.toUpperCase().replace(/\s+/g, "") })}
               placeholder="e.g. FESTIVE50, ANDESFIRST"
-              className="w-full px-3.5 py-2.5 font-mono uppercase bg-slate-50 border border-slate-200 rounded-xl font-bold tracking-wider focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 disabled:opacity-60"
+              className="console-input font-mono font-bold uppercase tracking-wider"
             />
-            {!isNew && <p className="text-[10px] text-slate-400 mt-0.5">Code identifier cannot be renamed after creation.</p>}
+            {!isNew && <p className="mt-1 text-[11px] text-[var(--text-subtle)]">Code identifier cannot be renamed after creation.</p>}
           </div>
 
-          {/* Title & Description */}
           <div className="grid grid-cols-1 gap-3">
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Display Title *</label>
+              <label className={labelCls}>Display Title *</label>
               <input
                 type="text"
                 required
                 value={formData.title}
                 onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                 placeholder="e.g. 50% OFF up to ₹100 on Laundry"
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="console-input"
               />
             </div>
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Description / Terms</label>
+              <label className={labelCls}>Description / Terms</label>
               <textarea
                 rows={2}
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
                 placeholder="e.g. Valid on all laundry & dry clean orders above ₹199"
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                className="console-input"
               />
             </div>
           </div>
 
-          {/* Discount Type Radio */}
           <div>
-            <label className="block text-slate-700 font-bold mb-1.5">Discount Type *</label>
+            <label className={labelCls}>Discount Type *</label>
             <div className="grid grid-cols-3 gap-2">
-              <label
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border cursor-pointer font-bold transition-all ${
-                  formData.discountType === "percentage"
-                    ? "bg-blue-50 border-blue-500 text-blue-700"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="discountType"
-                  value="percentage"
-                  checked={formData.discountType === "percentage"}
-                  onChange={() => setFormData({ ...formData, discountType: "percentage" })}
-                  className="sr-only"
-                />
-                <span>Percentage (%)</span>
-              </label>
-
-              <label
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border cursor-pointer font-bold transition-all ${
-                  formData.discountType === "flat"
-                    ? "bg-blue-50 border-blue-500 text-blue-700"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="discountType"
-                  value="flat"
-                  checked={formData.discountType === "flat"}
-                  onChange={() => setFormData({ ...formData, discountType: "flat" })}
-                  className="sr-only"
-                />
-                <span>Flat Rupee (₹)</span>
-              </label>
-
-              <label
-                className={`flex items-center justify-center gap-2 p-2.5 rounded-xl border cursor-pointer font-bold transition-all ${
-                  formData.discountType === "free_delivery"
-                    ? "bg-blue-50 border-blue-500 text-blue-700"
-                    : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <input
-                  type="radio"
-                  name="discountType"
-                  value="free_delivery"
-                  checked={formData.discountType === "free_delivery"}
-                  onChange={() => setFormData({ ...formData, discountType: "free_delivery", freeDelivery: true })}
-                  className="sr-only"
-                />
-                <span>Free Delivery</span>
-              </label>
+              {[
+                ["percentage", "Percentage (%)"],
+                ["flat", "Flat Rupee (₹)"],
+                ["free_delivery", "Free Delivery"],
+              ].map(([val, lbl]) => {
+                const active = formData.discountType === val;
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() =>
+                      setFormData({
+                        ...formData,
+                        discountType: val,
+                        ...(val === "free_delivery" ? { freeDelivery: true } : {}),
+                      })
+                    }
+                    className={`rounded-xl border p-2.5 text-[12px] font-semibold transition-colors ${
+                      active
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {lbl}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          {/* Discount Values */}
           <div className="grid grid-cols-2 gap-3">
             {formData.discountType === "percentage" && (
               <>
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Discount % *</label>
+                  <label className={labelCls}>Discount % *</label>
                   <input
                     type="number"
                     min="1"
@@ -1803,18 +1843,18 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
                     value={formData.discountPercentage}
                     onChange={(e) => setFormData({ ...formData, discountPercentage: e.target.value })}
                     placeholder="e.g. 50"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                    className="console-input tabular"
                   />
                 </div>
                 <div>
-                  <label className="block text-slate-700 font-bold mb-1">Max Cap (₹ Upto)</label>
+                  <label className={labelCls}>Max Cap (₹ Upto)</label>
                   <input
                     type="number"
                     min="0"
                     value={formData.upto}
                     onChange={(e) => setFormData({ ...formData, upto: e.target.value })}
                     placeholder="e.g. 100"
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                    className="console-input tabular"
                   />
                 </div>
               </>
@@ -1822,120 +1862,97 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
 
             {formData.discountType === "flat" && (
               <div className="col-span-2">
-                <label className="block text-slate-700 font-bold mb-1">Flat Discount Amount (₹) *</label>
+                <label className={labelCls}>Flat Discount Amount (₹) *</label>
                 <input
                   type="number"
                   min="1"
                   value={formData.discount}
                   onChange={(e) => setFormData({ ...formData, discount: e.target.value })}
                   placeholder="e.g. 75"
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                  className="console-input tabular"
                 />
               </div>
             )}
 
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Minimum Order (₹)</label>
+              <label className={labelCls}>Minimum Order (₹)</label>
               <input
                 type="number"
                 min="0"
                 value={formData.minOrder}
                 onChange={(e) => setFormData({ ...formData, minOrder: e.target.value })}
                 placeholder="e.g. 199"
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                className="console-input tabular"
               />
             </div>
 
             <div>
-              <label className="block text-slate-700 font-bold mb-1">Max Uses Per Customer</label>
+              <label className={labelCls}>Max Uses Per Customer</label>
               <input
                 type="number"
                 min="1"
                 value={formData.maxUsesPerUser}
                 onChange={(e) => setFormData({ ...formData, maxUsesPerUser: e.target.value })}
                 placeholder="1 (empty = unlimited)"
-                className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+                className="console-input tabular"
               />
             </div>
           </div>
 
-          {/* Expiry Date */}
           <div>
-            <label className="block text-slate-700 font-bold mb-1">Expiry Date (optional)</label>
+            <label className={labelCls}>Expiry Date (optional)</label>
             <input
               type="date"
               value={formData.validUntil}
               onChange={(e) => setFormData({ ...formData, validUntil: e.target.value })}
-              className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl"
+              className="console-input"
             />
-            <p className="text-[10px] text-slate-400 mt-0.5">Leave blank for a permanent coupon with no expiry date.</p>
+            <p className="mt-1 text-[11px] text-[var(--text-subtle)]">Leave blank for a permanent coupon with no expiry date.</p>
           </div>
 
-          {/* Flags & Switches */}
-          <div className="pt-2 border-t border-slate-100 space-y-3">
-            <div className="flex items-center justify-between">
+          <div className="space-y-3 border-t border-[var(--border-hairline)] pt-3">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="font-bold text-slate-800">Active Status</span>
-                <p className="text-[10px] text-slate-400">Coupon can be applied at checkout</p>
+                <span className="font-semibold text-[var(--text-primary)]">Active Status</span>
+                <p className="text-[11px] text-[var(--text-muted)]">Coupon can be applied at checkout</p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formData.isActive}
-                  onChange={(e) => setFormData({ ...formData, isActive: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
-              </label>
+              <ToggleSwitch
+                checked={formData.isActive}
+                label="Active status"
+                onChange={() => setFormData({ ...formData, isActive: !formData.isActive })}
+              />
             </div>
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="font-bold text-slate-800">Public in App Coupon List</span>
-                <p className="text-[10px] text-slate-400">If unchecked, customers must manually type the code</p>
+                <span className="font-semibold text-[var(--text-primary)]">Public in App Coupon List</span>
+                <p className="text-[11px] text-[var(--text-muted)]">If unchecked, customers must manually type the code</p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={!formData.hidden}
-                  onChange={(e) => setFormData({ ...formData, hidden: !e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-              </label>
+              <ToggleSwitch
+                checked={!formData.hidden}
+                label="Public in app coupon list"
+                onChange={() => setFormData({ ...formData, hidden: !formData.hidden })}
+              />
             </div>
 
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-3">
               <div>
-                <span className="font-bold text-slate-800">Feature on Home Screen Banner</span>
-                <p className="text-[10px] text-slate-400">Shows in the home screen carousel of the mobile app</p>
+                <span className="font-semibold text-[var(--text-primary)]">Feature on Home Screen Banner</span>
+                <p className="text-[11px] text-[var(--text-muted)]">Shows in the home screen carousel of the mobile app</p>
               </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={formData.showOnHome}
-                  onChange={(e) => setFormData({ ...formData, showOnHome: e.target.checked })}
-                  className="sr-only peer"
-                />
-                <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-indigo-600"></div>
-              </label>
+              <ToggleSwitch
+                checked={formData.showOnHome}
+                label="Feature on home screen banner"
+                onChange={() => setFormData({ ...formData, showOnHome: !formData.showOnHome })}
+              />
             </div>
           </div>
 
-          {/* Form Actions */}
-          <div className="flex items-center gap-3 pt-3 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex-1 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 transition-colors cursor-pointer"
-            >
+          <div className="flex items-center gap-2.5 border-t border-[var(--border-hairline)] pt-3">
+            <button type="button" onClick={onClose} className="console-btn-secondary flex-1 py-2.5">
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex-1 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors shadow-sm cursor-pointer disabled:opacity-50"
-            >
+            <button type="submit" disabled={submitting} className="console-btn-primary flex-1 py-2.5">
               {submitting ? "Saving..." : isNew ? "Create Coupon" : "Save Changes"}
             </button>
           </div>

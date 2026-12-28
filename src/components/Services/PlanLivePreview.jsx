@@ -205,7 +205,7 @@ function PassCardPreview({ form, mobile = false }) {
 
     if (webSize === "compact") {
       return (
-        <div className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
+        <div data-preserve-theme="true" className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
           <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 z-10 w-1" style={{ backgroundColor: accent }} />
           <div className="relative flex flex-wrap items-center justify-between gap-3 py-3 pl-4 pr-3.5 text-white" style={bgStyle}>
             <div className="pointer-events-none absolute inset-0 bg-[#061529]/28" />
@@ -261,7 +261,7 @@ function PassCardPreview({ form, mobile = false }) {
 
     if (webSize === "standard") {
       return (
-        <div className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
+        <div data-preserve-theme="true" className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
           <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 z-10 w-1" style={{ backgroundColor: accent }} />
           <div className="grid grid-cols-1 sm:grid-cols-12">
             <div className="relative flex flex-col justify-between gap-3 py-4 pl-4 pr-3.5 text-white sm:col-span-5" style={bgStyle}>
@@ -368,7 +368,7 @@ function PassCardPreview({ form, mobile = false }) {
 
     // Expanded (Large) editorial showcase preview
     return (
-      <div className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
+      <div data-preserve-theme="true" className="relative overflow-hidden rounded-2xl border border-[#D8E1EC] bg-[#FDFCFA] shadow-sm">
         <span aria-hidden="true" className="absolute bottom-0 left-0 top-0 z-10 w-1" style={{ backgroundColor: accent }} />
         <div className="relative space-y-1.5 py-4 pl-5 pr-4 text-white" style={bgStyle}>
           <div className="pointer-events-none absolute inset-0 bg-[#061529]/28" />
@@ -439,7 +439,7 @@ function PassCardPreview({ form, mobile = false }) {
   }
 
   return (
-    <div className={mobile ? "flex flex-col bg-[#F4F8FD]" : "overflow-hidden rounded-[22px] border border-[#CFE0F5] bg-[#F4F8FD] shadow-sm"}>
+    <div data-preserve-theme="true" className={mobile ? "flex flex-col bg-[#F4F8FD]" : "overflow-hidden rounded-[22px] border border-[#CFE0F5] bg-[#F4F8FD] shadow-sm"}>
       <div
         className={`relative text-white ${mobile ? "px-4 pb-6 pt-3" : "px-5 pb-7 pt-4"}`}
         style={{ background: `linear-gradient(135deg, ${heroStart} 0%, ${heroEnd} 100%)` }}
@@ -640,7 +640,7 @@ function StandardCardPreview({ form, includes, imagePreview, mobile = false }) {
   const bullets = cardLines.length > 0 ? cardLines : includes;
 
   return (
-    <div className={`relative overflow-hidden rounded-2xl border pl-5 pr-4 py-5 ${theme.surface}`}>
+    <div data-preserve-theme="true" className={`relative overflow-hidden rounded-2xl border pl-5 pr-4 py-5 ${theme.surface}`}>
       <span aria-hidden="true" className={`absolute bottom-0 left-0 top-0 w-1 ${theme.spine}`} />
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -760,8 +760,8 @@ export default function PlanLivePreview({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-extrabold uppercase tracking-wider text-slate-500">Live Preview</p>
-        <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-bold">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Live Preview</p>
+        <div className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5 text-[11px] font-semibold">
           {[
             ["website", "Website", FiMonitor],
             ["mobile", "Mobile App", FiSmartphone],
@@ -772,7 +772,9 @@ export default function PlanLivePreview({
               type="button"
               onClick={() => setTab(id)}
               className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 transition-colors ${
-                tab === id ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                tab === id
+                  ? "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
+                  : "border border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               }`}
             >
               <Icon size={12} />
@@ -785,17 +787,19 @@ export default function PlanLivePreview({
       {tab === "website" && (
         <div className="space-y-4">
           <div className="space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Plans page card</p>
-            {isPerksPass ? (
-              <PassCardPreview form={form} />
-            ) : (
-              <StandardCardPreview form={form} includes={includes} imagePreview={imagePreview} />
-            )}
+            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-subtle)]">Plans page card</p>
+            <div data-preserve-theme="true">
+              {isPerksPass ? (
+                <PassCardPreview form={form} />
+              ) : (
+                <StandardCardPreview form={form} includes={includes} imagePreview={imagePreview} />
+              )}
+            </div>
           </div>
 
           <div className="space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Active member banner</p>
-            <div className={`relative overflow-hidden rounded-2xl border pl-5 pr-4 py-3.5 ${theme.surface}`}>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-subtle)]">Active member banner</p>
+            <div data-preserve-theme="true" className={`relative overflow-hidden rounded-2xl border pl-5 pr-4 py-3.5 ${theme.surface}`}>
               <span aria-hidden="true" className={`absolute bottom-0 left-0 top-0 w-1 ${theme.spine}`} />
               <div className="flex items-center justify-between gap-2">
                 <div className="min-w-0">
@@ -813,8 +817,8 @@ export default function PlanLivePreview({
           </div>
 
           <div className="space-y-1.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Checkout strip</p>
-            <div className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-xs ${theme.checkout}`}>
+            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-subtle)]">Checkout strip</p>
+            <div data-preserve-theme="true" className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-xs ${theme.checkout}`}>
               <div className="min-w-0">
                 <p className="flex items-center gap-1.5 font-bold">
                   <span className={`h-1.5 w-1.5 rounded-full ${theme.bannerDot}`} />
@@ -838,7 +842,7 @@ export default function PlanLivePreview({
 
       {tab === "mobile" && (
         <div className="space-y-3">
-          <div className="mx-auto w-full max-w-[340px] overflow-hidden rounded-[36px] border-[8px] border-slate-900 bg-[#F4F8FD] shadow-xl">
+          <div data-preserve-theme="true" className="mx-auto w-full max-w-[340px] overflow-hidden rounded-[36px] border-[8px] border-slate-900 bg-[#F4F8FD] shadow-xl">
             <div
               className="flex items-center justify-between px-5 pb-1.5 pt-2 text-[10px] font-bold text-white"
               style={{ backgroundColor: isPerksPass ? safeHex(form.heroBgStart, "#0A3A82") : "#081B33" }}
@@ -876,40 +880,66 @@ export default function PlanLivePreview({
               <span className="h-1 w-24 rounded-full bg-slate-300" />
             </div>
           </div>
-          <p className="text-center text-[10.5px] text-slate-400">
+          <p className="text-center text-[10.5px] text-[var(--text-subtle)]">
             Approximate mobile preview using live form values.
           </p>
         </div>
       )}
 
       {tab === "rules" && (
-        <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs">
+        <div className="space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4 text-xs">
           <div>
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               Stamped onto orders &amp; checkout
             </p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {freeDelText && (
-                <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-800">
+                <span
+                  className="rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
                   {freeDelText}
                 </span>
               )}
               {enabledOrderPerks.map((p, i) => (
                 <span
                   key={`op-${p.key}-${i}`}
-                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800"
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: "var(--sem-emerald-bg)",
+                    borderColor: "var(--sem-emerald-bd)",
+                    color: "var(--sem-emerald-fg)",
+                  }}
                 >
                   <span>{p.label}</span>
                   <span className="font-mono text-[9.5px] opacity-65">({p.key})</span>
                 </span>
               ))}
               {cashbackPct > 0 && (
-                <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900">
+                <span
+                  className="rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
                   {cashbackPct}% wallet cashback (min ₹{cashbackMin}{cashbackCap > 0 ? `, cap ₹${cashbackCap}` : ""})
                 </span>
               )}
               {discountPct > 0 && (
-                <span className="rounded-full border border-purple-200 bg-purple-50 px-2.5 py-1 text-[11px] font-semibold text-purple-800">
+                <span
+                  className="rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                  style={{
+                    backgroundColor: "var(--sem-violet-bg)",
+                    borderColor: "var(--sem-violet-bd)",
+                    color: "var(--sem-violet-fg)",
+                  }}
+                >
                   {discountTextFn({
                     discountPercent: form.discountPercent,
                     discountScope: form.discountScope,
@@ -919,27 +949,27 @@ export default function PlanLivePreview({
                 </span>
               )}
               {!isPerksPass && (
-                <span className="rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-primary)]">
                   Extra pickup fee: ₹{extraPickupFee}
                 </span>
               )}
               {!freeDelText && enabledOrderPerks.length === 0 && cashbackPct <= 0 && discountPct <= 0 && isPerksPass && (
-                <span className="italic text-slate-400">No functional order perks enabled yet.</span>
+                <span className="italic text-[var(--text-subtle)]">No functional order perks enabled yet.</span>
               )}
             </div>
           </div>
 
-          <div className="border-t border-slate-200 pt-3">
-            <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+          <div className="border-t border-[var(--border-hairline)] pt-3">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
               What customers see
             </p>
-            <p className="mt-1 font-bold text-slate-900">
+            <p className="mt-1 font-semibold text-[var(--text-primary)]">
               Includes: {includes.join(" + ") || "—"}
             </p>
             {form.bonusText.trim() && (
-              <p className="mt-0.5 font-semibold text-amber-700">Bonus: {form.bonusText.trim()}</p>
+              <p className="mt-0.5 font-semibold" style={{ color: "var(--sem-amber-fg)" }}>Bonus: {form.bonusText.trim()}</p>
             )}
-            <ul className="mt-2 list-disc space-y-1 pl-4 text-[11.5px] text-slate-600">
+            <ul className="mt-2 list-disc space-y-1 pl-4 text-[11.5px] text-[var(--text-secondary)]">
               {getHighlightsLines(form).map((h, i) => (
                 <li key={`rh-${i}`}>{h}</li>
               ))}

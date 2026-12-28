@@ -149,7 +149,11 @@ function RevenueHeroSpline({ series = [], isDark }) {
           symbol: "circle",
           symbolSize: 7,
           data: values,
-          lineStyle: { width: 2.25, color: lineColor },
+          lineStyle: {
+            width: 2.25,
+            color: lineColor,
+            ...(isDark ? { shadowColor: "rgba(56,189,248,0.38)", shadowBlur: 12 } : {}),
+          },
           itemStyle: {
             color: lineColor,
             borderColor: isDark ? "#090b10" : "#fcfcfb",
@@ -354,6 +358,49 @@ function InspectorBody({
     const st = stores.find((s) => s.id === selection.id);
     if (st) {
       const isDarkStore = st.type === "dark_store";
+      const comingSoon = Boolean(st.isComingSoon || st.status === "coming_soon");
+      if (comingSoon) {
+        return (
+          <div className="flex flex-col gap-4">
+            <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+              <FiMapPin size={12} className="text-amber-500" />
+              <span>Retail Outlet · Pre-launch</span>
+            </div>
+
+            <div>
+              <span
+                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                style={{
+                  borderColor: "var(--sem-amber-bd)",
+                  backgroundColor: "var(--sem-amber-bg)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
+                <span className="h-[6px] w-[6px] rounded-full bg-amber-500" aria-hidden="true" />
+                Launching 15 Jan 2027
+              </span>
+              <h3 className="font-display mt-2.5 text-[17px] font-semibold leading-snug tracking-[-0.02em] text-[var(--text-primary)]">
+                {st.name}
+              </h3>
+            </div>
+
+            <p className="border-y border-[var(--border-hairline)] py-3 text-[12.5px] leading-relaxed text-[var(--text-secondary)]">
+              Under works · Launches 15 January 2027 · Bhugaon area pickups/deliveries are fulfilled by Kothrud HQ.
+            </p>
+
+            <div className="flex flex-col gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setActiveStoreId("kothrud-dark-store")}
+                className="console-btn-primary w-full justify-between"
+              >
+                <span>Switch to Kothrud HQ</span>
+                <FiArrowRight size={14} />
+              </button>
+            </div>
+          </div>
+        );
+      }
       const isScoped = activeStoreId === st.id;
       const revShare = kpis.netRevenue > 0 ? Math.round((st.revenue / kpis.netRevenue) * 100) : 0;
       return (
@@ -688,9 +735,17 @@ export default function AdminOverviewTab({
 
   const { kpis, stores, channels, exceptions, dailySeries, cx, meta } = data;
 
-  const maxChannelRev = useMemo(
-    () => Math.max(...channels.map((c) => Number(c.netRevenue) || 0), 1),
+  const visibleChannels = useMemo(
+    () =>
+      channels.filter(
+        (ch) => !(ch.channel === "Bhugaon Outlet" && Number(ch.placed) === 0 && Number(ch.netRevenue) === 0)
+      ),
     [channels]
+  );
+
+  const maxChannelRev = useMemo(
+    () => Math.max(...visibleChannels.map((c) => Number(c.netRevenue) || 0), 1),
+    [visibleChannels]
   );
 
   const handleSelectPeriod = (presetId) => {
@@ -769,7 +824,7 @@ export default function AdminOverviewTab({
       {/* ── BAND 1: Revolut Hero Revenue Spline + Rezonna 2×2 Hairline Verdict Matrix ── */}
       <section className="grid grid-cols-1 border-b border-[var(--border-hairline)] lg:grid-cols-12">
         {/* Left 7 Cols: Hero Revenue + Silky Gradient Spline */}
-        <div className="min-w-0 px-4 pt-5 pb-4 lg:col-span-7 lg:border-r lg:border-[var(--border-hairline)] lg:px-6 lg:pt-6">
+        <div className="console-hero-aura min-w-0 px-4 pt-5 pb-4 lg:col-span-7 lg:border-r lg:border-[var(--border-hairline)] lg:px-6 lg:pt-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
               <span className="font-medium text-[var(--text-secondary)]">Net revenue</span>
@@ -969,6 +1024,7 @@ export default function AdminOverviewTab({
             <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
               {stores.map((st) => {
                 const isDarkStore = st.type === "dark_store";
+                const comingSoon = Boolean(st.isComingSoon || st.status === "coming_soon");
                 const rowSelected = isSelected("store", st.id);
                 return (
                   <div
@@ -987,34 +1043,54 @@ export default function AdminOverviewTab({
                     }`}
                   >
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="truncate text-[13px] font-semibold text-[var(--text-primary)]">
                           {st.shortName || st.name}
                         </span>
-                        <a
-                          href={getManagerPortalUrl({
-                            tab: isDarkStore ? "floor" : "counter",
-                            storeId: st.id,
-                          })}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          onClick={(e) => e.stopPropagation()}
-                          className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-[var(--accent-ink)] hover:underline"
-                        >
-                          {isDarkStore ? "Floor" : "Counter"}
-                          <FiArrowUpRight size={11} />
-                        </a>
+                        {comingSoon ? (
+                          <span
+                            className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                            style={{
+                              borderColor: "var(--sem-amber-bd)",
+                              backgroundColor: "var(--sem-amber-bg)",
+                              color: "var(--sem-amber-fg)",
+                            }}
+                          >
+                            Launching 15 Jan
+                          </span>
+                        ) : (
+                          <a
+                            href={getManagerPortalUrl({
+                              tab: isDarkStore ? "floor" : "counter",
+                              storeId: st.id,
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="inline-flex shrink-0 items-center gap-0.5 text-[11px] font-medium text-[var(--accent-ink)] hover:underline"
+                          >
+                            {isDarkStore ? "Floor" : "Counter"}
+                            <FiArrowUpRight size={11} />
+                          </a>
+                        )}
                       </div>
                       <p className="tabular mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                        {st.open} open · {st.revPerKg ? `${inr(st.revPerKg)}/kg` : "0/kg"} ·{" "}
-                        {st.delivered > 0 ? `${st.paidSharePct.toFixed(0)}% paid` : "0% paid"}
+                        {comingSoon
+                          ? "Under works · Served by Kothrud HQ"
+                          : `${st.open} open · ${st.revPerKg ? `${inr(st.revPerKg)}/kg` : "0/kg"} · ${st.delivered > 0 ? `${st.paidSharePct.toFixed(0)}% paid` : "0% paid"}`}
                       </p>
                     </div>
                     <div className="shrink-0 text-right">
-                      <p className="tabular text-[13.5px] font-semibold text-[var(--text-primary)]">
-                        {inr(st.revenue)}
-                      </p>
-                      <p className="tabular text-[11px] text-[var(--text-subtle)]">{st.placed} placed</p>
+                      {comingSoon ? (
+                        <p className="text-[12px] font-medium text-[var(--text-muted)]">Under works</p>
+                      ) : (
+                        <>
+                          <p className="tabular text-[13.5px] font-semibold text-[var(--text-primary)]">
+                            {inr(st.revenue)}
+                          </p>
+                          <p className="tabular text-[11px] text-[var(--text-subtle)]">{st.placed} placed</p>
+                        </>
+                      )}
                     </div>
                   </div>
                 );
@@ -1039,7 +1115,7 @@ export default function AdminOverviewTab({
             </div>
 
             <div className="divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
-              {channels.map((ch) => {
+              {visibleChannels.map((ch) => {
                 const pctBar = Math.max(ch.netRevenue > 0 ? 3 : 0, Math.round((ch.netRevenue / maxChannelRev) * 100));
                 const rowSelected = isSelected("channel", ch.channel);
                 return (

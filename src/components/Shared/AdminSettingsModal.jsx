@@ -32,6 +32,7 @@ import {
   readCachedQrPrintDims,
   saveProfileQrPrintDims,
 } from "../../utils/qrPrintSettings";
+import { StatusPill } from "../ui";
 
 const changeOwnPasswordFn = httpsCallable(functions, "changeOwnPassword", { timeout: 60000 });
 const MODAL_EASE = [0.22, 0.8, 0.2, 1];
@@ -262,6 +263,8 @@ export default function AdminSettingsModal({ open, onClose }) {
     ...(canEditApiKeys ? [{ id: "maps", label: "Maps API Key", icon: FiMap }] : []),
   ];
 
+  const labelCls = "mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]";
+
   return (
     <AnimatePresence>
       {open && (
@@ -276,7 +279,8 @@ export default function AdminSettingsModal({ open, onClose }) {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.16, ease: MODAL_EASE }}
-            className="fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
+            className="fixed inset-0 backdrop-blur-[3px]"
+            style={{ backgroundColor: "var(--bg-overlay)" }}
             onClick={() => !printBusy && !mapBusy && !pwBusy && onClose?.()}
           />
           <motion.div
@@ -284,17 +288,32 @@ export default function AdminSettingsModal({ open, onClose }) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.18, ease: MODAL_EASE }}
-            className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+            className="console-surface-sheen relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-primary)",
+              boxShadow: "var(--shadow-lg)",
+            }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
-              <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]">
-                  <FiSettings size={17} />
+            <div className="console-hero-aura flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
+              <div className="flex items-center gap-3">
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  <FiSettings size={16} />
                 </span>
                 <div>
-                  <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Console Settings</h3>
+                  <h3 className="font-display text-[15px] font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+                    Console Settings
+                  </h3>
                   <p className="text-[11.5px] font-medium text-[var(--text-muted)]">
                     {profileEmail || "Workspace preferences"}
                   </p>
@@ -305,14 +324,21 @@ export default function AdminSettingsModal({ open, onClose }) {
                 disabled={printBusy || mapBusy || pwBusy}
                 onClick={() => onClose?.()}
                 aria-label="Close settings"
-                className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)] disabled:opacity-40"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border-hairline)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)] disabled:opacity-40"
               >
-                <FiX size={18} />
+                <FiX size={16} />
               </button>
             </div>
 
-            {/* Tabs */}
-            <div className="flex gap-1 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/50 px-5 pt-2">
+            {/* Hairline Underline Tabs */}
+            <div
+              className="flex gap-1 overflow-x-auto border-b px-5"
+              style={{
+                borderColor: "var(--border-hairline)",
+                backgroundColor: "var(--bg-surface-2)",
+              }}
+              role="tablist"
+            >
               {tabs.map((t) => {
                 const Icon = t.icon;
                 const active = activeTab === t.id;
@@ -320,14 +346,25 @@ export default function AdminSettingsModal({ open, onClose }) {
                   <button
                     key={t.id}
                     type="button"
+                    role="tab"
+                    aria-selected={active}
                     onClick={() => setTab(t.id)}
-                    className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-[12px] font-semibold transition-colors ${
+                    className={`relative inline-flex shrink-0 items-center gap-1.5 px-3 py-2.5 text-[12px] font-semibold transition-colors ${
                       active
-                        ? "border-[var(--accent)] text-[var(--text-primary)]"
-                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        ? "text-[var(--text-primary)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    <Icon size={13} /> {t.label}
+                    <Icon size={13} />
+                    <span>{t.label}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="settings-modal-tab-bar"
+                        transition={{ type: "spring", stiffness: 520, damping: 38 }}
+                        className="absolute inset-x-0 bottom-0 h-[2px] rounded-t-full bg-[var(--accent)]"
+                        aria-hidden="true"
+                      />
+                    )}
                   </button>
                 );
               })}
@@ -351,7 +388,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                         key={preset.label}
                         type="button"
                         onClick={() => applyPreset(preset)}
-                        className={`tabular rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                        className={`tabular rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                           active
                             ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
                             : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
@@ -365,7 +402,7 @@ export default function AdminSettingsModal({ open, onClose }) {
 
                 <div className="grid grid-cols-3 gap-2.5">
                   <div>
-                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Width (mm)</label>
+                    <label className={labelCls}>Width (mm)</label>
                     <input
                       type="number"
                       min={45}
@@ -377,7 +414,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Height (mm)</label>
+                    <label className={labelCls}>Height (mm)</label>
                     <input
                       type="number"
                       min={45}
@@ -389,7 +426,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                     />
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Margin (mm)</label>
+                    <label className={labelCls}>Margin (mm)</label>
                     <input
                       type="number"
                       min={0}
@@ -402,8 +439,9 @@ export default function AdminSettingsModal({ open, onClose }) {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-center rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/60 py-3">
+                <div className="flex items-center justify-center rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface-2)] py-3.5">
                   <div
+                    data-preserve-theme="true"
                     style={{ width: boxW, height: boxH, padding: padPx }}
                     className="flex flex-col items-center justify-between bg-white shadow-sm ring-1 ring-slate-200"
                   >
@@ -420,7 +458,7 @@ export default function AdminSettingsModal({ open, onClose }) {
 
                 {printNotice && (
                   <div
-                    className="flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    className="flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px] font-medium"
                     style={{
                       backgroundColor: "var(--sem-emerald-bg)",
                       borderColor: "var(--sem-emerald-bd)",
@@ -432,7 +470,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                 )}
                 {printError && (
                   <div
-                    className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    className="rounded-lg border px-3 py-2 text-[12px] font-medium"
                     style={{
                       backgroundColor: "var(--sem-rose-bg)",
                       borderColor: "var(--sem-rose-bd)",
@@ -443,7 +481,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center justify-between border-t border-[var(--border-hairline)] pt-3.5">
                   <button
                     type="button"
                     onClick={() => applyPreset(DEFAULT_QR_PRINT_DIMS)}
@@ -451,11 +489,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                   >
                     <FiRotateCcw size={13} /> Reset 60×60
                   </button>
-                  <button
-                    type="submit"
-                    disabled={printBusy}
-                    className="console-btn-primary"
-                  >
+                  <button type="submit" disabled={printBusy} className="console-btn-primary">
                     {printBusy ? "Saving…" : "Save Print Settings"}
                   </button>
                 </div>
@@ -466,7 +500,7 @@ export default function AdminSettingsModal({ open, onClose }) {
             {activeTab === "password" && canEditSecurity && (
               <form onSubmit={handleChangePassword} className="space-y-3.5 p-5 text-[12.5px]">
                 <div
-                  className="flex items-start gap-2 rounded-xl border p-3 text-[11.5px] font-medium leading-relaxed"
+                  className="flex items-start gap-2.5 rounded-lg border p-3 text-[11.5px] font-medium leading-relaxed"
                   style={{
                     backgroundColor: "var(--sem-amber-bg)",
                     borderColor: "var(--sem-amber-bd)",
@@ -479,9 +513,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                   </span>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Current Password
-                  </label>
+                  <label className={labelCls}>Current Password</label>
                   <div className="relative">
                     <input
                       type={showCurrentPw ? "text" : "password"}
@@ -501,9 +533,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    New Password
-                  </label>
+                  <label className={labelCls}>New Password</label>
                   <div className="relative">
                     <input
                       type={showNewPw ? "text" : "password"}
@@ -524,9 +554,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                   </div>
                 </div>
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    Confirm New Password
-                  </label>
+                  <label className={labelCls}>Confirm New Password</label>
                   <input
                     type={showNewPw ? "text" : "password"}
                     autoComplete="new-password"
@@ -538,7 +566,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                 </div>
                 {pwError && (
                   <div
-                    className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    className="rounded-lg border px-3 py-2 text-[12px] font-medium"
                     style={{
                       backgroundColor: "var(--sem-rose-bg)",
                       borderColor: "var(--sem-rose-bd)",
@@ -548,12 +576,8 @@ export default function AdminSettingsModal({ open, onClose }) {
                     {pwError}
                   </div>
                 )}
-                <div className="flex justify-end pt-1">
-                  <button
-                    type="submit"
-                    disabled={pwBusy}
-                    className="console-btn-primary"
-                  >
+                <div className="flex justify-end border-t border-[var(--border-hairline)] pt-3.5">
+                  <button type="submit" disabled={pwBusy} className="console-btn-primary">
                     <FiLock size={13} /> {pwBusy ? "Updating…" : "Update Password & Sign Out"}
                   </button>
                 </div>
@@ -563,29 +587,16 @@ export default function AdminSettingsModal({ open, onClose }) {
             {/* Maps API Key Tab (Strictly Developer-only) */}
             {activeTab === "maps" && canEditApiKeys && (
               <form onSubmit={handleSaveMapsKey} className="space-y-4 p-5 text-[12.5px]">
-                <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-3.5">
+                <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5">
                   <div className="flex items-center justify-between gap-2">
                     <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                       <FiKey size={13} className="text-[var(--accent)]" /> Google Maps API Key (Developer Only)
                     </span>
-                    <span
-                      className="rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase"
-                      style={
-                        savedGmapsKey
-                          ? {
-                              backgroundColor: "var(--sem-emerald-bg)",
-                              borderColor: "var(--sem-emerald-bd)",
-                              color: "var(--sem-emerald-fg)",
-                            }
-                          : {
-                              backgroundColor: "var(--sem-slate-bg)",
-                              borderColor: "var(--sem-slate-bd)",
-                              color: "var(--sem-slate-fg)",
-                            }
-                      }
-                    >
-                      {savedGmapsKey ? "Configured" : "Free Esri / OSM Active"}
-                    </span>
+                    <StatusPill
+                      tone={savedGmapsKey ? "emerald" : "slate"}
+                      label={savedGmapsKey ? "Configured" : "Free Esri / OSM Active"}
+                      size="xs"
+                    />
                   </div>
                   <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
                     All maps already run with zero API key using Esri &amp; OpenStreetMap tiles. Add a Google Maps JavaScript API key only when enabling Google Road / Satellite / Traffic layers.
@@ -593,9 +604,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                 </div>
 
                 <div>
-                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                    API Key
-                  </label>
+                  <label className={labelCls}>API Key</label>
                   <div className="relative">
                     <input
                       type={showKey ? "text" : "password"}
@@ -618,7 +627,7 @@ export default function AdminSettingsModal({ open, onClose }) {
 
                 {mapNotice && (
                   <div
-                    className="flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    className="flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px] font-medium"
                     style={{
                       backgroundColor: "var(--sem-emerald-bg)",
                       borderColor: "var(--sem-emerald-bd)",
@@ -630,7 +639,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                 )}
                 {mapError && (
                   <div
-                    className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    className="rounded-lg border px-3 py-2 text-[12px] font-medium"
                     style={{
                       backgroundColor: "var(--sem-rose-bg)",
                       borderColor: "var(--sem-rose-bd)",
@@ -641,7 +650,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                   </div>
                 )}
 
-                <div className="flex items-center justify-end gap-2 pt-1">
+                <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] pt-3.5">
                   {savedGmapsKey && (
                     <button
                       type="button"
@@ -652,11 +661,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                       Clear Key
                     </button>
                   )}
-                  <button
-                    type="submit"
-                    disabled={mapBusy}
-                    className="console-btn-primary"
-                  >
+                  <button type="submit" disabled={mapBusy} className="console-btn-primary">
                     {mapBusy ? "Saving…" : "Save Map Settings"}
                   </button>
                 </div>

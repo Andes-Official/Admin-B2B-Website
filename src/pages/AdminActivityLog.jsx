@@ -16,7 +16,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminTopBar from "../components/Layout/AdminTopBar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
@@ -288,8 +288,16 @@ export default function AdminActivityLog() {
     setDateTo("");
   };
 
+  const bucketCards = [
+    { key: "all", label: "Total Events", value: portalCounts.totalCount, sub: "Exact sum of 4 buckets", color: "var(--text-muted)" },
+    { key: "b2b", label: "Admin Portal", value: portalCounts.adminCount, sub: "b2b bucket", color: "var(--sem-emerald-fg)" },
+    { key: "manager", label: "Manager Dashboard", value: portalCounts.managerCount, sub: "manager bucket", color: "var(--accent-ink)" },
+    { key: "store_app", label: "Store App", value: portalCounts.storeAppCount, sub: "store_app bucket", color: "var(--sem-amber-fg)" },
+    { key: "system", label: "System / Functions", value: portalCounts.systemCount, sub: "system bucket", color: "var(--sem-violet-fg)" },
+  ];
+
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="activityLog"
         setActiveTab={(key) => navigate("/admin", { state: { initialTab: key } })}
@@ -299,20 +307,25 @@ export default function AdminActivityLog() {
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
-        <AdminTopBar
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
           title="Activity & Audit Log"
-          hideDateFilter
+          subtitle="Complete unified audit trail across all portals. Every event belongs to exactly one portal bucket so counters sum strictly to total."
+          hideStoreSwitcher
           onMenuClick={() => setMobileOpen(true)}
           actions={
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => setIncludeFloorAndBags((v) => !v)}
-                className={includeFloorAndBags ? "console-btn-primary py-1.5 px-3 text-[12px]" : "console-btn-secondary py-1.5 px-3 text-[12px]"}
+                className={
+                  includeFloorAndBags
+                    ? "console-btn-primary h-8 whitespace-nowrap px-2.5 text-[12px]"
+                    : "console-btn-secondary h-8 whitespace-nowrap px-2.5 text-[12px]"
+                }
               >
                 <FiLayers size={13} />
-                {includeFloorAndBags ? "Floor & Bags: ON" : "Include Floor & Bags"}
+                <span className="hidden sm:inline">{includeFloorAndBags ? "Floor & Bags: ON" : "Floor & Bags"}</span>
               </button>
               {canExport && (
                 <>
@@ -320,17 +333,17 @@ export default function AdminActivityLog() {
                     type="button"
                     disabled={!filtered.length}
                     onClick={handleExportCsv}
-                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
+                    className="console-btn-secondary hidden h-8 px-2.5 text-[12px] sm:inline-flex"
                   >
-                    <FiDownload size={13} /> CSV
+                    <FiDownload size={12.5} /> CSV
                   </button>
                   <button
                     type="button"
                     disabled={!filtered.length}
                     onClick={handleExportXlsx}
-                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
+                    className="console-btn-secondary hidden h-8 px-2.5 text-[12px] sm:inline-flex"
                   >
-                    <FiDownload size={13} /> Excel
+                    <FiDownload size={12.5} /> Excel
                   </button>
                 </>
               )}
@@ -338,187 +351,148 @@ export default function AdminActivityLog() {
                 type="button"
                 disabled={loading}
                 onClick={() => loadFeed(true)}
-                className="console-btn-primary py-1.5 px-3 text-[12px]"
+                className="console-btn-primary h-8 whitespace-nowrap px-3 text-[12px]"
               >
-                <FiRefreshCw className={loading ? "animate-spin" : ""} size={13} /> Refresh
+                <FiRefreshCw className={loading ? "animate-spin" : ""} size={12.5} />
+                <span className="hidden sm:inline">Refresh</span>
               </button>
             </div>
           }
         />
 
-        <div className="space-y-4 p-4 sm:p-6 lg:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
-              Complete unified audit trail across all portals. Every event belongs to exactly one portal bucket so counters sum strictly to total.
-            </p>
-            <StatusPill
-              tone="blue"
-              label={`${filtered.length} shown · ${portalCounts.totalCount} total`}
-              size="xs"
-            />
+        {/* Hairline Mutually Exclusive Portal Counter Band */}
+        <section className="console-band console-hero-aura hairline-t">
+          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] lg:grid-cols-5 lg:divide-y-0">
+            {bucketCards.map((card, idx) => {
+              const isAll = card.key === "all";
+              const isSelected = isAll ? portalFilter === "all" : portalFilter === card.key;
+              return (
+                <button
+                  key={card.key}
+                  type="button"
+                  onClick={() => setPortalFilter(isAll ? "all" : portalFilter === card.key ? "all" : card.key)}
+                  className={`px-4 py-3.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)] lg:px-5 lg:py-4 ${
+                    idx === 0 ? "col-span-2 lg:col-span-1" : ""
+                  } ${isSelected && !isAll ? "bg-[var(--accent-soft)]/50" : ""}`}
+                >
+                  <p
+                    className="text-[10.5px] font-semibold uppercase tracking-[0.06em]"
+                    style={{ color: card.color }}
+                  >
+                    {card.label}
+                  </p>
+                  <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                    <RollingNumber value={card.value} />
+                  </p>
+                  <p className="mt-1.5 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+                    <span>{card.sub}</span>
+                    {isSelected && !isAll && (
+                      <span className="font-semibold text-[var(--accent-ink)]">Active</span>
+                    )}
+                  </p>
+                </button>
+              );
+            })}
           </div>
+        </section>
 
+        {/* Filter Toolbar */}
+        <section className="console-band space-y-2.5 px-4 py-3 lg:px-6">
           {failedSources.length > 0 && (
             <div
-              className="flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[12px] font-semibold"
+              className="flex items-center gap-2 rounded-lg border px-3.5 py-2 text-[12px] font-medium"
               style={{
                 backgroundColor: "var(--sem-amber-bg)",
                 borderColor: "var(--sem-amber-bd)",
                 color: "var(--sem-amber-fg)",
               }}
             >
-              <FiAlertTriangle size={15} className="shrink-0" />
+              <FiAlertTriangle size={14} className="shrink-0" />
               <span>Some audit streams could not be loaded: {failedSources.join(", ")}. Showing available entries.</span>
             </div>
           )}
 
-          {/* Mutually Exclusive Portal Counters (sum strictly to Total) */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <div className="console-card p-4">
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Total Events
-              </p>
-              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={portalCounts.totalCount} />
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--text-muted)]">Exact sum of 4 buckets</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative min-w-[220px] flex-1">
+              <FiSearch className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={13.5} />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setVisibleCount(100);
+                }}
+                placeholder="Search email, name, order #, bag code, reason, action, or details…"
+                className="console-input py-1.5 pl-8 text-[12.5px]"
+              />
             </div>
-            <button
-              type="button"
-              onClick={() => setPortalFilter(portalFilter === "b2b" ? "all" : "b2b")}
-              className={`console-card p-4 text-left transition-colors ${portalFilter === "b2b" ? "border-[var(--accent)]" : ""}`}
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="console-input w-auto py-1.5 px-2.5 text-[12px]"
             >
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-emerald-600 dark:text-emerald-400">
-                Admin Portal
-              </p>
-              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={portalCounts.adminCount} />
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--text-muted)]">b2b bucket</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPortalFilter(portalFilter === "manager" ? "all" : "manager")}
-              className={`console-card p-4 text-left transition-colors ${portalFilter === "manager" ? "border-[var(--accent)]" : ""}`}
+              <option value="all">All Categories</option>
+              {Object.entries(CATEGORY_META).map(([k, v]) => (
+                <option key={k} value={k}>{v.label}</option>
+              ))}
+            </select>
+            <select
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+              className="console-input w-auto py-1.5 px-2.5 text-[12px]"
             >
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--accent-ink)]">
-                Manager Dashboard
-              </p>
-              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={portalCounts.managerCount} />
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--text-muted)]">manager bucket</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPortalFilter(portalFilter === "store_app" ? "all" : "store_app")}
-              className={`console-card p-4 text-left transition-colors ${portalFilter === "store_app" ? "border-[var(--accent)]" : ""}`}
+              <option value="all">All Roles</option>
+              <option value="admin">Admin</option>
+              <option value="developer">Developer</option>
+              <option value="manager">Manager</option>
+              <option value="ops">Ops</option>
+              <option value="finance">Finance</option>
+              <option value="worker">Floor Worker</option>
+            </select>
+            <select
+              value={actorFilter}
+              onChange={(e) => setActorFilter(e.target.value)}
+              className="console-input w-auto max-w-[210px] py-1.5 px-2.5 text-[12px]"
             >
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-amber-600 dark:text-amber-400">
-                Store App
-              </p>
-              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={portalCounts.storeAppCount} />
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--text-muted)]">store_app bucket</p>
-            </button>
-            <button
-              type="button"
-              onClick={() => setPortalFilter(portalFilter === "system" ? "all" : "system")}
-              className={`console-card p-4 text-left transition-colors ${portalFilter === "system" ? "border-[var(--accent)]" : ""}`}
+              <option value="all">All Actors ({actors.length})</option>
+              {actors.map((a) => (
+                <option key={a.key} value={a.key}>{a.label}</option>
+              ))}
+            </select>
+            <select
+              value={datePreset}
+              onChange={(e) => setDatePreset(e.target.value)}
+              className="console-input w-auto py-1.5 px-2.5 text-[12px]"
             >
-              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-violet-600 dark:text-violet-400">
-                System / Functions
-              </p>
-              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={portalCounts.systemCount} />
-              </p>
-              <p className="mt-1 text-[11px] text-[var(--text-muted)]">system bucket</p>
-            </button>
+              <option value="all">All Dates</option>
+              <option value="today">Today</option>
+              <option value="7d">Last 7 days</option>
+              <option value="30d">Last 30 days</option>
+              <option value="custom">Custom range</option>
+            </select>
+            {(search || portalFilter !== "all" || categoryFilter !== "all" || roleFilter !== "all" || actorFilter !== "all" || datePreset !== "all") && (
+              <button type="button" onClick={clearFilters} className="console-btn-secondary py-1.5 px-2.5 text-[12px]">
+                <FiX size={12} /> Clear
+              </button>
+            )}
           </div>
 
-          {/* Filter Card */}
-          <div className="console-card space-y-3 p-4">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="relative min-w-[220px] flex-1">
-                <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setVisibleCount(100);
-                  }}
-                  placeholder="Search email, name, order #, bag code, reason, action, or details…"
-                  className="console-input pl-9"
-                />
-              </div>
-              <select
-                value={categoryFilter}
-                onChange={(e) => setCategoryFilter(e.target.value)}
-                className="console-input w-auto py-2 px-3 text-[12px]"
-              >
-                <option value="all">All Categories</option>
-                {Object.entries(CATEGORY_META).map(([k, v]) => (
-                  <option key={k} value={k}>{v.label}</option>
-                ))}
-              </select>
-              <select
-                value={roleFilter}
-                onChange={(e) => setRoleFilter(e.target.value)}
-                className="console-input w-auto py-2 px-3 text-[12px]"
-              >
-                <option value="all">All Roles</option>
-                <option value="admin">Admin</option>
-                <option value="developer">Developer</option>
-                <option value="manager">Manager</option>
-                <option value="ops">Ops</option>
-                <option value="finance">Finance</option>
-                <option value="worker">Floor Worker</option>
-              </select>
-              <select
-                value={actorFilter}
-                onChange={(e) => setActorFilter(e.target.value)}
-                className="console-input w-auto max-w-[210px] py-2 px-3 text-[12px]"
-              >
-                <option value="all">All Actors ({actors.length})</option>
-                {actors.map((a) => (
-                  <option key={a.key} value={a.key}>{a.label}</option>
-                ))}
-              </select>
-              <select
-                value={datePreset}
-                onChange={(e) => setDatePreset(e.target.value)}
-                className="console-input w-auto py-2 px-3 text-[12px]"
-              >
-                <option value="all">All Dates</option>
-                <option value="today">Today</option>
-                <option value="7d">Last 7 days</option>
-                <option value="30d">Last 30 days</option>
-                <option value="custom">Custom range</option>
-              </select>
-              {(search || portalFilter !== "all" || categoryFilter !== "all" || roleFilter !== "all" || actorFilter !== "all" || datePreset !== "all") && (
-                <button type="button" onClick={clearFilters} className="console-btn-secondary py-2 px-3 text-[12px]">
-                  <FiX size={12} /> Clear
-                </button>
-              )}
+          {datePreset === "custom" && (
+            <div className="flex flex-wrap items-center gap-2 text-[12px]">
+              <label className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                From
+                <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="console-input tabular w-auto py-1 px-2 text-[12px]" />
+              </label>
+              <label className="flex items-center gap-1.5 font-medium text-[var(--text-secondary)]">
+                To
+                <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="console-input tabular w-auto py-1 px-2 text-[12px]" />
+              </label>
             </div>
+          )}
 
-            {datePreset === "custom" && (
-              <div className="flex flex-wrap items-center gap-2 text-[12px]">
-                <label className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
-                  From
-                  <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="console-input w-auto py-1 px-2 text-[12px]" />
-                </label>
-                <label className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
-                  To
-                  <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="console-input w-auto py-1 px-2 text-[12px]" />
-                </label>
-              </div>
-            )}
-
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">
+              <span className="mr-1 inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">
                 <FiFilter size={11} /> Portal
               </span>
               {[
@@ -533,9 +507,9 @@ export default function AdminActivityLog() {
                   key={key}
                   type="button"
                   onClick={() => setPortalFilter(key)}
-                  className={`tabular rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors ${
+                  className={`tabular rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors ${
                     portalFilter === key
-                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                      ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
                       : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -543,8 +517,16 @@ export default function AdminActivityLog() {
                 </button>
               ))}
             </div>
+            <StatusPill
+              tone="blue"
+              label={`${filtered.length} shown · ${portalCounts.totalCount} total`}
+              size="xs"
+            />
           </div>
+        </section>
 
+        {/* Audit Feed */}
+        <div className="flex-1 space-y-3 px-4 py-4 lg:px-6 lg:py-5">
           {loading && entries.length === 0 ? (
             <ConsoleSkeleton variant="table" rows={8} />
           ) : (
@@ -596,7 +578,7 @@ export default function AdminActivityLog() {
                                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                                     {e.byName && e.byName !== e.by && <span>{e.by}</span>}
                                     {e.byRole && (
-                                      <span className="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--text-secondary)]">
+                                      <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-[1px] text-[10px] font-semibold uppercase text-[var(--text-secondary)]">
                                         {e.byRole}
                                       </span>
                                     )}
@@ -618,7 +600,7 @@ export default function AdminActivityLog() {
                               {isOpen && (
                                 <tr>
                                   <td colSpan={6} className="bg-[var(--bg-surface-2)] px-5 py-3">
-                                    <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-[11.5px]">
+                                    <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-[11.5px]">
                                       <div className="flex flex-wrap items-center gap-3 text-[var(--text-secondary)]">
                                         <span><strong>Category:</strong> {cMeta.label}</span>
                                         <span><strong>Raw Portal:</strong> {PORTAL_META[e.portal]?.label || e.portal || "system"}</span>
@@ -628,7 +610,7 @@ export default function AdminActivityLog() {
                                       </div>
                                       <div className="text-[var(--text-primary)]"><strong>Full Details:</strong> {e.details}</div>
                                       {hasMeta && (
-                                        <pre className="console-scroll max-h-56 overflow-auto rounded-lg bg-[#0b1220] p-3 text-[10.5px] leading-relaxed text-slate-100">
+                                        <pre className="console-scroll max-h-56 overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[#0a0f1c] p-3 text-[10.5px] leading-relaxed text-slate-100">
                                           {safePrettyJson(e.metadata)}
                                         </pre>
                                       )}
@@ -680,7 +662,7 @@ export default function AdminActivityLog() {
                             <div><strong>Email / ID:</strong> {e.by}</div>
                             <div><strong>Source:</strong> {e.sourceCollection}{e.device ? ` · ${e.device}` : ""}</div>
                             {e.metadata && (
-                              <pre className="console-scroll max-h-44 overflow-auto rounded-lg bg-[#0b1220] p-2.5 text-[10px] text-slate-100">
+                              <pre className="console-scroll max-h-44 overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[#0a0f1c] p-2.5 text-[10px] text-slate-100">
                                 {safePrettyJson(e.metadata)}
                               </pre>
                             )}

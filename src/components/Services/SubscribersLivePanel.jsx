@@ -7,6 +7,7 @@ import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useUrlState } from "../../hooks/useUrlState";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
+import { RollingNumber, StatusPill } from "../ui";
 
 const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v3";
 const SUBS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -88,16 +89,10 @@ function internalTagOf(s) {
 }
 
 function generationBadge(gen) {
-  if (gen === "employee") {
-    return { label: "Employee", cls: "bg-[#0d0f13] text-[#e7d4aa] border-[#d6be8a]/50" };
-  }
-  if (gen === "dec2026") {
-    return { label: "Dec 2026", cls: "bg-blue-50 text-blue-800 border-blue-200" };
-  }
-  if (gen === "legacy_pass") {
-    return { label: "Previous Pass", cls: "bg-purple-50 text-purple-800 border-purple-200" };
-  }
-  return { label: "Previous Plan", cls: "bg-amber-50 text-amber-900 border-amber-300" };
+  if (gen === "employee") return { label: "Employee", tone: "slate" };
+  if (gen === "dec2026") return { label: "Dec 2026", tone: "blue" };
+  if (gen === "legacy_pass") return { label: "Previous Pass", tone: "violet" };
+  return { label: "Previous Plan", tone: "amber" };
 }
 
 function daysLeftOf(expiryMs) {
@@ -107,18 +102,18 @@ function daysLeftOf(expiryMs) {
 
 function countdownLabel(s) {
   if (generationOf(s) === "employee" && s.active) {
-    return { text: "Ongoing", cls: "text-[#876b32]" };
+    return { text: "Ongoing", color: "var(--accent-ink)" };
   }
   const dLeft = daysLeftOf(s.expiryMs);
-  if (dLeft === null) return { text: s.active ? "No expiry set" : "Ended", cls: "text-slate-400" };
+  if (dLeft === null) return { text: s.active ? "No expiry set" : "Ended", color: "var(--text-subtle)" };
   if (dLeft > 0) {
     return {
       text: `${dLeft}d left`,
-      cls: dLeft <= 5 ? "text-amber-700 font-bold" : "text-emerald-700 font-semibold",
+      color: dLeft <= 5 ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)",
     };
   }
-  if (dLeft === 0) return { text: "Ends today", cls: "text-amber-700 font-bold" };
-  return { text: `Ended ${Math.abs(dLeft)}d ago`, cls: "text-slate-500" };
+  if (dLeft === 0) return { text: "Ends today", color: "var(--sem-amber-fg)" };
+  return { text: `Ended ${Math.abs(dLeft)}d ago`, color: "var(--text-muted)" };
 }
 
 export default function SubscribersLivePanel() {
@@ -367,37 +362,66 @@ export default function SubscribersLivePanel() {
 
   return (
     <div className="space-y-4">
-      {/* Live KPI cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Active Subscribers</div>
-          <div className="mt-1 text-2xl font-black text-emerald-700">{stats.active.toLocaleString("en-IN")}</div>
-          <div className="text-[11px] text-slate-400">{stats.total} total ({stats.expired} expired)</div>
+      {/* Hairline KPI Strip */}
+      <div className="console-card grid grid-cols-2 divide-y divide-[var(--border-hairline)] overflow-hidden lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+        <div className="p-4">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            Active Subscribers
+          </div>
+          <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
+            <RollingNumber value={stats.active} formatINR />
+          </div>
+          <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
+            {stats.total} total ({stats.expired} expired)
+          </div>
         </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-amber-800">Active Previous Plans</div>
-          <div className="mt-1 text-2xl font-black text-amber-900">{stats.activeLegacyCount.toLocaleString("en-IN")}</div>
-          <div className="text-[11px] text-amber-800/80">
+        <div className="p-4">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-amber-fg)" }}>
+            Active Previous Plans
+          </div>
+          <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-amber-fg)" }}>
+            <RollingNumber value={stats.activeLegacyCount} formatINR />
+          </div>
+          <div className="tabular text-[11.5px] text-[var(--text-muted)]">
             {stats.latestLegacyExpiryMs ? `Last ends ${fmtDate(stats.latestLegacyExpiryMs)}` : "None active"}
           </div>
         </div>
-        <div className="rounded-2xl border border-blue-200 bg-blue-50/60 p-4 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-blue-800">Dec 2026 Plans</div>
-          <div className="mt-1 text-2xl font-black text-blue-900">{stats.activeNewCount.toLocaleString("en-IN")}</div>
-          <div className="text-[11px] text-blue-800/80">{stats.dec2026Count} total on ₹499/₹999</div>
+        <div className="p-4">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
+            Dec 2026 Plans
+          </div>
+          <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--accent-ink)" }}>
+            <RollingNumber value={stats.activeNewCount} formatINR />
+          </div>
+          <div className="tabular text-[11.5px] text-[var(--text-muted)]">
+            {stats.dec2026Count} total on ₹499/₹999
+          </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Plan Revenue</div>
-          <div className="mt-1 text-2xl font-black text-slate-900">{inr(stats.revenue)}</div>
-          <div className="text-[11px] text-slate-400">{cachedAt ? `Updated ${fmtDate(cachedAt)}` : "Live data"}</div>
+        <div className="p-4">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+            Plan Revenue
+          </div>
+          <div className="mt-1 font-display text-[24px] font-semibold tracking-tight text-[var(--text-primary)]">
+            <RollingNumber value={Math.round(stats.revenue)} prefix="₹" formatINR />
+          </div>
+          <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
+            {cachedAt ? `Updated ${fmtDate(cachedAt)}` : "Live data"}
+          </div>
         </div>
       </div>
 
       {/* Grandfathered Migration Summary Strip */}
       {stats.activeLegacyCount > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300/80 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[12px]"
+          style={{
+            backgroundColor: "var(--sem-amber-bg)",
+            borderColor: "var(--sem-amber-bd)",
+            color: "var(--sem-amber-fg)",
+          }}
+        >
           <div className="flex items-start gap-2.5">
-            <FiCalendar size={15} className="mt-0.5 shrink-0 text-amber-700" />
+            <FiCalendar size={15} className="mt-0.5 shrink-0" />
             <p className="leading-relaxed">
               <b>{stats.activeLegacyCount}</b> active customer{stats.activeLegacyCount === 1 ? "" : "s"} are currently on <b>previous plans</b>.
               {stats.earliestLegacyExpiryMs && (
@@ -416,7 +440,7 @@ export default function SubscribersLivePanel() {
               setStatusFilter("active");
               setSortBy("expiry_asc");
             }}
-            className="shrink-0 rounded-xl bg-amber-900 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-amber-950"
+            className="console-btn-secondary shrink-0 px-3 py-1.5 text-[11.5px]"
           >
             Sort: Expiring soonest
           </button>
@@ -424,70 +448,68 @@ export default function SubscribersLivePanel() {
       )}
 
       {/* Customer Scope Toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-2.5 shadow-sm">
+      <div className="console-card flex flex-wrap items-center justify-between gap-2 p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             ["customers", `Real Customers Only (${stats.total})`],
             ["internal", `Staff / Dev / Test (${stats.internalTotal} · ${stats.internalActive} active)`],
             ["all", `All (${stats.allTotal})`],
-          ].map(([k, lbl]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => {
-                setScopeFilter(k);
-                setPlanFilter("all");
-                if (k === "customers" && genFilter === "employee") setGenFilter("all");
-              }}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition ${
-                scopeFilter === k
-                  ? k === "internal"
-                    ? "bg-slate-900 text-[#e7d4aa]"
-                    : k === "customers"
-                      ? "bg-emerald-700 text-white"
-                      : "bg-slate-800 text-white"
-                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
-              }`}
-            >
-              {lbl}
-            </button>
-          ))}
+          ].map(([k, lbl]) => {
+            const active = scopeFilter === k;
+            return (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setScopeFilter(k);
+                  setPlanFilter("all");
+                  if (k === "customers" && genFilter === "employee") setGenFilter("all");
+                }}
+                className={`rounded-lg border px-3 py-1.5 text-[12px] font-semibold transition-colors ${
+                  active
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                    : "border-transparent bg-[var(--bg-surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                }`}
+              >
+                {lbl}
+              </button>
+            );
+          })}
         </div>
         {scopeFilter === "customers" && stats.internalTotal > 0 && (
-          <span className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-600">
+          <span className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-muted)]">
             Excluded {stats.internalTotal} staff/dev/test account{stats.internalTotal === 1 ? "" : "s"} from customer totals
           </span>
         )}
       </div>
 
       {/* Generation Filter Pills */}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {[
           ["all", `All (${scopedCounts.total})`],
           ["legacy", `Previous / Legacy Plans (${scopedCounts.legacy})`],
           ["dec2026", `Dec 2026 Plans (${scopedCounts.dec})`],
           ["employee", `Employee Benefit (${stats.employeeCount})`],
-        ].map(([k, lbl]) => (
-          <button
-            key={k}
-            type="button"
-            onClick={() => {
-              setGenFilter(k);
-              if (k === "employee" && scopeFilter === "customers") setScopeFilter("all");
-            }}
-            className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
-              genFilter === k
-                ? k === "legacy"
-                  ? "border-amber-700 bg-amber-700 text-white"
-                  : k === "employee"
-                    ? "border-slate-900 bg-slate-900 text-[#e7d4aa]"
-                    : "border-blue-600 bg-blue-600 text-white"
-                : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-            }`}
-          >
-            {lbl}
-          </button>
-        ))}
+        ].map(([k, lbl]) => {
+          const active = genFilter === k;
+          return (
+            <button
+              key={k}
+              type="button"
+              onClick={() => {
+                setGenFilter(k);
+                if (k === "employee" && scopeFilter === "customers") setScopeFilter("all");
+              }}
+              className={`rounded-full border px-3 py-1 text-[12px] font-semibold transition-colors ${
+                active
+                  ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {lbl}
+            </button>
+          );
+        })}
       </div>
 
       {/* Plan breakdown pills */}
@@ -496,32 +518,40 @@ export default function SubscribersLivePanel() {
           <button
             type="button"
             onClick={() => setPlanFilter("all")}
-            className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-              planFilter === "all" ? "border-slate-800 bg-slate-800 text-white" : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+              planFilter === "all"
+                ? "border-[var(--text-primary)] bg-[var(--text-primary)] text-[var(--bg-canvas)]"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
             }`}
           >
             All plan names
           </button>
-          {planBuckets.map((b) => (
-            <button
-              key={b.label}
-              type="button"
-              onClick={() => setPlanFilter((cur) => (cur === b.label ? "all" : b.label))}
-              className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
-                planFilter === b.label ? "border-blue-600 bg-blue-600 text-white" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              {b.label}: <span className={planFilter === b.label ? "text-white" : "text-emerald-700"}>{b.active}</span>
-              <span className="ml-0.5 opacity-60">/{b.total}</span>
-            </button>
-          ))}
+          {planBuckets.map((b) => {
+            const active = planFilter === b.label;
+            return (
+              <button
+                key={b.label}
+                type="button"
+                onClick={() => setPlanFilter((cur) => (cur === b.label ? "all" : b.label))}
+                className={`tabular rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  active
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                }`}
+              >
+                {b.label}:{" "}
+                <span style={{ color: active ? "#ffffff" : "var(--sem-emerald-fg)" }}>{b.active}</span>
+                <span className="ml-0.5 opacity-60">/{b.total}</span>
+              </button>
+            );
+          })}
         </div>
       )}
 
       {/* Search & Controls */}
-      <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      <div className="console-card flex flex-wrap items-center gap-2 p-3.5">
         <div ref={searchWrapRef} className="relative min-w-[220px] flex-1">
-          <FiSearch size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
           <input
             type="text"
             value={search}
@@ -532,30 +562,45 @@ export default function SubscribersLivePanel() {
               if (e.key === "Escape") setSearchFocused(false);
             }}
             placeholder="Search name, phone, email, plan, society, or UID…"
-            className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-8 text-xs font-medium text-slate-800 outline-none focus:border-blue-500"
+            className="console-input pl-9 pr-8 text-[12px]"
           />
           {search && (
-            <button type="button" onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
-              <FiX size={14} />
+            <button
+              type="button"
+              onClick={() => setSearch("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] hover:text-[var(--text-primary)]"
+            >
+              <FiX size={13} />
             </button>
           )}
           {searchFocused && history.length > 0 && (
-            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-              <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+            <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]">
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 <span>Recent searches</span>
-                <button type="button" onClick={clearHistory} className="text-red-500 hover:text-red-700">Clear</button>
+                <button type="button" onClick={clearHistory} className="hover:underline" style={{ color: "var(--sem-rose-fg)" }}>
+                  Clear
+                </button>
               </div>
-              <div className="max-h-44 overflow-y-auto divide-y divide-slate-50">
+              <div className="max-h-44 divide-y divide-[var(--border-hairline)] overflow-y-auto">
                 {history
                   .filter((item) => !search.trim() || item.toLowerCase().includes(search.trim().toLowerCase()))
                   .map((item) => (
                     <div
                       key={item}
                       onClick={() => { setSearch(item); addHistory(item); setSearchFocused(false); }}
-                      className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                      className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                     >
-                      <span className="inline-flex items-center gap-2 truncate"><FiClock size={12} className="text-slate-400" />{item}</span>
-                      <button type="button" onClick={(e) => { e.stopPropagation(); removeHistory(item); }} className="text-slate-400 hover:text-slate-700"><FiX size={12} /></button>
+                      <span className="inline-flex items-center gap-2 truncate">
+                        <FiClock size={12} className="text-[var(--text-subtle)]" />
+                        {item}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); removeHistory(item); }}
+                        className="text-[var(--text-subtle)] hover:text-[var(--text-primary)]"
+                      >
+                        <FiX size={12} />
+                      </button>
                     </div>
                   ))}
               </div>
@@ -563,7 +608,7 @@ export default function SubscribersLivePanel() {
           )}
         </div>
 
-        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+        <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="console-input w-auto text-[12px]">
           <option value="all">All ({scopedCounts.total})</option>
           <option value="active">Active ({scopedCounts.active})</option>
           <option value="expired">Expired ({scopedCounts.expired})</option>
@@ -572,9 +617,12 @@ export default function SubscribersLivePanel() {
         <select
           value={profileFilter}
           onChange={(e) => setProfileFilter(e.target.value)}
-          className={`rounded-xl border px-3 py-2 text-xs font-bold ${
-            profileFilter !== "all" ? "border-amber-400 bg-amber-50 text-amber-900" : "border-slate-200 bg-white text-slate-700"
-          }`}
+          className="console-input w-auto text-[12px]"
+          style={
+            profileFilter !== "all"
+              ? { borderColor: "var(--sem-amber-bd)", backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }
+              : undefined
+          }
           aria-label="Filter by missing account details"
         >
           <option value="all">Account info: All</option>
@@ -584,7 +632,7 @@ export default function SubscribersLivePanel() {
           <option value="no_email">No email</option>
         </select>
 
-        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700">
+        <select value={sortBy} onChange={(e) => setSortBy(e.target.value)} className="console-input w-auto text-[12px]">
           <option value="expiry_asc">Expiring soonest</option>
           <option value="expiry_desc">Expiring latest</option>
           <option value="start_desc">Newest started</option>
@@ -599,7 +647,7 @@ export default function SubscribersLivePanel() {
               type="button"
               onClick={() => downloadCsvFile(`andes_subscribers_${Date.now()}.csv`, exportRows())}
               disabled={!filtered.length}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="console-btn-secondary px-3 py-2 text-[12px]"
             >
               <FiDownload size={13} /> CSV
             </button>
@@ -607,31 +655,37 @@ export default function SubscribersLivePanel() {
               type="button"
               onClick={() => downloadExcelFile(`andes_subscribers_${Date.now()}.xlsx`, [{ name: "Subscribers", rows: exportRows() }])}
               disabled={!filtered.length}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+              className="console-btn-secondary px-3 py-2 text-[12px]"
             >
               <FiDownload size={13} /> Excel
             </button>
           </>
         )}
-        <button
-          type="button"
-          onClick={load}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
-        >
+        <button type="button" onClick={load} disabled={loading} className="console-btn-primary px-3.5 py-2 text-[12px]">
           <FiRefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
         </button>
       </div>
 
-      {error && <p className="rounded-xl bg-red-50 p-3 text-xs font-semibold text-red-700">{error}</p>}
+      {error && (
+        <p
+          className="rounded-xl border px-3.5 py-2.5 text-[12px] font-semibold"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          {error}
+        </p>
+      )}
 
       {loading && !subs ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm font-semibold text-slate-500">
+        <div className="console-card p-10 text-center text-[13px] font-medium text-[var(--text-muted)]">
           Loading subscribers…
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center text-sm text-slate-500">
-          <FiUsers className="mx-auto mb-2 text-slate-300" size={28} />
+        <div className="console-card p-10 text-center text-[13px] text-[var(--text-muted)]">
+          <FiUsers className="mx-auto mb-2 text-[var(--text-subtle)]" size={26} />
           No subscribers match these filters.
         </div>
       ) : (
@@ -643,49 +697,46 @@ export default function SubscribersLivePanel() {
               const badge = generationBadge(gen);
               const cd = countdownLabel(s);
               return (
-                <div key={s.uid} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5 text-xs">
+                <div key={s.uid} className="console-card space-y-2.5 p-4 text-[12px]">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="truncate text-sm font-bold text-slate-900">
+                      <p className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">
                         {s.name || "(no name)"}
                       </p>
-                      <p className="text-[11px] text-slate-500">
+                      <p className="text-[11.5px] text-[var(--text-muted)]">
                         {s.phone || s.email || s.studentEmail || s.uid}
                       </p>
                     </div>
-                    <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                      s.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"
-                    }`}>
-                      {s.active ? "Active" : "Expired"}
-                    </span>
+                    <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {isInternalRow(s) && (
-                      <span className="rounded-full border border-slate-800 bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-[#e7d4aa]">
-                        {internalTagOf(s)}
-                      </span>
-                    )}
-                    <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${badge.cls}`}>
-                      {badge.label}
-                    </span>
-                    <span className="rounded-lg bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-700">
+                    {isInternalRow(s) && <StatusPill tone="slate" label={internalTagOf(s)} size="xs" />}
+                    <StatusPill tone={badge.tone} label={badge.label} size="xs" />
+                    <span
+                      className="tabular rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+                      style={{
+                        backgroundColor: "var(--sem-violet-bg)",
+                        borderColor: "var(--sem-violet-bd)",
+                        color: "var(--sem-violet-fg)",
+                      }}
+                    >
                       {planLabelOf(s)} · {inr(s.amount)}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5">
+                  <div className="grid grid-cols-3 gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5">
                     <div>
-                      <span className="block text-[9.5px] font-bold uppercase text-slate-400">Start</span>
-                      <span className="font-semibold text-slate-800">{fmtDate(s.startMs)}</span>
+                      <span className="block text-[9.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">Start</span>
+                      <span className="tabular font-medium text-[var(--text-primary)]">{fmtDate(s.startMs)}</span>
                     </div>
                     <div>
-                      <span className="block text-[9.5px] font-bold uppercase text-slate-400">End Date</span>
-                      <span className="font-extrabold text-slate-900">{fmtDate(s.expiryMs)}</span>
+                      <span className="block text-[9.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">End Date</span>
+                      <span className="tabular font-semibold text-[var(--text-primary)]">{fmtDate(s.expiryMs)}</span>
                     </div>
                     <div className="text-right">
-                      <span className="block text-[9.5px] font-bold uppercase text-slate-400">Status</span>
-                      <span className={cd.cls}>{cd.text}</span>
+                      <span className="block text-[9.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">Status</span>
+                      <span className="tabular font-semibold" style={{ color: cd.color }}>{cd.text}</span>
                     </div>
                   </div>
                 </div>
@@ -693,77 +744,93 @@ export default function SubscribersLivePanel() {
             })}
           </div>
 
-          {/* Desktop table */}
-          <div className="hidden overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-sm md:block">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-4 py-3">Subscriber</th>
-                  <th className="px-4 py-3">Phone</th>
-                  <th className="px-4 py-3">Plan &amp; Generation</th>
-                  <th className="px-4 py-3 text-center">Status</th>
-                  <th className="px-4 py-3">Start Date</th>
-                  <th className="px-4 py-3">End Date</th>
-                  <th className="px-4 py-3 text-right">Usage</th>
-                  <th className="hidden px-4 py-3 xl:table-cell">Society / Address</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((s) => {
-                  const gen = generationOf(s);
-                  const badge = generationBadge(gen);
-                  const cd = countdownLabel(s);
-                  return (
-                    <tr key={s.uid} className="hover:bg-slate-50/70">
-                      <td className="px-4 py-3">
-                        <div className="font-bold text-slate-900">{s.name || <span className="font-normal text-slate-400">(no name)</span>}</div>
-                        <div className="text-[10px] text-slate-400">{[s.email || s.studentEmail, s.uid].filter(Boolean).join(" · ")}</div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-700">
-                        {s.phone ? <a href={`tel:${s.phone}`} className="hover:text-blue-600 hover:underline">{s.phone}</a> : "—"}
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {isInternalRow(s) && (
-                            <span className="inline-block rounded-full border border-slate-800 bg-slate-900 px-2 py-0.5 text-[9.5px] font-bold text-[#e7d4aa]">
-                              {internalTagOf(s)}
-                            </span>
+          {/* Desktop hairline table */}
+          <div className="console-card hidden overflow-hidden md:block">
+            <div className="console-table-wrap">
+              <table className="console-table text-[12px]">
+                <thead>
+                  <tr>
+                    <th>Subscriber</th>
+                    <th>Phone</th>
+                    <th>Plan &amp; Generation</th>
+                    <th className="text-center">Status</th>
+                    <th>Start Date</th>
+                    <th>End Date</th>
+                    <th className="text-right">Usage</th>
+                    <th className="hidden xl:table-cell">Society / Address</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.map((s) => {
+                    const gen = generationOf(s);
+                    const badge = generationBadge(gen);
+                    const cd = countdownLabel(s);
+                    return (
+                      <tr key={s.uid}>
+                        <td>
+                          <div className="font-semibold text-[var(--text-primary)]">
+                            {s.name || <span className="font-normal text-[var(--text-subtle)]">(no name)</span>}
+                          </div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">
+                            {[s.email || s.studentEmail, s.uid].filter(Boolean).join(" · ")}
+                          </div>
+                        </td>
+                        <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
+                          {s.phone ? (
+                            <a href={`tel:${s.phone}`} className="hover:text-[var(--accent)] hover:underline">
+                              {s.phone}
+                            </a>
+                          ) : (
+                            "—"
                           )}
-                          <span className={`inline-block rounded-full border px-2 py-0.5 text-[9.5px] font-bold ${badge.cls}`}>
-                            {badge.label}
-                          </span>
-                          <span className="inline-block rounded-lg bg-indigo-50 px-2 py-0.5 font-bold text-indigo-700">
-                            {planLabelOf(s)}
-                          </span>
-                        </div>
-                        <div className="mt-0.5 text-[11px] font-bold text-slate-700">{inr(s.amount)}</div>
-                      </td>
-                      <td className="px-4 py-3 text-center">
-                        <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                          s.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-500"
-                        }`}>
-                          {s.active ? "Active" : "Expired"}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-slate-600">
-                        {fmtDate(s.startMs)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <div className="font-extrabold text-slate-900">{fmtDate(s.expiryMs)}</div>
-                        <div className={`text-[10.5px] ${cd.cls}`}>{cd.text}</div>
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-right">
-                        <div className="font-bold text-slate-800">{s.ordersCount ?? 0} orders</div>
-                        {Number(s.usedKg) > 0 && <div className="text-[10px] text-slate-500">{s.usedKg} kg used</div>}
-                      </td>
-                      <td className="hidden max-w-[200px] truncate px-4 py-3 text-slate-500 xl:table-cell" title={[s.society, s.room, s.address].filter(Boolean).join(", ")}>
-                        {[s.society, s.room].filter(Boolean).join(" · ") || s.address || "—"}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+                        </td>
+                        <td>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {isInternalRow(s) && <StatusPill tone="slate" label={internalTagOf(s)} size="xs" />}
+                            <StatusPill tone={badge.tone} label={badge.label} size="xs" />
+                            <span
+                              className="inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold"
+                              style={{
+                                backgroundColor: "var(--sem-violet-bg)",
+                                borderColor: "var(--sem-violet-bd)",
+                                color: "var(--sem-violet-fg)",
+                              }}
+                            >
+                              {planLabelOf(s)}
+                            </span>
+                          </div>
+                          <div className="tabular mt-0.5 text-[11px] font-semibold text-[var(--text-secondary)]">
+                            {inr(s.amount)}
+                          </div>
+                        </td>
+                        <td className="text-center">
+                          <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                        </td>
+                        <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
+                          {fmtDate(s.startMs)}
+                        </td>
+                        <td className="whitespace-nowrap">
+                          <div className="tabular font-semibold text-[var(--text-primary)]">{fmtDate(s.expiryMs)}</div>
+                          <div className="tabular text-[11px] font-medium" style={{ color: cd.color }}>{cd.text}</div>
+                        </td>
+                        <td className="tabular whitespace-nowrap text-right">
+                          <div className="font-semibold text-[var(--text-primary)]">{s.ordersCount ?? 0} orders</div>
+                          {Number(s.usedKg) > 0 && (
+                            <div className="text-[10.5px] text-[var(--text-muted)]">{s.usedKg} kg used</div>
+                          )}
+                        </td>
+                        <td
+                          className="hidden max-w-[200px] truncate text-[var(--text-muted)] xl:table-cell"
+                          title={[s.society, s.room, s.address].filter(Boolean).join(", ")}
+                        >
+                          {[s.society, s.room].filter(Boolean).join(" · ") || s.address || "—"}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
           </div>
         </>
       )}

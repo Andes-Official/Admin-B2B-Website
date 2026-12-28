@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { collection, getDocs } from "firebase/firestore";
 import {
   FiArrowUpRight,
+  FiBarChart2,
   FiDownload,
   FiFileText,
   FiSearch,
@@ -14,7 +15,8 @@ import { useStore } from "../context/StoreContext";
 import { useTheme } from "../context/ThemeContext";
 import { useUrlState } from "../hooks/useUrlState";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminTopBar from "../components/Layout/AdminTopBar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import {
   ConsoleSkeleton,
   EChartCard,
@@ -145,7 +147,11 @@ function ExecutiveRevenueTab({ data, isDark }) {
           symbol: "circle",
           symbolSize: 6,
           data: dailySeries.map((d) => d.netRevenue),
-          lineStyle: { width: 2.25, color: pal.accent },
+          lineStyle: {
+            width: 2.25,
+            color: pal.accent,
+            ...(isDark ? { shadowColor: "rgba(56,189,248,0.34)", shadowBlur: 10 } : {}),
+          },
           itemStyle: { color: pal.accent },
           areaStyle: {
             color: {
@@ -256,7 +262,7 @@ function ExecutiveRevenueTab({ data, isDark }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile
           label="Net revenue"
           value={kpis.netRevenue}
@@ -512,10 +518,10 @@ function OrdersLeakageTab({ data, isDark }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Orders placed" value={kpis.ordersPlaced} formatINR sub={<DeltaText pct={kpis.ordersDeltaPct} />} />
-        <KpiTile label="Delivered" value={kpis.ordersDelivered} formatINR sub={<span className="tabular">{kpis.deliveryRatePct}% conversion</span>} />
-        <KpiTile label="Cancelled" value={kpis.ordersCancelled} formatINR sub={<span className="tabular">{kpis.cancelRatePct}% cancel rate</span>} />
+      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile label="Orders placed" value={kpis.ordersPlaced} formatINR sub={<DeltaText pct={kpis.ordersDeltaPct} />} className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
+        <KpiTile label="Delivered" value={kpis.ordersDelivered} formatINR sub={<span className="tabular">{kpis.deliveryRatePct}% conversion</span>} className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
+        <KpiTile label="Cancelled" value={kpis.ordersCancelled} formatINR sub={<span className="tabular">{kpis.cancelRatePct}% cancel rate</span>} className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
         <KpiTile label="Open in-flight" value={kpis.ordersOpen} formatINR sub={<span className="tabular">{kpis.ordersOverdue} overdue</span>} />
       </div>
 
@@ -609,10 +615,10 @@ function CustomersCohortsTab({ data, isDark }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Active B2C customers" value={kpis.activeCustomers} formatINR sub="Distinct delivered customers" />
-        <KpiTile label="New customers" value={kpis.newCustomers} formatINR sub="First delivered order in window" />
-        <KpiTile label="Repeat customers" value={kpis.repeatCustomers} formatINR sub="First order prior to window" />
+      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile label="Active B2C customers" value={kpis.activeCustomers} formatINR sub="Distinct delivered customers" className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
+        <KpiTile label="New customers" value={kpis.newCustomers} formatINR sub="First delivered order in window" className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
+        <KpiTile label="Repeat customers" value={kpis.repeatCustomers} formatINR sub="First order prior to window" className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
         <KpiTile label="Repeat share" value={kpis.repeatSharePct} suffix="%" decimals={1} sub="Share of active B2C base" />
       </div>
 
@@ -790,10 +796,10 @@ function ServicesOpsTab({ data, isDark }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Delivered weight" value={kpis.deliveredWeightKg} suffix=" kg" decimals={1} sub="Completed order weight" />
-        <KpiTile label="Revenue per kg" value={kpis.revPerKg} prefix="₹" formatINR sub="Single reconciled formula" />
-        <KpiTile label="Issues logged" value={cx.totalIssues} formatINR sub={<span className="tabular">{cx.issueRatePct}% of delivered · {cx.openIssues} open</span>} />
+      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile label="Delivered weight" value={kpis.deliveredWeightKg} suffix=" kg" decimals={1} sub="Completed order weight" className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
+        <KpiTile label="Revenue per kg" value={kpis.revPerKg} prefix="₹" formatINR sub="Single reconciled formula" className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
+        <KpiTile label="Issues logged" value={cx.totalIssues} formatINR sub={<span className="tabular">{cx.issueRatePct}% of delivered · {cx.openIssues} open</span>} className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
         <KpiTile label="Rewash orders" value={cx.rewashCount} formatINR sub={<span className="tabular">{cx.rewashRatePct}% rewash rate</span>} />
       </div>
 
@@ -913,53 +919,75 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Active riders" value={riders.length} formatINR sub={data.meta.testRidersExcludedCount > 0 ? `${data.meta.testRidersExcludedCount} test rider rows hidden` : "Deduplicated roster"} />
-        <KpiTile label="Deliveries completed" value={kpis.ordersDelivered} formatINR sub={`${kpis.ordersOpen} open in-flight`} />
-        <KpiTile label="Weight handled" value={kpis.deliveredWeightKg} suffix=" kg" decimals={1} sub="Completed deliveries" />
+      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile label="Active riders" value={riders.length} formatINR sub={data.meta.testRidersExcludedCount > 0 ? `${data.meta.testRidersExcludedCount} test rider rows hidden` : "Deduplicated roster"} className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
+        <KpiTile label="Deliveries completed" value={kpis.ordersDelivered} formatINR sub={`${kpis.ordersOpen} open in-flight`} className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
+        <KpiTile label="Weight handled" value={kpis.deliveredWeightKg} suffix=" kg" decimals={1} sub="Completed deliveries" className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
         <KpiTile label="Pune zones active" value={zones.length} formatINR sub="Resolved by GPS / address" />
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {stores.map((st) => (
-          <section key={st.id} className="console-card flex flex-col justify-between p-5">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h3 className="font-display text-[15.5px] font-bold text-[var(--text-primary)]">{st.name}</h3>
-                <p className="mt-0.5 font-mono text-[11.5px] text-[var(--text-muted)]">{st.id}</p>
+        {stores.map((st) => {
+          const comingSoon = Boolean(st.isComingSoon || st.status === "coming_soon");
+          return (
+            <section key={st.id} className="console-card flex flex-col justify-between p-5">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h3 className="font-display text-[15.5px] font-bold text-[var(--text-primary)]">{st.name}</h3>
+                  <p className="mt-0.5 font-mono text-[11.5px] text-[var(--text-muted)]">{st.id}</p>
+                </div>
+                {comingSoon ? (
+                  <span
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold"
+                    style={{
+                      borderColor: "var(--sem-amber-bd)",
+                      backgroundColor: "var(--sem-amber-bg)",
+                      color: "var(--sem-amber-fg)",
+                    }}
+                  >
+                    Launching 15 Jan
+                  </span>
+                ) : (
+                  <a
+                    href={getManagerPortalUrl({ tab: st.type === "dark_store" ? "floor" : "counter", storeId: st.id })}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="console-btn-secondary shrink-0 !px-2.5 !py-1.5 !text-[11.5px]"
+                  >
+                    {st.type === "dark_store" ? "Open Floor" : "Open Counter"}
+                    <FiArrowUpRight size={13} />
+                  </a>
+                )}
               </div>
-              <a
-                href={getManagerPortalUrl({ tab: st.type === "dark_store" ? "floor" : "counter", storeId: st.id })}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="console-btn-secondary shrink-0 !px-2.5 !py-1.5 !text-[11.5px]"
-              >
-                {st.type === "dark_store" ? "Open Floor" : "Open Counter"}
-                <FiArrowUpRight size={13} />
-              </a>
-            </div>
-            <div className="mt-5 grid grid-cols-4 gap-3 border-t border-[var(--border-hairline)] pt-4">
-              <div>
-                <p className="text-[11px] font-medium text-[var(--text-muted)]">Revenue</p>
-                <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">{inr(st.revenue)}</p>
-              </div>
-              <div>
-                <p className="text-[11px] font-medium text-[var(--text-muted)]">Rev/kg</p>
-                <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">{st.revPerKg ? inr(st.revPerKg) : "—"}</p>
-              </div>
-              <div>
-                <p className="text-[11px] font-medium text-[var(--text-muted)]">Delivered</p>
-                <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">{st.delivered}</p>
-              </div>
-              <div>
-                <p className="text-[11px] font-medium text-[var(--text-muted)]">Overdue</p>
-                <p className={`tabular mt-1 text-[15px] font-bold ${st.overdue > 0 ? "text-[var(--sem-rose-fg)]" : "text-[var(--text-primary)]"}`}>
-                  {st.overdue}
-                </p>
-              </div>
-            </div>
-          </section>
-        ))}
+              {comingSoon ? (
+                <div className="mt-5 border-t border-[var(--border-hairline)] pt-4 text-[12.5px] text-[var(--text-secondary)]">
+                  Under works · Launches 15 January 2027. Bhugaon area pickups and deliveries are fulfilled by Kothrud HQ.
+                </div>
+              ) : (
+                <div className="mt-5 grid grid-cols-4 gap-3 border-t border-[var(--border-hairline)] pt-4">
+                  <div>
+                    <p className="text-[11px] font-medium text-[var(--text-muted)]">Revenue</p>
+                    <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">{inr(st.revenue)}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-[var(--text-muted)]">Rev/kg</p>
+                    <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">{st.revPerKg ? inr(st.revPerKg) : "—"}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-[var(--text-muted)]">Delivered</p>
+                    <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">{st.delivered}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium text-[var(--text-muted)]">Overdue</p>
+                    <p className={`tabular mt-1 text-[15px] font-bold ${st.overdue > 0 ? "text-[var(--sem-rose-fg)]" : "text-[var(--text-primary)]"}`}>
+                      {st.overdue}
+                    </p>
+                  </div>
+                </div>
+              )}
+            </section>
+          );
+        })}
       </div>
 
       <EChartCard
@@ -1455,6 +1483,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
 }
 
 export default function AdminAnalytics() {
+  const navigate = useNavigate();
   const { client, logout } = useHostelAuth();
   const { orders, isDataLoaded, permissions } = useHostelOrders();
   const [catalog, setCatalog] = useState(null);
@@ -1471,7 +1500,7 @@ export default function AdminAnalytics() {
   }, []);
 
   return (
-    <div className="flex min-h-screen overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen overflow-x-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="analytics"
         user={client}
@@ -1479,21 +1508,36 @@ export default function AdminAnalytics() {
         isMobileOpen={isMobileOpen}
         setIsMobileOpen={setIsMobileOpen}
       />
-      <main className="flex min-h-screen min-w-0 flex-1 flex-col transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
-        <AdminTopBar
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
           title="Analytics"
-          hideDateFilter
+          subtitle="Reconciled live intelligence across orders, revenue, cohorts, services, and riders."
+          compact
           onMenuClick={() => setIsMobileOpen(true)}
+          actions={
+            <button
+              type="button"
+              onClick={() => navigate("/admin?tab=kpis")}
+              className="console-btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px] font-medium whitespace-nowrap"
+            >
+              <FiBarChart2 size={13} />
+              <span className="hidden sm:inline">Monthly KPIs</span>
+            </button>
+          }
         />
-        {!isDataLoaded || !catalog ? (
-          <ConsoleSkeleton variant="page" />
-        ) : (
-          <AnalyticsView
-            orders={orders}
-            catalog={catalog}
-            canExport={Boolean(permissions?.canExportData ?? true)}
-          />
-        )}
+        <StoreScopeGate>
+          {!isDataLoaded || !catalog ? (
+            <div className="p-4 lg:p-6">
+              <ConsoleSkeleton variant="page" />
+            </div>
+          ) : (
+            <AnalyticsView
+              orders={orders}
+              catalog={catalog}
+              canExport={Boolean(permissions?.canExportData ?? true)}
+            />
+          )}
+        </StoreScopeGate>
       </main>
     </div>
   );

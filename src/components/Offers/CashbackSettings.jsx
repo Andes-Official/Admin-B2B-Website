@@ -14,7 +14,6 @@ export const CASHBACK_MAX_CAP = 500;
 // 5% / no minimum / ₹100 cap, so nothing changes until this is saved.
 
 const DEFAULTS = { enabled: true, percent: 5, minOrder: 0, cap: 100 };
-const input = "w-full px-3 py-2 bg-white border border-slate-200 rounded-xl";
 
 const fromDoc = (raw) => ({
   enabled: raw?.enabled !== false,
@@ -35,7 +34,20 @@ export default function CashbackSettings({ isViewer, showToast }) {
     setForm((cur) => cur ?? v);
   }, (e) => setError(e.message)), []);
 
-  if (!form) return error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null;
+  if (!form) {
+    return error ? (
+      <p
+        className="rounded-xl border px-3 py-2 text-[12.5px] font-semibold"
+        style={{
+          backgroundColor: "var(--sem-rose-bg)",
+          borderColor: "var(--sem-rose-bd)",
+          color: "var(--sem-rose-fg)",
+        }}
+      >
+        {error}
+      </p>
+    ) : null;
+  }
 
   const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
   const pct = Number(form.percent);
@@ -75,53 +87,113 @@ export default function CashbackSettings({ isViewer, showToast }) {
   };
 
   return (
-    <div className="p-5 rounded-2xl border border-slate-200/80 bg-white space-y-4">
-      <div className="flex items-center justify-between gap-4">
+    <div className="console-card space-y-4 p-5">
+      <div className="flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] pb-4">
         <div>
-          <h4 className="font-bold text-slate-900 text-sm">Wallet Cashback on delivered orders</h4>
-          <p className="text-[11px] text-slate-500 mt-0.5">
+          <h4 className="font-display text-[14px] font-semibold tracking-tight text-[var(--text-primary)]">
+            Wallet Cashback on delivered orders
+          </h4>
+          <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
             Credited to the customer&apos;s wallet once, when the order is delivered. Hostel, subscription, rewash and ₹0 orders never earn it.
           </p>
         </div>
-        <label className="relative inline-flex items-center cursor-pointer shrink-0">
-          <input type="checkbox" disabled={isViewer} checked={form.enabled}
-            onChange={(e) => set("enabled", e.target.checked)} className="sr-only peer" />
-          <div className="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-blue-600"></div>
-        </label>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(form.enabled)}
+          aria-label={form.enabled ? "Disable wallet cashback" : "Enable wallet cashback"}
+          disabled={isViewer}
+          onClick={() => set("enabled", !form.enabled)}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            form.enabled ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
+          }`}
+        >
+          <span
+            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${
+              form.enabled ? "translate-x-5" : "translate-x-0.5"
+            }`}
+          />
+        </button>
       </div>
 
-      <div className="grid grid-cols-3 gap-3 text-xs">
+      <div className="grid grid-cols-1 gap-3 text-[12px] sm:grid-cols-3">
         <div>
-          <label className="block font-medium text-slate-600 mb-1">Cashback (%)</label>
-          <input type="number" min="0" max={CASHBACK_MAX_PERCENT} disabled={isViewer} value={form.percent}
-            onChange={(e) => set("percent", e.target.value)} className={input} />
+          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+            Cashback (%)
+          </label>
+          <input
+            type="number"
+            min="0"
+            max={CASHBACK_MAX_PERCENT}
+            disabled={isViewer}
+            value={form.percent}
+            onChange={(e) => set("percent", e.target.value)}
+            className="console-input tabular"
+          />
         </div>
         <div>
-          <label className="block font-medium text-slate-600 mb-1">Minimum order (₹)</label>
-          <input type="number" min="0" disabled={isViewer} value={form.minOrder}
-            onChange={(e) => set("minOrder", e.target.value)} className={input} />
+          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+            Minimum order (₹)
+          </label>
+          <input
+            type="number"
+            min="0"
+            disabled={isViewer}
+            value={form.minOrder}
+            onChange={(e) => set("minOrder", e.target.value)}
+            className="console-input tabular"
+          />
         </div>
         <div>
-          <label className="block font-medium text-slate-600 mb-1">Most per order (₹)</label>
-          <input type="number" min="0" max={CASHBACK_MAX_CAP} disabled={isViewer} value={form.cap}
-            onChange={(e) => set("cap", e.target.value)} className={input} />
+          <label className="mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+            Most per order (₹)
+          </label>
+          <input
+            type="number"
+            min="0"
+            max={CASHBACK_MAX_CAP}
+            disabled={isViewer}
+            value={form.cap}
+            onChange={(e) => set("cap", e.target.value)}
+            className="console-input tabular"
+          />
         </div>
       </div>
 
-      <p className="text-[11px] text-slate-500">
-        With these rules: a ₹90 order earns ₹{example(90)}, ₹200 earns ₹{example(200)}, ₹5,000 earns ₹{example(5000)}.
-        {" "}The minimum is on the order&apos;s final bill; amounts are rounded down to whole rupees.
-      </p>
-      <p className="text-[11px] text-slate-400">
-        The deliveries use these rules right away. The cart banner in the customer app follows them after the next app update.
-      </p>
+      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-2.5 text-[11.5px] leading-relaxed text-[var(--text-secondary)]">
+        <span className="tabular">
+          With these rules: a <strong className="text-[var(--text-primary)]">₹90</strong> order earns <strong className="text-[var(--text-primary)]">₹{example(90)}</strong>,{" "}
+          <strong className="text-[var(--text-primary)]">₹200</strong> earns <strong className="text-[var(--text-primary)]">₹{example(200)}</strong>,{" "}
+          <strong className="text-[var(--text-primary)]">₹5,000</strong> earns <strong className="text-[var(--text-primary)]">₹{example(5000)}</strong>.
+        </span>{" "}
+        The minimum is on the order&apos;s final bill; amounts are rounded down to whole rupees.
+        <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+          Deliveries use these rules right away. The cart banner in the customer app follows them after the next app update.
+        </p>
+      </div>
 
-      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
+      {error && (
+        <p
+          className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          {error}
+        </p>
+      )}
+
       {!isViewer && (
         <div className="flex justify-end">
-          <button type="button" onClick={save} disabled={saving || !dirty}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-sm disabled:opacity-50">
-            <FiSave size={16} /> {saving ? "Saving..." : "Save Cashback Rules"}
+          <button
+            type="button"
+            onClick={save}
+            disabled={saving || !dirty}
+            className="console-btn-primary"
+          >
+            <FiSave size={14} /> {saving ? "Saving..." : "Save Cashback Rules"}
           </button>
         </div>
       )}

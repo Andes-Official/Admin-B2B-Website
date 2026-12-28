@@ -26,6 +26,10 @@ export const STORE_META = Object.freeze({
     name: "Bhugaon · Retail Outlet",
     shortName: "Bhugaon Outlet",
     type: "outlet",
+    status: "coming_soon",
+    isComingSoon: true,
+    launchDate: "2027-01-15",
+    launchLabel: "Launching 15 Jan",
   },
 });
 
@@ -272,29 +276,6 @@ export function inferStoreId(order) {
     if (/bhugaon/i.test(explicit)) return "bhugaon-outlet";
     if (/kothrud|dark[-_ ]?store/i.test(explicit)) return "kothrud-dark-store";
     return explicit.toLowerCase();
-  }
-
-  const hintText = [
-    order.channel,
-    order.selectionSource,
-    order.source,
-    order.orderChannel,
-    order.outlet,
-    order.outletName,
-    order.storeName,
-    order.location?.selectionSource,
-    order.location?.storeName,
-    order.location?.address,
-    order.area,
-    order.zone,
-    extractAddressText(order),
-  ]
-    .filter(Boolean)
-    .join(" ");
-
-  if (/\bbhugaon\b/i.test(hintText)) return "bhugaon-outlet";
-  if (/\boutlet\b/i.test(String(order.channel || order.selectionSource || order.source || order.orderChannel || ""))) {
-    return "bhugaon-outlet";
   }
   return "kothrud-dark-store";
 }
@@ -565,7 +546,7 @@ function classifyChannel(order, b2b, storeId) {
     .join(" ")
     .toLowerCase();
 
-  if (storeId === "bhugaon-outlet" || /\b(outlet|bhugaon|walk[- ]?in|counter)\b/.test(rawCh)) {
+  if (storeId === "bhugaon-outlet") {
     return "Bhugaon Outlet";
   }
   if (/\b(whatsapp|wa)\b/.test(rawCh)) return "WhatsApp";

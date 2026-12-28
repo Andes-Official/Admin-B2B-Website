@@ -3,8 +3,9 @@ import { useNavigate } from "react-router-dom";
 import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from "firebase/firestore";
 import { ExternalLink, Phone, Search } from "lucide-react";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminTopBar from "../components/Layout/AdminTopBar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import { ConsoleSkeleton, SlidingTabs, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useStore } from "../context/StoreContext";
@@ -125,7 +126,7 @@ function formatShortOrderRef(orderId) {
   return raw.length > 10 ? `#${raw.slice(-6).toUpperCase()}` : `#${raw}`;
 }
 
-function Row({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
+function RequestRow({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
   const urgent = (r.status || "open") === "open" && (r.type === "cancel_request" || r.type === "reschedule_request");
   const cleanMessage = sanitizeBotError(r.message);
   const cleanReason = sanitizeBotError(r.reason);
@@ -133,83 +134,84 @@ function Row({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
 
   return (
     <article
-      className={`console-card p-4 transition-colors ${
-        urgent ? "border-amber-400/70 dark:border-amber-500/50" : ""
-      }`}
+      className="relative flex flex-col gap-3 px-4 py-4 transition-colors hover:bg-[var(--bg-surface-hover)] sm:flex-row sm:items-start sm:justify-between lg:px-6"
+      style={urgent ? { boxShadow: "inset 3px 0 0 #f59e0b" } : undefined}
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <StatusPill
-          tone={urgent ? "amber" : "blue"}
-          label={TYPES[r.type] || r.type || "Request"}
-          size="xs"
-        />
-        <StatusPill status={r.status || "open"} size="xs" />
-        <span className="tabular text-[11.5px] text-[var(--text-muted)]">{fmt(r.createdAt)}</span>
-        {r.duplicateCount > 1 && (
+      <div className="min-w-0 flex-1 space-y-2">
+        <div className="flex flex-wrap items-center gap-2">
           <StatusPill
-            tone="slate"
-            label={`${r.duplicateCount - 1} duplicate retr${r.duplicateCount - 1 === 1 ? "y" : "ies"} collapsed`}
+            tone={urgent ? "amber" : "blue"}
+            label={TYPES[r.type] || r.type || "Request"}
             size="xs"
           />
-        )}
-        {!r.customerFound && r.customerFound !== undefined && (
-          <StatusPill tone="rose" label="Unmatched number" size="xs" />
-        )}
-      </div>
+          <StatusPill status={r.status || "open"} size="xs" />
+          <span className="tabular text-[11.5px] text-[var(--text-muted)]">{fmt(r.createdAt)}</span>
+          {r.duplicateCount > 1 && (
+            <StatusPill
+              tone="slate"
+              label={`${r.duplicateCount - 1} duplicate retr${r.duplicateCount - 1 === 1 ? "y" : "ies"} collapsed`}
+              size="xs"
+            />
+          )}
+          {!r.customerFound && r.customerFound !== undefined && (
+            <StatusPill tone="rose" label="Unmatched number" size="xs" />
+          )}
+        </div>
 
-      <div className="mt-2.5 space-y-1 text-[13.5px] text-[var(--text-primary)]">
-        {cleanMessage && <p className="whitespace-pre-wrap leading-relaxed">{cleanMessage}</p>}
-        {cleanReason && (
-          <p className="text-[12.5px] text-[var(--text-secondary)]">
-            <span className="font-semibold text-[var(--text-primary)]">Reason:</span> {cleanReason}
-          </p>
-        )}
-        {r.type === "reschedule_request" && (
-          <p className="text-[12.5px] text-[var(--text-secondary)]">
-            Wants <strong className="text-[var(--text-primary)]">{r.leg}</strong> on{" "}
-            <strong className="text-[var(--text-primary)]">{r.requestedDate}</strong>, slot{" "}
-            <strong className="text-[var(--text-primary)]">{r.requestedSlot}</strong>
-          </p>
-        )}
-      </div>
+        <div className="space-y-1 text-[13px] text-[var(--text-primary)]">
+          {cleanMessage && <p className="whitespace-pre-wrap leading-relaxed">{cleanMessage}</p>}
+          {cleanReason && (
+            <p className="text-[12.5px] text-[var(--text-secondary)]">
+              <span className="font-semibold text-[var(--text-primary)]">Reason:</span> {cleanReason}
+            </p>
+          )}
+          {r.type === "reschedule_request" && (
+            <p className="text-[12.5px] text-[var(--text-secondary)]">
+              Wants <strong className="text-[var(--text-primary)]">{r.leg}</strong> on{" "}
+              <strong className="text-[var(--text-primary)]">{r.requestedDate}</strong>, slot{" "}
+              <strong className="text-[var(--text-primary)]">{r.requestedSlot}</strong>
+            </p>
+          )}
+        </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-[var(--text-muted)]">
-        {r.phone && (
-          <a
-            className="tabular inline-flex items-center gap-1 font-semibold text-[var(--text-primary)] hover:text-[var(--accent)]"
-            href={`tel:${r.phone}`}
-          >
-            <Phone size={12} /> {r.phone}
-          </a>
-        )}
-        {r.orderId && (
-          <a
-            href={orderHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="tabular inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--accent-ink)] hover:border-[var(--accent)]"
-            title={`Open order ${r.orderId} in Manager Order Editor`}
-          >
-            <span>Order {formatShortOrderRef(r.orderId)}</span>
-            <ExternalLink size={11} />
-          </a>
-        )}
-        {r.category && <span>Category: {r.category}</span>}
-        {r.handledAt && (
-          <span className="tabular">
-            Handled {fmt(r.handledAt)}
-            {r.handledBy ? ` by ${r.handledBy}` : ""}
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11.5px] text-[var(--text-muted)]">
+          {r.phone && (
+            <a
+              className="tabular inline-flex items-center gap-1 font-semibold text-[var(--text-primary)] transition-colors hover:text-[var(--accent)]"
+              href={`tel:${r.phone}`}
+            >
+              <Phone size={12} /> {r.phone}
+            </a>
+          )}
+          {r.orderId && (
+            <a
+              href={orderHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="tabular inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-ink)] transition-colors hover:border-[var(--accent)]"
+              title={`Open order ${r.orderId} in Manager Order Editor`}
+            >
+              <span>Order {formatShortOrderRef(r.orderId)}</span>
+              <ExternalLink size={11} />
+            </a>
+          )}
+          {r.category && <span>Category: {r.category}</span>}
+          {r.handledAt && (
+            <span className="tabular">
+              Handled {fmt(r.handledAt)}
+              {r.handledBy ? ` by ${r.handledBy}` : ""}
+            </span>
+          )}
+        </div>
       </div>
 
       {!isViewer && (r.status || "open") === "open" && (
-        <div className="mt-3.5 flex flex-wrap gap-2">
+        <div className="flex shrink-0 items-center gap-2 sm:pt-0.5">
           <button
             type="button"
             disabled={busy}
             onClick={() => onSet(r, "done")}
-            className="console-btn-primary"
+            className="console-btn-primary py-1.5 px-3 text-[12px]"
           >
             Mark done
           </button>
@@ -217,7 +219,7 @@ function Row({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
             type="button"
             disabled={busy}
             onClick={() => onSet(r, "rejected")}
-            className="console-btn-secondary"
+            className="console-btn-secondary py-1.5 px-3 text-[12px]"
           >
             Reject
           </button>
@@ -300,20 +302,28 @@ function BotRequestsList({ adminEmail, isViewer }) {
 
   if (error) {
     return (
-      <div
-        className="rounded-xl border px-4 py-3 text-[13px] font-semibold"
-        style={{
-          backgroundColor: "var(--sem-rose-bg)",
-          borderColor: "var(--sem-rose-bd)",
-          color: "var(--sem-rose-fg)",
-        }}
-      >
-        {error}
+      <div className="px-4 py-5 lg:px-6">
+        <div
+          className="rounded-lg border px-4 py-3 text-[12.5px] font-medium"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          {error}
+        </div>
       </div>
     );
   }
 
-  if (!dedupedRows) return <ConsoleSkeleton variant="table" rows={6} />;
+  if (!dedupedRows) {
+    return (
+      <div className="px-4 py-5 lg:px-6">
+        <ConsoleSkeleton variant="table" rows={6} />
+      </div>
+    );
+  }
 
   const statusTabs = [
     { id: "open", label: "Open", count: counts.open },
@@ -325,8 +335,9 @@ function BotRequestsList({ adminEmail, isViewer }) {
   const collapsedCount = (rows?.length || 0) - dedupedRows.length;
 
   return (
-    <div className="space-y-4">
-      <div className="console-card space-y-3 p-4">
+    <div className="flex flex-col">
+      {/* Hairline Control Band */}
+      <div className="console-band mt-2 space-y-3 border-t border-[var(--border-hairline)] px-4 py-3.5 lg:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <SlidingTabs
             tabs={statusTabs}
@@ -335,7 +346,10 @@ function BotRequestsList({ adminEmail, isViewer }) {
             layoutId="bot-requests-status"
           />
           <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
-            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
+            <Search
+              size={14}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]"
+            />
             <input
               type="text"
               value={search}
@@ -355,10 +369,10 @@ function BotRequestsList({ adminEmail, isViewer }) {
                   key={tp.id}
                   type="button"
                   onClick={() => setType(tp.id)}
-                  className={`rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors ${
+                  className={`rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
                     active
                       ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {tp.label}
@@ -374,14 +388,15 @@ function BotRequestsList({ adminEmail, isViewer }) {
         </div>
       </div>
 
+      {/* Hairline Request Stream */}
       {shown.length === 0 ? (
-        <div className="console-card border-dashed p-10 text-center text-[13px] font-medium text-[var(--text-muted)]">
+        <div className="px-4 py-14 text-center text-[13px] font-medium text-[var(--text-muted)] lg:px-6">
           No bot requests match your current filters.
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="divide-y divide-[var(--border-hairline)] border-b border-[var(--border-hairline)] bg-[var(--bg-surface)]">
           {shown.map((r) => (
-            <Row
+            <RequestRow
               key={r.id}
               r={r}
               onSet={setStatus}
@@ -404,7 +419,7 @@ export default function AdminBotRequests() {
   const onSidebar = useCallback((tab) => navigate("/admin", { state: { initialTab: tab } }), [navigate]);
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="botRequests"
         setActiveTab={onSidebar}
@@ -413,20 +428,17 @@ export default function AdminBotRequests() {
         isMobileOpen={mobileOpen}
         setIsMobileOpen={setMobileOpen}
       />
-      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
-        <AdminTopBar
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
           title="Bot Requests"
-          hideDateFilter
+          subtitle="Complaints, enquiries, and cancel/reschedule requests from WhatsApp bot and AI calls. Order links open directly in the Manager Order Editor."
           onMenuClick={() => setMobileOpen(true)}
         />
-        <div className="space-y-4 p-4 sm:p-6 lg:p-8">
-          <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
-            Complaints, enquiries, and cancel/reschedule requests from WhatsApp bot and AI calls. Order links open directly in the Manager Order Editor.
-          </p>
+        <StoreScopeGate>
           <SectionErrorBoundary section="bot-requests" title="Bot requests could not be displayed">
             <BotRequestsList adminEmail={client && client.email} isViewer={isViewer} />
           </SectionErrorBoundary>
-        </div>
+        </StoreScopeGate>
       </main>
     </div>
   );

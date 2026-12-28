@@ -15,10 +15,11 @@ import {
 const FIXED_NOW = Date.parse("2026-12-28T12:00:00+05:30");
 
 describe("canonicalAnalytics helpers", () => {
-  test("inferStoreId routes Bhugaon outlet hints and defaults to Kothrud HQ", () => {
+  test("inferStoreId routes only explicit Bhugaon storeId and defaults Bhugaon-address orders to Kothrud HQ", () => {
     expect(inferStoreId({ storeId: "bhugaon-outlet" })).toBe("bhugaon-outlet");
     expect(inferStoreId({ storeId: "kothrud-dark-store" })).toBe("kothrud-dark-store");
-    expect(inferStoreId({ channel: "Outlet", address: "Bhugaon, Pune" })).toBe("bhugaon-outlet");
+    expect(inferStoreId({ channel: "App", address: "Bhugaon, Pune" })).toBe("kothrud-dark-store");
+    expect(inferStoreId({ channel: "Outlet", address: "Bhugaon, Pune" })).toBe("kothrud-dark-store");
     expect(inferStoreId({ channel: "App", address: "Kothrud, Pune" })).toBe("kothrud-dark-store");
     expect(inferStoreId({})).toBe("kothrud-dark-store");
   });
@@ -127,6 +128,7 @@ describe("computeCanonicalAnalytics reconciliation", () => {
       customerName: "Rohan Deshmukh",
       customerNumber: "9111222333",
       paymentStatus: "pending",
+      storeId: "bhugaon-outlet",
       address: "Bhugaon, Pune 411021",
     },
     {

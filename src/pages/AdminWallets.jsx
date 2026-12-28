@@ -16,7 +16,6 @@ import {
   FiEye,
   FiEyeOff,
   FiFilter,
-  FiMenu,
   FiMinus,
   FiPieChart,
   FiPlus,
@@ -28,10 +27,10 @@ import {
   FiTrash2,
   FiX,
 } from "react-icons/fi";
-import { MdOutlineAccountBalanceWallet } from "react-icons/md";
 import { auth, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import { DangerZoneModal } from "../components/ui";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import { DangerZoneModal, RollingNumber, SlideOverDrawer, SlidingTabs, StatusPill } from "../components/ui";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";
@@ -42,7 +41,7 @@ import DeletionReportModal from "../components/Shared/DeletionReportModal";
 
 // Customer wallets: look up, filter, sort, analyze money sources (own money vs cashback vs schemes/coupons),
 // detect multi-name/shared accounts, require 3-step confirmation before removing money,
-// inspect every customer detail and transaction, and export custom CSV reports.
+// inspect every customer detail and transaction, and export custom CSV/Excel/PDF reports.
 
 const call = (name, data) => httpsCallable(functions, name, { timeout: 300000 })(data).then((r) => r.data);
 
@@ -76,7 +75,6 @@ const isZohoTx = (t) => (
   || String(t.description || "").toLowerCase().includes("zoho")
 );
 
-/** How a ledger entry got into (or out of) the wallet, in plain words. */
 function howLabel(t) {
   switch (t.source) {
     case "topup": return isZohoTx(t) ? "Zoho top-up" : "PhonePe top-up";
@@ -324,48 +322,6 @@ function downloadCsv(filename, rows) {
 
 const stamp = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16).replace(/[-:T]/g, "");
 
-const BALANCE_HEAD = [
-  "Customer ID",
-  "Name",
-  "Other Names",
-  "Mobile",
-  "Email",
-  "Student Email",
-  "Active Plan",
-  "Balance (INR)",
-  "Held (INR)",
-  "Spendable (INR)",
-  "Own Money Top-ups (INR)",
-  "5% Cashback (INR)",
-  "Schemes / Offers (INR)",
-  "Referrals / Coupons (INR)",
-  "Refunds (INR)",
-  "Admin Credits (INR)",
-  "Wallet created (IST)",
-  "Last updated (IST)",
-];
-
-const balanceRow = (w) => [
-  w.uid,
-  w.name || "",
-  (w.altNames || []).join(" | "),
-  w.mobile || "",
-  w.email || "",
-  w.studentEmail || "",
-  w.subscriptionActive ? (w.subscriptionLabel || "Active") : "",
-  Number(w.balance) || 0,
-  Number(w.held) || 0,
-  w.spendable !== undefined ? Number(w.spendable) : Math.max(0, (Number(w.balance) || 0) - (Number(w.held) || 0)),
-  w.breakdown ? w.breakdown.ownMoney : "",
-  w.breakdown ? w.breakdown.cashback : "",
-  w.breakdown ? w.breakdown.schemes : "",
-  w.breakdown ? w.breakdown.referral : "",
-  w.breakdown ? w.breakdown.refund : "",
-  w.breakdown ? w.breakdown.adminCredit : "",
-  isoDate(w.createdAtMs),
-  isoDate(w.updatedAtMs),
-];
-
 const LEDGER_HEAD = [
   "Customer ID",
   "Name",
@@ -417,17 +373,25 @@ function Modal({ title, subtitle, onClose, children, wide, locked }) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto p-4 backdrop-blur-[3px]"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
       onMouseDown={(e) => { if (!locked && e.target === e.currentTarget) onClose(); }}
     >
-      <div className={`my-6 w-full ${wide ? "max-w-4xl" : "max-w-lg"} space-y-4 rounded-2xl bg-white p-5 shadow-2xl`}>
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+      <div
+        className={`my-6 w-full ${wide ? "max-w-4xl" : "max-w-lg"} space-y-4 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-[var(--shadow-lg)]`}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-3">
           <div className="min-w-0">
-            <h2 className="truncate text-base font-extrabold text-slate-900">{title}</h2>
-            {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
+            <h2 className="truncate font-display text-[15.5px] font-bold tracking-tight text-[var(--text-primary)]">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">{subtitle}</p>}
           </div>
           {!locked && (
-            <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900">
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+            >
               <FiX size={18} />
             </button>
           )}
@@ -440,17 +404,18 @@ function Modal({ title, subtitle, onClose, children, wide, locked }) {
 
 function StepPill({ step }) {
   return (
-    <div className="flex items-center gap-1.5 text-[11px] font-bold">
+    <div className="flex items-center gap-1.5 text-[11px] font-semibold">
       {[1, 2, 3].map((n) => (
         <span
           key={n}
-          className={`flex-1 rounded-full py-1 text-center ${
+          className="flex-1 rounded-full border py-1 text-center"
+          style={
             n < step
-              ? "bg-emerald-100 text-emerald-800"
+              ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
               : n === step
-                ? "bg-red-600 text-white"
-                : "bg-slate-100 text-slate-400"
-          }`}
+                ? { backgroundColor: "#e11d48", borderColor: "transparent", color: "#ffffff" }
+                : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-subtle)" }
+          }
         >
           Step {n}/3
         </span>
@@ -459,19 +424,18 @@ function StepPill({ step }) {
   );
 }
 
-const field = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800 outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100";
-const btn = "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50";
+const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
 /**
  * Add or deduct wallet money.
  * - Credit (Add money): single confirmation.
- * - Debit (Deduct / remove money): mandatory 3-step confirmation (review + retype name/ID & amount + type DELETE MONEY).
+ * - Debit (Deduct / remove money): mandatory 3-step confirmation.
  */
 function AdjustModal({ wallet, mode, onClose, onDone }) {
   const credit = mode === "credit";
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
-  const [step, setStep] = useState(1); // 1 -> 2 -> 3 (for debit)
+  const [step, setStep] = useState(1);
   const [ackChecked, setAckChecked] = useState(false);
   const [typedTarget, setTypedTarget] = useState("");
   const [typedAmount, setTypedAmount] = useState("");
@@ -544,7 +508,6 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
       return execute();
     }
 
-    // 3-step safety gate for debit (removing money)
     if (step === 1) {
       if (!(value > 0)) return setError("Enter an amount above 0.");
       if (value > wallet.balance) return setError(`The wallet only has ${inr(wallet.balance)}.`);
@@ -584,19 +547,22 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
         {(credit || step === 1) && (
           <>
             {!credit && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-                <div className="flex items-center gap-1.5 font-bold"><FiShield size={14} /> 3-Step Safety Check</div>
-                <p className="mt-1">Removing money from a customer wallet requires 3 confirmations so it cannot happen by mistake.</p>
+              <div
+                className="rounded-xl border p-3 text-[12px]"
+                style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+              >
+                <div className="flex items-center gap-1.5 font-semibold"><FiShield size={14} /> 3-Step Safety Check</div>
+                <p className="mt-1 opacity-90">Removing money from a customer wallet requires 3 confirmations so it cannot happen by mistake.</p>
               </div>
             )}
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Amount (₹)</label>
-              <input className={field} type="number" min="1" step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} />
+              <label className={labelCls}>Amount (₹)</label>
+              <input className="console-input tabular" type="number" min="1" step="0.01" autoFocus value={amount} onChange={(e) => setAmount(e.target.value)} disabled={busy} />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Reason (shown in customer history)</label>
+              <label className={labelCls}>Reason (shown in customer history)</label>
               <input
-                className={field}
+                className="console-input"
                 maxLength={200}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
@@ -605,7 +571,10 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
               />
             </div>
             {!credit && (
-              <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-red-100 bg-red-50/60 p-2.5 text-xs text-red-900">
+              <label
+                className="flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-[12px]"
+                style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+              >
                 <input type="checkbox" className="mt-0.5" checked={ackChecked} onChange={(e) => setAckChecked(e.target.checked)} />
                 <span>I understand this will permanently remove <b>{value > 0 ? inr(value) : "this amount"}</b> from <b>{expectedTarget}</b>.</span>
               </label>
@@ -615,56 +584,64 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
 
         {!credit && step === 2 && (
           <div className="space-y-3">
-            <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-              Confirm identity before removing <b>{inr(value)}</b> from <b>{expectedTarget}</b> (UID: <span className="font-mono">{wallet.uid}</span>).
+            <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3 text-[12px] text-[var(--text-secondary)]">
+              Confirm identity before removing <b className="text-[var(--text-primary)]">{inr(value)}</b> from <b className="text-[var(--text-primary)]">{expectedTarget}</b> (UID: <span className="font-mono">{wallet.uid}</span>).
             </p>
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Retype {targetLabel}: <span className="font-mono text-slate-900">{expectedTarget}</span>
+              <label className={labelCls}>
+                Retype {targetLabel}: <span className="font-mono text-[var(--text-primary)]">{expectedTarget}</span>
               </label>
-              <input className={field} autoFocus value={typedTarget} onChange={(e) => setTypedTarget(e.target.value)} placeholder={expectedTarget} />
+              <input className="console-input" autoFocus value={typedTarget} onChange={(e) => setTypedTarget(e.target.value)} placeholder={expectedTarget} />
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Retype exact amount (₹): <span className="font-mono text-slate-900">{value}</span>
+              <label className={labelCls}>
+                Retype exact amount (₹): <span className="font-mono text-[var(--text-primary)]">{value}</span>
               </label>
-              <input className={field} type="number" step="0.01" value={typedAmount} onChange={(e) => setTypedAmount(e.target.value)} placeholder={String(value)} />
+              <input className="console-input tabular" type="number" step="0.01" value={typedAmount} onChange={(e) => setTypedAmount(e.target.value)} placeholder={String(value)} />
             </div>
           </div>
         )}
 
         {!credit && step === 3 && (
           <div className="space-y-3">
-            <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-900">
-              <div className="font-extrabold">Final confirmation (Step 3 of 3)</div>
+            <div
+              className="rounded-xl border p-3 text-[12px]"
+              style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+            >
+              <div className="font-bold">Final confirmation (Step 3 of 3)</div>
               <p className="mt-1">
                 Deducting <b>{inr(value)}</b> from <b>{expectedTarget}</b> ({wallet.mobile || wallet.uid}).
                 Remaining balance will be <b>{inr(Math.max(0, wallet.balance - value))}</b>.
               </p>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Type <span className="font-mono text-red-700">DELETE MONEY</span> to execute
+              <label className={labelCls}>
+                Type <span className="font-mono" style={{ color: "var(--sem-rose-fg)" }}>DELETE MONEY</span> to execute
               </label>
-              <input className={field} autoFocus value={typedPhrase} onChange={(e) => setTypedPhrase(e.target.value)} placeholder="DELETE MONEY" disabled={busy} />
+              <input className="console-input font-mono" autoFocus value={typedPhrase} onChange={(e) => setTypedPhrase(e.target.value)} placeholder="DELETE MONEY" disabled={busy} />
             </div>
           </div>
         )}
 
-        {error && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+        {error && (
+          <p
+            className="rounded-xl border p-3 text-[12px] font-semibold"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
+            {error}
+          </p>
+        )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 pt-1">
           {!credit && step > 1 && (
-            <button type="button" disabled={busy} onClick={() => { setStep((s) => s - 1); setError(""); }} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>
+            <button type="button" disabled={busy} onClick={() => { setStep((s) => s - 1); setError(""); }} className="console-btn-secondary">
               Back
             </button>
           )}
           <button
             type="submit"
             disabled={busy}
-            className={`${btn} flex-1 justify-center py-2.5 text-white ${
-              credit ? "bg-emerald-600 hover:bg-emerald-700" : step === 3 ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700"
-            }`}
+            className={`flex-1 py-2.5 ${credit ? "console-btn-primary" : "console-btn-danger"}`}
           >
             {busy
               ? "Saving…"
@@ -683,8 +660,7 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
 }
 
 /**
- * Clears the given wallets (balance -> ₹0), 100 per call.
- * Requires 3 explicit confirmation steps before deleting any wallet money.
+ * Clears the given wallets (balance -> ₹0), 100 per call, 3-step confirmation.
  */
 function ClearModal({ targets, label, onClose, onDone }) {
   const withMoney = targets.filter((w) => w.balance > 0);
@@ -838,37 +814,53 @@ function ClearModal({ targets, label, onClose, onDone }) {
     const sum = result.cleared.reduce((s, c) => s + c.amount, 0);
     return (
       <Modal title="Clear complete" onClose={onClose}>
-        <p className="text-sm text-slate-700">
-          Cleared <b>{result.cleared.length}</b> wallet{result.cleared.length === 1 ? "" : "s"}, {inr(sum)} in total.
+        <p className="text-[13px] text-[var(--text-secondary)]">
+          Cleared <b className="text-[var(--text-primary)]">{result.cleared.length}</b> wallet{result.cleared.length === 1 ? "" : "s"}, <b className="tabular text-[var(--text-primary)]">{inr(sum)}</b> in total.
         </p>
-        {result.skipped.length > 0 && <p className="text-xs text-slate-500">{result.skipped.length} already had ₹0.</p>}
+        {result.skipped.length > 0 && <p className="text-[12px] text-[var(--text-muted)]">{result.skipped.length} already had ₹0.</p>}
         {result.failed.length > 0 && (
-          <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">
+          <p
+            className="rounded-xl border p-3 text-[12px]"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
             {result.failed.length} could not be cleared: {result.failed.slice(0, 3).map((f) => f.error).join("; ")}
           </p>
         )}
-        {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-        <button type="button" onClick={onClose} className={`${btn} w-full justify-center bg-slate-900 text-white`}>Close</button>
+        {error && (
+          <p
+            className="rounded-xl border p-3 text-[12px]"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
+            {error}
+          </p>
+        )}
+        <button type="button" onClick={onClose} className="console-btn-primary w-full py-2.5">Close</button>
       </Modal>
     );
   }
 
   return (
     <Modal title={`Clear ${label}`} subtitle="3-step confirmation required before deleting wallet balances" onClose={onClose} locked={busy}>
-      <div className="space-y-3 text-sm">
+      <div className="space-y-3 text-[12.5px]">
         <StepPill step={step} />
 
         {step === 1 && (
           <>
-            <p className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-800">
+            <p
+              className="rounded-xl border p-3 text-[12px]"
+              style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+            >
               This sets <b>{withMoney.length}</b> wallet{withMoney.length === 1 ? "" : "s"} to ₹0 and permanently removes <b>{inr(total)}</b> from customers.
-              Each wallet gets a "Cleared by admin" ledger entry and cannot be undone automatically.
+              Each wallet gets a &quot;Cleared by admin&quot; ledger entry and cannot be undone automatically.
             </p>
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Reason (shown in customer history)</label>
-              <input className={field} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Wallet cleared by Andes support" disabled={busy} />
+              <label className={labelCls}>Reason (shown in customer history)</label>
+              <input className="console-input" maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Wallet cleared by Andes support" disabled={busy} />
             </div>
-            <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-red-100 bg-red-50/50 p-2.5 text-xs text-red-900">
+            <label
+              className="flex cursor-pointer items-start gap-2 rounded-xl border p-2.5 text-[12px]"
+              style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+            >
               <input type="checkbox" className="mt-0.5" checked={ackChecked} onChange={(e) => setAckChecked(e.target.checked)} />
               <span>I have double-checked and understand <b>{inr(total)}</b> will be cleared from <b>{withMoney.length}</b> wallet{withMoney.length === 1 ? "" : "s"}.</span>
             </label>
@@ -879,38 +871,38 @@ function ClearModal({ targets, label, onClose, onDone }) {
           <div className="space-y-3">
             {isSingle ? (
               <>
-                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
-                  Re-enter both the customer's name and Wallet ID to prove you selected the right account.
+                <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3 text-[12px] text-[var(--text-secondary)]">
+                  Re-enter both the customer&apos;s name and Wallet ID to prove you selected the right account.
                 </p>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Retype {(singleWallet.name || "").trim() ? "customer name" : "Wallet ID"}: <span className="font-mono text-slate-900">{expectedSingleIdentity}</span>
+                  <label className={labelCls}>
+                    Retype {(singleWallet.name || "").trim() ? "customer name" : "Wallet ID"}: <span className="font-mono text-[var(--text-primary)]">{expectedSingleIdentity}</span>
                   </label>
-                  <input className={field} autoFocus value={typedIdentity} onChange={(e) => setTypedIdentity(e.target.value)} placeholder={expectedSingleIdentity} />
+                  <input className="console-input" autoFocus value={typedIdentity} onChange={(e) => setTypedIdentity(e.target.value)} placeholder={expectedSingleIdentity} />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Retype Wallet ID: <span className="font-mono text-slate-900">{singleWallet.uid}</span>
+                  <label className={labelCls}>
+                    Retype Wallet ID: <span className="font-mono text-[var(--text-primary)]">{singleWallet.uid}</span>
                   </label>
-                  <input className={field} value={typedCheck2} onChange={(e) => setTypedCheck2(e.target.value)} placeholder={singleWallet.uid} />
+                  <input className="console-input font-mono" value={typedCheck2} onChange={(e) => setTypedCheck2(e.target.value)} placeholder={singleWallet.uid} />
                 </div>
               </>
             ) : (
               <>
-                <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3 text-[12px] text-[var(--text-secondary)]">
                   Bulk clear check: retype both the exact number of wallets and the rounded total rupee amount being erased.
                 </p>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Retype wallet count: <span className="font-mono text-slate-900">{withMoney.length}</span>
+                  <label className={labelCls}>
+                    Retype wallet count: <span className="font-mono text-[var(--text-primary)]">{withMoney.length}</span>
                   </label>
-                  <input className={field} autoFocus type="number" value={typedIdentity} onChange={(e) => setTypedIdentity(e.target.value)} placeholder={String(withMoney.length)} />
+                  <input className="console-input tabular" autoFocus type="number" value={typedIdentity} onChange={(e) => setTypedIdentity(e.target.value)} placeholder={String(withMoney.length)} />
                 </div>
                 <div>
-                  <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                    Retype rounded total ₹ amount: <span className="font-mono text-slate-900">{roundedTotal}</span>
+                  <label className={labelCls}>
+                    Retype rounded total ₹ amount: <span className="font-mono text-[var(--text-primary)]">{roundedTotal}</span>
                   </label>
-                  <input className={field} type="number" value={typedCheck2} onChange={(e) => setTypedCheck2(e.target.value)} placeholder={String(roundedTotal)} />
+                  <input className="console-input tabular" type="number" value={typedCheck2} onChange={(e) => setTypedCheck2(e.target.value)} placeholder={String(roundedTotal)} />
                 </div>
               </>
             )}
@@ -919,28 +911,38 @@ function ClearModal({ targets, label, onClose, onDone }) {
 
         {step === 3 && (
           <div className="space-y-3">
-            <div className="rounded-xl border-2 border-red-300 bg-red-50 p-3 text-xs text-red-900">
-              <div className="font-extrabold">FINAL WARNING (Step 3 of 3)</div>
+            <div
+              className="rounded-xl border p-3 text-[12px]"
+              style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+            >
+              <div className="font-bold">FINAL WARNING (Step 3 of 3)</div>
               <p className="mt-1">
                 You are about to wipe <b>{inr(total)}</b> across <b>{withMoney.length}</b> wallet{withMoney.length === 1 ? "" : "s"}.
                 {isSingle && <> Account: <b>{expectedSingleIdentity}</b> (<span className="font-mono">{singleWallet.uid}</span>).</>}
               </p>
             </div>
             <div>
-              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Type <span className="font-mono text-red-700">CLEAR WALLETS</span> to permanently clear
+              <label className={labelCls}>
+                Type <span className="font-mono" style={{ color: "var(--sem-rose-fg)" }}>CLEAR WALLETS</span> to permanently clear
               </label>
-              <input className={field} autoFocus value={typedFinal} onChange={(e) => setTypedFinal(e.target.value)} placeholder="CLEAR WALLETS" disabled={busy} />
+              <input className="console-input font-mono" autoFocus value={typedFinal} onChange={(e) => setTypedFinal(e.target.value)} placeholder="CLEAR WALLETS" disabled={busy} />
             </div>
-            {busy && <p className="text-xs text-slate-500">Clearing… {progress} of {withMoney.length}</p>}
+            {busy && <p className="tabular text-[12px] text-[var(--text-muted)]">Clearing… {progress} of {withMoney.length}</p>}
           </div>
         )}
 
-        {error && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+        {error && (
+          <p
+            className="rounded-xl border p-3 text-[12px] font-semibold"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
+            {error}
+          </p>
+        )}
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 pt-1">
           {step > 1 && (
-            <button type="button" disabled={busy} onClick={() => { setStep((s) => s - 1); setError(""); }} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>
+            <button type="button" disabled={busy} onClick={() => { setStep((s) => s - 1); setError(""); }} className="console-btn-secondary">
               Back
             </button>
           )}
@@ -948,9 +950,9 @@ function ClearModal({ targets, label, onClose, onDone }) {
             type="button"
             disabled={busy || withMoney.length === 0}
             onClick={nextStep}
-            className={`${btn} flex-1 justify-center py-2.5 text-white ${step === 3 ? "bg-red-600 hover:bg-red-700" : "bg-amber-600 hover:bg-amber-700"}`}
+            className="console-btn-danger flex-1 py-2.5"
           >
-            <FiTrash2 />
+            <FiTrash2 size={13} />
             {busy
               ? "Clearing…"
               : step === 1
@@ -971,7 +973,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
   const [txSearch, setTxSearch] = useState("");
   const [txType, setTxType] = useState("all");
   const [txSource, setTxSource] = useState("all");
-  const [histTab, setHistTab] = useState("ledger"); // ledger | orders | payments
+  const [histTab, setHistTab] = useState("ledger");
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -1054,371 +1056,391 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
   const showMultiNameAlert = current.hasMultipleNames || distinctNames.length > 1 || orderCustomers.length > 1 || current.isSharedAccount;
 
   return (
-    <Modal
+    <SlideOverDrawer
+      open
+      onClose={onClose}
+      widthClass="max-w-4xl"
       title={current.name || "Customer wallet"}
       subtitle={current.subscriptionActive ? `Active plan: ${current.subscriptionLabel || "Subscription"}` : "Full customer wallet details, money sources & transaction ledger"}
-      onClose={onClose}
-      wide
     >
-      {/* Multi-name / Shared UID alert */}
-      {showMultiNameAlert && (
-        <div className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950">
-          <div className="flex items-center gap-1.5 font-extrabold text-amber-900">
-            <FiAlertTriangle size={14} />
-            <span>
-              {current.isSharedAccount || orderCustomers.length > 1
-                ? `Multiple names / Shared account detected (${distinctNames.length || orderCustomers.length} names)`
-                : "Account has multiple names"}
-            </span>
+      <div className="space-y-4">
+        {/* Multi-name / Shared UID alert */}
+        {showMultiNameAlert && (
+          <div
+            className="rounded-xl border p-3 text-[12px]"
+            style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+          >
+            <div className="flex items-center gap-1.5 font-semibold">
+              <FiAlertTriangle size={14} />
+              <span>
+                {current.isSharedAccount || orderCustomers.length > 1
+                  ? `Multiple names / Shared account detected (${distinctNames.length || orderCustomers.length} names)`
+                  : "Account has multiple names"}
+              </span>
+            </div>
+            <p className="mt-1 text-[11.5px] leading-relaxed opacity-90">
+              Profile name is <b>{current.name || "(none)"}</b>{current.email ? ` (${current.email})` : ""}.
+              {orderCustomers.length > 0 && (
+                <>
+                  {" "}Orders linked to this wallet were placed under:{" "}
+                  <b>
+                    {orderCustomers.slice(0, 6).map((c) => `${c.name || "(unnamed)"}${c.phone ? ` (${c.phone})` : ""} ×${c.count}`).join(", ")}
+                  </b>
+                  {orderCustomers.length > 6 ? ` +${orderCustomers.length - 6} more` : ""}.
+                </>
+              )}
+              {!orderCustomers.length && current.altNames?.length > 0 && (
+                <> Other profile/Auth names: <b>{current.altNames.join(", ")}</b>.</>
+              )}
+            </p>
           </div>
-          <p className="mt-1 text-[11px] leading-relaxed text-amber-900/90">
-            Profile name is <b>{current.name || "(none)"}</b>{current.email ? ` (${current.email})` : ""}.
-            {orderCustomers.length > 0 && (
+        )}
+
+        {/* Customer details card */}
+        <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5 text-[12px] sm:grid-cols-4">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <CustomerAvatar userId={current.uid || ""} phone={current.mobile || ""} name={current.name || ""} size={40} />
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">Name</div>
+              <div className="mt-0.5 truncate font-semibold text-[var(--text-primary)]">
+                {current.name || <span className="font-normal text-[var(--text-subtle)]">(no name)</span>}
+              </div>
+            </div>
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">Mobile</div>
+            <div className="tabular mt-0.5 font-semibold text-[var(--text-primary)]">{current.mobile || "—"}</div>
+          </div>
+          <div className="min-w-0">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">Email</div>
+            <div className="mt-0.5 truncate font-medium text-[var(--text-secondary)]" title={current.email || ""}>{current.email || "—"}</div>
+            {current.studentEmail && (
+              <div className="mt-0.5 truncate text-[10.5px] font-semibold" style={{ color: "var(--accent-ink)" }} title={current.studentEmail}>
+                Student: {current.studentEmail}
+              </div>
+            )}
+          </div>
+          <div>
+            <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">Balance</div>
+            <div
+              className="tabular mt-0.5 font-display text-[20px] font-bold"
+              style={{ color: current.balance > 0 ? "var(--sem-emerald-fg)" : "var(--text-muted)" }}
+            >
+              {inr(current.balance)}
+            </div>
+            {Number(current.held) > 0 && (
+              <div className="tabular text-[10.5px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+                Held {inr(current.held)} · Free {inr(spendable)}
+              </div>
+            )}
+          </div>
+
+          <div className="col-span-2 flex min-w-0 items-center gap-1.5 border-t border-[var(--border-hairline)] pt-2.5">
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">Customer ID</div>
+              <div className="mt-0.5 truncate font-mono text-[11px] text-[var(--text-secondary)]">{current.uid}</div>
+            </div>
+            <button type="button" onClick={copyUid} className="console-btn-secondary ml-1 shrink-0 px-2 py-1 text-[10.5px]" title="Copy Customer ID">
+              {copied ? <><FiCheck size={11} style={{ color: "var(--sem-emerald-fg)" }} /> Copied</> : <><FiCopy size={11} /> Copy</>}
+            </button>
+          </div>
+          <div className="border-t border-[var(--border-hairline)] pt-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">Wallet Created</div>
+            <div className="tabular mt-0.5 text-[var(--text-secondary)]">{fmtDate(current.createdAtMs)}</div>
+          </div>
+          <div className="border-t border-[var(--border-hairline)] pt-2.5">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">Last Updated</div>
+            <div className="tabular mt-0.5 text-[var(--text-secondary)]">{fmtDate(current.updatedAtMs)}</div>
+          </div>
+        </div>
+
+        {/* Money Source Breakdown Strip */}
+        {data && (
+          <div className="grid grid-cols-2 divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
+            {[
+              { label: "Own Money", val: breakdown.ownMoney, color: "var(--sem-emerald-fg)" },
+              { label: "5% Cashback", val: breakdown.cashback, color: "var(--sem-amber-fg)" },
+              { label: "Schemes / Offers", val: breakdown.schemes, color: "var(--sem-violet-fg)" },
+              { label: "Referrals", val: breakdown.referral, color: "var(--accent-ink)" },
+              { label: "Refunds", val: breakdown.refund, color: "var(--sem-emerald-fg)" },
+              { label: "Admin Credits", val: breakdown.adminCredit, color: "var(--text-primary)" },
+            ].map((item) => (
+              <div key={item.label} className="p-2.5">
+                <div className="text-[9.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">{item.label}</div>
+                <div className="tabular mt-0.5 text-[14px] font-bold" style={{ color: item.color }}>{inr(item.val)}</div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Actions */}
+        <div className="flex flex-wrap items-center gap-2">
+          {canManageWallets && (
+            <>
+              <button type="button" onClick={() => onAdjust(current, "credit")} className="console-btn-primary">
+                <FiPlus size={13} /> Add money
+              </button>
+              <button
+                type="button"
+                disabled={!(current.balance > 0)}
+                onClick={() => onAdjust(current, "debit")}
+                className="console-btn-secondary"
+                style={{ borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+              >
+                <FiMinus size={13} /> Take money (3-step)
+              </button>
+            </>
+          )}
+          {canManageWallets && canDelete && (
+            <button
+              type="button"
+              disabled={!(current.balance > 0)}
+              onClick={() => onClear([current], `${current.name || "this"} wallet`)}
+              className="console-btn-secondary"
+              style={{ borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+            >
+              <FiTrash2 size={13} /> Clear wallet (3-step)
+            </button>
+          )}
+          {canExportData && (
+            <div className="ml-auto flex flex-wrap gap-2">
+              {hasTxFilter && data && (
+                <button type="button" onClick={() => exportOne(true)} className="console-btn-secondary">
+                  <FiDownload size={13} /> Export filtered ({filteredTx.length})
+                </button>
+              )}
+              <button type="button" disabled={!data} onClick={() => exportOne(false)} className="console-btn-secondary">
+                <FiDownload size={13} /> Download CSV
+              </button>
+            </div>
+          )}
+        </div>
+
+        {error && (
+          <p
+            className="rounded-xl border p-3 text-[12.5px] font-semibold"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
+            {error}
+          </p>
+        )}
+        {!data && !error && <p className="py-6 text-center text-[13px] text-[var(--text-muted)]">Loading transaction history…</p>}
+
+        {data && (
+          <div className="space-y-3">
+            {/* Ledger Integrity / Fraud Audit Banner */}
+            {ledgerAudit && (ledgerAudit.hasLedgerMismatch || ledgerAudit.hasNegativeAmountBug) && (
+              <div
+                className="rounded-xl border p-3 text-[12px]"
+                style={
+                  ledgerAudit.hasLedgerMismatch
+                    ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }
+                    : { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
+                }
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold">
+                    <FiAlertTriangle size={14} />
+                    {ledgerAudit.hasLedgerMismatch
+                      ? `Ledger Mismatch Detected (${ledgerAudit.unloggedDelta > 0 ? `+${inr(ledgerAudit.unloggedDelta)} unlogged credits` : `${inr(ledgerAudit.unloggedDelta)} unlogged debits`})`
+                      : `Legacy Negative-Debit Bug (${ledgerAudit.negativeAmountBugCount} entry)`}
+                  </div>
+                  <div className="flex flex-wrap gap-2 font-mono text-[11px]">
+                    <span>Balance: <b>{inr(ledgerAudit.actualBalance)}</b></span>
+                    <span>Ledger Net: <b>{inr(ledgerAudit.ledgerNet)}</b></span>
+                    {ledgerAudit.firstOrderBonusCredited && <StatusPill tone="slate" label="1st Order Bonus Flag" size="xs" />}
+                  </div>
+                </div>
+                <p className="mt-1 text-[11.5px] opacity-90">
+                  {ledgerAudit.hasLedgerMismatch
+                    ? "Actual wallet balance does not match logged wallet transactions (typically from pre-Cloud-Function credits/bonuses or direct balance writes). Check the All Orders and Gateway Payments tabs below for the full trail."
+                    : "An older clearance script saved a negative debit amount; totals and display have been normalized automatically."}
+                </p>
+              </div>
+            )}
+
+            <SlidingTabs
+              tabs={[
+                { id: "ledger", label: "Wallet Ledger", count: transactions.length },
+                { id: "orders", label: "All Customer Orders", count: customerOrders.length },
+                { id: "payments", label: "Gateway Payments", count: paymentRecords.length },
+              ]}
+              activeId={histTab}
+              onChange={setHistTab}
+              layoutId="wallet-history-tabs"
+            />
+
+            {histTab === "ledger" && (
               <>
-                {" "}Orders linked to this wallet were placed under:{" "}
-                <b>
-                  {orderCustomers.slice(0, 6).map((c) => `${c.name || "(unnamed)"}${c.phone ? ` (${c.phone})` : ""} ×${c.count}`).join(", ")}
-                </b>
-                {orderCustomers.length > 6 ? ` +${orderCustomers.length - 6} more` : ""}.
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 text-[12px]">
+                  <div className="tabular flex flex-wrap items-center gap-3">
+                    <span className="font-semibold text-[var(--text-primary)]">{txTotals.count} {txTotals.count === 1 ? "entry" : "entries"}</span>
+                    <span className="font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>Credited: +{inr(txTotals.credited)}</span>
+                    <span className="font-semibold" style={{ color: "var(--sem-rose-fg)" }}>Debited: −{inr(txTotals.debited)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <div className="relative">
+                      <FiSearch className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={13} />
+                      <input
+                        className="console-input w-44 bg-[var(--bg-surface)] py-1.5 pl-8 text-[12px]"
+                        placeholder="Search transactions…"
+                        value={txSearch}
+                        onChange={(e) => setTxSearch(e.target.value)}
+                      />
+                    </div>
+                    <select className="console-input w-auto bg-[var(--bg-surface)] py-1.5 text-[12px]" value={txType} onChange={(e) => setTxType(e.target.value)}>
+                      <option value="all">All types</option>
+                      <option value="credit">Credits (+)</option>
+                      <option value="debit">Debits (−)</option>
+                    </select>
+                    <select className="console-input w-auto bg-[var(--bg-surface)] py-1.5 text-[12px]" value={txSource} onChange={(e) => setTxSource(e.target.value)}>
+                      <option value="all">All sources</option>
+                      <option value="topup">Own Money (Top-ups)</option>
+                      <option value="cashback">5% Cashback</option>
+                      <option value="scheme">Schemes / Offers</option>
+                      <option value="referral">Referrals / Coupons</option>
+                      <option value="refund">Refunds</option>
+                      <option value="spend">Order spend</option>
+                      <option value="admin">Admin actions</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="console-scroll max-h-[42vh] overflow-auto rounded-xl border border-[var(--border-hairline)]">
+                  <table className="console-table text-[12px]">
+                    <thead className="sticky top-0 bg-[var(--bg-surface-2)]">
+                      <tr>
+                        <th>Date</th>
+                        <th>How</th>
+                        <th className="text-right">Amount</th>
+                        <th>Details</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredTx.length === 0 && (
+                        <tr>
+                          <td colSpan={4} className="py-8 text-center text-[var(--text-muted)]">
+                            {transactions.length === 0 ? "No transactions yet." : "No transactions match these filters."}
+                          </td>
+                        </tr>
+                      )}
+                      {filteredTx.map((t) => (
+                        <tr key={t.id}>
+                          <td className="tabular whitespace-nowrap text-[var(--text-muted)]">{fmtDate(t.timestampMs)}</td>
+                          <td className="font-semibold text-[var(--text-primary)]">{howLabel(t)}</td>
+                          <td
+                            className="tabular whitespace-nowrap text-right font-mono font-bold"
+                            style={{ color: t.type === "credit" ? "var(--sem-emerald-fg)" : "var(--sem-rose-fg)" }}
+                          >
+                            {t.type === "credit" ? "+" : "−"}{inr(Math.abs(Number(t.amount) || 0))}
+                          </td>
+                          <td className="text-[var(--text-secondary)]">
+                            <span>{detailOf(t) || "—"}</span>
+                            {t.hadNegativeAmountBug && (
+                              <span
+                                className="ml-1.5 rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{ backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }}
+                                title="Legacy script stored a negative debit amount; normalized here"
+                              >
+                                Legacy −ve raw ({t.rawAmount})
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {data.truncated && (
+                    <p
+                      className="border-t p-2.5 text-center text-[11px]"
+                      style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+                    >
+                      Showing the latest 1,000 entries.
+                    </p>
+                  )}
+                </div>
               </>
             )}
-            {!orderCustomers.length && current.altNames?.length > 0 && (
-              <> Other profile/Auth names: <b>{current.altNames.join(", ")}</b>.</>
-            )}
-          </p>
-        </div>
-      )}
 
-      {/* Customer details card */}
-      <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3.5 text-xs sm:grid-cols-4">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <CustomerAvatar
-            userId={current.uid || ""}
-            phone={current.mobile || ""}
-            name={current.name || ""}
-            size={42}
-          />
-          <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Name</div>
-            <div className="mt-0.5 truncate font-bold text-slate-900">{current.name || <span className="font-normal text-slate-400">(no name)</span>}</div>
-          </div>
-        </div>
-        <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Mobile</div>
-          <div className="mt-0.5 font-bold text-slate-800">{current.mobile || "—"}</div>
-        </div>
-        <div className="min-w-0">
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Email</div>
-          <div className="mt-0.5 truncate font-semibold text-slate-800" title={current.email || ""}>{current.email || "—"}</div>
-          {current.studentEmail && (
-            <div className="mt-0.5 truncate text-[10px] font-semibold text-indigo-600" title={current.studentEmail}>
-              Student: {current.studentEmail}
-            </div>
-          )}
-        </div>
-        <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Balance</div>
-          <div className={`mt-0.5 text-lg font-black ${current.balance > 0 ? "text-emerald-600" : "text-slate-500"}`}>{inr(current.balance)}</div>
-          {Number(current.held) > 0 && (
-            <div className="text-[10px] font-semibold text-amber-700">
-              Held {inr(current.held)} · Free {inr(spendable)}
-            </div>
-          )}
-        </div>
-
-        <div className="col-span-2 flex min-w-0 items-center gap-1.5">
-          <div className="min-w-0">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Customer ID</div>
-            <div className="mt-0.5 truncate font-mono text-[11px] text-slate-700">{current.uid}</div>
-          </div>
-          <button
-            type="button"
-            onClick={copyUid}
-            className="ml-1 shrink-0 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-600 hover:bg-slate-100"
-            title="Copy Customer ID"
-          >
-            {copied ? <span className="inline-flex items-center gap-1 text-emerald-600"><FiCheck size={11} /> Copied</span> : <span className="inline-flex items-center gap-1"><FiCopy size={11} /> Copy</span>}
-          </button>
-        </div>
-        <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Wallet Created</div>
-          <div className="mt-0.5 font-medium text-slate-700">{fmtDate(current.createdAtMs)}</div>
-        </div>
-        <div>
-          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Last Updated</div>
-          <div className="mt-0.5 font-medium text-slate-700">{fmtDate(current.updatedAtMs)}</div>
-        </div>
-      </div>
-
-      {/* Money Source Breakdown Strip (0 extra DB calls) */}
-      {data && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          {[
-            { label: "Own Money (Top-ups)", val: breakdown.ownMoney, cls: "border-emerald-200 bg-emerald-50/70 text-emerald-800" },
-            { label: "5% Cashback", val: breakdown.cashback, cls: "border-amber-200 bg-amber-50/70 text-amber-800" },
-            { label: "Schemes / Offers", val: breakdown.schemes, cls: "border-violet-200 bg-violet-50/70 text-violet-800" },
-            { label: "Referrals / Coupons", val: breakdown.referral, cls: "border-sky-200 bg-sky-50/70 text-sky-800" },
-            { label: "Refunds", val: breakdown.refund, cls: "border-teal-200 bg-teal-50/70 text-teal-800" },
-            { label: "Admin Credits", val: breakdown.adminCredit, cls: "border-slate-200 bg-slate-50 text-slate-700" },
-          ].map((item) => (
-            <div key={item.label} className={`rounded-xl border px-2.5 py-2 ${item.cls}`}>
-              <div className="text-[9px] font-bold uppercase tracking-wider opacity-80">{item.label}</div>
-              <div className="mt-0.5 text-sm font-black">{inr(item.val)}</div>
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex flex-wrap items-center gap-2">
-        {canManageWallets && (
-          <>
-            <button type="button" onClick={() => onAdjust(current, "credit")} className={`${btn} bg-emerald-600 text-white hover:bg-emerald-700`}>
-              <FiPlus /> Add money
-            </button>
-            <button type="button" disabled={!(current.balance > 0)} onClick={() => onAdjust(current, "debit")} className={`${btn} bg-amber-600 text-white hover:bg-amber-700`}>
-              <FiMinus /> Take money (3-step)
-            </button>
-          </>
-        )}
-        {canManageWallets && canDelete && (
-          <button
-            type="button"
-            disabled={!(current.balance > 0)}
-            onClick={() => onClear([current], `${current.name || "this"} wallet`)}
-            className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
-          >
-            <FiTrash2 /> Clear wallet (3-step)
-          </button>
-        )}
-        {canExportData && (
-          <div className="ml-auto flex flex-wrap gap-2">
-            {hasTxFilter && data && (
-              <button type="button" onClick={() => exportOne(true)} className={`${btn} border border-blue-200 text-blue-700 hover:bg-blue-50`}>
-                <FiDownload /> Export filtered ({filteredTx.length})
-              </button>
-            )}
-            <button type="button" disabled={!data} onClick={() => exportOne(false)} className={`${btn} border border-slate-200 text-slate-700 hover:bg-slate-50`}>
-              <FiDownload /> Download CSV
-            </button>
-          </div>
-        )}
-      </div>
-
-      {error && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
-      {!data && !error && <p className="py-6 text-center text-sm text-slate-500">Loading transaction history…</p>}
-
-      {data && (
-        <div className="space-y-3">
-          {/* Ledger Integrity / Fraud Audit Banner */}
-          {ledgerAudit && (ledgerAudit.hasLedgerMismatch || ledgerAudit.hasNegativeAmountBug) && (
-            <div className={`rounded-xl border p-3 text-xs ${ledgerAudit.hasLedgerMismatch ? "border-red-200 bg-red-50/80 text-red-900" : "border-amber-200 bg-amber-50/80 text-amber-900"}`}>
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 font-extrabold">
-                  <FiAlertTriangle size={14} />
-                  {ledgerAudit.hasLedgerMismatch
-                    ? `Ledger Mismatch Detected (${ledgerAudit.unloggedDelta > 0 ? `+${inr(ledgerAudit.unloggedDelta)} unlogged credits` : `${inr(ledgerAudit.unloggedDelta)} unlogged debits`})`
-                    : `Legacy Negative-Debit Bug (${ledgerAudit.negativeAmountBugCount} entry)`}
-                </div>
-                <div className="flex flex-wrap gap-2 font-mono text-[11px]">
-                  <span>Balance: <b>{inr(ledgerAudit.actualBalance)}</b></span>
-                  <span>Ledger Net: <b>{inr(ledgerAudit.ledgerNet)}</b></span>
-                  {ledgerAudit.firstOrderBonusCredited && <span className="rounded bg-white/80 px-1.5 py-0.5 font-sans font-bold text-slate-700">1st Order Bonus Flag</span>}
-                </div>
-              </div>
-              <p className="mt-1 text-[11px] opacity-90">
-                {ledgerAudit.hasLedgerMismatch
-                  ? "Actual wallet balance does not match logged wallet transactions (typically from pre-Cloud-Function credits/bonuses or direct balance writes). Check the All Orders and Gateway Payments tabs below for the full trail."
-                  : "An older clearance script saved a negative debit amount; totals and display have been normalized automatically."}
-              </p>
-            </div>
-          )}
-
-          {/* Sub-tabs: Wallet Ledger | All Orders | Gateway Payments */}
-          <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 pb-2">
-            <button
-              type="button"
-              onClick={() => setHistTab("ledger")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${histTab === "ledger" ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-            >
-              Wallet Ledger ({transactions.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistTab("orders")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${histTab === "orders" ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-            >
-              All Customer Orders ({customerOrders.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setHistTab("payments")}
-              className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${histTab === "payments" ? "bg-emerald-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
-            >
-              Gateway Top-ups &amp; Payments ({paymentRecords.length})
-            </button>
-          </div>
-
-          {histTab === "ledger" && (
-            <>
-              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white p-2.5 text-xs">
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="font-bold text-slate-700">{txTotals.count} {txTotals.count === 1 ? "entry" : "entries"}</span>
-                  <span className="font-semibold text-emerald-600">Credited: +{inr(txTotals.credited)}</span>
-                  <span className="font-semibold text-red-600">Debited: −{inr(txTotals.debited)}</span>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <div className="relative">
-                    <FiSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" size={13} />
-                    <input
-                      className="w-44 rounded-lg border border-slate-200 py-1.5 pl-8 pr-2 text-xs outline-none focus:border-blue-500"
-                      placeholder="Search transactions…"
-                      value={txSearch}
-                      onChange={(e) => setTxSearch(e.target.value)}
-                    />
-                  </div>
-                  <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txType} onChange={(e) => setTxType(e.target.value)}>
-                    <option value="all">All types</option>
-                    <option value="credit">Credits (+)</option>
-                    <option value="debit">Debits (−)</option>
-                  </select>
-                  <select className="rounded-lg border border-slate-200 px-2 py-1.5 text-xs outline-none focus:border-blue-500" value={txSource} onChange={(e) => setTxSource(e.target.value)}>
-                    <option value="all">All sources</option>
-                    <option value="topup">Own Money (Top-ups)</option>
-                    <option value="cashback">5% Cashback</option>
-                    <option value="scheme">Schemes / Offers</option>
-                    <option value="referral">Referrals / Coupons</option>
-                    <option value="refund">Refunds</option>
-                    <option value="spend">Order spend</option>
-                    <option value="admin">Admin actions</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="max-h-[42vh] overflow-auto rounded-xl border border-slate-200">
-                <table className="w-full text-left text-xs">
-                  <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
+            {histTab === "orders" && (
+              <div className="console-scroll max-h-[45vh] overflow-auto rounded-xl border border-[var(--border-hairline)]">
+                <table className="console-table text-[12px]">
+                  <thead className="sticky top-0 bg-[var(--bg-surface-2)]">
                     <tr>
-                      <th className="px-3 py-2">Date</th>
-                      <th className="px-3 py-2">How</th>
-                      <th className="px-3 py-2 text-right">Amount</th>
-                      <th className="px-3 py-2">Details</th>
+                      <th>Date</th>
+                      <th>Order</th>
+                      <th>Status</th>
+                      <th className="text-right">Total</th>
+                      <th className="text-right">Wallet Used</th>
+                      <th>Payment / Name</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filteredTx.length === 0 && (
-                      <tr>
-                        <td colSpan={4} className="px-3 py-8 text-center text-slate-500">
-                          {transactions.length === 0 ? "No transactions yet." : "No transactions match these filters."}
+                  <tbody>
+                    {customerOrders.length === 0 ? (
+                      <tr><td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">No orders found for this customer UID.</td></tr>
+                    ) : customerOrders.map((o) => (
+                      <tr key={o.id}>
+                        <td className="tabular whitespace-nowrap text-[var(--text-muted)]">{fmtDate(o.createdAtMs)}</td>
+                        <td className="whitespace-nowrap font-mono font-bold text-[var(--text-primary)]">
+                          {o.orderNumber ? `#${o.orderNumber}` : o.id.slice(0, 8)}
                         </td>
-                      </tr>
-                    )}
-                    {filteredTx.map((t) => (
-                      <tr key={t.id} className="hover:bg-slate-50/70">
-                        <td className="whitespace-nowrap px-3 py-2 text-slate-500">{fmtDate(t.timestampMs)}</td>
-                        <td className="px-3 py-2 font-semibold text-slate-800">{howLabel(t)}</td>
-                        <td className={`whitespace-nowrap px-3 py-2 text-right font-mono font-bold ${t.type === "credit" ? "text-emerald-600" : "text-red-600"}`}>
-                          {t.type === "credit" ? "+" : "−"}{inr(Math.abs(Number(t.amount) || 0))}
+                        <td><StatusPill status={o.status || "—"} size="xs" /></td>
+                        <td className="tabular whitespace-nowrap text-right font-mono font-bold text-[var(--text-primary)]">{inr(o.totalCost)}</td>
+                        <td className="tabular whitespace-nowrap text-right font-mono font-bold" style={{ color: "var(--sem-amber-fg)" }}>
+                          {o.walletUsed > 0 ? inr(o.walletUsed) : "—"}
                         </td>
-                        <td className="px-3 py-2 text-slate-500">
-                          <span>{detailOf(t) || "—"}</span>
-                          {t.hadNegativeAmountBug && (
-                            <span className="ml-1.5 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="Legacy script stored a negative debit amount; normalized here">
-                              Legacy −ve raw ({t.rawAmount})
-                            </span>
-                          )}
-                        </td>
+                        <td className="text-[var(--text-secondary)]">{[o.paymentMethod, o.customerName, o.userMobile].filter(Boolean).join(" · ") || "—"}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-                {data.truncated && <p className="border-t border-amber-100 bg-amber-50/60 p-2.5 text-center text-[11px] text-amber-800">Showing the latest 1,000 entries.</p>}
               </div>
-            </>
-          )}
+            )}
 
-          {histTab === "orders" && (
-            <div className="max-h-[45vh] overflow-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2">Order</th>
-                    <th className="px-3 py-2">Status</th>
-                    <th className="px-3 py-2 text-right">Total</th>
-                    <th className="px-3 py-2 text-right">Wallet Used</th>
-                    <th className="px-3 py-2">Payment / Name</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {customerOrders.length === 0 ? (
-                    <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No orders found for this customer UID.</td></tr>
-                  ) : customerOrders.map((o) => (
-                    <tr key={o.id} className="hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">{fmtDate(o.createdAtMs)}</td>
-                      <td className="whitespace-nowrap px-3 py-2 font-mono font-bold text-slate-800">
-                        {o.orderNumber ? `#${o.orderNumber}` : o.id.slice(0, 8)}
-                      </td>
-                      <td className="px-3 py-2">
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                          /cancel/i.test(o.status) ? "bg-red-50 text-red-700" : /deliver|complet/i.test(o.status) ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-700"
-                        }`}>
-                          {o.status || "—"}
-                        </span>
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold text-slate-900">{inr(o.totalCost)}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold text-amber-700">{o.walletUsed > 0 ? inr(o.walletUsed) : "—"}</td>
-                      <td className="px-3 py-2 text-slate-500">{[o.paymentMethod, o.customerName, o.userMobile].filter(Boolean).join(" · ") || "—"}</td>
+            {histTab === "payments" && (
+              <div className="console-scroll max-h-[45vh] overflow-auto rounded-xl border border-[var(--border-hairline)]">
+                <table className="console-table text-[12px]">
+                  <thead className="sticky top-0 bg-[var(--bg-surface-2)]">
+                    <tr>
+                      <th>Date</th>
+                      <th>Gateway</th>
+                      <th>Purpose</th>
+                      <th className="text-right">Amount</th>
+                      <th>State</th>
+                      <th>Txn ID</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {histTab === "payments" && (
-            <div className="max-h-[45vh] overflow-auto rounded-xl border border-slate-200">
-              <table className="w-full text-left text-xs">
-                <thead className="sticky top-0 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-3 py-2">Date</th>
-                    <th className="px-3 py-2">Gateway</th>
-                    <th className="px-3 py-2">Purpose</th>
-                    <th className="px-3 py-2 text-right">Amount</th>
-                    <th className="px-3 py-2">State</th>
-                    <th className="px-3 py-2">Txn ID</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {paymentRecords.length === 0 ? (
-                    <tr><td colSpan={6} className="px-3 py-8 text-center text-slate-500">No gateway payment records found for this UID.</td></tr>
-                  ) : paymentRecords.map((p) => (
-                    <tr key={p.id} className="hover:bg-slate-50/70">
-                      <td className="whitespace-nowrap px-3 py-2 text-slate-500">{fmtDate(p.createdAtMs)}</td>
-                      <td className="px-3 py-2 font-bold text-slate-800">{p.gateway}</td>
-                      <td className="px-3 py-2 text-slate-700">{p.purpose || "—"}</td>
-                      <td className="whitespace-nowrap px-3 py-2 text-right font-mono font-bold text-slate-900">{inr(p.amount)}</td>
-                      <td className="px-3 py-2">
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                          /complet|paid|success/i.test(p.state) ? "bg-emerald-50 text-emerald-700" : /fail|cancel/i.test(p.state) ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-800"
-                        }`}>
-                          {p.state || "—"}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2 font-mono text-[11px] text-slate-500">{p.merchantTransactionId}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      )}
-    </Modal>
+                  </thead>
+                  <tbody>
+                    {paymentRecords.length === 0 ? (
+                      <tr><td colSpan={6} className="py-8 text-center text-[var(--text-muted)]">No gateway payment records found for this UID.</td></tr>
+                    ) : paymentRecords.map((p) => (
+                      <tr key={p.id}>
+                        <td className="tabular whitespace-nowrap text-[var(--text-muted)]">{fmtDate(p.createdAtMs)}</td>
+                        <td className="font-semibold text-[var(--text-primary)]">{p.gateway}</td>
+                        <td className="text-[var(--text-secondary)]">{p.purpose || "—"}</td>
+                        <td className="tabular whitespace-nowrap text-right font-mono font-bold text-[var(--text-primary)]">{inr(p.amount)}</td>
+                        <td>
+                          <StatusPill
+                            tone={/complet|paid|success/i.test(p.state) ? "emerald" : /fail|cancel/i.test(p.state) ? "rose" : "amber"}
+                            label={p.state || "—"}
+                            size="xs"
+                          />
+                        </td>
+                        <td className="font-mono text-[11px] text-[var(--text-muted)]">{p.merchantTransactionId}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </SlideOverDrawer>
   );
 }
 
-/** Custom Export Report Popup: pick scope, filters, selectable breakdown columns, format (CSV / Excel / PDF with split), and audit transactions. */
+/** Custom Export Report Popup */
 function ExportModal({
   allWallets,
   filteredWallets,
@@ -1438,8 +1460,8 @@ function ExportModal({
   const [customMax, setCustomMax] = useState("");
   const [customSearch, setCustomSearch] = useState("");
   const [exportSort, setExportSort] = useState(currentSort || "balance_desc");
-  const [reportType, setReportType] = useState("balances"); // "balances" | "transactions"
-  const [fileFormat, setFileFormat] = useState("csv"); // "csv" | "xlsx" | "pdf"
+  const [reportType, setReportType] = useState("balances");
+  const [fileFormat, setFileFormat] = useState("csv");
   const [splitPdf, setSplitPdf] = useState(true);
   const [rowsPerPdf, setRowsPerPdf] = useState(200);
   const [txTypeFilter, setTxTypeFilter] = useState("all");
@@ -1447,7 +1469,6 @@ function ExportModal({
   const [dateTo, setDateTo] = useState("");
   const [includeEmptyInTx, setIncludeEmptyInTx] = useState(true);
 
-  // Selectable columns for wallet summary / audit breakdown
   const [cols, setCols] = useState({
     ownMoney: true,
     cashback: true,
@@ -1564,7 +1585,6 @@ function ExportModal({
         }
         return;
       }
-      // PDF export (with multi-PDF split support)
       setBusy(true);
       setStatusText("Generating PDF…");
       try {
@@ -1594,7 +1614,6 @@ function ExportModal({
       return;
     }
 
-    // Full Audit Report WITH EVERY TRANSACTION (credits, debits, sources, IDs)
     setBusy(true);
     cancelRef.current = false;
     setStatusText("Fetching customer transactions…");
@@ -1644,7 +1663,6 @@ function ExportModal({
         toast("success", `Exported ${targetWallets.length} wallets (${txCount} transactions) as Excel (.xlsx).`);
       } else {
         setStatusText("Generating audit PDF…");
-        // Compact PDF columns for transaction audit so table fits cleanly in landscape A4
         const pdfTxHead = ["Customer", "Mobile", "Balance", "Date (IST)", "Type", "Amount", "Source", "Details / Ref"];
         const pdfTxBody = txBody.map((r) => [
           `${r[1] || r[0]}`,
@@ -1685,10 +1703,9 @@ function ExportModal({
 
   return (
     <Modal title="Export Wallet Audit Report" subtitle="Choose scope, money-source columns, format (CSV, Excel, or PDF), and full transaction history." onClose={onClose} locked={busy} wide>
-      <div className="space-y-4 text-xs">
-        {/* 1. Scope */}
+      <div className="space-y-4 text-[12px]">
         <div>
-          <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-slate-500">1. Which wallets to include</div>
+          <div className={labelCls}>1. Which wallets to include</div>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
             {[
               { id: "filtered", label: "Current view", sub: `${filteredWallets.length} wallets`, disabled: filteredWallets.length === 0 },
@@ -1701,22 +1718,27 @@ function ExportModal({
                 type="button"
                 disabled={opt.disabled || busy}
                 onClick={() => setScope(opt.id)}
-                className={`rounded-xl border p-2.5 text-left transition ${
-                  scope === opt.id ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
-                } disabled:cursor-not-allowed disabled:opacity-45`}
+                className={`rounded-xl border p-2.5 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                  scope === opt.id
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                }`}
               >
-                <div className="font-bold text-slate-900">{opt.label}</div>
-                <div className="mt-0.5 text-[11px] text-slate-500">{opt.sub}</div>
+                <div className="font-semibold">{opt.label}</div>
+                <div className="mt-0.5 text-[11px] opacity-80">{opt.sub}</div>
               </button>
             ))}
           </div>
         </div>
 
         {scope === "custom" && (
-          <div className="grid grid-cols-1 gap-2.5 rounded-xl border border-blue-200/80 bg-blue-50/30 p-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div
+            className="grid grid-cols-1 gap-2.5 rounded-xl border p-3 sm:grid-cols-2 lg:grid-cols-5"
+            style={{ backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-border)" }}
+          >
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Balance filter</label>
-              <select className={`${field} !py-1.5 !text-xs`} value={customBalanceFilter} onChange={(e) => setCustomBalanceFilter(e.target.value)} disabled={busy}>
+              <label className={labelCls}>Balance filter</label>
+              <select className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]" value={customBalanceFilter} onChange={(e) => setCustomBalanceFilter(e.target.value)} disabled={busy}>
                 <option value="money">Exclude ₹0 (With money)</option>
                 <option value="all">Include all</option>
                 <option value="zero">Only ₹0 (Empty)</option>
@@ -1726,8 +1748,8 @@ function ExportModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Money source</label>
-              <select className={`${field} !py-1.5 !text-xs`} value={customSourceFilter} onChange={(e) => setCustomSourceFilter(e.target.value)} disabled={busy || !hasSourceData}>
+              <label className={labelCls}>Money source</label>
+              <select className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]" value={customSourceFilter} onChange={(e) => setCustomSourceFilter(e.target.value)} disabled={busy || !hasSourceData}>
                 <option value="all">{hasSourceData ? "All sources" : "Run Analyze Sources first"}</option>
                 <option value="own">Own Money (Top-ups)</option>
                 <option value="free_only">Only Free / Promo (₹0 own)</option>
@@ -1739,8 +1761,8 @@ function ExportModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Account info</label>
-              <select className={`${field} !py-1.5 !text-xs`} value={customProfileFilter} onChange={(e) => setCustomProfileFilter(e.target.value)} disabled={busy}>
+              <label className={labelCls}>Account info</label>
+              <select className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]" value={customProfileFilter} onChange={(e) => setCustomProfileFilter(e.target.value)} disabled={busy}>
                 <option value="all">All accounts</option>
                 <option value="no_phone_no_email">No phone &amp; no email</option>
                 <option value="no_name">No name</option>
@@ -1749,52 +1771,55 @@ function ExportModal({
               </select>
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Min balance (₹)</label>
-              <input className={`${field} !py-1.5 !text-xs`} type="number" min="0" placeholder="Any" value={customMin} onChange={(e) => setCustomMin(e.target.value)} disabled={busy} />
+              <label className={labelCls}>Min balance (₹)</label>
+              <input className="console-input tabular bg-[var(--bg-surface)] py-1.5 text-[12px]" type="number" min="0" placeholder="Any" value={customMin} onChange={(e) => setCustomMin(e.target.value)} disabled={busy} />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Max balance (₹)</label>
-              <input className={`${field} !py-1.5 !text-xs`} type="number" min="0" placeholder="Any" value={customMax} onChange={(e) => setCustomMax(e.target.value)} disabled={busy} />
+              <label className={labelCls}>Max balance (₹)</label>
+              <input className="console-input tabular bg-[var(--bg-surface)] py-1.5 text-[12px]" type="number" min="0" placeholder="Any" value={customMax} onChange={(e) => setCustomMax(e.target.value)} disabled={busy} />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">Search keyword</label>
-              <input className={`${field} !py-1.5 !text-xs`} placeholder="Name, phone…" value={customSearch} onChange={(e) => setCustomSearch(e.target.value)} disabled={busy} />
+              <label className={labelCls}>Search keyword</label>
+              <input className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]" placeholder="Name, phone…" value={customSearch} onChange={(e) => setCustomSearch(e.target.value)} disabled={busy} />
             </div>
           </div>
         )}
 
-        {/* 2. Report type & File Format */}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">2. Report content</label>
+            <label className={labelCls}>2. Report content</label>
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => setReportType("balances")}
-                className={`rounded-xl border px-2.5 py-2 text-left transition ${
-                  reportType === "balances" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
+                className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                  reportType === "balances"
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)]"
                 }`}
               >
-                <div className="font-bold text-slate-900">Balances</div>
-                <div className="text-[10px] text-emerald-700">0 extra DB calls</div>
+                <div className="font-semibold">Balances</div>
+                <div className="text-[10px]" style={{ color: "var(--sem-emerald-fg)" }}>0 extra DB calls</div>
               </button>
               <button
                 type="button"
                 disabled={busy}
                 onClick={() => setReportType("transactions")}
-                className={`rounded-xl border px-2.5 py-2 text-left transition ${
-                  reportType === "transactions" ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
+                className={`rounded-xl border px-2.5 py-2 text-left transition-colors ${
+                  reportType === "transactions"
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)]"
                 }`}
               >
-                <div className="font-bold text-slate-900">Full Audit</div>
-                <div className="text-[10px] text-slate-500">Every credit/debit</div>
+                <div className="font-semibold">Full Audit</div>
+                <div className="text-[10px] text-[var(--text-muted)]">Every credit/debit</div>
               </button>
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">3. File format</label>
+            <label className={labelCls}>3. File format</label>
             <div className="grid grid-cols-3 gap-1.5">
               {[
                 { id: "csv", label: "CSV", sub: "Fastest" },
@@ -1806,20 +1831,22 @@ function ExportModal({
                   type="button"
                   disabled={busy}
                   onClick={() => setFileFormat(f.id)}
-                  className={`rounded-xl border px-2 py-2 text-center transition ${
-                    fileFormat === f.id ? "border-blue-600 bg-blue-50/70 ring-1 ring-blue-600" : "border-slate-200 hover:bg-slate-50"
+                  className={`rounded-xl border px-2 py-2 text-center transition-colors ${
+                    fileFormat === f.id
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)]"
                   }`}
                 >
-                  <div className="font-bold text-slate-900">{f.label}</div>
-                  <div className="text-[10px] text-slate-500">{f.sub}</div>
+                  <div className="font-semibold">{f.label}</div>
+                  <div className="text-[10px] opacity-75">{f.sub}</div>
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-slate-500">4. Sort order</label>
-            <select className={`${field} !text-xs`} value={exportSort} onChange={(e) => setExportSort(e.target.value)} disabled={busy}>
+            <label className={labelCls}>4. Sort order</label>
+            <select className="console-input text-[12px]" value={exportSort} onChange={(e) => setExportSort(e.target.value)} disabled={busy}>
               <option value="balance_desc">Balance: High → Low</option>
               <option value="balance_asc">Balance: Low → High</option>
               {hasSourceData && <option value="own_desc">Own money: High → Low</option>}
@@ -1832,22 +1859,18 @@ function ExportModal({
           </div>
         </div>
 
-        {/* Selectable Money-Source & Breakdown Columns */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 space-y-2">
+        <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Include money-source columns in summary</span>
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+              Include money-source columns in summary
+            </span>
             {!hasSourceData && wantsSourceCols && (
-              <button
-                type="button"
-                disabled={analyzingSources || busy}
-                onClick={onAnalyzeSources}
-                className="rounded-lg bg-violet-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-violet-700 disabled:opacity-50"
-              >
-                {analyzingSources ? "Analyzing…" : "Analyze Money Sources Now (populates columns)"}
+              <button type="button" disabled={analyzingSources || busy} onClick={onAnalyzeSources} className="console-btn-primary px-2.5 py-1 text-[11px]">
+                {analyzingSources ? "Analyzing…" : "Analyze Money Sources Now"}
               </button>
             )}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-1.5">
             {[
               ["ownMoney", "Own Money (Top-ups)"],
               ["cashback", "5% Cashback"],
@@ -1859,9 +1882,14 @@ function ExportModal({
               ["heldSpendable", "Held & Spendable"],
               ["planStudent", "Plan & Student Email"],
             ].map(([k, label]) => (
-              <label key={k} className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
-                cols[k] ? "border-blue-300 bg-blue-50 text-blue-800" : "border-slate-200 bg-white text-slate-500"
-              }`}>
+              <label
+                key={k}
+                className={`inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  cols[k]
+                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)]"
+                }`}
+              >
                 <input type="checkbox" checked={cols[k]} onChange={() => toggleCol(k)} disabled={busy} />
                 {label}
               </label>
@@ -1869,27 +1897,33 @@ function ExportModal({
           </div>
         </div>
 
-        {/* PDF CPU Warning & Multi-PDF Split Options */}
         {fileFormat === "pdf" && (
-          <div className={`rounded-xl border p-3 space-y-2 ${isHeavyPdf ? "border-amber-300 bg-amber-50 text-amber-950" : "border-slate-200 bg-slate-50/70 text-slate-700"}`}>
+          <div
+            className="space-y-2 rounded-xl border p-3"
+            style={
+              isHeavyPdf
+                ? { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
+                : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }
+            }
+          >
             {isHeavyPdf && (
-              <div className="flex items-start gap-2 text-xs">
-                <FiAlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={15} />
+              <div className="flex items-start gap-2 text-[12px]">
+                <FiAlertTriangle className="mt-0.5 shrink-0" size={15} />
                 <div>
-                  <b>Large PDF warning:</b> Generating a single huge PDF for {targetWallets.length.toLocaleString("en-IN")} wallets{reportType === "transactions" ? " with all transactions" : ""} can be heavy on your browser CPU & memory.
+                  <b>Large PDF warning:</b> Generating a single huge PDF for {targetWallets.length.toLocaleString("en-IN")} wallets{reportType === "transactions" ? " with all transactions" : ""} can be heavy on your browser CPU &amp; memory.
                   We recommend <b>Excel (.xlsx) / CSV</b> for huge audits, OR keeping <b>Split into multiple PDFs</b> turned on below (auto-zipped if more than 3 parts).
                 </div>
               </div>
             )}
             <div className="flex flex-wrap items-center gap-3">
-              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-bold">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-semibold">
                 <input type="checkbox" checked={splitPdf} onChange={(e) => setSplitPdf(e.target.checked)} disabled={busy} />
                 Split large PDFs into multiple smaller files
               </label>
               {splitPdf && (
-                <div className="inline-flex items-center gap-1.5 text-xs">
-                  <span className="text-slate-500">Rows per PDF:</span>
-                  <select className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs font-bold" value={rowsPerPdf} onChange={(e) => setRowsPerPdf(Number(e.target.value))} disabled={busy}>
+                <div className="inline-flex items-center gap-1.5 text-[12px]">
+                  <span className="opacity-80">Rows per PDF:</span>
+                  <select className="console-input w-auto bg-[var(--bg-surface)] py-1 text-[12px]" value={rowsPerPdf} onChange={(e) => setRowsPerPdf(Number(e.target.value))} disabled={busy}>
                     <option value={100}>100 rows</option>
                     <option value={200}>200 rows</option>
                     <option value={500}>500 rows</option>
@@ -1901,47 +1935,49 @@ function ExportModal({
         )}
 
         {reportType === "transactions" && (
-          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Transaction filters (optional)</div>
+          <div className="space-y-2.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+              Transaction filters (optional)
+            </div>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-slate-500">Entry type</label>
-                <select className={`${field} !py-1.5 !text-xs`} value={txTypeFilter} onChange={(e) => setTxTypeFilter(e.target.value)} disabled={busy}>
-                  <option value="all">All (Credits & Debits)</option>
+                <label className={labelCls}>Entry type</label>
+                <select className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]" value={txTypeFilter} onChange={(e) => setTxTypeFilter(e.target.value)} disabled={busy}>
+                  <option value="all">All (Credits &amp; Debits)</option>
                   <option value="credit">Credits only (+)</option>
                   <option value="debit">Debits only (−)</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-slate-500">From date (IST)</label>
-                <input className={`${field} !py-1.5 !text-xs`} type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} disabled={busy} />
+                <label className={labelCls}>From date (IST)</label>
+                <input className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]" type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} disabled={busy} />
               </div>
               <div>
-                <label className="mb-1 block text-[10px] font-semibold text-slate-500">To date (IST)</label>
-                <input className={`${field} !py-1.5 !text-xs`} type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} disabled={busy} />
+                <label className={labelCls}>To date (IST)</label>
+                <input className="console-input bg-[var(--bg-surface)] py-1.5 text-[12px]" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} disabled={busy} />
               </div>
             </div>
-            <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-slate-600">
+            <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] text-[var(--text-secondary)]">
               <input type="checkbox" checked={includeEmptyInTx} onChange={(e) => setIncludeEmptyInTx(e.target.checked)} disabled={busy} />
               Include wallets that have 0 matching transactions
             </label>
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-900 px-4 py-3 text-white">
-          <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-3">
+          <div className="flex flex-wrap items-center gap-5">
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Matching wallets</div>
-              <div className="text-base font-black">{targetWallets.length.toLocaleString("en-IN")}</div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Matching wallets</div>
+              <div className="tabular font-display text-[17px] font-bold text-[var(--text-primary)]">{targetWallets.length.toLocaleString("en-IN")}</div>
             </div>
             <div>
-              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Total balance</div>
-              <div className="text-base font-black text-emerald-400">{inr(totalBalance)}</div>
+              <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total balance</div>
+              <div className="tabular font-display text-[17px] font-bold" style={{ color: "var(--sem-emerald-fg)" }}>{inr(totalBalance)}</div>
             </div>
           </div>
           <div className="text-right">
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Server calls</div>
-            <div className="text-xs font-bold text-slate-200">
+            <div className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Server calls</div>
+            <div className="text-[12px] font-semibold text-[var(--text-secondary)]">
               {estimatedCalls === 0 ? "0 calls (instant)" : `${estimatedCalls} batch call${estimatedCalls === 1 ? "" : "s"}`}
             </div>
           </div>
@@ -1949,32 +1985,39 @@ function ExportModal({
 
         {busy && (
           <div className="space-y-1.5">
-            <div className="flex items-center justify-between text-xs text-slate-600">
+            <div className="tabular flex items-center justify-between text-[12px] text-[var(--text-secondary)]">
               <span>{statusText}{progress.total > 0 ? ` (${progress.done}/${progress.total})` : ""}</span>
-              {progress.total > 0 && <span className="font-bold">{Math.round((progress.done / progress.total) * 100)}%</span>}
+              {progress.total > 0 && <span className="font-semibold">{Math.round((progress.done / progress.total) * 100)}%</span>}
             </div>
             {progress.total > 0 && (
-              <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
-                <div className="h-full bg-blue-600 transition-all duration-200" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
+                <div className="h-full bg-[var(--accent)] transition-all duration-200" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} />
               </div>
             )}
           </div>
         )}
 
-        {error && <p className="rounded-lg bg-red-50 p-3 text-xs text-red-700">{error}</p>}
+        {error && (
+          <p
+            className="rounded-xl border p-3 text-[12px] font-semibold"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
+            {error}
+          </p>
+        )}
 
         <div className="flex items-center justify-end gap-2 pt-1">
           {busy ? (
-            <button type="button" onClick={() => { cancelRef.current = true; }} className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}>
+            <button type="button" onClick={() => { cancelRef.current = true; }} className="console-btn-danger">
               Cancel export
             </button>
           ) : (
-            <button type="button" onClick={onClose} className={`${btn} border border-slate-200 text-slate-600 hover:bg-slate-50`}>
+            <button type="button" onClick={onClose} className="console-btn-secondary">
               Close
             </button>
           )}
-          <button type="button" disabled={busy || targetWallets.length === 0} onClick={runExport} className={`${btn} bg-blue-600 px-5 py-2.5 text-white hover:bg-blue-700`}>
-            <FiDownload /> {busy ? "Exporting…" : `Download ${fileFormat.toUpperCase()} (${targetWallets.length})`}
+          <button type="button" disabled={busy || targetWallets.length === 0} onClick={runExport} className="console-btn-primary px-5 py-2.5">
+            <FiDownload size={13} /> {busy ? "Exporting…" : `Download ${fileFormat.toUpperCase()} (${targetWallets.length})`}
           </button>
         </div>
       </div>
@@ -2063,7 +2106,6 @@ export default function AdminWallets() {
   const [sourceProgress, setSourceProgress] = useState({ done: 0, total: 0 });
   const [error, setError] = useState("");
 
-  // Filters & sorting (all client-side, 0 extra DB calls)
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -2140,7 +2182,6 @@ export default function AdminWallets() {
     try {
       const all = [];
       let after = null;
-      // pageSize: 1000 cuts 3,464 wallets from 18 sequential calls down to just 4 fast calls.
       do {
         const r = await call("adminListWallets", { pageSize: 1000, after });
         all.push(...r.wallets.map(enrichWalletSearch));
@@ -2160,7 +2201,6 @@ export default function AdminWallets() {
     setLoading(false);
   }, []);
 
-  // Opt-in money source breakdown (only scans active wallets with balance > 0, in batches of 100).
   const analyzeMoneySources = useCallback(async () => {
     if (!wallets || analyzingSources) return;
     const targets = wallets.filter((w) => Number(w.balance) > 0);
@@ -2194,7 +2234,7 @@ export default function AdminWallets() {
 
   const filtered = useMemo(
     () => applyWalletFilters(wallets, { search: deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy }),
-    [wallets, deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy],
+    [wallets, deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy]
   );
 
   const stats = useMemo(() => {
@@ -2230,7 +2270,7 @@ export default function AdminWallets() {
 
   const filteredTotal = useMemo(
     () => filtered.reduce((s, w) => s + (Number(w.balance) || 0), 0),
-    [filtered],
+    [filtered]
   );
 
   const hasActiveFilters = search.trim() !== "" || balanceFilter !== "all" || sourceFilter !== "all" || profileFilter !== "all" || minBalance !== "" || maxBalance !== "";
@@ -2298,7 +2338,7 @@ export default function AdminWallets() {
   const allFilteredSelected = filtered.length > 0 && filtered.every((w) => selected.has(w.uid));
   const selectedWallets = useMemo(
     () => (wallets || []).filter((w) => selected.has(w.uid)),
-    [wallets, selected],
+    [wallets, selected]
   );
 
   const toggleSortBalance = () => {
@@ -2340,7 +2380,7 @@ export default function AdminWallets() {
     try {
       const cred = EmailAuthProvider.credential(currentUser.email, password);
       await reauthenticateWithCredential(currentUser, cred);
-    } catch (authErr) {
+    } catch {
       setDangerBusy(false);
       setDangerError("Admin password verification failed. Please re-enter your exact login password.");
       return;
@@ -2401,12 +2441,19 @@ export default function AdminWallets() {
   };
 
   return (
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       {toast && (
-        <div className={`fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-2xl px-5 py-3.5 text-sm font-semibold shadow-2xl ${toast.type === "error" ? "bg-red-600 text-white" : "bg-slate-900 text-white"}`}>
-          {toast.type === "error" ? <FiAlertCircle size={18} /> : <FiCheckCircle size={18} className="text-emerald-400" />}
+        <div
+          className="fixed bottom-6 right-6 z-[110] flex items-center gap-3 rounded-xl border px-4 py-3 text-[12.5px] font-semibold shadow-[var(--shadow-lg)]"
+          style={
+            toast.type === "error"
+              ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }
+              : { backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)", color: "var(--text-primary)" }
+          }
+        >
+          {toast.type === "error" ? <FiAlertCircle size={16} /> : <FiCheckCircle size={16} style={{ color: "var(--sem-emerald-fg)" }} />}
           <span>{toast.message}</span>
-          <button type="button" onClick={() => setToast(null)} className="ml-2 text-white/70 hover:text-white"><FiX size={16} /></button>
+          <button type="button" onClick={() => setToast(null)} className="ml-1 opacity-70 hover:opacity-100"><FiX size={14} /></button>
         </div>
       )}
 
@@ -2422,69 +2469,171 @@ export default function AdminWallets() {
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${"lg:ml-[var(--admin-rail-w,212px)]"}`}>
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2 border-b border-slate-200/80 bg-white/95 px-6 py-4 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <button type="button" onClick={() => setMobileOpen(true)} className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden" aria-label="Open navigation menu">
-              <FiMenu size={22} />
-            </button>
-            <span className="rounded-lg bg-emerald-50 p-1.5 text-emerald-700"><MdOutlineAccountBalanceWallet size={20} /></span>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Customer Wallets</h1>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {cachedAt ? `Loaded ${fmtDate(cachedAt)} · instant local cache active` : "Filter, sort, inspect money sources & transactions, and export custom reports."}
-              </p>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {!noAccess && wallets && (
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Customer Wallets"
+          subtitle={
+            cachedAt
+              ? `Loaded ${fmtDate(cachedAt)} · instant local session cache active`
+              : "Inspect wallet liabilities, money sources, multi-name alerts, ledger history, and custom audit exports."
+          }
+          hideStoreSwitcher
+          onMenuClick={() => setMobileOpen(true)}
+          actions={
+            <>
+              {!noAccess && wallets && (
+                <button
+                  type="button"
+                  disabled={analyzingSources}
+                  onClick={analyzeMoneySources}
+                  className="console-btn-secondary h-8 px-2.5 text-[11.5px] whitespace-nowrap"
+                  style={
+                    sourcesLoaded
+                      ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                      : { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)", color: "var(--sem-violet-fg)" }
+                  }
+                  title="Analyze own money vs 5% cashback vs schemes/offers across all active wallets"
+                >
+                  <FiPieChart size={13} className={analyzingSources ? "animate-spin" : ""} />
+                  <span className="hidden md:inline">
+                    {analyzingSources
+                      ? `${sourceProgress.done}/${sourceProgress.total}…`
+                      : sourcesLoaded
+                        ? "Refresh Sources"
+                        : `Analyze Sources (${stats.withMoney})`}
+                  </span>
+                </button>
+              )}
+              {wallets && canExportWallets && (
+                <button
+                  type="button"
+                  onClick={() => setExportOpen(true)}
+                  className="console-btn-secondary h-8 px-2.5 text-[11.5px] whitespace-nowrap"
+                >
+                  <FiDownload size={13} />
+                  <span className="hidden sm:inline">Export{selected.size > 0 ? ` (${selected.size})` : ""}</span>
+                </button>
+              )}
               <button
                 type="button"
-                disabled={analyzingSources}
-                onClick={analyzeMoneySources}
-                className={`${btn} border ${sourcesLoaded ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-violet-200 bg-violet-50 text-violet-800 hover:bg-violet-100"}`}
-                title="Analyze own money vs 5% cashback vs schemes/offers across all active wallets"
+                onClick={() => navigate("/admin/deletion-reports")}
+                className="console-btn-secondary h-8 px-2.5 text-[11.5px] whitespace-nowrap"
+                style={{ borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                title="View saved deletion audit reports"
               >
-                <FiPieChart className={analyzingSources ? "animate-spin" : ""} />
-                {analyzingSources
-                  ? `Analyzing ${sourceProgress.done}/${sourceProgress.total}…`
-                  : sourcesLoaded
-                    ? "Refresh Sources"
-                    : `Analyze Money Sources (${stats.withMoney})`}
+                <FiShield size={13} />
+                <span className="hidden lg:inline">Reports</span>
               </button>
-            )}
-            {wallets && canExportWallets && (
-              <button type="button" onClick={() => setExportOpen(true)} className={`${btn} border border-slate-200 bg-white text-slate-800 hover:bg-slate-50`}>
-                <FiDownload /> Export Report {selected.size > 0 ? `(${selected.size})` : ""}
+              <button
+                type="button"
+                disabled={loading || noAccess}
+                onClick={loadAll}
+                className="console-btn-primary h-8 px-3 text-[11.5px] whitespace-nowrap"
+              >
+                <FiRefreshCw size={13} className={loading ? "animate-spin" : ""} />
+                <span>{wallets ? "Reload" : "Load"}</span>
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => navigate("/admin/deletion-reports")}
-              className={`${btn} border border-red-200 bg-red-50/70 text-red-700 hover:bg-red-100/80`}
-              title="View saved deletion audit reports"
-            >
-              <FiShield /> Deletion Reports
-            </button>
-            <button type="button" disabled={loading || noAccess} onClick={loadAll} className={`${btn} bg-emerald-700 text-white hover:bg-emerald-800`}>
-              <FiRefreshCw className={loading ? "animate-spin" : ""} /> {wallets ? "Reload" : "Load wallets"}
-            </button>
-          </div>
-        </header>
+            </>
+          }
+        />
 
-        <div className="mx-auto w-full max-w-7xl space-y-5 p-6">
-          {noAccess && <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800">You do not have access to view Customer Wallets.</p>}
-          {error && <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>}
+        {/* Hairline Wallet Liability & Source-Breakdown Band */}
+        {!noAccess && wallets && (
+          <section className="console-band console-hero-aura mt-1">
+            <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+              <div className="px-4 py-4 lg:px-6">
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Wallets</div>
+                <div className="mt-1 font-display text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
+                  <RollingNumber value={stats.count} formatINR />
+                </div>
+                <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
+                  {(stats.count - stats.withMoney).toLocaleString("en-IN")} empty (₹0)
+                </div>
+              </div>
+              <div className="px-4 py-4 lg:px-6">
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">With Money (&gt; ₹0)</div>
+                <div className="mt-1 font-display text-[26px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
+                  <RollingNumber value={stats.withMoney} formatINR />
+                </div>
+                <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
+                  {stats.count ? `${Math.round((stats.withMoney / stats.count) * 100)}% of all wallets` : "—"}
+                </div>
+              </div>
+              <div className="px-4 py-4 lg:px-6">
+                <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Wallet Liability</div>
+                <div className="mt-1 font-display text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
+                  <RollingNumber value={Math.round(stats.total)} prefix="₹" formatINR />
+                </div>
+                {stats.totalHeld > 0 ? (
+                  <div className="tabular text-[11.5px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+                    Includes {inr(stats.totalHeld)} held
+                  </div>
+                ) : (
+                  <div className="text-[11.5px] text-[var(--text-subtle)]">Spendable customer balance</div>
+                )}
+              </div>
+            </div>
+
+            {sourcesLoaded && (
+              <div className="grid grid-cols-2 divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
+                {[
+                  { key: "own", label: "Own Money (Top-ups)", val: stats.ownMoney, color: "var(--sem-emerald-fg)" },
+                  { key: "cashback", label: "5% Cashback", val: stats.cashback, color: "var(--sem-amber-fg)" },
+                  { key: "schemes", label: "Schemes / Offers", val: stats.schemes, color: "var(--sem-violet-fg)" },
+                  { key: "referral", label: "Referrals / Coupons", val: stats.referral, color: "var(--accent-ink)" },
+                  { key: "refund", label: "Order Refunds", val: stats.refund, color: "var(--sem-emerald-fg)" },
+                  { key: "admin", label: "Admin Credits", val: stats.adminCredit, color: "var(--text-primary)" },
+                ].map((tile) => {
+                  const active = sourceFilter === tile.key;
+                  return (
+                    <button
+                      key={tile.key}
+                      type="button"
+                      onClick={() => { setSourceFilter((cur) => (cur === tile.key ? "all" : tile.key)); setShown(PAGE); }}
+                      className={`px-4 py-3 text-left transition-colors lg:px-5 ${
+                        active ? "bg-[var(--accent-soft)] ring-1 ring-inset ring-[var(--accent-border)]" : "hover:bg-[var(--bg-surface-hover)]"
+                      }`}
+                      title="Click to filter by this money source"
+                    >
+                      <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">{tile.label}</div>
+                      <div className="tabular mt-0.5 text-[15px] font-bold" style={{ color: tile.color }}>{inr(tile.val)}</div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        <div className="space-y-4 px-4 py-5 lg:px-6">
+          {noAccess && (
+            <p
+              className="rounded-xl border p-4 text-[13px] font-medium"
+              style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+            >
+              You do not have access to view Customer Wallets.
+            </p>
+          )}
+          {error && (
+            <p
+              className="rounded-xl border p-4 text-[13px] font-semibold"
+              style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+            >
+              {error}
+            </p>
+          )}
 
           {!wallets && !noAccess && (
-            <div className="rounded-2xl border border-slate-200 bg-white p-10 text-center">
-              <p className="text-sm font-bold text-slate-800">{loading ? `Loading wallets… ${loadedCount.toLocaleString("en-IN")}` : "Wallets are not loaded yet"}</p>
-              <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">
+            <div className="console-card p-10 text-center">
+              <p className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
+                {loading ? `Loading wallets… ${loadedCount.toLocaleString("en-IN")}` : "Wallets are not loaded yet"}
+              </p>
+              <p className="mx-auto mt-1.5 max-w-md text-[12.5px] text-[var(--text-muted)]">
                 Loads in fast 1,000-wallet pages and caches locally for your session so switching tabs, filtering, sorting, and exporting balances use zero extra database calls.
               </p>
               {!loading && (
-                <button type="button" onClick={loadAll} className={`${btn} mt-4 bg-emerald-700 text-white hover:bg-emerald-800`}>
-                  Load wallets
+                <button type="button" onClick={loadAll} className="console-btn-primary mt-4 px-5 py-2.5">
+                  <FiRefreshCw size={14} /> Load wallets
                 </button>
               )}
             </div>
@@ -2492,62 +2641,13 @@ export default function AdminWallets() {
 
           {!noAccess && wallets && (
             <>
-              {/* Top KPI cards */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="rounded-2xl border border-slate-200/70 bg-white p-5">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Total Wallets</div>
-                  <div className="mt-1 text-2xl font-black text-slate-900">{stats.count.toLocaleString("en-IN")}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">{(stats.count - stats.withMoney).toLocaleString("en-IN")} empty (₹0)</div>
-                </div>
-                <div className="rounded-2xl border border-slate-200/70 bg-white p-5">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">With Money (&gt; ₹0)</div>
-                  <div className="mt-1 text-2xl font-black text-emerald-700">{stats.withMoney.toLocaleString("en-IN")}</div>
-                  <div className="mt-0.5 text-[11px] text-slate-400">
-                    {stats.count ? `${Math.round((stats.withMoney / stats.count) * 100)}% of all wallets` : "—"}
-                  </div>
-                </div>
-                <div className="rounded-2xl border border-slate-200/70 bg-white p-5">
-                  <div className="text-xs font-bold uppercase tracking-wider text-slate-500">Total In Wallets</div>
-                  <div className="mt-1 text-2xl font-black text-slate-900">{inr(stats.total)}</div>
-                  {stats.totalHeld > 0 && (
-                    <div className="mt-0.5 text-[11px] font-semibold text-amber-700">Includes {inr(stats.totalHeld)} held</div>
-                  )}
-                </div>
-              </div>
-
-              {/* Money Source Totals Strip (shown once Analyze Money Sources has been run) */}
-              {sourcesLoaded && (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-                  {[
-                    { key: "own", label: "Own Money (Top-ups)", val: stats.ownMoney, cls: "border-emerald-200 bg-emerald-50/80 text-emerald-800" },
-                    { key: "cashback", label: "5% Cashback", val: stats.cashback, cls: "border-amber-200 bg-amber-50/80 text-amber-800" },
-                    { key: "schemes", label: "Schemes / Offers", val: stats.schemes, cls: "border-violet-200 bg-violet-50/80 text-violet-800" },
-                    { key: "referral", label: "Referrals / Coupons", val: stats.referral, cls: "border-sky-200 bg-sky-50/80 text-sky-800" },
-                    { key: "refund", label: "Order Refunds", val: stats.refund, cls: "border-teal-200 bg-teal-50/80 text-teal-800" },
-                    { key: "admin", label: "Admin Credits", val: stats.adminCredit, cls: "border-slate-200 bg-white text-slate-800" },
-                  ].map((tile) => (
-                    <button
-                      key={tile.key}
-                      type="button"
-                      onClick={() => { setSourceFilter((cur) => (cur === tile.key ? "all" : tile.key)); setShown(PAGE); }}
-                      className={`rounded-2xl border p-3 text-left transition ${tile.cls} ${sourceFilter === tile.key ? "ring-2 ring-blue-600" : "hover:opacity-90"}`}
-                      title="Click to filter by this money source"
-                    >
-                      <div className="text-[10px] font-bold uppercase tracking-wider opacity-80">{tile.label}</div>
-                      <div className="mt-0.5 text-base font-black">{inr(tile.val)}</div>
-                    </button>
-                  ))}
-                </div>
-              )}
-
               {/* Filter, Sort & Action Toolbar */}
-              <div className="space-y-3 rounded-2xl border border-slate-200/70 bg-white p-4">
+              <div className="console-card space-y-3 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* Fast Search + Per-Device History */}
                   <div ref={searchWrapRef} className="relative min-w-[230px] flex-1">
-                    <FiSearch className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={15} />
+                    <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
                     <input
-                      className={`${field} pl-9 pr-8`}
+                      className="console-input pl-9 pr-8 text-[12px]"
                       placeholder="Search name, mobile, email, ID or amount (250, >100, 100-500)"
                       value={search}
                       onFocus={() => setSearchFocused(true)}
@@ -2558,27 +2658,27 @@ export default function AdminWallets() {
                       }}
                     />
                     {search && (
-                      <button type="button" onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700">
-                        <FiX size={14} />
+                      <button type="button" onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)] hover:text-[var(--text-primary)]">
+                        <FiX size={13} />
                       </button>
                     )}
                     {searchFocused && searchHistory.length > 0 && (
-                      <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl">
-                        <div className="flex items-center justify-between border-b border-slate-100 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      <div className="absolute left-0 right-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-sm)]">
+                        <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                           <span>Recent searches (this device)</span>
-                          <button type="button" onClick={clearHistory} className="text-red-500 hover:text-red-700">Clear</button>
+                          <button type="button" onClick={clearHistory} className="hover:underline" style={{ color: "var(--sem-rose-fg)" }}>Clear</button>
                         </div>
-                        <div className="max-h-48 overflow-y-auto divide-y divide-slate-50">
+                        <div className="max-h-48 divide-y divide-[var(--border-hairline)] overflow-y-auto">
                           {searchHistory
                             .filter((item) => !search.trim() || item.toLowerCase().includes(search.trim().toLowerCase()))
                             .map((item) => (
                               <div
                                 key={item}
                                 onClick={() => { setSearch(item); addHistory(item); setSearchFocused(false); setShown(PAGE); }}
-                                className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-xs text-slate-700 hover:bg-slate-50"
+                                className="flex cursor-pointer items-center justify-between gap-2 px-3 py-2 text-[12px] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-hover)] hover:text-[var(--text-primary)]"
                               >
-                                <span className="inline-flex items-center gap-2 truncate"><FiClock size={12} className="shrink-0 text-slate-400" />{item}</span>
-                                <button type="button" onClick={(e) => { e.stopPropagation(); removeHistory(item); }} className="text-slate-400 hover:text-slate-700"><FiX size={12} /></button>
+                                <span className="inline-flex items-center gap-2 truncate"><FiClock size={12} className="shrink-0 text-[var(--text-subtle)]" />{item}</span>
+                                <button type="button" onClick={(e) => { e.stopPropagation(); removeHistory(item); }} className="text-[var(--text-subtle)] hover:text-[var(--text-primary)]"><FiX size={12} /></button>
                               </div>
                             ))}
                         </div>
@@ -2586,25 +2686,21 @@ export default function AdminWallets() {
                     )}
                   </div>
 
-                  {/* Quick Exclude ₹0 toggle */}
                   <button
                     type="button"
-                    onClick={() => {
-                      setBalanceFilter((cur) => (cur === "money" ? "all" : "money"));
-                      setShown(PAGE);
-                    }}
-                    className={`${btn} border ${
+                    onClick={() => { setBalanceFilter((cur) => (cur === "money" ? "all" : "money")); setShown(PAGE); }}
+                    className="console-btn-secondary px-3 py-2 text-[12px]"
+                    style={
                       balanceFilter === "money"
-                        ? "border-emerald-600 bg-emerald-50 text-emerald-800"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    }`}
+                        ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
+                        : undefined
+                    }
                   >
                     <FiFilter size={13} />
                     Hide ₹0: {balanceFilter === "money" ? "Yes" : "No"}
                   </button>
 
-                  {/* Balance filter dropdown */}
-                  <select className={`${field} !w-auto`} value={balanceFilter} onChange={(e) => { setBalanceFilter(e.target.value); setShown(PAGE); }} aria-label="Filter wallets">
+                  <select className="console-input w-auto text-[12px]" value={balanceFilter} onChange={(e) => { setBalanceFilter(e.target.value); setShown(PAGE); }} aria-label="Filter wallets">
                     <option value="all">All wallets</option>
                     <option value="money">With money (&gt; ₹0)</option>
                     <option value="zero">Only ₹0 (Empty)</option>
@@ -2615,9 +2711,13 @@ export default function AdminWallets() {
                     <option value="unnamed">Missing name</option>
                   </select>
 
-                  {/* Account details filter dropdown (independent of balance filter) */}
                   <select
-                    className={`${field} !w-auto ${profileFilter !== "all" ? "border-amber-400 bg-amber-50/70 text-amber-900" : ""}`}
+                    className="console-input w-auto text-[12px]"
+                    style={
+                      profileFilter !== "all"
+                        ? { borderColor: "var(--sem-amber-bd)", backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }
+                        : undefined
+                    }
                     value={profileFilter}
                     onChange={(e) => { setProfileFilter(e.target.value); setShown(PAGE); }}
                     aria-label="Filter by missing account details"
@@ -2629,14 +2729,11 @@ export default function AdminWallets() {
                     <option value="no_email">No email</option>
                   </select>
 
-                  {/* Money source filter dropdown */}
                   <select
-                    className={`${field} !w-auto`}
+                    className="console-input w-auto text-[12px]"
                     value={sourceFilter}
                     onChange={(e) => {
-                      if (!sourcesLoaded && e.target.value !== "all") {
-                        analyzeMoneySources();
-                      }
+                      if (!sourcesLoaded && e.target.value !== "all") analyzeMoneySources();
                       setSourceFilter(e.target.value);
                       setShown(PAGE);
                     }}
@@ -2654,8 +2751,7 @@ export default function AdminWallets() {
                     <option value="neg_bug">Legacy negative-debit bug (-₹-)</option>
                   </select>
 
-                  {/* Sort dropdown */}
-                  <select className={`${field} !w-auto`} value={sortBy} onChange={(e) => { setSortBy(e.target.value); setShown(PAGE); }} aria-label="Sort wallets">
+                  <select className="console-input w-auto text-[12px]" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setShown(PAGE); }} aria-label="Sort wallets">
                     <option value="balance_desc">Balance: High → Low</option>
                     <option value="balance_asc">Balance: Low → High</option>
                     {sourcesLoaded && <option value="own_desc">Own money: High → Low</option>}
@@ -2670,240 +2766,274 @@ export default function AdminWallets() {
                   <button
                     type="button"
                     onClick={() => setShowAdvanced((v) => !v)}
-                    className={`${btn} border ${
+                    className="console-btn-secondary px-3 py-2 text-[12px]"
+                    style={
                       showAdvanced || minBalance !== "" || maxBalance !== ""
-                        ? "border-blue-300 bg-blue-50 text-blue-700"
-                        : "border-slate-200 text-slate-600 hover:bg-slate-50"
-                    }`}
+                        ? { borderColor: "var(--accent-border)", backgroundColor: "var(--accent-soft)", color: "var(--accent-ink)" }
+                        : undefined
+                    }
                   >
                     <FiSliders size={13} /> Range
                   </button>
 
                   {hasActiveFilters && (
-                    <button type="button" onClick={resetFilters} className={`${btn} text-slate-500 hover:bg-slate-100 hover:text-slate-800`}>
+                    <button type="button" onClick={resetFilters} className="console-btn-secondary px-3 py-2 text-[12px] text-[var(--text-muted)]">
                       <FiRotateCcw size={13} /> Reset
                     </button>
                   )}
                 </div>
 
                 {showAdvanced && (
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-100 bg-slate-50/70 p-2.5 text-xs">
-                    <span className="font-bold uppercase tracking-wider text-slate-400">Balance range</span>
+                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 text-[12px]">
+                    <span className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">Balance range</span>
                     <input
                       type="number"
                       min="0"
                       placeholder="Min ₹"
                       value={minBalance}
                       onChange={(e) => { setMinBalance(e.target.value); setShown(PAGE); }}
-                      className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
+                      className="console-input tabular w-28 bg-[var(--bg-surface)] py-1.5 text-[12px]"
                     />
-                    <span className="text-slate-400">to</span>
+                    <span className="text-[var(--text-subtle)]">to</span>
                     <input
                       type="number"
                       min="0"
                       placeholder="Max ₹"
                       value={maxBalance}
                       onChange={(e) => { setMaxBalance(e.target.value); setShown(PAGE); }}
-                      className="w-28 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs outline-none focus:border-blue-500"
+                      className="console-input tabular w-28 bg-[var(--bg-surface)] py-1.5 text-[12px]"
                     />
                     {(minBalance !== "" || maxBalance !== "") && (
-                      <button type="button" onClick={() => { setMinBalance(""); setMaxBalance(""); setShown(PAGE); }} className="rounded-lg px-2 py-1 text-[11px] font-bold text-slate-500 hover:bg-slate-200/70">
+                      <button type="button" onClick={() => { setMinBalance(""); setMaxBalance(""); setShown(PAGE); }} className="text-[11.5px] font-semibold text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                         Clear range
                       </button>
                     )}
                   </div>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 text-xs">
-                  <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-slate-600">
-                      Showing <b className="text-slate-900">{filtered.length.toLocaleString("en-IN")}</b> of {stats.count.toLocaleString("en-IN")} wallets
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3 text-[12px]">
+                  <div className="tabular flex flex-wrap items-center gap-3">
+                    <span className="text-[var(--text-secondary)]">
+                      Showing <b className="text-[var(--text-primary)]">{filtered.length.toLocaleString("en-IN")}</b> of {stats.count.toLocaleString("en-IN")} wallets
                       {" · "}
-                      Filtered total <b className="text-emerald-700">{inr(filteredTotal)}</b>
+                      Filtered total <b style={{ color: "var(--sem-emerald-fg)" }}>{inr(filteredTotal)}</b>
                     </span>
                     {filtered.length > 0 && (
                       <button
                         type="button"
                         onClick={() => setSelected(allFilteredSelected ? new Set() : new Set(filtered.map((w) => w.uid)))}
-                        className="font-bold text-blue-600 hover:underline"
+                        className="font-semibold text-[var(--accent)] hover:underline"
                       >
                         {allFilteredSelected ? "Clear selection" : `Select all ${filtered.length.toLocaleString("en-IN")} filtered`}
                       </button>
                     )}
                     {selected.size > 0 && !allFilteredSelected && (
-                      <button type="button" onClick={() => setSelected(new Set())} className="font-semibold text-slate-400 hover:text-slate-700">
+                      <button type="button" onClick={() => setSelected(new Set())} className="font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                         Clear selection ({selected.size})
                       </button>
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {canExportWallets && (
-                      <button type="button" onClick={() => setExportOpen(true)} className={`${btn} border border-blue-200 bg-blue-50/60 text-blue-700 hover:bg-blue-100/70`}>
-                        <FiDownload /> Export Report
-                      </button>
-                    )}
-                  </div>
+                  {canExportWallets && (
+                    <button
+                      type="button"
+                      onClick={() => setExportOpen(true)}
+                      className="console-btn-secondary px-3 py-1.5 text-[12px]"
+                      style={{ borderColor: "var(--accent-border)", backgroundColor: "var(--accent-soft)", color: "var(--accent-ink)" }}
+                    >
+                      <FiDownload size={13} /> Export Report
+                    </button>
+                  )}
                 </div>
               </div>
 
-              {/* Wallets Table */}
-              <div className="overflow-x-auto rounded-2xl border border-slate-200/70 bg-white">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    <tr>
-                      <th className="w-10 px-4 py-3">
-                        <input
-                          type="checkbox"
-                          aria-label="Select all shown"
-                          checked={allShownSelected}
-                          onChange={(e) => setSelected((cur) => {
-                            const n = new Set(cur);
-                            shownRows.forEach((w) => (e.target.checked ? n.add(w.uid) : n.delete(w.uid)));
-                            return n;
-                          })}
-                        />
-                      </th>
-                      <th className="px-4 py-3">
-                        <button type="button" onClick={toggleSortName} className="inline-flex items-center gap-1 uppercase hover:text-slate-900">
-                          Customer
-                          {sortBy === "name_asc" && <FiArrowUp size={11} />}
-                          {sortBy === "name_desc" && <FiArrowDown size={11} />}
-                        </button>
-                      </th>
-                      <th className="px-4 py-3">Mobile</th>
-                      <th className="px-4 py-3 text-right">
-                        <button type="button" onClick={toggleSortBalance} className="ml-auto inline-flex items-center gap-1 uppercase hover:text-slate-900">
-                          Balance
-                          {sortBy === "balance_desc" && <FiArrowDown size={11} />}
-                          {sortBy === "balance_asc" && <FiArrowUp size={11} />}
-                        </button>
-                      </th>
-                      <th className="hidden px-4 py-3 md:table-cell">Updated</th>
-                      <th className="px-4 py-3 text-right">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {filtered.length === 0 && (
+              {/* Wallets Ledger Table */}
+              <div className="console-card overflow-hidden">
+                <div className="console-table-wrap">
+                  <table className="console-table text-[12px]">
+                    <thead>
                       <tr>
-                        <td colSpan={6} className="px-4 py-10 text-center text-slate-500">
-                          {sourceFilter !== "all" && !sourcesLoaded
-                            ? 'Click "Analyze Money Sources" above to filter by Own Money / Cashback / Schemes.'
-                            : "No wallets match these filters."}
-                        </td>
+                        <th className="w-10">
+                          <input
+                            type="checkbox"
+                            aria-label="Select all shown"
+                            checked={allShownSelected}
+                            onChange={(e) => setSelected((cur) => {
+                              const n = new Set(cur);
+                              shownRows.forEach((w) => (e.target.checked ? n.add(w.uid) : n.delete(w.uid)));
+                              return n;
+                            })}
+                          />
+                        </th>
+                        <th>
+                          <button type="button" onClick={toggleSortName} className="inline-flex items-center gap-1 uppercase hover:text-[var(--text-primary)]">
+                            Customer
+                            {sortBy === "name_asc" && <FiArrowUp size={11} />}
+                            {sortBy === "name_desc" && <FiArrowDown size={11} />}
+                          </button>
+                        </th>
+                        <th>Mobile</th>
+                        <th className="text-right">
+                          <button type="button" onClick={toggleSortBalance} className="ml-auto inline-flex items-center gap-1 uppercase hover:text-[var(--text-primary)]">
+                            Balance
+                            {sortBy === "balance_desc" && <FiArrowDown size={11} />}
+                            {sortBy === "balance_asc" && <FiArrowUp size={11} />}
+                          </button>
+                        </th>
+                        <th className="hidden md:table-cell">Updated</th>
+                        <th className="text-right">Actions</th>
                       </tr>
-                    )}
-                    {shownRows.map((w) => {
-                      const hasHeld = Number(w.held) > 0;
-                      const bd = w.breakdown;
-                      return (
-                        <tr key={w.uid} onClick={() => setViewing(w)} className="cursor-pointer transition-colors hover:bg-emerald-50/40">
-                          <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
-                            <input type="checkbox" checked={selected.has(w.uid)} onChange={() => toggle(w.uid)} aria-label={`Select ${w.name || w.uid}`} />
-                          </td>
-                          <td className="px-4 py-3">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-bold text-slate-900">
-                                {w.name || <span className="font-normal text-slate-400">(no name)</span>}
-                              </span>
-                              {w.isSharedAccount && (
-                                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800" title="Shared / Rider account UID">
-                                  Shared / Rider
-                                </span>
-                              )}
-                              {w.altNames?.length > 0 && (
-                                <span className="rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700" title={`Also known as: ${w.altNames.join(", ")}`}>
-                                  +{w.altNames.length} name{w.altNames.length === 1 ? "" : "s"}
-                                </span>
-                              )}
-                              {w.subscriptionActive && (
-                                <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-bold text-indigo-700">
-                                  {w.subscriptionLabel || "Plan"}
-                                </span>
-                              )}
-                              {w.studentEmail && (
-                                <span className="rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-bold text-sky-700">
-                                  Student
-                                </span>
-                              )}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
-                              <span>
-                                {[
-                                  w.email ? (isStrictAdmin && revealedPii.has(w.uid) ? w.email : maskEmail(w.email)) : "",
-                                  w.uid,
-                                ].filter(Boolean).join(" · ")}
-                              </span>
-                              {isStrictAdmin && (w.email || w.mobile) && (
-                                <button
-                                  type="button"
-                                  onClick={(e) => { e.stopPropagation(); toggleRevealPii(w.uid); }}
-                                  aria-label={revealedPii.has(w.uid) ? "Mask contact info" : "Reveal contact info"}
-                                  title={revealedPii.has(w.uid) ? "Hide contact info" : "Reveal contact info (Admin)"}
-                                  className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
-                                >
-                                  {revealedPii.has(w.uid) ? <FiEyeOff size={10} /> : <FiEye size={10} />}
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                          <td className="tabular whitespace-nowrap px-4 py-3 font-medium text-slate-700">
-                            {w.mobile ? (isStrictAdmin && revealedPii.has(w.uid) ? w.mobile : maskPhone(w.mobile)) : "—"}
-                          </td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right">
-                            <div className={`font-mono font-bold ${w.balance > 0 ? "text-emerald-600" : "text-slate-400"}`}>
-                              {inr(w.balance)}
-                            </div>
-                            {hasHeld && <div className="text-[10px] font-semibold text-amber-600">Held {inr(w.held)}</div>}
-                            {bd && (
-                              <div className="mt-0.5 flex flex-wrap justify-end gap-1 text-[9px] font-bold">
-                                {bd.ownMoney > 0 && <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700">Own {inr(bd.ownMoney)}</span>}
-                                {bd.cashback > 0 && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-amber-700">CB {inr(bd.cashback)}</span>}
-                                {(bd.schemes + bd.referral) > 0 && (
-                                  <span className="rounded bg-violet-50 px-1.5 py-0.5 text-violet-700">Offer {inr(bd.schemes + bd.referral)}</span>
-                                )}
-                                {bd.refund > 0 && <span className="rounded bg-teal-50 px-1.5 py-0.5 text-teal-700">Ref {inr(bd.refund)}</span>}
-                                {bd.hasLedgerMismatch && (
-                                  <span
-                                    className="rounded bg-red-100 px-1.5 py-0.5 text-red-700"
-                                    title={`Balance (${inr(w.balance)}) differs from logged ledger net (${inr(bd.ledgerNet)}) by ${inr(bd.unloggedDelta)}`}
-                                  >
-                                    Mismatch {bd.unloggedDelta > 0 ? `+${inr(bd.unloggedDelta)}` : inr(bd.unloggedDelta)}
-                                  </span>
-                                )}
-                                {bd.hasNegativeAmountBug && (
-                                  <span className="rounded bg-amber-100 px-1.5 py-0.5 text-amber-800" title="Has legacy negative-amount debit entry">
-                                    Legacy −ve bug
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                          </td>
-                          <td className="hidden whitespace-nowrap px-4 py-3 text-slate-500 md:table-cell">{fmtShortDate(w.updatedAtMs)}</td>
-                          <td className="whitespace-nowrap px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
-                            <button type="button" onClick={() => setViewing(w)} className="rounded-lg px-2 py-1 font-bold text-slate-600 hover:bg-slate-100">Details</button>
-                            {canManageWallets && (
-                              <>
-                                <button type="button" onClick={() => setAdjusting({ wallet: w, mode: "credit" })} className="rounded-lg px-2 py-1 font-bold text-emerald-600 hover:bg-emerald-50">Add</button>
-                                <button type="button" disabled={!(w.balance > 0)} onClick={() => setAdjusting({ wallet: w, mode: "debit" })} className="rounded-lg px-2 py-1 font-bold text-amber-600 hover:bg-amber-50 disabled:opacity-30">Deduct</button>
-                              </>
-                            )}
-                            {canDeleteWallets && (
-                              <button type="button" disabled={!(w.balance > 0)} onClick={() => setClearing({ targets: [w], label: `${w.name || "this"} wallet` })} className="rounded-lg px-2 py-1 font-bold text-red-600 hover:bg-red-50 disabled:opacity-30">Clear</button>
-                            )}
+                    </thead>
+                    <tbody>
+                      {filtered.length === 0 && (
+                        <tr>
+                          <td colSpan={6} className="py-10 text-center text-[var(--text-muted)]">
+                            {sourceFilter !== "all" && !sourcesLoaded
+                              ? 'Click "Analyze Sources" above to filter by Own Money / Cashback / Schemes.'
+                              : "No wallets match these filters."}
                           </td>
                         </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+                      )}
+                      {shownRows.map((w) => {
+                        const hasHeld = Number(w.held) > 0;
+                        const bd = w.breakdown;
+                        return (
+                          <tr key={w.uid} onClick={() => setViewing(w)} className="cursor-pointer">
+                            <td onClick={(e) => e.stopPropagation()}>
+                              <input type="checkbox" checked={selected.has(w.uid)} onChange={() => toggle(w.uid)} aria-label={`Select ${w.name || w.uid}`} />
+                            </td>
+                            <td>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="font-semibold text-[var(--text-primary)]">
+                                  {w.name || <span className="font-normal text-[var(--text-subtle)]">(no name)</span>}
+                                </span>
+                                {w.isSharedAccount && <StatusPill tone="amber" label="Shared / Rider" size="xs" />}
+                                {w.altNames?.length > 0 && (
+                                  <span
+                                    className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold"
+                                    style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+                                    title={`Also known as: ${w.altNames.join(", ")}`}
+                                  >
+                                    +{w.altNames.length} name{w.altNames.length === 1 ? "" : "s"}
+                                  </span>
+                                )}
+                                {w.subscriptionActive && <StatusPill tone="violet" label={w.subscriptionLabel || "Plan"} size="xs" />}
+                                {w.studentEmail && <StatusPill tone="blue" label="Student" size="xs" />}
+                              </div>
+                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[var(--text-muted)]">
+                                <span>
+                                  {[
+                                    w.email ? (isStrictAdmin && revealedPii.has(w.uid) ? w.email : maskEmail(w.email)) : "",
+                                    w.uid,
+                                  ].filter(Boolean).join(" · ")}
+                                </span>
+                                {isStrictAdmin && (w.email || w.mobile) && (
+                                  <button
+                                    type="button"
+                                    onClick={(e) => { e.stopPropagation(); toggleRevealPii(w.uid); }}
+                                    aria-label={revealedPii.has(w.uid) ? "Mask contact info" : "Reveal contact info"}
+                                    title={revealedPii.has(w.uid) ? "Hide contact info" : "Reveal contact info (Admin)"}
+                                    className="inline-flex items-center rounded px-1 py-0.5 text-[var(--text-subtle)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+                                  >
+                                    {revealedPii.has(w.uid) ? <FiEyeOff size={10} /> : <FiEye size={10} />}
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                            <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
+                              {w.mobile ? (isStrictAdmin && revealedPii.has(w.uid) ? w.mobile : maskPhone(w.mobile)) : "—"}
+                            </td>
+                            <td className="whitespace-nowrap text-right">
+                              <div
+                                className="tabular font-mono font-bold"
+                                style={{ color: w.balance > 0 ? "var(--sem-emerald-fg)" : "var(--text-subtle)" }}
+                              >
+                                {inr(w.balance)}
+                              </div>
+                              {hasHeld && (
+                                <div className="tabular text-[10.5px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+                                  Held {inr(w.held)}
+                                </div>
+                              )}
+                              {bd && (
+                                <div className="mt-0.5 flex flex-wrap justify-end gap-1 text-[9.5px] font-semibold">
+                                  {bd.ownMoney > 0 && (
+                                    <span className="tabular rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--sem-emerald-bg)", color: "var(--sem-emerald-fg)" }}>
+                                      Own {inr(bd.ownMoney)}
+                                    </span>
+                                  )}
+                                  {bd.cashback > 0 && (
+                                    <span className="tabular rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }}>
+                                      CB {inr(bd.cashback)}
+                                    </span>
+                                  )}
+                                  {(bd.schemes + bd.referral) > 0 && (
+                                    <span className="tabular rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--sem-violet-bg)", color: "var(--sem-violet-fg)" }}>
+                                      Offer {inr(bd.schemes + bd.referral)}
+                                    </span>
+                                  )}
+                                  {bd.refund > 0 && (
+                                    <span className="tabular rounded px-1.5 py-0.5" style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-ink)" }}>
+                                      Ref {inr(bd.refund)}
+                                    </span>
+                                  )}
+                                  {bd.hasLedgerMismatch && (
+                                    <span
+                                      className="tabular rounded px-1.5 py-0.5"
+                                      style={{ backgroundColor: "var(--sem-rose-bg)", color: "var(--sem-rose-fg)" }}
+                                      title={`Balance (${inr(w.balance)}) differs from logged ledger net (${inr(bd.ledgerNet)}) by ${inr(bd.unloggedDelta)}`}
+                                    >
+                                      Mismatch {bd.unloggedDelta > 0 ? `+${inr(bd.unloggedDelta)}` : inr(bd.unloggedDelta)}
+                                    </span>
+                                  )}
+                                  {bd.hasNegativeAmountBug && (
+                                    <span
+                                      className="rounded px-1.5 py-0.5"
+                                      style={{ backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }}
+                                      title="Has legacy negative-amount debit entry"
+                                    >
+                                      Legacy −ve bug
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+                            <td className="tabular hidden whitespace-nowrap text-[var(--text-muted)] md:table-cell">{fmtShortDate(w.updatedAtMs)}</td>
+                            <td className="whitespace-nowrap text-right" onClick={(e) => e.stopPropagation()}>
+                              <div className="inline-flex items-center gap-1">
+                                <button type="button" onClick={() => setViewing(w)} className="rounded-lg px-2 py-1 text-[11.5px] font-semibold text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]">
+                                  Details
+                                </button>
+                                {canManageWallets && (
+                                  <>
+                                    <button type="button" onClick={() => setAdjusting({ wallet: w, mode: "credit" })} className="rounded-lg px-2 py-1 text-[11.5px] font-semibold hover:bg-[var(--sem-emerald-bg)]" style={{ color: "var(--sem-emerald-fg)" }}>
+                                      Add
+                                    </button>
+                                    <button type="button" disabled={!(w.balance > 0)} onClick={() => setAdjusting({ wallet: w, mode: "debit" })} className="rounded-lg px-2 py-1 text-[11.5px] font-semibold hover:bg-[var(--sem-amber-bg)] disabled:opacity-30" style={{ color: "var(--sem-amber-fg)" }}>
+                                      Deduct
+                                    </button>
+                                  </>
+                                )}
+                                {canDeleteWallets && (
+                                  <button type="button" disabled={!(w.balance > 0)} onClick={() => setClearing({ targets: [w], label: `${w.name || "this"} wallet` })} className="rounded-lg px-2 py-1 text-[11.5px] font-semibold hover:bg-[var(--sem-rose-bg)] disabled:opacity-30" style={{ color: "var(--sem-rose-fg)" }}>
+                                    Clear
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
                 {filtered.length > shown && (
-                  <div className="flex items-center justify-center gap-3 border-t border-slate-100 p-3">
-                    <button type="button" onClick={() => setShown((n) => n + PAGE)} className={`${btn} text-blue-600 hover:bg-blue-50`}>
+                  <div className="flex items-center justify-center gap-3 border-t border-[var(--border-hairline)] p-3">
+                    <button type="button" onClick={() => setShown((n) => n + PAGE)} className="console-btn-secondary text-[12px] text-[var(--accent)]">
                       Show more ({(filtered.length - shown).toLocaleString("en-IN")} left)
                     </button>
                     {filtered.length - shown > PAGE && (
-                      <button type="button" onClick={() => setShown(filtered.length)} className={`${btn} text-slate-500 hover:bg-slate-100`}>
+                      <button type="button" onClick={() => setShown(filtered.length)} className="console-btn-secondary text-[12px] text-[var(--text-muted)]">
                         Show all ({filtered.length.toLocaleString("en-IN")})
                       </button>
                     )}
@@ -2911,12 +3041,15 @@ export default function AdminWallets() {
                 )}
               </div>
 
-              {/* Protected Danger Zone — strict Admins only, requires phrase + reason (>=15 chars) + password re-auth */}
+              {/* Protected Danger Zone — strict Admins only */}
               {isStrictAdmin && canDeleteWallets && (
-                <section className="console-card mt-6 border-rose-200/80 p-4 dark:border-rose-500/30">
+                <section
+                  className="console-card p-4"
+                  style={{ borderColor: "var(--sem-rose-bd)" }}
+                >
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h3 className="flex items-center gap-1.5 text-[12.5px] font-bold text-rose-700 dark:text-rose-400">
+                      <h3 className="flex items-center gap-1.5 text-[12.5px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
                         <FiShield size={14} /> Protected Danger Zone (Admin Only)
                       </h3>
                       <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
@@ -2934,7 +3067,8 @@ export default function AdminWallets() {
                             label: "selected wallets",
                           });
                         }}
-                        className="console-btn-secondary border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400"
+                        className="console-btn-secondary"
+                        style={{ borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
                       >
                         <FiTrash2 size={13} /> Clear selected ({selectedWallets.filter((w) => Number(w.balance) > 0).length})
                       </button>

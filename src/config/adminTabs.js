@@ -341,7 +341,7 @@ export const MANAGER_DEEP_LINKS = [
   { key: "dispatchBoard", label: "Dispatch Board", tab: "dispatch" },
 ];
 
-// The menu, organized into the 6 focused Executive Command Console groups.
+// The menu, organized into 7 clean Admin Console groups with zero missing pages.
 export const ADMIN_NAV_GROUPS = [
   {
     label: "Executive",
@@ -352,20 +352,30 @@ export const ADMIN_NAV_GROUPS = [
     ],
   },
   {
+    label: "Orders",
+    items: [
+      ["regular", "B2C Orders"],
+      ["b2b", "B2B Orders"],
+      ["orderEditor", "Order Editor"],
+      ["issues", "Issues"],
+    ],
+  },
+  {
     label: "Operations",
     items: [
       ["stores", "Stores Registry"],
-      ["riders", "Riders Directory"],
+      ["darkStore", "Dark Store"],
+      ["liveTracking", "Live Map"],
+      ["riders", "Riders"],
       ["serviceCoverage", "Service Coverage"],
       ["botRequests", "Bot Requests"],
-      ["b2b", "B2B Orders"],
     ],
   },
   {
     label: "Commerce",
     items: [
       ["services", "Services"],
-      ["subscriptions", "Plans & Subs"],
+      ["subscriptions", "Subscriptions"],
       ["andesPass", "Andes Pass"],
       ["coupons", "Coupons & Offers"],
       ["wallets", "Wallets"],
@@ -390,7 +400,7 @@ export const ADMIN_NAV_GROUPS = [
   {
     label: "Website & Dev",
     items: [
-      ["websiteEnhancements", "Website Enhancements"],
+      ["websiteEnhancements", "Themes & Festive"],
       ["devTierTesting", "Tier Testing"],
     ],
   },

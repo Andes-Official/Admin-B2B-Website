@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiMenu, FiBriefcase } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminB2BTab from "../components/B2B/AdminB2BTab";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import { useHostelAuth } from "../context/HostelAuthContext";
 
 export default function AdminB2BOrders() {
@@ -41,7 +41,7 @@ export default function AdminB2BOrders() {
   }, [navigate]);
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab="b2b"
         setActiveTab={handleSidebarTabChange}
@@ -53,23 +53,20 @@ export default function AdminB2BOrders() {
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      <main
-        className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${
-          "lg:ml-[var(--admin-rail-w,212px)]"
-        } ml-0`}
-      >
-        {/* Top Header */}
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="B2B Orders"
           subtitle="Track institutional batches from pickup to delivery."
           onMenuClick={() => setIsMobileMenuOpen(true)}
         />
 
-        <div className="px-4 pb-10 pt-6 lg:px-10">
-          <SectionErrorBoundary section="b2b-orders" title="B2B Orders & Batches could not be displayed">
-            <AdminB2BTab />
-          </SectionErrorBoundary>
-        </div>
+        <StoreScopeGate>
+          <div className="px-4 pb-10 pt-4 lg:px-6 lg:pt-5">
+            <SectionErrorBoundary section="b2b-orders" title="B2B Orders & Batches could not be displayed">
+              <AdminB2BTab />
+            </SectionErrorBoundary>
+          </div>
+        </StoreScopeGate>
       </main>
     </div>
   );

@@ -17,6 +17,7 @@ import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModa
 import AdminPageActions from "../components/Shared/AdminPageActions";
 import OrderAcceptanceToggle from "../components/Shared/OrderAcceptanceToggle";
 import { FiFileText } from "react-icons/fi";
+import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import AdminDashboardKpis from "../components/Overview/AdminDashboardKpis";
 import { ADMIN_TAB_ROUTES, getAdminTabConfig } from "../config/adminTabs";
 import { getMonthStartString, getTodayString, useAdminDashboardData } from "../hooks/useAdminDashboardData";
@@ -43,9 +44,16 @@ class TabErrorBoundary extends Component {
   render() {
     if (this.state.error) {
       return (
-        <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
-          <p className="font-bold">This section failed to load.</p>
-          <pre className="mt-2 whitespace-pre-wrap text-xs">{String(this.state.error)}</pre>
+        <div
+          className="mx-4 my-4 rounded-xl border px-4 py-3 text-sm lg:mx-8"
+          style={{
+            borderColor: "var(--sem-rose-bd)",
+            backgroundColor: "var(--sem-rose-bg)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
+          <p className="font-semibold">This section failed to load.</p>
+          <pre className="mt-2 whitespace-pre-wrap text-xs opacity-90">{String(this.state.error)}</pre>
         </div>
       );
     }
@@ -175,14 +183,16 @@ export default function AdminDashboard() {
   const activeTabPanel = useMemo(() => {
     const panels = {
       overview: (
-        <AdminOverviewTab
-          orders={baseOrders}
-          dateFrom={dateFrom}
-          setDateFrom={setDateFrom}
-          dateTo={dateTo}
-          setDateTo={setDateTo}
-          onGo={goTo}
-        />
+        <StoreScopeGate>
+          <AdminOverviewTab
+            orders={baseOrders}
+            dateFrom={dateFrom}
+            setDateFrom={setDateFrom}
+            dateTo={dateTo}
+            setDateTo={setDateTo}
+            onGo={goTo}
+          />
+        </StoreScopeGate>
       ),
       analytics: (
         <div className="space-y-5 px-4 pb-10 pt-4 lg:px-8">
@@ -212,12 +222,14 @@ export default function AdminDashboard() {
       kpis: <AdvancedKpis orders={baseOrders} />,
       regular: null, // Handled by dedicated /admin/regular-orders route
       issues: (
-        <AdminIssuesTab
-          orders={baseOrders}
-          onAddIssue={!isViewer ? handleAddIssue : undefined}
-          onEditIssue={!isViewer ? handleEditIssue : undefined}
-          onDeleteIssue={!isViewer && permissions.canDelete ? handleDeleteData : undefined}
-        />
+        <StoreScopeGate>
+          <AdminIssuesTab
+            orders={baseOrders}
+            onAddIssue={!isViewer ? handleAddIssue : undefined}
+            onEditIssue={!isViewer ? handleEditIssue : undefined}
+            onDeleteIssue={!isViewer && permissions.canDelete ? handleDeleteData : undefined}
+          />
+        </StoreScopeGate>
       ),
       expenses: null, // Handled by dedicated /admin/expenses route
     };
@@ -241,7 +253,7 @@ export default function AdminDashboard() {
 
   return (
 
-    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
         activeTab={activeTab}
         setActiveTab={handleTabChange}

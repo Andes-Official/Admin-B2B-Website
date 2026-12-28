@@ -8,7 +8,6 @@ import {
   FiCopy,
   FiExternalLink,
   FiLock,
-  FiMenu,
   FiPlus,
   FiRotateCcw,
   FiSmartphone,
@@ -19,6 +18,7 @@ import {
 } from "react-icons/fi";
 import { FaSnowflake } from "react-icons/fa6";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import ParticleCalibrationPanel, {
   DEFAULT_NY_DAILY_SCHEDULE,
   NY_CALIBRATION_PRESETS,
@@ -27,6 +27,7 @@ import ParticleCalibrationPanel, {
   normalizeNyDailySchedule,
   normalizeSnowCalibration,
 } from "../components/ParticleCalibrationPanel";
+import { SlidingTabs, StatusPill } from "../components/ui";
 import { isDeveloperWithAdminAccess, isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
@@ -248,8 +249,8 @@ const DEFAULT_SCHEDULE = {
 };
 
 const ENV_META = {
-  production: { key: "production", label: "Production", domain: "andes.co.in", url: "https://andes.co.in", accessLabel: "Admins & Dev + Admin", activeDot: "bg-emerald-500" },
-  preview: { key: "preview", label: "Preview", domain: "preview.andes.co.in", url: "https://preview.andes.co.in", accessLabel: "Developer + Admin only", activeDot: "bg-sky-500" },
+  production: { key: "production", label: "Production", domain: "andes.co.in", url: "https://andes.co.in", accessLabel: "Admins & Dev + Admin" },
+  preview: { key: "preview", label: "Preview", domain: "preview.andes.co.in", url: "https://preview.andes.co.in", accessLabel: "Developer + Admin only" },
 };
 
 export function validateFestiveEndDate(enabled, endAtMs, nowMs = Date.now()) {
@@ -430,11 +431,19 @@ function ToggleSwitch({ checked, disabled, onClick, label, size = "md" }) {
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className={`relative inline-flex shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#112d25]/30 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-45 ${
+      className={`relative inline-flex shrink-0 items-center rounded-full border transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-45 ${
         isSm ? "h-6 w-11" : "h-7 w-12"
-      } ${checked ? "border-[#112d25] bg-[#112d25]" : "border-slate-300 bg-slate-200"}`}
+      }`}
+      style={{
+        backgroundColor: checked ? "var(--accent)" : "var(--bg-surface-2)",
+        borderColor: checked ? "var(--accent)" : "var(--border-strong)",
+      }}
     >
-      <span className={`inline-block transform rounded-full bg-white shadow-sm transition-transform ${isSm ? "h-4 w-4" : "h-5 w-5"} ${checked ? "translate-x-6" : "translate-x-1"}`} />
+      <span
+        className={`inline-block transform rounded-full bg-white shadow-sm transition-transform ${
+          isSm ? "h-4 w-4" : "h-5 w-5"
+        } ${checked ? "translate-x-6" : "translate-x-1"}`}
+      />
     </button>
   );
 }
@@ -806,8 +815,7 @@ export default function AdminWebsiteEnhancements() {
     }
   );
   const previewDiffersFromProd = !areConfigsEqual(configs.preview, configs.production);
-  const inputCls = "w-full rounded-xl border border-[#d6e0d9] bg-white px-3 py-2 text-xs text-[#112d25] outline-none focus:border-[#112d25]";
-  const labelCls = "mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-[#557066]";
+  const labelCls = "mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]";
 
   const prodEndMs = Number(configs.production.end_at_ms || schedule.endAtMs || 0);
   const previewEndMs = Number(configs.preview.end_at_ms || schedule.endAtMs || 0);
@@ -816,100 +824,61 @@ export default function AdminWebsiteEnhancements() {
   const hasEndDateWarning = !prodEndCheck.ok || !previewEndCheck.ok;
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar activeTab="websiteEnhancements" user={client} onLogout={logout} isMobileOpen={isMobileOpen} setIsMobileOpen={setIsMobileOpen} />
 
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 py-3 backdrop-blur-md lg:hidden">
-        <div className="flex min-w-0 items-center gap-3">
-          <button type="button" onClick={() => setIsMobileOpen(true)} aria-label="Open menu" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
-            <FiMenu size={18} />
-          </button>
-          <h1 className="truncate text-[16px] font-bold tracking-tight">Themes &amp; Festive</h1>
-        </div>
-        <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${allPlatformsOn ? "border-emerald-200 bg-[var(--bg-surface)] text-emerald-700" : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)]"}`}>
-          <span className={`h-1.5 w-1.5 rounded-full ${allPlatformsOn ? "bg-emerald-500" : "bg-slate-400"}`} />
-          {allPlatformsOn ? "All ON" : "Custom"}
-        </span>
-      </header>
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-24 lg:pb-12 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Website & App Themes"
+          subtitle="Control Website snow, New Year 2027, Mobile App festive overlays, banners, and auto-schedules from one place."
+          hideStoreSwitcher
+          onMenuClick={() => setIsMobileOpen(true)}
+          actions={
+            <StatusPill
+              tone={allPlatformsOn ? "emerald" : "slate"}
+              label={allPlatformsOn ? "All ON" : "Custom"}
+              size="xs"
+            />
+          }
+        />
 
-      <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[calc(var(--admin-rail-w,212px)+24px)] lg:pr-8 lg:pb-14 lg:pt-9">
-        <div className="mx-auto max-w-5xl space-y-5">
-          {/* Header */}
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-            <div className="space-y-1">
-              <h1 className="hidden font-display text-[26px] font-bold leading-tight tracking-tight lg:block">
-                Website &amp; App Themes
-              </h1>
-              <p className="text-sm text-[var(--text-muted)]">
-                Control Website snow, Mobile App festive overlays, banners, and auto-schedules from one place.
-              </p>
-            </div>
-          </div>
-
-          {hasEndDateWarning && (
-            <div
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[12.5px] font-semibold"
-              style={{
-                backgroundColor: "var(--sem-amber-bg)",
-                borderColor: "var(--sem-amber-bd)",
-                color: "var(--sem-amber-fg)",
-              }}
-            >
-              <span className="flex items-center gap-2">
-                <FiAlertCircle size={15} className="shrink-0" />
-                <span>
-                  {!prodEndCheck.ok
-                    ? `Production theme active with invalid end date: ${prodEndCheck.error}`
-                    : `Preview theme active with invalid end date: ${previewEndCheck.error}`}
-                </span>
-              </span>
-              <span className="text-[11px] font-medium opacity-90">
-                Set a future Auto-End Date (IST) below.
-              </span>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
-              <FiAlertCircle size={14} className="shrink-0 text-rose-600" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-          {notice && (
-            <div className="flex items-center gap-2 rounded-xl border border-[#cde0d3] bg-white px-3.5 py-2.5 text-xs font-medium text-[#1b4a36] shadow-2xs">
-              <FiCheck size={14} className="shrink-0 text-emerald-600" />
-              <span>{notice}</span>
-            </div>
-          )}
-
-          {/* One-Switch All Platforms Control Bar */}
-          <section className="rounded-2xl border border-[#d6e2da] bg-white p-4 sm:p-5 shadow-2xs space-y-4">
+        {/* Hairline Environment & One-Switch Hero Band */}
+        <section className="console-band console-hero-aura hairline-t">
+          <div className="mx-auto max-w-6xl space-y-4 px-4 py-4 lg:px-6 lg:py-5">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-bold text-[#112d25]">One-Switch All Platforms</h2>
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${prodThemeOn ? (configs.production.active_seasonal_theme === "new_year" ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-emerald-50 text-emerald-700") : "bg-slate-100 text-slate-500"}`}>
-                    Web: {THEME_LABELS[configs.production.active_seasonal_theme] || "OFF"}
-                  </span>
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${mobileFestive.enabled ? "bg-sky-50 text-sky-700" : "bg-slate-100 text-slate-500"}`}>
-                    App {mobileFestive.enabled ? "ON" : "OFF"}
-                  </span>
-                  <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${previewThemeOn ? (configs.preview.active_seasonal_theme === "new_year" ? "bg-amber-50 text-amber-800 border border-amber-200" : "bg-indigo-50 text-indigo-700") : "bg-slate-100 text-slate-500"}`}>
-                    Preview: {THEME_LABELS[configs.preview.active_seasonal_theme] || "OFF"}
-                  </span>
+                  <h2 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
+                    One-Switch All Platforms
+                  </h2>
+                  <StatusPill
+                    tone={prodThemeOn ? (configs.production.active_seasonal_theme === "new_year" ? "amber" : "emerald") : "slate"}
+                    label={`Web: ${THEME_LABELS[configs.production.active_seasonal_theme] || "OFF"}`}
+                    size="xs"
+                  />
+                  <StatusPill
+                    tone={mobileFestive.enabled ? "blue" : "slate"}
+                    label={`App: ${mobileFestive.enabled ? "ON" : "OFF"}`}
+                    size="xs"
+                  />
+                  <StatusPill
+                    tone={previewThemeOn ? (configs.preview.active_seasonal_theme === "new_year" ? "amber" : "violet") : "slate"}
+                    label={`Preview: ${THEME_LABELS[configs.preview.active_seasonal_theme] || "OFF"}`}
+                    size="xs"
+                  />
                 </div>
-                <p className="text-xs text-[#5d776d]">
+                <p className="text-[12px] text-[var(--text-secondary)]">
                   Flip Production website and Mobile App festive mode on or off together, or apply a 1-click festival preset.
                 </p>
               </div>
               <div className="flex items-center gap-2.5">
-                <span className="text-xs font-bold text-[#112d25]">{allPlatformsOn ? "All ON" : "Off / Mixed"}</span>
+                <span className="text-[12px] font-semibold text-[var(--text-primary)]">{allPlatformsOn ? "All ON" : "Off / Mixed"}</span>
                 <ToggleSwitch checked={allPlatformsOn} disabled={loading || Boolean(savingKey) || !canEditProduction} onClick={handleOneSwitchAll} label="Toggle festive mode across all platforms" />
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-hairline)] pt-3">
-              <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+              <label className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                 Mandatory Auto-End Date (IST)
               </label>
               <input
@@ -925,23 +894,23 @@ export default function AdminWebsiteEnhancements() {
                   }));
                 }}
                 disabled={!canEditProduction && !canEditPreview}
-                className="console-input w-auto py-1.5 px-3 text-[12px]"
+                className="console-input tabular w-auto py-1.5 px-3 text-[12px]"
                 aria-label="Mandatory festive auto-end date and time"
               />
-              <span className="text-[11px] text-[var(--text-muted)]">
+              <span className="text-[11.5px] text-[var(--text-muted)]">
                 Required before turning ON any festive theme or preset.
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5 border-t border-[#edf2ee] pt-3">
-              <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-[#647a72]">Presets:</span>
+            <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-hairline)] pt-3">
+              <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Presets</span>
               {Object.entries(MOBILE_PRESETS).map(([k, p]) => (
                 <button
                   key={k}
                   type="button"
                   disabled={Boolean(savingKey) || !canEditProduction}
                   onClick={() => applyPresetAll(k)}
-                  className="rounded-full border border-[#d4dfd7] bg-[#f8faf8] px-3 py-1 text-[11px] font-semibold text-[#112d25] transition hover:border-[#112d25] hover:bg-white disabled:opacity-45"
+                  className="console-btn-secondary h-7 rounded-full px-3 text-[11.5px]"
                 >
                   {p.label}
                 </button>
@@ -950,40 +919,111 @@ export default function AdminWebsiteEnhancements() {
                 type="button"
                 disabled={Boolean(savingKey) || !canEditProduction}
                 onClick={() => applyPresetAll("off")}
-                className="rounded-full border border-rose-200 bg-rose-50 px-3 py-1 text-[11px] font-semibold text-rose-800 hover:bg-rose-100 disabled:opacity-45"
+                className="rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors disabled:opacity-45"
+                style={{
+                  backgroundColor: "var(--sem-rose-bg)",
+                  borderColor: "var(--sem-rose-bd)",
+                  color: "var(--sem-rose-fg)",
+                }}
               >
                 Turn All Off
               </button>
             </div>
-          </section>
-
-          {/* 3-Tab Switcher */}
-          <div role="tablist" className="grid grid-cols-3 gap-1 rounded-xl border border-[#d9e3dc] bg-white p-1 sm:inline-flex">
-            {[
-              ["production", "Production", prodThemeOn, configs.production.active_seasonal_theme === "new_year", !canEditProduction],
-              ["mobile", "Mobile App", mobileFestive.enabled, false, !canEditProduction],
-              ["preview", "Preview", previewThemeOn, configs.preview.active_seasonal_theme === "new_year", !canEditPreview],
-            ].map(([k, lbl, on, isNy, locked]) => (
-              <button
-                key={k}
-                type="button"
-                role="tab"
-                aria-selected={tab === k}
-                onClick={() => { setTab(k); setErrorMsg(""); }}
-                className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition-colors ${
-                  tab === k ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:bg-[#f3f6f2] hover:text-[#112d25]"
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${on ? (isNy ? "bg-amber-400" : k === "preview" ? "bg-sky-400" : k === "mobile" ? "bg-amber-400" : "bg-emerald-400") : "bg-slate-300"}`} />
-                <span>{lbl}</span>
-                {locked && <FiLock size={11} className={tab === k ? "text-white/75" : "text-slate-400"} />}
-              </button>
-            ))}
           </div>
+        </section>
+
+        {/* Hairline Production / Mobile / Preview Switcher Bar */}
+        <section className="console-band px-4 py-2.5 lg:px-6">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
+            <SlidingTabs
+              layoutId="website-env-tabs"
+              activeId={tab}
+              onChange={(k) => { setTab(k); setErrorMsg(""); }}
+              tabs={[
+                { id: "production", label: "Production", icon: !canEditProduction ? FiLock : undefined },
+                { id: "mobile", label: "Mobile App", icon: !canEditProduction ? FiLock : FiSmartphone },
+                { id: "preview", label: "Preview", icon: !canEditPreview ? FiLock : undefined },
+              ]}
+            />
+
+            {(tab === "production" || tab === "preview") && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-[var(--text-muted)]">
+                <a href={activeMeta.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-[var(--text-primary)] hover:text-[var(--accent-ink)]">
+                  <span>{activeMeta.domain}</span>
+                  <FiExternalLink size={11} />
+                </a>
+                <span>·</span>
+                <span>{activeMeta.accessLabel}</span>
+                <span>·</span>
+                <span className="tabular">Updated {formatIst(activeConfig.updatedAt)}{activeConfig.updatedBy ? ` by ${activeConfig.updatedBy}` : ""}</span>
+                {isDevAdmin && tab === "preview" && previewDiffersFromProd && (
+                  <button
+                    type="button"
+                    disabled={Boolean(savingKey)}
+                    onClick={() => saveEnvState("production", configs.preview, { changeKey: "sync_preview_to_prod", actionName: "website_enhancements_sync_to_prod", summary: "Copied Preview settings to andes.co.in" })}
+                    className="console-btn-secondary h-7 px-2.5 text-[11px]"
+                  >
+                    <FiCopy size={11} /> Copy Preview to Production
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        <div className="mx-auto w-full max-w-6xl space-y-5 px-4 py-5 lg:px-6">
+          {hasEndDateWarning && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[12.5px] font-medium"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <FiAlertCircle size={15} className="shrink-0" />
+                <span>
+                  {!prodEndCheck.ok
+                    ? `Production theme active with invalid end date: ${prodEndCheck.error}`
+                    : `Preview theme active with invalid end date: ${previewEndCheck.error}`}
+                </span>
+              </span>
+              <span className="text-[11px] opacity-90">Set a future Auto-End Date (IST) above.</span>
+            </div>
+          )}
+
+          {errorMsg && (
+            <div
+              className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
+              <FiAlertCircle size={14} className="shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {notice && (
+            <div
+              className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
+              <FiCheck size={14} className="shrink-0" />
+              <span>{notice}</span>
+            </div>
+          )}
 
           {!canEditActiveEnv && (
-            <div className="flex items-center gap-2 rounded-xl border border-[#dfe8e2] bg-[#f8faf8] px-3.5 py-2.5 text-xs font-medium text-[#4d665c]">
-              <FiLock size={13} className="shrink-0 text-[#5e776d]" />
+            <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-2.5 text-[12px] font-medium text-[var(--text-secondary)]">
+              <FiLock size={13} className="shrink-0 text-[var(--text-muted)]" />
               <span>
                 {tab === "preview"
                   ? "Developer role with Admin permissions required to edit Preview settings. Viewing read-only."
@@ -995,34 +1035,27 @@ export default function AdminWebsiteEnhancements() {
           {/* TAB 1 & 3: Website Production / Preview */}
           {(tab === "production" || tab === "preview") && (
             <div className="space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 px-0.5 text-xs text-[#546e64]">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                  <a href={activeMeta.url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 font-semibold text-[#112d25] hover:underline">
-                    <span>{activeMeta.domain}</span>
-                    <FiExternalLink size={11} />
-                  </a>
-                  <span className="text-[#c5d2c9]">·</span>
-                  <span>{activeMeta.accessLabel}</span>
-                  <span className="text-[#c5d2c9]">·</span>
-                  <span>Updated {formatIst(activeConfig.updatedAt)}{activeConfig.updatedBy ? ` by ${activeConfig.updatedBy}` : ""}</span>
-                </div>
-                {isDevAdmin && tab === "preview" && previewDiffersFromProd && (
-                  <button type="button" disabled={Boolean(savingKey)} onClick={() => saveEnvState("production", configs.preview, { changeKey: "sync_preview_to_prod", actionName: "website_enhancements_sync_to_prod", summary: "Copied Preview settings to andes.co.in" })} className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1.5 text-[11px] font-semibold hover:border-[#112d25]">
-                    <FiCopy size={11} /> Copy Preview to Production
-                  </button>
-                )}
-              </div>
-
-              <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs divide-y divide-[#edf2ee]">
-                <div className="space-y-4 px-5 py-4 sm:px-6 sm:py-5">
+              <section className="console-card divide-y divide-[var(--border-hairline)] overflow-hidden">
+                <div className="space-y-4 p-5 sm:p-6">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3.5">
-                      <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl border ${isNewYearActive ? "border-amber-300 bg-amber-50 text-amber-700" : isWinterActive ? (tab === "preview" ? "border-sky-200 bg-sky-50 text-sky-600" : "border-[#cde0d3] bg-[#eef7eb] text-[#112d25]") : "border-[#e2e9e4] bg-[#f7faf7] text-slate-400"}`}>
+                      <span
+                        className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border"
+                        style={
+                          isNewYearActive
+                            ? { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
+                            : isWinterActive
+                              ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent-border)", color: "var(--accent-ink)" }
+                              : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-muted)" }
+                        }
+                      >
                         {isNewYearActive ? <FiStar size={16} /> : <FaSnowflake size={16} />}
                       </span>
                       <div className="min-w-0">
-                        <h2 className="text-[15px] font-bold text-[#112d25]">Active Seasonal Theme ({activeMeta.domain})</h2>
-                        <p className="mt-0.5 text-xs text-[#5d776d]">
+                        <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
+                          Active Seasonal Theme ({activeMeta.domain})
+                        </h2>
+                        <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
                           {isNewYearActive
                             ? "New Year 2027 Midnight Champagne & Gold theme active. Individual toggles are saved separately from Winter."
                             : isWinterActive
@@ -1034,20 +1067,14 @@ export default function AdminWebsiteEnhancements() {
                   </div>
 
                   {/* 3-way Theme Selector */}
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                     {[
                       { key: "none", label: "Off (Standard)", desc: "Clean default site", icon: FiX, tone: "slate" },
-                      { key: "winter_christmas", label: "Winter / Christmas", desc: "Snowfall, lights & sleigh", icon: FaSnowflake, tone: "sky" },
+                      { key: "winter_christmas", label: "Winter / Christmas", desc: "Snowfall, lights & sleigh", icon: FaSnowflake, tone: "blue" },
                       { key: "new_year", label: "New Year 2027", desc: "Champagne gold & fireworks", icon: FiStar, tone: "amber", badge: tab === "production" ? "Preview first" : "Live on preview" },
                     ].map((opt) => {
                       const Icon = opt.icon;
                       const selected = activeTheme === opt.key;
-                      const activeCls =
-                        opt.tone === "amber"
-                          ? "border-amber-400 bg-amber-50/70 ring-1 ring-amber-300/60"
-                          : opt.tone === "sky"
-                          ? "border-[#112d25] bg-[#eef7eb] ring-1 ring-[#112d25]/15"
-                          : "border-[#112d25] bg-[#f4f7f5] ring-1 ring-[#112d25]/15";
                       return (
                         <button
                           key={opt.key}
@@ -1069,35 +1096,51 @@ export default function AdminWebsiteEnhancements() {
                               }
                             );
                           }}
-                          className={`flex items-start gap-2.5 rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
-                            selected ? activeCls : "border-[#dfe8e2] bg-white hover:border-[#b9cbc0]"
-                          }`}
-                        >
-                          <span className={`mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg ${
+                          className="flex items-start gap-2.5 rounded-xl border p-3.5 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50"
+                          style={
                             selected
                               ? opt.tone === "amber"
-                                ? "bg-amber-500 text-white"
-                                : opt.tone === "sky"
-                                ? "bg-[#112d25] text-white"
-                                : "bg-slate-700 text-white"
-                              : "bg-[#f3f6f2] text-[#5e776d]"
-                          }`}>
+                                ? {
+                                    backgroundColor: "var(--sem-amber-bg)",
+                                    borderColor: "var(--sem-amber-bd)",
+                                  }
+                                : opt.tone === "blue"
+                                  ? {
+                                      backgroundColor: "var(--accent-soft)",
+                                      borderColor: "var(--accent-border)",
+                                    }
+                                  : {
+                                      backgroundColor: "var(--bg-surface-2)",
+                                      borderColor: "var(--border-strong)",
+                                    }
+                              : {
+                                  backgroundColor: "var(--bg-surface)",
+                                  borderColor: "var(--border-hairline)",
+                                }
+                          }
+                        >
+                          <span
+                            className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border"
+                            style={
+                              selected
+                                ? opt.tone === "amber"
+                                  ? { backgroundColor: "#d97706", borderColor: "transparent", color: "#ffffff" }
+                                  : opt.tone === "blue"
+                                    ? { backgroundColor: "var(--accent)", borderColor: "transparent", color: "#ffffff" }
+                                    : { backgroundColor: "var(--text-primary)", borderColor: "transparent", color: "var(--bg-surface)" }
+                                : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-muted)" }
+                            }
+                          >
                             <Icon size={13} />
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-xs font-bold text-[#112d25]">{opt.label}</span>
+                              <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">{opt.label}</span>
                               {opt.badge && (
-                                <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] font-bold ${
-                                  tab === "production"
-                                    ? "bg-amber-100 text-amber-800"
-                                    : "bg-[#081B33] text-[#FDE68A]"
-                                }`}>
-                                  {opt.badge}
-                                </span>
+                                <StatusPill tone={tab === "production" ? "amber" : "violet"} label={opt.badge} size="xs" />
                               )}
                             </span>
-                            <span className="mt-0.5 block text-[11px] text-[#657f75]">{opt.desc}</span>
+                            <span className="mt-0.5 block text-[11.5px] text-[var(--text-secondary)]">{opt.desc}</span>
                           </span>
                         </button>
                       );
@@ -1106,16 +1149,16 @@ export default function AdminWebsiteEnhancements() {
 
                   {/* New Year Visual Style Selector */}
                   {isNewYearActive && (
-                    <div className="space-y-2 border-t border-[#edf2ee] pt-3.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-[11px] font-bold uppercase tracking-wider text-[#557066]">
+                    <div className="space-y-2.5 border-t border-[var(--border-hairline)] pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                           New Year Visual Style
                         </p>
-                        <span className="text-[10.5px] text-[#6b8279]">
+                        <span className="text-[11px] text-[var(--text-muted)]">
                           Updates lights, confetti, icons, 3D globe &amp; fireworks live
                         </span>
                       </div>
-                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                         {NEW_YEAR_STYLE_OPTIONS.map((st) => {
                           const currentStyle = activeConfig.ny_style || "champagne_gold";
                           const selected = currentStyle === st.key;
@@ -1135,30 +1178,33 @@ export default function AdminWebsiteEnhancements() {
                                   }
                                 );
                               }}
-                              className={`flex flex-col gap-1.5 rounded-xl border p-3 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50 ${
+                              className="flex flex-col gap-1.5 rounded-xl border p-3.5 text-left transition-all disabled:cursor-not-allowed disabled:opacity-50"
+                              style={
                                 selected
-                                  ? "border-[#112d25] bg-[#f4f7f5] ring-1 ring-[#112d25]/20"
-                                  : "border-[#dfe8e2] bg-white hover:border-[#b9cbc0]"
-                              }`}
+                                  ? {
+                                      backgroundColor: "var(--accent-soft)",
+                                      borderColor: "var(--accent-border)",
+                                    }
+                                  : {
+                                      backgroundColor: "var(--bg-surface)",
+                                      borderColor: "var(--border-hairline)",
+                                    }
+                              }
                             >
                               <div className="flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-1">
+                                <div className="flex items-center gap-1" data-preserve-theme="true">
                                   {st.swatches.map((hex) => (
                                     <span
                                       key={hex}
-                                      className="h-3.5 w-3.5 rounded-full border border-black/10"
+                                      className="h-3.5 w-3.5 rounded-full border border-black/15"
                                       style={{ backgroundColor: hex }}
                                     />
                                   ))}
                                 </div>
-                                {selected && (
-                                  <span className="rounded-full bg-[#112d25] px-1.5 py-0.5 text-[9.5px] font-bold text-white">
-                                    Active
-                                  </span>
-                                )}
+                                {selected && <StatusPill tone="blue" label="Active" size="xs" />}
                               </div>
-                              <span className="text-xs font-bold text-[#112d25]">{st.label}</span>
-                              <span className="text-[11px] leading-snug text-[#657f75]">{st.desc}</span>
+                              <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">{st.label}</span>
+                              <span className="text-[11px] leading-snug text-[var(--text-secondary)]">{st.desc}</span>
                             </button>
                           );
                         })}
@@ -1175,98 +1221,121 @@ export default function AdminWebsiteEnhancements() {
                   return (
                     <div key={opt.key} className="flex flex-col gap-3 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <p className="text-[13.5px] font-semibold text-[#18372e]">{opt.label}</p>
-                        <p className="text-xs text-[#657f75]">{opt.description}</p>
+                        <p className="text-[13.5px] font-semibold text-[var(--text-primary)]">{opt.label}</p>
+                        <p className="text-[12px] text-[var(--text-secondary)]">{opt.description}</p>
                       </div>
                       <div className="flex items-center justify-between gap-3 sm:justify-end">
                         {isIntensityRow && checked && (
-                          <div className="inline-flex rounded-lg border border-[#dfe8e2] bg-[#f6f9f6] p-0.5">
-                            {intensityLevels.map((level) => (
-                              <button
-                                key={level}
-                                type="button"
-                                disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
-                                onClick={() => {
-                                  const calField = opt.key === "ny_confetti_sparkles" ? "ny_calibration" : "snow_calibration";
-                                  const presetCal = opt.key === "ny_confetti_sparkles"
-                                    ? { ...NY_CALIBRATION_PRESETS[level] }
-                                    : { ...SNOW_CALIBRATION_PRESETS[level] };
-                                  saveEnvState(
-                                    activeEnv,
-                                    { ...activeConfig, [intensityField]: level, [calField]: presetCal },
-                                    { changeKey: intensityField, summary: `Set ${opt.key === "ny_confetti_sparkles" ? "New Year sparkle" : "snow"} intensity to ${level} on ${activeMeta.domain}` }
-                                  );
-                                }}
-                                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize ${activeConfig[intensityField] === level ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]" : "text-[#5f786e]"}`}
-                              >
-                                {level}
-                              </button>
-                            ))}
+                          <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5">
+                            {intensityLevels.map((level) => {
+                              const activeLvl = activeConfig[intensityField] === level;
+                              return (
+                                <button
+                                  key={level}
+                                  type="button"
+                                  disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
+                                  onClick={() => {
+                                    const calField = opt.key === "ny_confetti_sparkles" ? "ny_calibration" : "snow_calibration";
+                                    const presetCal = opt.key === "ny_confetti_sparkles"
+                                      ? { ...NY_CALIBRATION_PRESETS[level] }
+                                      : { ...SNOW_CALIBRATION_PRESETS[level] };
+                                    saveEnvState(
+                                      activeEnv,
+                                      { ...activeConfig, [intensityField]: level, [calField]: presetCal },
+                                      { changeKey: intensityField, summary: `Set ${opt.key === "ny_confetti_sparkles" ? "New Year sparkle" : "snow"} intensity to ${level} on ${activeMeta.domain}` }
+                                    );
+                                  }}
+                                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize transition-colors ${
+                                    activeLvl
+                                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)]"
+                                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                                  }`}
+                                >
+                                  {level}
+                                </button>
+                              );
+                            })}
                           </div>
                         )}
-                        <ToggleSwitch size="sm" checked={checked} disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, [opt.key]: !checked }, { changeKey: opt.key, summary: `${!checked ? "Enabled" : "Disabled"} ${opt.label} on ${activeMeta.domain}` })} label={opt.label} />
+                        <ToggleSwitch
+                          size="sm"
+                          checked={checked}
+                          disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
+                          onClick={() => saveEnvState(activeEnv, { ...activeConfig, [opt.key]: !checked }, { changeKey: opt.key, summary: `${!checked ? "Enabled" : "Disabled"} ${opt.label} on ${activeMeta.domain}` })}
+                          label={opt.label}
+                        />
                       </div>
                     </div>
                   );
                 }) : (
-                  <div className="px-5 py-5 text-xs text-[#5d776d] sm:px-6">Choose Winter / Christmas or New Year 2027 above to customize individual effects.</div>
+                  <div className="px-5 py-5 text-[12px] text-[var(--text-secondary)] sm:px-6">
+                    Choose Winter / Christmas or New Year 2027 above to customize individual effects.
+                  </div>
                 )}
 
                 {canEditActiveEnv && isDirtyVsDefault && (
-                  <div className="flex items-center justify-between bg-[#fafcfa] px-5 py-3 sm:px-6">
-                    <span className="text-[11px] text-[#657f75]">Changes apply on reload or tab focus.</span>
-                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveEnvState(activeEnv, { ...DEFAULT_ENV_CONFIG, active_seasonal_theme: activeTheme, winter_christmas_enabled: isWinterActive, new_year_enabled: isNewYearActive }, { changeKey: "reset_defaults", summary: `Reset ${THEME_LABELS[activeTheme] || "theme"} effect settings on ${activeMeta.domain}` })} className="inline-flex items-center gap-1.5 text-[11px] font-semibold hover:text-[#112d25]">
+                  <div className="flex items-center justify-between bg-[var(--bg-surface-2)] px-5 py-3 sm:px-6">
+                    <span className="text-[11.5px] text-[var(--text-muted)]">Changes apply on reload or tab focus.</span>
+                    <button
+                      type="button"
+                      disabled={Boolean(savingKey)}
+                      onClick={() => saveEnvState(activeEnv, { ...DEFAULT_ENV_CONFIG, active_seasonal_theme: activeTheme, winter_christmas_enabled: isWinterActive, new_year_enabled: isNewYearActive }, { changeKey: "reset_defaults", summary: `Reset ${THEME_LABELS[activeTheme] || "theme"} effect settings on ${activeMeta.domain}` })}
+                      className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
                       <FiRotateCcw size={11} /> Reset effects to defaults
                     </button>
                   </div>
                 )}
               </section>
 
-              <ParticleCalibrationPanel
-                activeTheme={activeTheme}
-                nyStyle={activeConfig.ny_style || "champagne_gold"}
-                domain={activeMeta.domain}
-                savedSnow={activeConfig.snow_calibration}
-                savedNy={activeConfig.ny_calibration}
-                savedNySnowEnabled={activeConfig.ny_snow_enabled !== false}
-                savedNySnowPct={activeConfig.ny_snow_pct ?? 45}
-                savedDailySchedule={activeConfig.ny_daily_schedule}
-                canEdit={canEditActiveEnv}
-                saving={Boolean(savingKey)}
-                onSave={(modeKey, nextCal, matchedPreset) => {
-                  const isSnowCal = modeKey === "snow";
-                  const calField = isSnowCal ? "snow_calibration" : "ny_calibration";
-                  const intField = isSnowCal ? "snow_intensity" : "ny_intensity";
-                  const patch = {
-                    ...activeConfig,
-                    [calField]: nextCal,
-                    ...(matchedPreset ? { [intField]: matchedPreset } : {}),
-                  };
-                  const detail = isSnowCal
-                    ? `Calibrated snowflakes (${nextCal.count} desktop / ${nextCal.mobile_count} mobile, ${nextCal.speed}x speed) on ${activeMeta.domain}`
-                    : `Calibrated confetti (${nextCal.confetti_count} desktop / ${nextCal.mobile_confetti_count} mobile / ${nextCal.bubbles_count} bubbles) on ${activeMeta.domain}`;
-                  saveEnvState(activeEnv, patch, {
-                    changeKey: calField,
-                    actionName: "website_particle_calibration_update",
-                    summary: detail,
-                  });
-                }}
-                onSaveSchedule={({ ny_snow_pct, ny_daily_schedule }) => {
-                  const patch = {
-                    ...activeConfig,
-                    ny_snow_pct,
-                    ny_daily_schedule,
-                  };
-                  const detail = ny_daily_schedule.enabled
-                    ? `Enabled Daily Snow -> NY ramp (${ny_daily_schedule.days.length} days) on ${activeMeta.domain}`
-                    : `Set manual New Year snow blend to ${ny_snow_pct}% on ${activeMeta.domain}`;
-                  saveEnvState(activeEnv, patch, {
-                    changeKey: "ny_daily_schedule",
-                    actionName: "website_ny_daily_schedule_update",
-                    summary: detail,
-                  });
-                }}
-              />
+              {/* Wrap ParticleCalibrationPanel preview stage to preserve intentional festive visual fidelity */}
+              <div data-preserve-theme="true">
+                <ParticleCalibrationPanel
+                  activeTheme={activeTheme}
+                  nyStyle={activeConfig.ny_style || "champagne_gold"}
+                  domain={activeMeta.domain}
+                  savedSnow={activeConfig.snow_calibration}
+                  savedNy={activeConfig.ny_calibration}
+                  savedNySnowEnabled={activeConfig.ny_snow_enabled !== false}
+                  savedNySnowPct={activeConfig.ny_snow_pct ?? 45}
+                  savedDailySchedule={activeConfig.ny_daily_schedule}
+                  canEdit={canEditActiveEnv}
+                  saving={Boolean(savingKey)}
+                  onSave={(modeKey, nextCal, matchedPreset) => {
+                    const isSnowCal = modeKey === "snow";
+                    const calField = isSnowCal ? "snow_calibration" : "ny_calibration";
+                    const intField = isSnowCal ? "snow_intensity" : "ny_intensity";
+                    const patch = {
+                      ...activeConfig,
+                      [calField]: nextCal,
+                      ...(matchedPreset ? { [intField]: matchedPreset } : {}),
+                    };
+                    const detail = isSnowCal
+                      ? `Calibrated snowflakes (${nextCal.count} desktop / ${nextCal.mobile_count} mobile, ${nextCal.speed}x speed) on ${activeMeta.domain}`
+                      : `Calibrated confetti (${nextCal.confetti_count} desktop / ${nextCal.mobile_confetti_count} mobile / ${nextCal.bubbles_count} bubbles) on ${activeMeta.domain}`;
+                    saveEnvState(activeEnv, patch, {
+                      changeKey: calField,
+                      actionName: "website_particle_calibration_update",
+                      summary: detail,
+                    });
+                  }}
+                  onSaveSchedule={({ ny_snow_pct, ny_daily_schedule }) => {
+                    const patch = {
+                      ...activeConfig,
+                      ny_snow_pct,
+                      ny_daily_schedule,
+                    };
+                    const detail = ny_daily_schedule.enabled
+                      ? `Enabled Daily Snow -> NY ramp (${ny_daily_schedule.days.length} days) on ${activeMeta.domain}`
+                      : `Set manual New Year snow blend to ${ny_snow_pct}% on ${activeMeta.domain}`;
+                    saveEnvState(activeEnv, patch, {
+                      changeKey: "ny_daily_schedule",
+                      actionName: "website_ny_daily_schedule_update",
+                      summary: detail,
+                    });
+                  }}
+                />
+              </div>
             </div>
           )}
 
@@ -1275,13 +1344,22 @@ export default function AdminWebsiteEnhancements() {
             <div className="grid gap-5 lg:grid-cols-12">
               <div className="space-y-4 lg:col-span-8">
                 {/* Festive Overlay */}
-                <section className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-4 shadow-2xs">
+                <section className="console-card space-y-4 p-5">
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex items-center gap-2.5">
-                      <span className="grid h-9 w-9 place-items-center rounded-xl bg-sky-50 text-sky-600"><FiSmartphone size={16} /></span>
+                      <span
+                        className="grid h-9 w-9 place-items-center rounded-xl border"
+                        style={{
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--accent-ink)",
+                        }}
+                      >
+                        <FiSmartphone size={16} />
+                      </span>
                       <div>
-                        <h2 className="text-sm font-bold text-[#112d25]">Festive Overlay (home_config/layout)</h2>
-                        <p className="text-[11px] text-[#657f75]">Controls particles, greeting pill, and corner stickers on the customer mobile app.</p>
+                        <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Festive Overlay (home_config/layout)</h2>
+                        <p className="text-[11.5px] text-[var(--text-muted)]">Controls particles, greeting pill, and corner stickers on the customer mobile app.</p>
                       </div>
                     </div>
                     <ToggleSwitch checked={Boolean(mobileFestive.enabled)} disabled={!canEditProduction} onClick={() => setMobileFestive((f) => ({ ...f, enabled: !f.enabled }))} label="Toggle mobile festive overlay" />
@@ -1290,31 +1368,31 @@ export default function AdminWebsiteEnhancements() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div className="sm:col-span-2">
                       <label className={labelCls}>Greeting Text</label>
-                      <input className={inputCls} disabled={!canEditProduction} value={mobileFestive.greeting || ""} onChange={(e) => setMobileFestive((f) => ({ ...f, greeting: e.target.value }))} />
+                      <input className="console-input" disabled={!canEditProduction} value={mobileFestive.greeting || ""} onChange={(e) => setMobileFestive((f) => ({ ...f, greeting: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Greeting BG Color (Hex / ARGB)</label>
-                      <input className={`${inputCls} font-mono`} disabled={!canEditProduction} value={mobileFestive.greetingBg || "#33FFFFFF"} onChange={(e) => setMobileFestive((f) => ({ ...f, greetingBg: e.target.value }))} />
+                      <input className="console-input font-mono" disabled={!canEditProduction} value={mobileFestive.greetingBg || "#33FFFFFF"} onChange={(e) => setMobileFestive((f) => ({ ...f, greetingBg: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Greeting Text Color</label>
-                      <input className={`${inputCls} font-mono`} disabled={!canEditProduction} value={mobileFestive.greetingColor || "#FFFFFF"} onChange={(e) => setMobileFestive((f) => ({ ...f, greetingColor: e.target.value }))} />
+                      <input className="console-input font-mono" disabled={!canEditProduction} value={mobileFestive.greetingColor || "#FFFFFF"} onChange={(e) => setMobileFestive((f) => ({ ...f, greetingColor: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Particle Count ({mobileFestive.count})</label>
-                      <input type="range" min="4" max="40" step="1" disabled={!canEditProduction} value={mobileFestive.count ?? 16} onChange={(e) => setMobileFestive((f) => ({ ...f, count: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                      <input type="range" min="4" max="40" step="1" disabled={!canEditProduction} value={mobileFestive.count ?? 16} onChange={(e) => setMobileFestive((f) => ({ ...f, count: Number(e.target.value) }))} className="w-full accent-[var(--accent)]" />
                     </div>
                     <div>
                       <label className={labelCls}>Fall Speed ({mobileFestive.speed})</label>
-                      <input type="range" min="0.3" max="2.0" step="0.05" disabled={!canEditProduction} value={mobileFestive.speed ?? 0.7} onChange={(e) => setMobileFestive((f) => ({ ...f, speed: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                      <input type="range" min="0.3" max="2.0" step="0.05" disabled={!canEditProduction} value={mobileFestive.speed ?? 0.7} onChange={(e) => setMobileFestive((f) => ({ ...f, speed: Number(e.target.value) }))} className="w-full accent-[var(--accent)]" />
                     </div>
                     <div>
                       <label className={labelCls}>Sticker Count ({mobileFestive.stickerCount ?? 4})</label>
-                      <input type="range" min="0" max="8" step="1" disabled={!canEditProduction} value={mobileFestive.stickerCount ?? 4} onChange={(e) => setMobileFestive((f) => ({ ...f, stickerCount: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                      <input type="range" min="0" max="8" step="1" disabled={!canEditProduction} value={mobileFestive.stickerCount ?? 4} onChange={(e) => setMobileFestive((f) => ({ ...f, stickerCount: Number(e.target.value) }))} className="w-full accent-[var(--accent)]" />
                     </div>
                     <div>
                       <label className={labelCls}>Sticker Size ({mobileFestive.stickerSize ?? 56}px)</label>
-                      <input type="range" min="24" max="96" step="2" disabled={!canEditProduction} value={mobileFestive.stickerSize ?? 56} onChange={(e) => setMobileFestive((f) => ({ ...f, stickerSize: Number(e.target.value) }))} className="w-full accent-[#112d25]" />
+                      <input type="range" min="24" max="96" step="2" disabled={!canEditProduction} value={mobileFestive.stickerSize ?? 56} onChange={(e) => setMobileFestive((f) => ({ ...f, stickerSize: Number(e.target.value) }))} className="w-full accent-[var(--accent)]" />
                     </div>
                   </div>
 
@@ -1322,68 +1400,102 @@ export default function AdminWebsiteEnhancements() {
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className={labelCls}>Particles</label>
-                      <div className="flex flex-wrap gap-1.5 mb-2">
+                      <div className="mb-2 flex flex-wrap gap-1.5">
                         {(mobileFestive.particles || []).map((p, i) => (
-                          <button key={`${p}-${i}`} type="button" onClick={() => canEditProduction && setMobileFestive((f) => ({ ...f, particles: f.particles.filter((_, idx) => idx !== i) }))} className="inline-flex items-center gap-1 rounded-full border border-[#dfe8e2] bg-[#f8faf8] px-2.5 py-0.5 text-sm">
-                            {p} <FiX size={10} className="text-slate-400" />
+                          <button
+                            key={`${p}-${i}`}
+                            type="button"
+                            onClick={() => canEditProduction && setMobileFestive((f) => ({ ...f, particles: f.particles.filter((_, idx) => idx !== i) }))}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-sm"
+                          >
+                            {p} <FiX size={10} className="text-[var(--text-muted)]" />
                           </button>
                         ))}
                       </div>
                       <div className="flex gap-1.5">
-                        <input className={inputCls} placeholder="Add emoji (e.g. ❄️)" disabled={!canEditProduction} value={particleInput} onChange={(e) => setParticleInput(e.target.value)} />
-                        <button type="button" disabled={!canEditProduction || !particleInput.trim()} onClick={() => { setMobileFestive((f) => ({ ...f, particles: [...(f.particles || []), particleInput.trim()] })); setParticleInput(""); }} className="rounded-xl border border-[#d6e0d9] px-3 text-xs font-bold"><FiPlus size={14} /></button>
+                        <input className="console-input" placeholder="Add emoji (e.g. ❄️)" disabled={!canEditProduction} value={particleInput} onChange={(e) => setParticleInput(e.target.value)} />
+                        <button
+                          type="button"
+                          disabled={!canEditProduction || !particleInput.trim()}
+                          onClick={() => { setMobileFestive((f) => ({ ...f, particles: [...(f.particles || []), particleInput.trim()] })); setParticleInput(""); }}
+                          className="console-btn-secondary px-3"
+                        >
+                          <FiPlus size={14} />
+                        </button>
                       </div>
                     </div>
                     <div>
                       <label className={labelCls}>Corner Stickers</label>
-                      <div className="flex flex-wrap gap-1.5 mb-2">
+                      <div className="mb-2 flex flex-wrap gap-1.5">
                         {(mobileFestive.stickers || []).map((p, i) => (
-                          <button key={`${p}-${i}`} type="button" onClick={() => canEditProduction && setMobileFestive((f) => ({ ...f, stickers: f.stickers.filter((_, idx) => idx !== i) }))} className="inline-flex items-center gap-1 rounded-full border border-[#dfe8e2] bg-[#f8faf8] px-2.5 py-0.5 text-sm">
-                            {p} <FiX size={10} className="text-slate-400" />
+                          <button
+                            key={`${p}-${i}`}
+                            type="button"
+                            onClick={() => canEditProduction && setMobileFestive((f) => ({ ...f, stickers: f.stickers.filter((_, idx) => idx !== i) }))}
+                            className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-sm"
+                          >
+                            {p} <FiX size={10} className="text-[var(--text-muted)]" />
                           </button>
                         ))}
                       </div>
                       <div className="flex gap-1.5">
-                        <input className={inputCls} placeholder="Add emoji (e.g. 🎄)" disabled={!canEditProduction} value={stickerInput} onChange={(e) => setStickerInput(e.target.value)} />
-                        <button type="button" disabled={!canEditProduction || !stickerInput.trim()} onClick={() => { setMobileFestive((f) => ({ ...f, stickers: [...(f.stickers || []), stickerInput.trim()] })); setStickerInput(""); }} className="rounded-xl border border-[#d6e0d9] px-3 text-xs font-bold"><FiPlus size={14} /></button>
+                        <input className="console-input" placeholder="Add emoji (e.g. 🎄)" disabled={!canEditProduction} value={stickerInput} onChange={(e) => setStickerInput(e.target.value)} />
+                        <button
+                          type="button"
+                          disabled={!canEditProduction || !stickerInput.trim()}
+                          onClick={() => { setMobileFestive((f) => ({ ...f, stickers: [...(f.stickers || []), stickerInput.trim()] })); setStickerInput(""); }}
+                          className="console-btn-secondary px-3"
+                        >
+                          <FiPlus size={14} />
+                        </button>
                       </div>
                     </div>
                   </div>
 
                   {canEditProduction && (
-                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveMobileLayout({ theme: { festive: mobileFestive } }, `Saved mobile festive overlay (${mobileFestive.enabled ? "ON" : "OFF"})`, "mobile_festive")} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50">
+                    <button
+                      type="button"
+                      disabled={Boolean(savingKey)}
+                      onClick={() => saveMobileLayout({ theme: { festive: mobileFestive } }, `Saved mobile festive overlay (${mobileFestive.enabled ? "ON" : "OFF"})`, "mobile_festive")}
+                      className="console-btn-primary"
+                    >
                       {savingKey === "mobile_festive" ? "Saving…" : "Save Mobile Festive Overlay"}
                     </button>
                   )}
                 </section>
 
                 {/* App Header */}
-                <section className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
+                <section className="console-card space-y-3 p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-bold text-[#112d25]">App Header &amp; Logo</h2>
+                    <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">App Header &amp; Logo</h2>
                     {canEditProduction && (
                       <div className="flex gap-1.5">
-                        <button type="button" onClick={() => setMobileHeader((h) => ({ ...h, logoUrl: CHRISTMAS_LOGO_URL }))} className="rounded-lg border border-[#d6e0d9] px-2.5 py-1 text-[10.5px] font-bold hover:border-[#112d25]">Use Christmas Logo</button>
-                        <button type="button" onClick={() => setMobileHeader((h) => ({ ...h, logoUrl: "" }))} className="rounded-lg border border-[#d6e0d9] px-2.5 py-1 text-[10.5px] font-bold hover:border-[#112d25]">Default Logo</button>
+                        <button type="button" onClick={() => setMobileHeader((h) => ({ ...h, logoUrl: CHRISTMAS_LOGO_URL }))} className="console-btn-secondary h-7 px-2.5 text-[11px]">Use Christmas Logo</button>
+                        <button type="button" onClick={() => setMobileHeader((h) => ({ ...h, logoUrl: "" }))} className="console-btn-secondary h-7 px-2.5 text-[11px]">Default Logo</button>
                       </div>
                     )}
                   </div>
                   <div className="grid gap-3 sm:grid-cols-2">
                     <div>
                       <label className={labelCls}>Brand Text</label>
-                      <input className={inputCls} disabled={!canEditProduction} value={mobileHeader.brandText || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, brandText: e.target.value }))} />
+                      <input className="console-input" disabled={!canEditProduction} value={mobileHeader.brandText || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, brandText: e.target.value }))} />
                     </div>
                     <div>
                       <label className={labelCls}>Tagline</label>
-                      <input className={inputCls} disabled={!canEditProduction} value={mobileHeader.tagline || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, tagline: e.target.value }))} />
+                      <input className="console-input" disabled={!canEditProduction} value={mobileHeader.tagline || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, tagline: e.target.value }))} />
                     </div>
                     <div className="sm:col-span-2">
                       <label className={labelCls}>Header Logo URL (blank = default)</label>
-                      <input className={inputCls} disabled={!canEditProduction} value={mobileHeader.logoUrl || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, logoUrl: e.target.value }))} />
+                      <input className="console-input" disabled={!canEditProduction} value={mobileHeader.logoUrl || ""} onChange={(e) => setMobileHeader((h) => ({ ...h, logoUrl: e.target.value }))} />
                     </div>
                   </div>
                   {canEditProduction && (
-                    <button type="button" disabled={Boolean(savingKey)} onClick={() => saveMobileLayout({ header: mobileHeader }, "Updated mobile app header & logo", "mobile_header")} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50">
+                    <button
+                      type="button"
+                      disabled={Boolean(savingKey)}
+                      onClick={() => saveMobileLayout({ header: mobileHeader }, "Updated mobile app header & logo", "mobile_header")}
+                      className="console-btn-primary"
+                    >
                       Save App Header
                     </button>
                   )}
@@ -1391,42 +1503,45 @@ export default function AdminWebsiteEnhancements() {
 
                 {/* Banner & Scratch Card */}
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <form onSubmit={saveBanner} className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
+                  <form onSubmit={saveBanner} className="console-card space-y-3 p-5">
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-bold text-[#112d25]">Fest Banner</h2>
+                      <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Fest Banner</h2>
                       <ToggleSwitch size="sm" checked={Boolean(festBanner.visible)} disabled={!canEditProduction} onClick={() => setFestBanner((b) => ({ ...b, visible: !b.visible }))} label="Toggle fest banner" />
                     </div>
-                    <input className={inputCls} disabled={!canEditProduction} placeholder="Title (e.g. FRESHNESS)" value={festBanner.title} onChange={(e) => setFestBanner((b) => ({ ...b, title: e.target.value }))} />
-                    <input className={inputCls} disabled={!canEditProduction} placeholder="Highlight (e.g. FEST)" value={festBanner.titleHighlight} onChange={(e) => setFestBanner((b) => ({ ...b, titleHighlight: e.target.value }))} />
-                    <input className={inputCls} disabled={!canEditProduction} placeholder="CTA text" value={festBanner.ctaText} onChange={(e) => setFestBanner((b) => ({ ...b, ctaText: e.target.value }))} />
-                    {canEditProduction && <button type="submit" disabled={Boolean(savingKey)} className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white">Save Banner</button>}
+                    <input className="console-input" disabled={!canEditProduction} placeholder="Title (e.g. FRESHNESS)" value={festBanner.title} onChange={(e) => setFestBanner((b) => ({ ...b, title: e.target.value }))} />
+                    <input className="console-input" disabled={!canEditProduction} placeholder="Highlight (e.g. FEST)" value={festBanner.titleHighlight} onChange={(e) => setFestBanner((b) => ({ ...b, titleHighlight: e.target.value }))} />
+                    <input className="console-input" disabled={!canEditProduction} placeholder="CTA text" value={festBanner.ctaText} onChange={(e) => setFestBanner((b) => ({ ...b, ctaText: e.target.value }))} />
+                    {canEditProduction && <button type="submit" disabled={Boolean(savingKey)} className="console-btn-primary">Save Banner</button>}
                   </form>
 
-                  <form onSubmit={saveScratch} className="rounded-2xl border border-[#dfe8e2] bg-white p-5 space-y-3 shadow-2xs">
+                  <form onSubmit={saveScratch} className="console-card space-y-3 p-5">
                     <div className="flex items-center justify-between gap-2">
-                      <h2 className="text-sm font-bold text-[#112d25]">Scratch &amp; Win</h2>
+                      <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Scratch &amp; Win</h2>
                       <ToggleSwitch size="sm" checked={Boolean(scratchCard.enabled)} disabled={!canEditProduction} onClick={() => setScratchCard((s) => ({ ...s, enabled: !s.enabled }))} label="Toggle scratch card" />
                     </div>
-                    <input className={inputCls} disabled={!canEditProduction} placeholder="Title" value={scratchCard.title} onChange={(e) => setScratchCard((s) => ({ ...s, title: e.target.value }))} />
-                    <input className={inputCls} disabled={!canEditProduction} placeholder="Subtitle" value={scratchCard.subtitle} onChange={(e) => setScratchCard((s) => ({ ...s, subtitle: e.target.value }))} />
-                    {canEditProduction && <button type="submit" disabled={Boolean(savingKey)} className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white">Save Scratch Card</button>}
+                    <input className="console-input" disabled={!canEditProduction} placeholder="Title" value={scratchCard.title} onChange={(e) => setScratchCard((s) => ({ ...s, title: e.target.value }))} />
+                    <input className="console-input" disabled={!canEditProduction} placeholder="Subtitle" value={scratchCard.subtitle} onChange={(e) => setScratchCard((s) => ({ ...s, subtitle: e.target.value }))} />
+                    {canEditProduction && <button type="submit" disabled={Boolean(savingKey)} className="console-btn-primary">Save Scratch Card</button>}
                   </form>
                 </div>
               </div>
 
-              {/* Live Mobile Header Preview */}
+              {/* Live Mobile Header Preview (preserve customer blue gradient) */}
               <aside className="lg:col-span-4">
-                <div className="sticky top-24 rounded-3xl border border-[#d6e0d9] bg-gradient-to-b from-[#0A89E6] to-[#065FA3] p-5 text-white shadow-lg space-y-4">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/70">App Header Preview</p>
+                <div
+                  data-preserve-theme="true"
+                  className="sticky top-20 space-y-4 rounded-2xl border border-[#065FA3]/40 bg-gradient-to-b from-[#0A89E6] to-[#065FA3] p-5 text-white shadow-[var(--shadow-lg)]"
+                >
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/75">App Header Preview</p>
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2.5">
                       {mobileHeader.logoUrl ? (
-                        <img src={mobileHeader.logoUrl} alt="Logo" className="h-9 w-9 rounded-xl bg-white/90 p-0.5 object-contain" />
+                        <img src={mobileHeader.logoUrl} alt="Logo" className="h-9 w-9 rounded-xl bg-white/95 p-0.5 object-contain" />
                       ) : (
-                        <div className="h-9 w-9 rounded-xl bg-white/20 grid place-items-center font-black">A</div>
+                        <div className="grid h-9 w-9 place-items-center rounded-xl bg-white/20 font-black">A</div>
                       )}
                       <div>
-                        <p className="font-extrabold text-sm leading-tight">{mobileHeader.brandText || "Andes"}</p>
+                        <p className="text-sm font-extrabold leading-tight">{mobileHeader.brandText || "Andes"}</p>
                         <p className="text-[11px] text-white/80">{mobileHeader.tagline || "Laundry made easy"}</p>
                       </div>
                     </div>
@@ -1436,9 +1551,9 @@ export default function AdminWebsiteEnhancements() {
                       <span>{mobileFestive.greeting}</span>
                     </div>
                   )}
-                  <div className="flex items-center justify-between text-xl pt-2 border-t border-white/15">
+                  <div className="flex items-center justify-between border-t border-white/15 pt-2.5 text-xl">
                     <span>{(mobileFestive.particles || []).join(" ")}</span>
-                    <span className="text-xs font-medium text-white/75">{mobileFestive.enabled ? `${mobileFestive.count} particles` : "Overlay OFF"}</span>
+                    <span className="text-xs font-medium text-white/80">{mobileFestive.enabled ? `${mobileFestive.count} particles` : "Overlay OFF"}</span>
                   </div>
                   <div className="flex items-center gap-2 text-2xl">
                     {(mobileFestive.stickers || []).slice(0, mobileFestive.stickerCount ?? 4).map((s, i) => <span key={i}>{s}</span>)}
@@ -1449,13 +1564,22 @@ export default function AdminWebsiteEnhancements() {
           )}
 
           {/* Auto-Schedule Automation Card */}
-          <form onSubmit={saveSchedule} className="rounded-2xl border border-[#dfe8e2] bg-white p-5 shadow-2xs space-y-4">
+          <form onSubmit={saveSchedule} className="console-card space-y-4 p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <span className="grid h-9 w-9 place-items-center rounded-xl bg-[#eef7eb] text-[#112d25]"><FiCalendar size={16} /></span>
+                <span
+                  className="grid h-9 w-9 place-items-center rounded-xl border"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  <FiCalendar size={16} />
+                </span>
                 <div>
-                  <h2 className="text-sm font-bold text-[#112d25]">Auto-Schedule Automation (IST)</h2>
-                  <p className="text-xs text-[#657f75]">Automatically turns festive themes ON when the window starts and OFF when it ends (checks every 15 min).</p>
+                  <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">Auto-Schedule Automation (IST)</h2>
+                  <p className="text-[12px] text-[var(--text-secondary)]">Automatically turns festive themes ON when the window starts and OFF when it ends (checks every 15 min).</p>
                 </div>
               </div>
               <ToggleSwitch checked={Boolean(schedule.enabled)} disabled={!canEditProduction} onClick={() => setSchedule((s) => ({ ...s, enabled: !s.enabled }))} label="Enable festive auto-schedule" />
@@ -1464,33 +1588,33 @@ export default function AdminWebsiteEnhancements() {
             <div className="grid gap-3 sm:grid-cols-3">
               <div>
                 <label className={labelCls}>Start Date &amp; Time (IST)</label>
-                <input type="datetime-local" className={inputCls} disabled={!canEditProduction} value={schedStartInput} onChange={(e) => setSchedStartInput(e.target.value)} />
+                <input type="datetime-local" className="console-input tabular" disabled={!canEditProduction} value={schedStartInput} onChange={(e) => setSchedStartInput(e.target.value)} />
               </div>
               <div>
                 <label className={labelCls}>End Date &amp; Time (IST)</label>
-                <input type="datetime-local" className={inputCls} disabled={!canEditProduction} value={schedEndInput} onChange={(e) => setSchedEndInput(e.target.value)} />
+                <input type="datetime-local" className="console-input tabular" disabled={!canEditProduction} value={schedEndInput} onChange={(e) => setSchedEndInput(e.target.value)} />
               </div>
               <div>
                 <label className={labelCls}>Mobile Festival Preset</label>
-                <select className={inputCls} disabled={!canEditProduction} value={schedule.mobilePreset || "christmas"} onChange={(e) => setSchedule((s) => ({ ...s, mobilePreset: e.target.value }))}>
+                <select className="console-input" disabled={!canEditProduction} value={schedule.mobilePreset || "christmas"} onChange={(e) => setSchedule((s) => ({ ...s, mobilePreset: e.target.value }))}>
                   {Object.entries(MOBILE_PRESETS).map(([k, p]) => <option key={k} value={k}>{p.label}</option>)}
                 </select>
               </div>
             </div>
 
-            <div className="flex flex-wrap gap-3 text-xs font-semibold text-[#112d25]">
-              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={schedule.syncWebsite !== false} onChange={(e) => setSchedule((s) => ({ ...s, syncWebsite: e.target.checked }))} /> Sync Website</label>
-              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={schedule.syncMobile !== false} onChange={(e) => setSchedule((s) => ({ ...s, syncMobile: e.target.checked }))} /> Sync Mobile App</label>
-              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={Boolean(schedule.syncBanner)} onChange={(e) => setSchedule((s) => ({ ...s, syncBanner: e.target.checked }))} /> Hide Fest Banner on End</label>
-              <label className="inline-flex items-center gap-2"><input type="checkbox" disabled={!canEditProduction} checked={schedule.autoTurnOff !== false} onChange={(e) => setSchedule((s) => ({ ...s, autoTurnOff: e.target.checked }))} /> Auto turn off at end</label>
+            <div className="flex flex-wrap gap-4 text-[12px] font-medium text-[var(--text-primary)]">
+              <label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" className="accent-[var(--accent)]" disabled={!canEditProduction} checked={schedule.syncWebsite !== false} onChange={(e) => setSchedule((s) => ({ ...s, syncWebsite: e.target.checked }))} /> Sync Website</label>
+              <label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" className="accent-[var(--accent)]" disabled={!canEditProduction} checked={schedule.syncMobile !== false} onChange={(e) => setSchedule((s) => ({ ...s, syncMobile: e.target.checked }))} /> Sync Mobile App</label>
+              <label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" className="accent-[var(--accent)]" disabled={!canEditProduction} checked={Boolean(schedule.syncBanner)} onChange={(e) => setSchedule((s) => ({ ...s, syncBanner: e.target.checked }))} /> Hide Fest Banner on End</label>
+              <label className="inline-flex cursor-pointer items-center gap-2"><input type="checkbox" className="accent-[var(--accent)]" disabled={!canEditProduction} checked={schedule.autoTurnOff !== false} onChange={(e) => setSchedule((s) => ({ ...s, autoTurnOff: e.target.checked }))} /> Auto turn off at end</label>
             </div>
 
             {canEditProduction && (
-              <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-[11px] text-[#657f75]">
+              <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
+                <span className="text-[11.5px] text-[var(--text-muted)]">
                   {schedule.lastState ? `Last sync state: ${schedule.lastState}` : "No scheduled run yet"}
                 </span>
-                <button type="submit" disabled={Boolean(savingKey)} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50">
+                <button type="submit" disabled={Boolean(savingKey)} className="console-btn-primary">
                   {savingKey === "schedule" ? "Saving…" : "Save Auto-Schedule"}
                 </button>
               </div>
@@ -1499,20 +1623,22 @@ export default function AdminWebsiteEnhancements() {
 
           {/* Compact Upcoming Seasons */}
           <section className="space-y-2.5">
-            <h2 className="px-0.5 text-xs font-bold uppercase tracking-[0.09em] text-[#557066]">Upcoming Seasons</h2>
-            <div className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white divide-y divide-[#edf2ee]">
+            <h2 className="px-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Upcoming Seasons</h2>
+            <div className="console-card divide-y divide-[var(--border-hairline)] overflow-hidden">
               {UPCOMING_THEMES.map((theme) => {
                 const Icon = theme.icon;
                 return (
-                  <div key={theme.key} className="flex items-center justify-between gap-3 px-5 py-3 opacity-70 sm:px-6">
+                  <div key={theme.key} className="flex items-center justify-between gap-3 px-5 py-3 opacity-80 sm:px-6">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[#e5ece7] bg-[#f7faf7] text-[#6a8178]"><Icon size={14} /></span>
+                      <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-muted)]">
+                        <Icon size={14} />
+                      </span>
                       <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold text-[#2a453c]">{theme.name}</p>
-                        <p className="text-[11px] text-[#6b8279]">{theme.window}</p>
+                        <p className="truncate text-[13px] font-semibold text-[var(--text-primary)]">{theme.name}</p>
+                        <p className="text-[11.5px] text-[var(--text-muted)]">{theme.window}</p>
                       </div>
                     </div>
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500">Coming soon</span>
+                    <StatusPill tone="slate" label="Coming soon" size="xs" />
                   </div>
                 );
               })}

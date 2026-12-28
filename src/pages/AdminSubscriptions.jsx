@@ -2,20 +2,23 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, deleteField, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { FiArrowDown, FiArrowUp, FiCheckCircle, FiClock, FiEdit2, FiEye, FiMenu, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
+import { FiArrowDown, FiArrowUp, FiCheckCircle, FiClock, FiEdit2, FiEye, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import ManualSubscriptionActivationPanel from "../components/Services/ManualSubscriptionActivationPanel";
 import DeliveryFeeSettingsPanel from "../components/Services/DeliveryFeeSettingsPanel";
 import PlanLivePreview from "../components/Services/PlanLivePreview";
 import StallCodesPanel from "../components/Services/StallCodesPanel";
-import SubscriptionCouponsPanel from "../components/Services/SubscriptionCouponsPanel";
 import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage";
 import SubscribersLivePanel from "../components/Services/SubscribersLivePanel";
-import { SlidingTabs } from "../components/ui";
+import { SlidingTabs, StatusPill } from "../components/ui";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { serviceStatusOf, uploadServiceImage } from "../utils/serviceCatalog";
+import { useHostelAuth } from "../context/HostelAuthContext";
+import { useUrlState } from "../hooks/useUrlState";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
 export function validateSubscriptionDiscount(planPrice, couponPrice) {
   const base = Number(planPrice);
@@ -142,10 +145,12 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
   };
 
   return (
-    <section className="console-card p-5 space-y-3">
+    <section className="console-card space-y-3 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-[15px] font-bold text-[var(--text-primary)]">First-purchase coupons (≤ 50% cap)</h2>
+          <h2 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+            First-purchase coupons (≤ 50% cap)
+          </h2>
           <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
             Discounts above 50% are blocked unless an Admin checks the 2-step override and provides a ≥15-character audit reason.
           </p>
@@ -155,19 +160,42 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
       {!isViewer && (
         <div className="space-y-3">
           <div className="grid gap-2 sm:grid-cols-4">
-            <input className="console-input uppercase font-mono" placeholder="Code (e.g. FIRST40)" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} maxLength={30} />
+            <input
+              className="console-input font-mono uppercase"
+              placeholder="Code (e.g. FIRST40)"
+              value={form.code}
+              onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
+              maxLength={30}
+            />
             <select className="console-input" value={form.planId} onChange={(e) => setForm((f) => ({ ...f, planId: e.target.value }))}>
               <option value="">Plan…</option>
-              {(plans || []).map((p) => <option key={p.id} value={p.id}>{p.label || p.id} (₹{Number(p.price).toLocaleString("en-IN")})</option>)}
+              {(plans || []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label || p.id} (₹{Number(p.price).toLocaleString("en-IN")})
+                </option>
+              ))}
             </select>
-            <input className="console-input tabular" type="number" min="0" placeholder="First purchase price (₹)" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />
-            <button type="button" onClick={save} disabled={busy} className="console-btn-primary">Save coupon</button>
+            <input
+              className="console-input tabular"
+              type="number"
+              min="0"
+              placeholder="First purchase price (₹)"
+              value={form.price}
+              onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
+            />
+            <button type="button" onClick={save} disabled={busy} className="console-btn-primary">
+              Save coupon
+            </button>
           </div>
 
           {discountCheck?.requiresOverride && (
             <div
               className="space-y-2 rounded-xl border px-3.5 py-3 text-[12px]"
-              style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
             >
               <p className="font-semibold">
                 {discountCheck.discountPct}% discount exceeds the 50% cap.
@@ -180,7 +208,7 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
                     <span>Admin Override: I authorize a {discountCheck.discountPct}% first-purchase discount</span>
                   </label>
                   <input
-                    className="console-input"
+                    className="console-input bg-[var(--bg-surface)]"
                     value={overrideReason}
                     onChange={(e) => setOverrideReason(e.target.value)}
                     placeholder="Mandatory audit reason (minimum 15 characters)…"
@@ -193,13 +221,20 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
       )}
 
       {error && (
-        <p className="rounded-xl border px-3 py-2 text-[12px] font-semibold" style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}>
+        <p
+          className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+            color: "var(--sem-rose-fg)",
+          }}
+        >
           {error}
         </p>
       )}
 
-      <div className="console-table-wrap">
-        <table className="console-table">
+      <div className="console-table-wrap rounded-xl border border-[var(--border-hairline)]">
+        <table className="console-table text-[12px]">
           <thead>
             <tr>
               <th>Code</th>
@@ -222,12 +257,19 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
                   <td className="font-mono font-bold tracking-wider">{c.code}</td>
                   <td>{plan?.label || c.label || c.planId}</td>
                   <td className="tabular text-[var(--text-muted)]">{plan ? `₹${Number(plan.price).toLocaleString("en-IN")}` : "—"}</td>
-                  <td className="tabular font-bold text-emerald-600 dark:text-emerald-400">₹{Number(c.price).toLocaleString("en-IN")}</td>
+                  <td className="tabular font-bold" style={{ color: "var(--sem-emerald-fg)" }}>₹{Number(c.price).toLocaleString("en-IN")}</td>
                   <td className="tabular">{pct !== null ? `${pct}%` : "—"}</td>
-                  <td>{c.active ? "On" : "Off"}</td>
+                  <td>
+                    <StatusPill tone={c.active ? "emerald" : "slate"} label={c.active ? "On" : "Off"} size="xs" />
+                  </td>
                   <td className="text-right">
                     {!isViewer && (
-                      <button type="button" onClick={() => toggle(c)} disabled={busy} className="text-[12px] font-semibold text-[var(--accent)] hover:underline">
+                      <button
+                        type="button"
+                        onClick={() => toggle(c)}
+                        disabled={busy}
+                        className="text-[12px] font-semibold text-[var(--accent)] hover:underline"
+                      >
                         {c.active ? "Turn off" : "Turn on"}
                       </button>
                     )}
@@ -241,18 +283,6 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
     </section>
   );
 }
-import { useHostelAuth } from "../context/HostelAuthContext";
-import { useUrlState } from "../hooks/useUrlState";
-import { logStaffActivity } from "../utils/staffActivityLog";
-
-// Plans the user app offers (`subscription_plans`). The app reads active plans;
-// the activateSubscription function checks the amount paid against `price`.
-// The on/off switch hides a plan from the app (active: false), and payments
-// already made for it still activate. Delete goes through the server
-// (requestPlanDeletionOtp, then confirmPlanDeletion): an approver from the
-// owner's list gets a WhatsApp code, the plan is marked deleted (kept so
-// in-flight payments still activate) and subscription_plan_deletions keeps
-// who, why, who told them, who approved and the full plan.
 
 const READ_ONLY_SUB_CALLS = new Set(["adminLookupSubscriptionCustomer", "adminListSubscribers"]);
 const callFn = (name, data) => httpsCallable(functions, name)(data).then((r) => {
@@ -422,14 +452,10 @@ export const PIECE_SERVICES = [
   { value: "shoe_cleaning", label: "Shoe Cleaning", unit: "pairs" },
 ];
 const KG_LABEL = Object.fromEntries(KG_SERVICES.map((s) => [s.value, s.label]));
-// Discounts can cover every service, whole categories, or chosen services.
-// The services come from the live catalog (`prices`); Premium is left out
-// because plans never include it.
 const catKey = (s) => String(s?.category || "general").trim().toLowerCase() || "general";
 const catLabel = (k) => String(k).split(/[\s_]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(" ");
 const CAT_ORDER = ["general", "dry cleaning", "dry_cleaning", "footwear", "household"];
 
-/** Active catalog services grouped by category: [{ key, label, services: [{ id, name }] }]. */
 function groupCatalog(list) {
   const groups = {};
   for (const s of list || []) {
@@ -448,12 +474,12 @@ function groupCatalog(list) {
   return Object.keys(groups)
     .sort((x, y) => rank(x) - rank(y) || x.localeCompare(y))
     .map((key) => ({
-      key, label: catLabel(key),
+      key,
+      label: catLabel(key),
       services: groups[key].sort((x, y) => x.order - y.order || x.name.localeCompare(y.name)),
     }));
 }
 
-/** "10% off all services", "15% off Dry Cleaning, Footwear", or "" when none. */
 export function discountText(p) {
   const pct = Number(p?.discountPercent) || 0;
   if (pct <= 0) return "";
@@ -472,13 +498,17 @@ const PLAN_FIELDS = ["label", "subtitle", "kind", "tier", "kg", "kgService", "pi
   "promoTag", "offerLabel", "calloutText", "savingsText", "ctaLabel", "featuredBenefits", "vipPerks", "webCardSize"];
 const pick = (p) => (p ? Object.fromEntries(PLAN_FIELDS.filter((k) => p[k] !== undefined).map((k) => [k, p[k]])) : null);
 
-/** Audit record written in the same batch as the plan change. */
 function auditEntry(planId, action, before, after, coll = "subscription_plans") {
   const kind = coll === "society_plans" ? "society_plan" : coll === "student_plans" ? "student_plan" : "subscription_plan";
   return {
-    kind, target: `${coll}/${planId}`, action,
-    before: pick(before), after: pick(after),
-    by: auth.currentUser?.email || null, byUid: auth.currentUser?.uid || null, at: serverTimestamp(),
+    kind,
+    target: `${coll}/${planId}`,
+    action,
+    before: pick(before),
+    after: pick(after),
+    by: auth.currentUser?.email || null,
+    byUid: auth.currentUser?.uid || null,
+    at: serverTimestamp(),
   };
 }
 
@@ -487,7 +517,6 @@ const num = (v) => (v === "" || v == null ? NaN : Number(v));
 const fmt = (n) => `₹${Number(n).toLocaleString("en-IN")}`;
 const kindOf = (p) => (["kg", "piece", "both", "perks"].includes(p?.kind) ? p.kind : "kg");
 
-/** "10 kg Wash & Iron", "20 Iron pieces + 2 Dry Cleaning": what the plan includes. */
 export function planIncludes(p) {
   const kind = kindOf(p);
   const parts = [];
@@ -521,7 +550,6 @@ export function planIncludes(p) {
   return parts;
 }
 
-/** "2 pickups a week", "1 pickup a week (max 4 total)", or "Unlimited pickups". */
 export function pickupText(p) {
   const n = Number(p?.pickups?.count) || 0;
   const total = Number(p?.pickups?.total) || 0;
@@ -533,7 +561,6 @@ export function pickupText(p) {
   return base;
 }
 
-/** The rules every customer is shown, worked out from the plan's own fields. */
 export function planRules(p) {
   const days = Number(p.validityDays) || 30;
   const rules = [
@@ -837,7 +864,8 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
         cardLines,
         terms,
         imageUrl,
-        price, validityDays: Math.round(validityDays),
+        price,
+        validityDays: Math.round(validityDays),
         societyPrice: !isSociety && societyPrice !== null && societyPrice >= MIN_PRICE ? societyPrice : null,
         originalPrice: isNaN(original) ? price : original,
         badge: String(form.badge).trim(),
@@ -899,23 +927,38 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     }
   };
 
-  const field = "w-full rounded-xl border border-slate-200 px-3 py-2 text-sm outline-none focus:border-blue-500 bg-white";
-  const lab = "mb-1 block text-xs font-bold uppercase tracking-wide text-slate-500";
-  const section = "mt-5 border-t border-slate-100 pt-4";
-  const chip = (on) => `rounded-xl border px-3 py-2 text-left text-sm ${on ? "border-blue-500 bg-blue-50 text-blue-800" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`;
+  const field = "console-input";
+  const lab = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
+  const section = "mt-5 border-t border-[var(--border-hairline)] pt-4";
+  const chip = (on) =>
+    `rounded-xl border px-3 py-2 text-left text-[12.5px] transition-colors ${
+      on
+        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+        : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+    }`;
   const includes = planIncludes(preview);
   const rules = planRules(preview);
+
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-2 sm:p-4">
-      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3.5 sm:px-6">
-          <h2 className="text-base font-extrabold text-slate-900 sm:text-lg">{isNew ? (isSociety ? "New society plan" : isStudent ? "New student plan" : "New subscription plan") : (isSociety ? "Edit society plan" : isStudent ? "Edit student plan" : "Edit plan")}</h2>
+    <div
+      className="fixed inset-0 z-[90] flex items-center justify-center p-2 backdrop-blur-[3px] sm:p-4"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+    >
+      <div className="flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-6">
+          <h2 className="font-display text-[16px] font-bold tracking-tight text-[var(--text-primary)]">
+            {isNew ? (isSociety ? "New society plan" : isStudent ? "New student plan" : "New subscription plan") : (isSociety ? "Edit society plan" : isStudent ? "Edit student plan" : "Edit plan")}
+          </h2>
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 text-xs font-bold lg:hidden">
+            <div className="inline-flex rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5 text-[11.5px] font-semibold lg:hidden">
               <button
                 type="button"
                 onClick={() => setMobileView("edit")}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${mobileView === "edit" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${
+                  mobileView === "edit"
+                    ? "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)]"
+                }`}
               >
                 <FiEdit2 size={12} />
                 <span>Edit</span>
@@ -923,458 +966,541 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
               <button
                 type="button"
                 onClick={() => setMobileView("preview")}
-                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${mobileView === "preview" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"}`}
+                className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 ${
+                  mobileView === "preview"
+                    ? "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]"
+                    : "text-[var(--text-muted)]"
+                }`}
               >
                 <FiEye size={12} />
                 <span>Preview</span>
               </button>
             </div>
-            <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100"><FiX size={20} /></button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+            >
+              <FiX size={18} />
+            </button>
           </div>
         </div>
 
         <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
-          <div className={`${mobileView === "preview" ? "hidden lg:block" : "block"} min-h-0 overflow-y-auto p-4 sm:p-6 lg:col-span-7`}>
-
-        {!isSociety && !isStudent && (
-          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Dec 2026 Spec Quick-Fill</span>
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setForm((f) => ({ ...f, ...PLUS_SUB_DEC2026_PRESET }))}
-                className="rounded-lg border border-blue-200 bg-white px-2.5 py-1 text-[11px] font-bold text-blue-800 hover:bg-blue-50"
-              >
-                Load Plus Subscription (₹499)
-              </button>
-              <button
-                type="button"
-                onClick={() => setForm((f) => ({ ...f, ...PREMIUM_SUB_DEC2026_PRESET }))}
-                className="rounded-lg border border-slate-900 bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-amber-200 hover:bg-slate-800"
-              >
-                Load Premium Subscription (₹999)
-              </button>
-            </div>
-          </div>
-        )}
-
-        <label className={lab}>What the plan covers</label>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-          {PLAN_KINDS.map((k) => (
-            <button key={k.value} type="button" className={chip(kind === k.value)} onClick={() => setForm((f) => ({ ...f, kind: k.value }))}>
-              <span className="block font-bold">{k.label}</span>
-              <span className="block text-[11px] opacity-70">{k.hint}</span>
-            </button>
-          ))}
-        </div>
-
-        {isPerksPass && (
-          <div className="mt-4 space-y-5 rounded-2xl border border-blue-200 bg-blue-50/40 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-extrabold uppercase tracking-wider text-blue-900">Benefits Pass Builder</p>
-                <p className="text-[11px] text-blue-800/80">Every label, color, perk, and card below is fully editable. Leave any text blank to hide it.</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setForm((f) => ({ ...f, ...ANDES_PASS_PRESET }))}
-                className="rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
-              >
-                Load Andes Pass (₹49) preset
-              </button>
-            </div>
-
-            <div className="space-y-2">
-              <label className={lab}>Website Card Size</label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {PASS_CARD_SIZES.map((sz) => {
-                  const active = (form.webCardSize || "standard") === sz.value;
-                  return (
-                    <button
-                      key={sz.value}
-                      type="button"
-                      onClick={() => setForm((f) => ({ ...f, webCardSize: sz.value }))}
-                      className={`rounded-xl border px-3 py-2 text-left transition-colors ${
-                        active
-                          ? "border-blue-600 bg-white text-blue-900 shadow-sm ring-1 ring-blue-500/30"
-                          : "border-slate-200 bg-white/70 text-slate-600 hover:border-blue-300"
-                      }`}
-                    >
-                      <span className="block text-xs font-extrabold">{sz.label}</span>
-                      <span className="block text-[10.5px] opacity-75">{sz.hint}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className={lab}>Theme &amp; Colors</label>
-              <div className="flex flex-wrap gap-1.5">
-                {PASS_THEME_SWATCHES.map((sw) => (
+          <div className={`${mobileView === "preview" ? "hidden lg:block" : "block"} console-scroll min-h-0 overflow-y-auto p-4 sm:p-6 lg:col-span-7`}>
+            {!isSociety && !isStudent && (
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2.5">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Dec 2026 Spec Quick-Fill
+                </span>
+                <div className="flex flex-wrap gap-1.5">
                   <button
-                    key={sw.name}
                     type="button"
-                    onClick={() => setForm((f) => ({ ...f, heroBgStart: sw.heroBgStart, heroBgEnd: sw.heroBgEnd, accentColor: sw.accentColor }))}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:border-blue-400"
+                    onClick={() => setForm((f) => ({ ...f, ...PLUS_SUB_DEC2026_PRESET }))}
+                    className="console-btn-secondary px-2.5 py-1 text-[11px]"
                   >
-                    <span className="h-3 w-3 rounded-full" style={{ background: `linear-gradient(135deg, ${sw.heroBgStart}, ${sw.heroBgEnd})` }} />
-                    <span>{sw.name}</span>
+                    Load Plus Subscription (₹499)
                   </button>
-                ))}
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                {[
-                  ["heroBgStart", "Hero Start"],
-                  ["heroBgEnd", "Hero End"],
-                  ["accentColor", "Accent / Pill"],
-                ].map(([key, lbl]) => (
-                  <div key={key} className="rounded-xl border border-slate-200 bg-white p-2">
-                    <span className="mb-1 block text-[10px] font-bold uppercase text-slate-500">{lbl}</span>
-                    <div className="flex items-center gap-2">
-                      <input type="color" value={/^#([0-9a-fA-F]{6})$/.test(form[key]) ? form[key] : "#0A3A82"} onChange={set(key)} className="h-8 w-9 shrink-0 cursor-pointer rounded border border-slate-200 bg-white p-0.5" />
-                      <input className="w-full rounded-lg border border-slate-200 px-2 py-1 font-mono text-xs outline-none focus:border-blue-500" value={form[key]} onChange={set(key)} placeholder="#0A3A82" />
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className={lab}>Header &amp; Section Copy</label>
-              <div className="grid gap-2.5 sm:grid-cols-2">
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Free pickup &amp; delivery above (₹)</span>
-                  <input className={field} type="number" min="0" max="10000" value={form.freeDeliveryAbove} onChange={set("freeDeliveryAbove")} placeholder="blank = default, 0 = always free" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Eyebrow text</span>
-                  <input className={field} maxLength={40} value={form.eyebrowText} onChange={set("eyebrowText")} placeholder="e.g. INTRODUCING (blank hides)" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Pass pill text</span>
-                  <input className={field} maxLength={24} value={form.passPillText} onChange={set("passPillText")} placeholder="e.g. pass (blank hides)" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Promo ribbon</span>
-                  <input className={field} maxLength={60} value={form.promoTag} onChange={set("promoTag")} placeholder="e.g. CHRISTMAS WEEK · 50% OFF" />
-                </div>
-                <div className="sm:col-span-2">
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Custom validity strip (optional, blank = auto)</span>
-                  <input className={field} maxLength={100} value={form.validityStripText} onChange={set("validityStripText")} placeholder="Validity: 30 Days | 50% OFF on ₹99 | Get at ₹49" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Exclusive section badge</span>
-                  <input className={field} maxLength={50} value={form.featuredSectionTitle} onChange={set("featuredSectionTitle")} placeholder="e.g. EXCLUSIVE BENEFITS" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Callout text (right of badge)</span>
-                  <input className={field} maxLength={60} value={form.calloutText} onChange={set("calloutText")} placeholder="e.g. Pays for itself in 1 order" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">VIP section heading</span>
-                  <input className={field} maxLength={60} value={form.vipSectionTitle} onChange={set("vipSectionTitle")} placeholder="e.g. PLUS 4 MORE VIP PERKS" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">VIP right label</span>
-                  <input className={field} maxLength={50} value={form.vipRightLabel} onChange={set("vipRightLabel")} placeholder="e.g. All included in ₹49" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Trust strip right pill</span>
-                  <input className={field} maxLength={50} value={form.trustRightTag} onChange={set("trustRightTag")} placeholder="e.g. Limited Time Offer" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Footer offer caption</span>
-                  <input className={field} maxLength={60} value={form.offerLabel} onChange={set("offerLabel")} placeholder="e.g. Limited Christmas Offer" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">Savings highlight</span>
-                  <input className={field} maxLength={60} value={form.savingsText} onChange={set("savingsText")} placeholder="e.g. Save up to ₹500/mo" />
-                </div>
-                <div>
-                  <span className="mb-1 block text-[11px] font-semibold text-slate-600">CTA button text</span>
-                  <input className={field} maxLength={40} value={form.ctaLabel} onChange={set("ctaLabel")} placeholder="e.g. Unlock Pass Now" />
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className={lab}>Trust Strip Items (max 6)</label>
-                <button type="button" disabled={form.trustBadges.length >= 6} onClick={addTrustBadge} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add item</button>
-              </div>
-              {form.trustBadges.length === 0 ? (
-                <p className="text-[11px] italic text-slate-500">Empty. Click + Add item to show checkmark highlights above the price bar.</p>
-              ) : (
-                <div className="space-y-2">
-                  {form.trustBadges.map((item, idx) => (
-                    <div key={`tb-${idx}`} className="flex items-center gap-2">
-                      <input className={field} maxLength={50} value={item} onChange={(e) => updateTrustBadge(idx, e.target.value)} placeholder="e.g. Instant Activation" />
-                      <button type="button" onClick={() => removeTrustBadge(idx)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-white text-red-600 hover:bg-red-50" aria-label="Remove"><FiX size={14} /></button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className={lab}>Functional / Order Perks (max 12)</label>
-                <button type="button" disabled={form.orderPerks.length >= 12} onClick={addOrderPerk} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add perk</button>
-              </div>
-              <p className="text-[11px] text-slate-500">Saved onto customer orders &amp; checkout banners. Edit labels/keys freely or delete any row.</p>
-              {form.orderPerks.length === 0 ? (
-                <p className="text-[11px] italic text-slate-500">No order perks added yet.</p>
-              ) : (
-                <div className="space-y-2">
-                  {form.orderPerks.map((item, idx) => (
-                    <div key={`op-${idx}`} className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12 sm:items-center">
-                      <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 sm:col-span-2">
-                        <input type="checkbox" checked={item.enabled !== false} onChange={(e) => updateOrderPerk(idx, "enabled", e.target.checked)} />
-                        <span>On</span>
-                      </label>
-                      <input className={`${field} sm:col-span-5`} maxLength={80} value={item.label} onChange={(e) => updateOrderPerk(idx, "label", e.target.value)} placeholder="Perk label shown on orders" />
-                      <input className={`${field} font-mono text-xs sm:col-span-4`} maxLength={40} value={item.key} onChange={(e) => updateOrderPerk(idx, "key", e.target.value)} placeholder="key (e.g. separateWash)" />
-                      <button type="button" onClick={() => removeOrderPerk(idx)} className="flex h-9 items-center justify-center rounded-lg border border-red-200 px-2 text-red-600 hover:bg-red-50 sm:col-span-1" aria-label="Remove"><FiX size={14} /></button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className={lab}>Exclusive Benefits Cards (max 10)</label>
-                <button type="button" disabled={form.featuredBenefits.length >= 10} onClick={() => addPerkCard("featuredBenefits", "truck")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add benefit</button>
-              </div>
-              {form.featuredBenefits.map((item, idx) => (
-                <div key={`fb-${idx}`} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
-                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                    <select className={`${field} sm:w-44`} value={item.icon} onChange={(e) => updatePerkCard("featuredBenefits", idx, "icon", e.target.value)}>
-                      {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
-                    </select>
-                    <input className={`${field} flex-1`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("featuredBenefits", idx, "title", e.target.value)} placeholder="Card title" />
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button type="button" disabled={idx === 0} onClick={() => movePerkCard("featuredBenefits", idx, -1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move up"><FiArrowUp size={13} /></button>
-                      <button type="button" disabled={idx === form.featuredBenefits.length - 1} onClick={() => movePerkCard("featuredBenefits", idx, 1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move down"><FiArrowDown size={13} /></button>
-                      <button type="button" onClick={() => removePerkCard("featuredBenefits", idx)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remove"><FiX size={14} /></button>
-                    </div>
-                  </div>
-                  <input className={field} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("featuredBenefits", idx, "subtitle", e.target.value)} placeholder="Full description / subtitle" />
-                </div>
-              ))}
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <label className={lab}>VIP Perks Grid Cards (max 12)</label>
-                <button type="button" disabled={form.vipPerks.length >= 12} onClick={() => addPerkCard("vipPerks", "bolt")} className="text-xs font-bold text-blue-700 hover:underline disabled:opacity-40">+ Add VIP perk</button>
-              </div>
-              {form.vipPerks.map((item, idx) => (
-                <div key={`vp-${idx}`} className="space-y-2 rounded-xl border border-slate-200 bg-white p-3">
-                  <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
-                    <select className={`${field} sm:w-44`} value={item.icon} onChange={(e) => updatePerkCard("vipPerks", idx, "icon", e.target.value)}>
-                      {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
-                    </select>
-                    <input className={`${field} flex-1`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("vipPerks", idx, "title", e.target.value)} placeholder="Perk title" />
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button type="button" disabled={idx === 0} onClick={() => movePerkCard("vipPerks", idx, -1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move up"><FiArrowUp size={13} /></button>
-                      <button type="button" disabled={idx === form.vipPerks.length - 1} onClick={() => movePerkCard("vipPerks", idx, 1)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35" aria-label="Move down"><FiArrowDown size={13} /></button>
-                      <button type="button" onClick={() => removePerkCard("vipPerks", idx)} className="flex h-9 w-8 items-center justify-center rounded-lg border border-red-200 text-red-600 hover:bg-red-50" aria-label="Remove"><FiX size={14} /></button>
-                    </div>
-                  </div>
-                  <input className={field} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("vipPerks", idx, "subtitle", e.target.value)} placeholder="Full description / subtitle" />
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {usesKg && (
-          <div className="mt-4 grid grid-cols-2 gap-3">
-            <div className="col-span-2">
-              <label className={lab}>Kg service</label>
-              <div className="grid grid-cols-2 gap-2">
-                {KG_SERVICES.map((s) => (
-                  <button key={s.value} type="button" className={chip(form.kgService === s.value)} onClick={() => setForm((f) => ({ ...f, kgService: s.value }))}>
-                    <span className="font-bold">{s.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, ...PREMIUM_SUB_DEC2026_PRESET }))}
+                    className="console-btn-primary px-2.5 py-1 text-[11px]"
+                  >
+                    Load Premium Subscription (₹999)
                   </button>
-                ))}
-              </div>
-            </div>
-            <div><label className={lab}>Kg included</label><input className={field} type="number" min="0" step="0.5" value={form.kg} onChange={set("kg")} /></div>
-            <div><label className={lab}>Max kg per pickup</label><input className={field} type="number" min="0" step="0.5" value={form.maxKgPerPickup} onChange={set("maxKgPerPickup")} placeholder="no limit" /></div>
-          </div>
-        )}
-
-        {usesPieces && (
-          <div className="mt-4">
-            <label className={lab}>Pieces included per service (0 = not included)</label>
-            <div className="grid grid-cols-3 gap-3">
-              {PIECE_SERVICES.map((s) => (
-                <div key={s.value}>
-                  <span className="mb-1 block text-xs font-semibold text-slate-600">{s.label} ({s.unit})</span>
-                  <input className={field} type="number" min="0" max={MAX_PIECES} step="1" value={form.pieces[s.value]} onChange={setPiece(s.value)} placeholder="0" />
                 </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className={section}>
-          <label className={lab}>Pickups &amp; Turnaround</label>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div>
-              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Per period</span>
-              <input className={field} type="number" min="0" max="60" step="1" value={form.pickupCount} onChange={set("pickupCount")} placeholder="0 = unlimited" />
-            </div>
-            <div>
-              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Period</span>
-              <select className={field} value={form.pickupPer} onChange={set("pickupPer")}>
-                <option value="week">per week</option>
-                <option value="month">per month</option>
-              </select>
-            </div>
-            <div>
-              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Total pickups cap</span>
-              <input className={field} type="number" min="0" max="60" step="1" value={form.pickupTotal} onChange={set("pickupTotal")} placeholder="0 = no cap" />
-            </div>
-            <div>
-              <span className="mb-1 block text-[11px] font-semibold text-slate-500">Turnaround (hrs)</span>
-              <input className={field} type="number" min="6" max="240" step="1" value={form.turnaroundHours} onChange={set("turnaroundHours")} placeholder="Default (48)" />
-            </div>
-          </div>
-        </div>
-
-        <div className={`${section} grid grid-cols-2 gap-3`}>
-          <div className="col-span-2"><label className={lab}>Plan name</label><input className={field} value={form.label} onChange={set("label")} placeholder={includes[0] || "e.g. 10 kg Plan"} /></div>
-          <div className="col-span-2"><label className={lab}>Subtitle</label><input className={field} value={form.subtitle} onChange={set("subtitle")} placeholder={includes.join(" + ") || "Wash & Iron"} /></div>
-          <div><label className={lab}>{isSociety ? "Society price (₹)" : "Regular price (₹)"}</label><input className={field} type="number" min="0" value={form.price} onChange={set("price")} /><span className="mt-1 block text-[11px] text-slate-400">At least ₹{floor}</span></div>
-          {!isSociety && (
-            <div><label className={lab}>Society price (₹, optional)</label><input className={field} type="number" min="0" value={form.societyPrice} onChange={set("societyPrice")} placeholder="Blank = same as regular" /><span className="mt-1 block text-[11px] text-slate-400">Shown to stall-code customers</span></div>
-          )}
-          <div><label className={lab}>Original price (₹)</label><input className={field} type="number" min="0" value={form.originalPrice} onChange={set("originalPrice")} placeholder="optional" /></div>
-          <div><label className={lab}>Validity (days)</label><input className={field} type="number" min="1" max="365" value={form.validityDays} onChange={set("validityDays")} /></div>
-          <div><label className={lab}>Badge</label><input className={field} value={form.badge} onChange={set("badge")} placeholder="e.g. Best value" /></div>
-          <div><label className={lab}>Sort order</label><input className={field} type="number" value={form.sortOrder} onChange={set("sortOrder")} /></div>
-          <div>
-            <label className={lab}>Card theme tier</label>
-            <select className={field} value={form.tier} onChange={set("tier")}>
-              <option value="">Auto</option>
-              <option value="pass">Andes Pass</option>
-              <option value="starter">Starter</option>
-              <option value="plus">Plus</option>
-              <option value="premium">Premium</option>
-            </select>
-          </div>
-          <div><label className={lab}>Wallet cashback % (optional)</label><input className={field} type="number" min="0" max="50" step="1" value={form.walletCashbackPercent} onChange={set("walletCashbackPercent")} placeholder="e.g. 5 or 20" /></div>
-          <div><label className={lab}>Cashback min order (₹)</label><input className={field} type="number" min="0" value={form.walletCashbackMinOrder} onChange={set("walletCashbackMinOrder")} placeholder="e.g. 149" /></div>
-          <div><label className={lab}>Cashback cap (₹, 0 = default)</label><input className={field} type="number" min="0" value={form.walletCashbackCap} onChange={set("walletCashbackCap")} placeholder="0 = global cap" /></div>
-          <div><label className={lab}>Extra pickup fee (₹)</label><input className={field} type="number" min="0" max="500" value={form.extraPickupFee} onChange={set("extraPickupFee")} placeholder="default 30" /></div>
-          <div className="col-span-2"><label className={lab}>Pickup summary override (optional)</label><input className={field} maxLength={80} value={form.pickupSummary} onChange={set("pickupSummary")} placeholder="e.g. 5 free pickups, ₹30 each after" /></div>
-          <div className="col-span-2">
-            <label className={lab}>Card picture (optional)</label>
-            <div className="flex items-center gap-3">
-              <div className="flex h-20 w-20 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                {imagePreview ? <img src={imagePreview} alt="" className="h-full w-full object-contain" /> : <span className="px-1 text-center text-[10px] text-slate-400">App default</span>}
-              </div>
-              <div className="space-y-1">
-                <label className="inline-block cursor-pointer rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50">
-                  {imagePreview ? "Change picture" : "Upload picture"}
-                  <input type="file" accept="image/*" className="hidden" onChange={pickImage} />
-                </label>
-                {imagePreview && (
-                  <button type="button" onClick={() => { setImageFile(null); setForm((f) => ({ ...f, imageUrl: "" })); }}
-                    className="ml-2 text-xs font-bold text-slate-500 hover:text-red-600">Use app default</button>
-                )}
-                <p className="text-[11px] text-slate-400">Shown on the right of this plan's card in the app. A PNG with a transparent background looks best. Leave it empty to use the app's picture.</p>
-              </div>
-            </div>
-          </div>
-          <div className="col-span-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3">
-            <label className={lab}>Bonus (optional)</label>
-            <input className={field} maxLength={80} value={form.bonusText} onChange={set("bonusText")}
-              placeholder="e.g. 2 kg extra free, or 1 free shoe cleaning" />
-            <label className={`${lab} mt-3`}>Discount (optional)</label>
-            <div className="grid grid-cols-3 gap-3">
-              <input className={field} type="number" min="0" max="100" step="1" value={form.discountPercent}
-                onChange={set("discountPercent")} placeholder="% off" />
-              <select className={`${field} col-span-2`} value={form.discountScope} onChange={set("discountScope")}>
-                <option value="all">On all services</option>
-                <option value="categories">On whole categories</option>
-                <option value="services">On specific services</option>
-              </select>
-            </div>
-            {form.discountScope !== "all" && catalog === null && <p className="mt-2 text-xs text-slate-500">Loading services…</p>}
-            {form.discountScope !== "all" && catalog !== null && groups.length === 0 && (
-              <p className="mt-2 text-xs text-red-600">No active services found in the catalog.</p>
-            )}
-            {form.discountScope === "categories" && (
-              <div className="mt-2 flex flex-wrap gap-2">
-                {groups.map((g) => (
-                  <button key={g.key} type="button" onClick={() => toggleIn("discountCategories", g.key)}
-                    className={chip(form.discountCategories.includes(g.key))}>
-                    {g.label} <span className="text-[11px] opacity-60">({g.services.length})</span>
-                  </button>
-                ))}
               </div>
             )}
-            {form.discountScope === "services" && groups.map((g) => {
-              const ids = g.services.map((x) => x.id);
-              const allOn = ids.every((id) => form.discountServices.includes(id));
-              return (
-                <div key={g.key} className="mt-3">
-                  <label className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-slate-600">
-                    <input type="checkbox" checked={allOn} onChange={(e) => toggleGroup(ids, e.target.checked)} />
-                    {g.label} <span className="font-normal normal-case text-slate-400">({ids.length})</span>
-                  </label>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    {g.services.map((x) => (
-                      <button key={x.id} type="button" onClick={() => toggleIn("discountServices", x.id)}
-                        className={chip(form.discountServices.includes(x.id))}>{x.name}</button>
+
+            <label className={lab}>What the plan covers</label>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {PLAN_KINDS.map((k) => (
+                <button key={k.value} type="button" className={chip(kind === k.value)} onClick={() => setForm((f) => ({ ...f, kind: k.value }))}>
+                  <span className="block font-semibold">{k.label}</span>
+                  <span className="block text-[11px] opacity-75">{k.hint}</span>
+                </button>
+              ))}
+            </div>
+
+            {isPerksPass && (
+              <div
+                className="mt-4 space-y-5 rounded-xl border p-4"
+                style={{
+                  backgroundColor: "var(--accent-soft)",
+                  borderColor: "var(--accent-border)",
+                }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11.5px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
+                      Benefits Pass Builder
+                    </p>
+                    <p className="text-[11.5px] text-[var(--text-secondary)]">
+                      Every label, color, perk, and card below is fully editable. Leave any text blank to hide it.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setForm((f) => ({ ...f, ...ANDES_PASS_PRESET }))}
+                    className="console-btn-primary px-3 py-1.5 text-[11.5px]"
+                  >
+                    Load Andes Pass (₹49) preset
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  <label className={lab}>Website Card Size</label>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {PASS_CARD_SIZES.map((sz) => {
+                      const active = (form.webCardSize || "standard") === sz.value;
+                      return (
+                        <button
+                          key={sz.value}
+                          type="button"
+                          onClick={() => setForm((f) => ({ ...f, webCardSize: sz.value }))}
+                          className={`rounded-xl border px-3 py-2 text-left transition-colors ${
+                            active
+                              ? "border-[var(--accent)] bg-[var(--bg-surface)] text-[var(--accent-ink)] ring-1 ring-[var(--accent-border)]"
+                              : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
+                          }`}
+                        >
+                          <span className="block text-[12px] font-semibold">{sz.label}</span>
+                          <span className="block text-[10.5px] opacity-75">{sz.hint}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <label className={lab}>Theme &amp; Colors</label>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PASS_THEME_SWATCHES.map((sw) => (
+                      <button
+                        key={sw.name}
+                        type="button"
+                        onClick={() => setForm((f) => ({ ...f, heroBgStart: sw.heroBgStart, heroBgEnd: sw.heroBgEnd, accentColor: sw.accentColor }))}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)]"
+                      >
+                        <span className="h-3 w-3 rounded-full" style={{ background: `linear-gradient(135deg, ${sw.heroBgStart}, ${sw.heroBgEnd})` }} />
+                        <span>{sw.name}</span>
+                      </button>
+                    ))}
+                  </div>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                    {[
+                      ["heroBgStart", "Hero Start"],
+                      ["heroBgEnd", "Hero End"],
+                      ["accentColor", "Accent / Pill"],
+                    ].map(([key, lbl]) => (
+                      <div key={key} className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2">
+                        <span className="mb-1 block text-[10px] font-semibold uppercase text-[var(--text-muted)]">{lbl}</span>
+                        <div className="flex items-center gap-2">
+                          <input type="color" value={/^#([0-9a-fA-F]{6})$/.test(form[key]) ? form[key] : "#0A3A82"} onChange={set(key)} className="h-8 w-9 shrink-0 cursor-pointer rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5" />
+                          <input className="console-input px-2 py-1 font-mono text-[11.5px]" value={form[key]} onChange={set(key)} placeholder="#0A3A82" />
+                        </div>
+                      </div>
                     ))}
                   </div>
                 </div>
-              );
-            })}
-            <p className="mt-2 text-[11px] text-slate-400">Leave both empty and nothing is shown to customers.</p>
-          </div>
-          <div className="col-span-2">
-            <label className={lab}>Extra highlights (one per line, up to 6)</label>
-            <textarea className={field} rows={3} value={form.highlights} onChange={set("highlights")} placeholder={"Free pickup and delivery\nPriority handling"} />
-          </div>
-          <div className="col-span-2">
-            <label className={lab}>Card bullet lines override (optional, one per line)</label>
-            <textarea className={field} rows={3} value={form.cardLines} onChange={set("cardLines")} placeholder={"Blank uses automatic kg/piece bullets"} />
-          </div>
-          <div className="col-span-2">
-            <label className={lab}>Short card terms (optional, one per line)</label>
-            <textarea className={field} rows={2} value={form.terms} onChange={set("terms")} placeholder={"e.g. Valid on regular orders only"} />
-          </div>
-        </div>
 
-        <label className="mt-4 flex items-center gap-2 text-sm font-semibold text-slate-700">
-          <input type="checkbox" checked={form.active} onChange={set("active")} /> Shown in the app
-        </label>
-        {isSociety ? (
-          <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">
-            Society plans are shown only to customers who signed up with a society stall code and haven't bought a plan yet.
-            Set the original price to the regular plan's price so they see the saving. After this first plan they renew on the regular plans.
-          </p>
-        ) : null}
-        {isStudent ? (
-          <p className="mt-3 rounded-xl bg-emerald-50 p-3 text-xs text-emerald-800">
-            Student plans are shown on their own "Student plans" tab in the customer app, next to the regular plans. Any customer can open the tab
-            and buy one, so set the price you want students to pay. Only apps updated with the Student tab show them.
-          </p>
-        ) : null}
-        <p className={`mt-3 rounded-xl bg-amber-50 p-3 text-xs text-amber-800 ${isSociety || isStudent ? "hidden" : ""}`}>
-          The current app only knows kg plans: it shows piece and "both" plans properly after the next app update. Raising the price of
-          one of the 3 built-in plans makes payment activation fail on older apps, so raise those only once the new app is out.
-        </p>
+                <div className="space-y-2">
+                  <label className={lab}>Header &amp; Section Copy</label>
+                  <div className="grid gap-2.5 sm:grid-cols-2">
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Free pickup &amp; delivery above (₹)</span>
+                      <input className={`${field} tabular bg-[var(--bg-surface)]`} type="number" min="0" max="10000" value={form.freeDeliveryAbove} onChange={set("freeDeliveryAbove")} placeholder="blank = default, 0 = always free" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Eyebrow text</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={40} value={form.eyebrowText} onChange={set("eyebrowText")} placeholder="e.g. INTRODUCING (blank hides)" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Pass pill text</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={24} value={form.passPillText} onChange={set("passPillText")} placeholder="e.g. pass (blank hides)" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Promo ribbon</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={60} value={form.promoTag} onChange={set("promoTag")} placeholder="e.g. CHRISTMAS WEEK · 50% OFF" />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Custom validity strip (optional, blank = auto)</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={100} value={form.validityStripText} onChange={set("validityStripText")} placeholder="Validity: 30 Days | 50% OFF on ₹99 | Get at ₹49" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Exclusive section badge</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={50} value={form.featuredSectionTitle} onChange={set("featuredSectionTitle")} placeholder="e.g. EXCLUSIVE BENEFITS" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Callout text (right of badge)</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={60} value={form.calloutText} onChange={set("calloutText")} placeholder="e.g. Pays for itself in 1 order" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">VIP section heading</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={60} value={form.vipSectionTitle} onChange={set("vipSectionTitle")} placeholder="e.g. PLUS 4 MORE VIP PERKS" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">VIP right label</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={50} value={form.vipRightLabel} onChange={set("vipRightLabel")} placeholder="e.g. All included in ₹49" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Trust strip right pill</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={50} value={form.trustRightTag} onChange={set("trustRightTag")} placeholder="e.g. Limited Time Offer" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Footer offer caption</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={60} value={form.offerLabel} onChange={set("offerLabel")} placeholder="e.g. Limited Christmas Offer" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Savings highlight</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={60} value={form.savingsText} onChange={set("savingsText")} placeholder="e.g. Save up to ₹500/mo" />
+                    </div>
+                    <div>
+                      <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">CTA button text</span>
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={40} value={form.ctaLabel} onChange={set("ctaLabel")} placeholder="e.g. Unlock Pass Now" />
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className={lab}>Trust Strip Items (max 6)</label>
+                    <button type="button" disabled={form.trustBadges.length >= 6} onClick={addTrustBadge} className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-40">+ Add item</button>
+                  </div>
+                  {form.trustBadges.length === 0 ? (
+                    <p className="text-[11px] italic text-[var(--text-muted)]">Empty. Click + Add item to show checkmark highlights above the price bar.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {form.trustBadges.map((item, idx) => (
+                        <div key={`tb-${idx}`} className="flex items-center gap-2">
+                          <input className={`${field} bg-[var(--bg-surface)]`} maxLength={50} value={item} onChange={(e) => updateTrustBadge(idx, e.target.value)} placeholder="e.g. Instant Activation" />
+                          <button
+                            type="button"
+                            onClick={() => removeTrustBadge(idx)}
+                            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border"
+                            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                            aria-label="Remove"
+                          >
+                            <FiX size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className={lab}>Functional / Order Perks (max 12)</label>
+                    <button type="button" disabled={form.orderPerks.length >= 12} onClick={addOrderPerk} className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-40">+ Add perk</button>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)]">Saved onto customer orders &amp; checkout banners. Edit labels/keys freely or delete any row.</p>
+                  {form.orderPerks.length === 0 ? (
+                    <p className="text-[11px] italic text-[var(--text-muted)]">No order perks added yet.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {form.orderPerks.map((item, idx) => (
+                        <div key={`op-${idx}`} className="grid grid-cols-1 gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2.5 sm:grid-cols-12 sm:items-center">
+                          <label className="flex items-center gap-2 text-[12px] font-medium text-[var(--text-secondary)] sm:col-span-2">
+                            <input type="checkbox" checked={item.enabled !== false} onChange={(e) => updateOrderPerk(idx, "enabled", e.target.checked)} />
+                            <span>On</span>
+                          </label>
+                          <input className={`${field} sm:col-span-5`} maxLength={80} value={item.label} onChange={(e) => updateOrderPerk(idx, "label", e.target.value)} placeholder="Perk label shown on orders" />
+                          <input className={`${field} font-mono text-[11.5px] sm:col-span-4`} maxLength={40} value={item.key} onChange={(e) => updateOrderPerk(idx, "key", e.target.value)} placeholder="key (e.g. separateWash)" />
+                          <button
+                            type="button"
+                            onClick={() => removeOrderPerk(idx)}
+                            className="inline-flex h-9 items-center justify-center rounded-lg border px-2 sm:col-span-1"
+                            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                            aria-label="Remove"
+                          >
+                            <FiX size={14} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className={lab}>Exclusive Benefits Cards (max 10)</label>
+                    <button type="button" disabled={form.featuredBenefits.length >= 10} onClick={() => addPerkCard("featuredBenefits", "truck")} className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-40">+ Add benefit</button>
+                  </div>
+                  {form.featuredBenefits.map((item, idx) => (
+                    <div key={`fb-${idx}`} className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                        <select className={`${field} sm:w-44`} value={item.icon} onChange={(e) => updatePerkCard("featuredBenefits", idx, "icon", e.target.value)}>
+                          {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                        </select>
+                        <input className={`${field} flex-1`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("featuredBenefits", idx, "title", e.target.value)} placeholder="Card title" />
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button type="button" disabled={idx === 0} onClick={() => movePerkCard("featuredBenefits", idx, -1)} className="console-btn-secondary h-9 w-8 p-0" aria-label="Move up"><FiArrowUp size={13} /></button>
+                          <button type="button" disabled={idx === form.featuredBenefits.length - 1} onClick={() => movePerkCard("featuredBenefits", idx, 1)} className="console-btn-secondary h-9 w-8 p-0" aria-label="Move down"><FiArrowDown size={13} /></button>
+                          <button
+                            type="button"
+                            onClick={() => removePerkCard("featuredBenefits", idx)}
+                            className="inline-flex h-9 w-8 items-center justify-center rounded-lg border"
+                            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                            aria-label="Remove"
+                          >
+                            <FiX size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <input className={field} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("featuredBenefits", idx, "subtitle", e.target.value)} placeholder="Full description / subtitle" />
+                    </div>
+                  ))}
+                </div>
+
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className={lab}>VIP Perks Grid Cards (max 12)</label>
+                    <button type="button" disabled={form.vipPerks.length >= 12} onClick={() => addPerkCard("vipPerks", "bolt")} className="text-[11.5px] font-semibold text-[var(--accent)] hover:underline disabled:opacity-40">+ Add VIP perk</button>
+                  </div>
+                  {form.vipPerks.map((item, idx) => (
+                    <div key={`vp-${idx}`} className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3">
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+                        <select className={`${field} sm:w-44`} value={item.icon} onChange={(e) => updatePerkCard("vipPerks", idx, "icon", e.target.value)}>
+                          {PASS_ICON_OPTIONS.map(([val, lbl]) => <option key={val} value={val}>{lbl}</option>)}
+                        </select>
+                        <input className={`${field} flex-1`} maxLength={80} value={item.title} onChange={(e) => updatePerkCard("vipPerks", idx, "title", e.target.value)} placeholder="Perk title" />
+                        <div className="flex shrink-0 items-center gap-1">
+                          <button type="button" disabled={idx === 0} onClick={() => movePerkCard("vipPerks", idx, -1)} className="console-btn-secondary h-9 w-8 p-0" aria-label="Move up"><FiArrowUp size={13} /></button>
+                          <button type="button" disabled={idx === form.vipPerks.length - 1} onClick={() => movePerkCard("vipPerks", idx, 1)} className="console-btn-secondary h-9 w-8 p-0" aria-label="Move down"><FiArrowDown size={13} /></button>
+                          <button
+                            type="button"
+                            onClick={() => removePerkCard("vipPerks", idx)}
+                            className="inline-flex h-9 w-8 items-center justify-center rounded-lg border"
+                            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                            aria-label="Remove"
+                          >
+                            <FiX size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <input className={field} maxLength={160} value={item.subtitle} onChange={(e) => updatePerkCard("vipPerks", idx, "subtitle", e.target.value)} placeholder="Full description / subtitle" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {usesKg && (
+              <div className="mt-4 grid grid-cols-2 gap-3">
+                <div className="col-span-2">
+                  <label className={lab}>Kg service</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {KG_SERVICES.map((s) => (
+                      <button key={s.value} type="button" className={chip(form.kgService === s.value)} onClick={() => setForm((f) => ({ ...f, kgService: s.value }))}>
+                        <span className="font-semibold">{s.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div><label className={lab}>Kg included</label><input className={`${field} tabular`} type="number" min="0" step="0.5" value={form.kg} onChange={set("kg")} /></div>
+                <div><label className={lab}>Max kg per pickup</label><input className={`${field} tabular`} type="number" min="0" step="0.5" value={form.maxKgPerPickup} onChange={set("maxKgPerPickup")} placeholder="no limit" /></div>
+              </div>
+            )}
+
+            {usesPieces && (
+              <div className="mt-4">
+                <label className={lab}>Pieces included per service (0 = not included)</label>
+                <div className="grid grid-cols-3 gap-3">
+                  {PIECE_SERVICES.map((s) => (
+                    <div key={s.value}>
+                      <span className="mb-1 block text-[11.5px] font-medium text-[var(--text-secondary)]">{s.label} ({s.unit})</span>
+                      <input className={`${field} tabular`} type="number" min="0" max={MAX_PIECES} step="1" value={form.pieces[s.value]} onChange={setPiece(s.value)} placeholder="0" />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className={section}>
+              <label className={lab}>Pickups &amp; Turnaround</label>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div>
+                  <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">Per period</span>
+                  <input className={`${field} tabular`} type="number" min="0" max="60" step="1" value={form.pickupCount} onChange={set("pickupCount")} placeholder="0 = unlimited" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">Period</span>
+                  <select className={field} value={form.pickupPer} onChange={set("pickupPer")}>
+                    <option value="week">per week</option>
+                    <option value="month">per month</option>
+                  </select>
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">Total pickups cap</span>
+                  <input className={`${field} tabular`} type="number" min="0" max="60" step="1" value={form.pickupTotal} onChange={set("pickupTotal")} placeholder="0 = no cap" />
+                </div>
+                <div>
+                  <span className="mb-1 block text-[11px] font-medium text-[var(--text-muted)]">Turnaround (hrs)</span>
+                  <input className={`${field} tabular`} type="number" min="6" max="240" step="1" value={form.turnaroundHours} onChange={set("turnaroundHours")} placeholder="Default (48)" />
+                </div>
+              </div>
+            </div>
+
+            <div className={`${section} grid grid-cols-2 gap-3`}>
+              <div className="col-span-2"><label className={lab}>Plan name</label><input className={field} value={form.label} onChange={set("label")} placeholder={includes[0] || "e.g. 10 kg Plan"} /></div>
+              <div className="col-span-2"><label className={lab}>Subtitle</label><input className={field} value={form.subtitle} onChange={set("subtitle")} placeholder={includes.join(" + ") || "Wash & Iron"} /></div>
+              <div>
+                <label className={lab}>{isSociety ? "Society price (₹)" : "Regular price (₹)"}</label>
+                <input className={`${field} tabular`} type="number" min="0" value={form.price} onChange={set("price")} />
+                <span className="mt-1 block text-[11px] text-[var(--text-subtle)]">At least ₹{floor}</span>
+              </div>
+              {!isSociety && (
+                <div>
+                  <label className={lab}>Society price (₹, optional)</label>
+                  <input className={`${field} tabular`} type="number" min="0" value={form.societyPrice} onChange={set("societyPrice")} placeholder="Blank = same as regular" />
+                  <span className="mt-1 block text-[11px] text-[var(--text-subtle)]">Shown to stall-code customers</span>
+                </div>
+              )}
+              <div><label className={lab}>Original price (₹)</label><input className={`${field} tabular`} type="number" min="0" value={form.originalPrice} onChange={set("originalPrice")} placeholder="optional" /></div>
+              <div><label className={lab}>Validity (days)</label><input className={`${field} tabular`} type="number" min="1" max="365" value={form.validityDays} onChange={set("validityDays")} /></div>
+              <div><label className={lab}>Badge</label><input className={field} value={form.badge} onChange={set("badge")} placeholder="e.g. Best value" /></div>
+              <div><label className={lab}>Sort order</label><input className={`${field} tabular`} type="number" value={form.sortOrder} onChange={set("sortOrder")} /></div>
+              <div>
+                <label className={lab}>Card theme tier</label>
+                <select className={field} value={form.tier} onChange={set("tier")}>
+                  <option value="">Auto</option>
+                  <option value="pass">Andes Pass</option>
+                  <option value="starter">Starter</option>
+                  <option value="plus">Plus</option>
+                  <option value="premium">Premium</option>
+                </select>
+              </div>
+              <div><label className={lab}>Wallet cashback % (optional)</label><input className={`${field} tabular`} type="number" min="0" max="50" step="1" value={form.walletCashbackPercent} onChange={set("walletCashbackPercent")} placeholder="e.g. 5 or 20" /></div>
+              <div><label className={lab}>Cashback min order (₹)</label><input className={`${field} tabular`} type="number" min="0" value={form.walletCashbackMinOrder} onChange={set("walletCashbackMinOrder")} placeholder="e.g. 149" /></div>
+              <div><label className={lab}>Cashback cap (₹, 0 = default)</label><input className={`${field} tabular`} type="number" min="0" value={form.walletCashbackCap} onChange={set("walletCashbackCap")} placeholder="0 = global cap" /></div>
+              <div><label className={lab}>Extra pickup fee (₹)</label><input className={`${field} tabular`} type="number" min="0" max="500" value={form.extraPickupFee} onChange={set("extraPickupFee")} placeholder="default 30" /></div>
+              <div className="col-span-2"><label className={lab}>Pickup summary override (optional)</label><input className={field} maxLength={80} value={form.pickupSummary} onChange={set("pickupSummary")} placeholder="e.g. 5 free pickups, ₹30 each after" /></div>
+              <div className="col-span-2">
+                <label className={lab}>Card picture (optional)</label>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
+                    {imagePreview ? <img src={imagePreview} alt="" className="h-full w-full object-contain" /> : <span className="px-1 text-center text-[10px] text-[var(--text-subtle)]">App default</span>}
+                  </div>
+                  <div className="space-y-1">
+                    <label className="console-btn-secondary inline-flex cursor-pointer px-3 py-1.5 text-[11.5px]">
+                      {imagePreview ? "Change picture" : "Upload picture"}
+                      <input type="file" accept="image/*" className="hidden" onChange={pickImage} />
+                    </label>
+                    {imagePreview && (
+                      <button
+                        type="button"
+                        onClick={() => { setImageFile(null); setForm((f) => ({ ...f, imageUrl: "" })); }}
+                        className="ml-2 text-[11.5px] font-semibold hover:underline"
+                        style={{ color: "var(--sem-rose-fg)" }}
+                      >
+                        Use app default
+                      </button>
+                    )}
+                    <p className="text-[11px] text-[var(--text-muted)]">Shown on the right of this plan&apos;s card in the app. A PNG with a transparent background looks best.</p>
+                  </div>
+                </div>
+              </div>
+              <div
+                className="col-span-2 rounded-xl border p-3.5"
+                style={{
+                  backgroundColor: "var(--sem-amber-bg)",
+                  borderColor: "var(--sem-amber-bd)",
+                }}
+              >
+                <label className={lab}>Bonus (optional)</label>
+                <input className={`${field} bg-[var(--bg-surface)]`} maxLength={80} value={form.bonusText} onChange={set("bonusText")} placeholder="e.g. 2 kg extra free, or 1 free shoe cleaning" />
+                <label className={`${lab} mt-3`}>Discount (optional)</label>
+                <div className="grid grid-cols-3 gap-3">
+                  <input className={`${field} tabular bg-[var(--bg-surface)]`} type="number" min="0" max="100" step="1" value={form.discountPercent} onChange={set("discountPercent")} placeholder="% off" />
+                  <select className={`${field} col-span-2 bg-[var(--bg-surface)]`} value={form.discountScope} onChange={set("discountScope")}>
+                    <option value="all">On all services</option>
+                    <option value="categories">On whole categories</option>
+                    <option value="services">On specific services</option>
+                  </select>
+                </div>
+                {form.discountScope !== "all" && catalog === null && <p className="mt-2 text-[12px] text-[var(--text-muted)]">Loading services…</p>}
+                {form.discountScope !== "all" && catalog !== null && groups.length === 0 && (
+                  <p className="mt-2 text-[12px]" style={{ color: "var(--sem-rose-fg)" }}>No active services found in the catalog.</p>
+                )}
+                {form.discountScope === "categories" && (
+                  <div className="mt-2 flex flex-wrap gap-2">
+                    {groups.map((g) => (
+                      <button key={g.key} type="button" onClick={() => toggleIn("discountCategories", g.key)} className={chip(form.discountCategories.includes(g.key))}>
+                        {g.label} <span className="text-[11px] opacity-60">({g.services.length})</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {form.discountScope === "services" && groups.map((g) => {
+                  const ids = g.services.map((x) => x.id);
+                  const allOn = ids.every((id) => form.discountServices.includes(id));
+                  return (
+                    <div key={g.key} className="mt-3">
+                      <label className="flex items-center gap-2 text-[11.5px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+                        <input type="checkbox" checked={allOn} onChange={(e) => toggleGroup(ids, e.target.checked)} />
+                        {g.label} <span className="font-normal normal-case text-[var(--text-muted)]">({ids.length})</span>
+                      </label>
+                      <div className="mt-1 flex flex-wrap gap-2">
+                        {g.services.map((x) => (
+                          <button key={x.id} type="button" onClick={() => toggleIn("discountServices", x.id)} className={chip(form.discountServices.includes(x.id))}>
+                            {x.name}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                <p className="mt-2 text-[11px] text-[var(--text-muted)]">Leave both empty and nothing is shown to customers.</p>
+              </div>
+              <div className="col-span-2">
+                <label className={lab}>Extra highlights (one per line, up to 6)</label>
+                <textarea className={field} rows={3} value={form.highlights} onChange={set("highlights")} placeholder={"Free pickup and delivery\nPriority handling"} />
+              </div>
+              <div className="col-span-2">
+                <label className={lab}>Card bullet lines override (optional, one per line)</label>
+                <textarea className={field} rows={3} value={form.cardLines} onChange={set("cardLines")} placeholder={"Blank uses automatic kg/piece bullets"} />
+              </div>
+              <div className="col-span-2">
+                <label className={lab}>Short card terms (optional, one per line)</label>
+                <textarea className={field} rows={2} value={form.terms} onChange={set("terms")} placeholder={"e.g. Valid on regular orders only"} />
+              </div>
+            </div>
+
+            <label className="mt-4 flex items-center gap-2 text-[13px] font-semibold text-[var(--text-primary)]">
+              <input type="checkbox" checked={form.active} onChange={set("active")} /> Shown in the app
+            </label>
+            {isSociety && (
+              <p
+                className="mt-3 rounded-xl border p-3 text-[12px]"
+                style={{ backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }}
+              >
+                Society plans are shown only to customers who signed up with a society stall code and haven&apos;t bought a plan yet.
+                Set the original price to the regular plan&apos;s price so they see the saving. After this first plan they renew on the regular plans.
+              </p>
+            )}
+            {isStudent && (
+              <p
+                className="mt-3 rounded-xl border p-3 text-[12px]"
+                style={{ backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }}
+              >
+                Student plans are shown on their own &quot;Student plans&quot; tab in the customer app, next to the regular plans. Any customer can open the tab
+                and buy one, so set the price you want students to pay. Only apps updated with the Student tab show them.
+              </p>
+            )}
+            {!isSociety && !isStudent && (
+              <p
+                className="mt-3 rounded-xl border p-3 text-[12px]"
+                style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+              >
+                The current app only knows kg plans: it shows piece and &quot;both&quot; plans properly after the next app update. Raising the price of
+                one of the 3 built-in plans makes payment activation fail on older apps, so raise those only once the new app is out.
+              </p>
+            )}
           </div>
 
-          <div className={`${mobileView === "edit" ? "hidden lg:block" : "block"} min-h-0 overflow-y-auto border-t border-slate-200 bg-slate-50/70 p-4 sm:p-5 lg:col-span-5 lg:border-l lg:border-t-0`}>
+          <div className={`${mobileView === "edit" ? "hidden lg:block" : "block"} console-scroll min-h-0 overflow-y-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4 sm:p-5 lg:col-span-5 lg:border-l lg:border-t-0`}>
             <PlanLivePreview
               form={form}
               includes={includes}
@@ -1388,13 +1514,13 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-4 py-3 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3 sm:px-6">
           <div className="min-w-0 flex-1">
-            {error && <p className="text-xs font-semibold text-red-600 sm:text-sm">{error}</p>}
+            {error && <p className="text-[12px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{error}</p>}
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600">Cancel</button>
-            <button type="button" disabled={saving} onClick={save} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-50">
+            <button type="button" onClick={onClose} className="console-btn-secondary">Cancel</button>
+            <button type="button" disabled={saving} onClick={save} className="console-btn-primary">
               {saving ? "Saving…" : "Save plan"}
             </button>
           </div>
@@ -1404,14 +1530,6 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
   );
 }
 
-/**
- * Master switch for selling subscriptions: store_settings/config
- * subscriptions_enabled, the field the user app reads. Off hides the Subscribe
- * screen's buy button and the Profile tile for customers without a plan;
- * customers with an active plan keep it and can still book pickups.
- * The app also honours subscriptions_paused_until (a timed pause), so the
- * state shown here matches what the app does.
- */
 function SubscriptionsMasterSwitch({ isViewer }) {
   const [cfg, setCfg] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -1424,7 +1542,16 @@ function SubscriptionsMasterSwitch({ isViewer }) {
     setCfg({ enabled: d.subscriptions_enabled === true, until });
   }, (e) => setError(e.message)), []);
 
-  if (!cfg) return error ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p> : null;
+  if (!cfg) {
+    return error ? (
+      <p
+        className="rounded-xl border p-3 text-[12.5px] font-semibold"
+        style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+      >
+        {error}
+      </p>
+    ) : null;
+  }
 
   const pauseOver = !cfg.enabled && cfg.until && cfg.until <= new Date();
   const on = cfg.enabled || pauseOver;
@@ -1434,29 +1561,33 @@ function SubscriptionsMasterSwitch({ isViewer }) {
       ? `Paused until ${cfg.until.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}. It turns back on by itself then.`
       : "Off: customers can't see or buy plans. Customers who already have a plan keep it.";
 
-  const flip = () => {
-    setConfirmFlipNext(!on);
-  };
-
   const executeFlip = async () => {
     const next = Boolean(confirmFlipNext);
     setSaving(true); setError("");
     try {
       const batch = writeBatch(db);
-      // Clearing the pause date makes the switch the only thing that decides.
-      batch.set(doc(db, "store_settings", "config"),
-        { subscriptions_enabled: next, subscriptions_paused_until: deleteField(), updatedAt: serverTimestamp() }, { merge: true });
+      batch.set(
+        doc(db, "store_settings", "config"),
+        { subscriptions_enabled: next, subscriptions_paused_until: deleteField(), updatedAt: serverTimestamp() },
+        { merge: true }
+      );
       batch.set(doc(collection(db, "admin_settings_audit")), {
-        kind: "subscriptions_switch", target: "store_settings/config", action: next ? "turn_on" : "turn_off",
+        kind: "subscriptions_switch",
+        target: "store_settings/config",
+        action: next ? "turn_on" : "turn_off",
         before: { subscriptions_enabled: cfg.enabled, subscriptions_paused_until: cfg.until ? cfg.until.toISOString() : null },
         after: { subscriptions_enabled: next, subscriptions_paused_until: null },
-        by: auth.currentUser?.email || null, byUid: auth.currentUser?.uid || null, at: serverTimestamp(),
+        by: auth.currentUser?.email || null,
+        byUid: auth.currentUser?.uid || null,
+        at: serverTimestamp(),
       });
       await batch.commit();
     } catch (e) {
-      setError(e?.code === "permission-denied"
-        ? "Your account can't change store settings. Only the owner accounts can turn subscriptions on or off."
-        : e?.message || "Couldn't save.");
+      setError(
+        e?.code === "permission-denied"
+          ? "Your account can't change store settings. Only the owner accounts can turn subscriptions on or off."
+          : e?.message || "Couldn't save."
+      );
       throw e;
     } finally {
       setSaving(false);
@@ -1464,20 +1595,38 @@ function SubscriptionsMasterSwitch({ isViewer }) {
   };
 
   return (
-    <div className={`flex flex-wrap items-center justify-between gap-4 rounded-2xl border p-5 shadow-sm ${on ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-white"}`}>
+    <div
+      className="console-card flex flex-wrap items-center justify-between gap-4 p-5"
+      style={
+        on
+          ? {
+              borderColor: "var(--sem-emerald-bd)",
+              backgroundColor: "var(--sem-emerald-bg)",
+            }
+          : undefined
+      }
+    >
       <div className="min-w-0">
-        <h2 className="text-base font-extrabold text-slate-900">Subscriptions in the app</h2>
-        <p className="text-sm text-slate-600">{status}</p>
-        {error && <p className="mt-1 text-sm font-semibold text-red-700">{error}</p>}
+        <h2 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+          Subscriptions in the app
+        </h2>
+        <p className="mt-0.5 text-[12.5px] text-[var(--text-secondary)]">{status}</p>
+        {error && <p className="mt-1 text-[12px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{error}</p>}
       </div>
-      <div className="flex items-center gap-2">
-        <span className={`text-sm font-bold ${on ? "text-emerald-700" : "text-slate-500"}`}>{on ? "On" : "Off"}</span>
+      <div className="flex items-center gap-2.5">
+        <StatusPill tone={on ? "emerald" : "slate"} label={on ? "Live" : "Off"} size="sm" />
         <button
-          type="button" role="switch" aria-checked={on} aria-label={on ? "Turn subscriptions off" : "Turn subscriptions on"}
-          disabled={isViewer || saving} onClick={flip}
-          className={`relative inline-flex h-7 w-14 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${on ? "bg-emerald-500" : "bg-slate-300"}`}
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label={on ? "Turn subscriptions off" : "Turn subscriptions on"}
+          disabled={isViewer || saving}
+          onClick={() => setConfirmFlipNext(!on)}
+          className={`relative inline-flex h-6 w-11 items-center rounded-full border border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+            on ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
+          }`}
         >
-          <span className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition-transform ${on ? "translate-x-7" : "translate-x-0.5"}`} />
+          <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform ${on ? "translate-x-5" : "translate-x-0.5"}`} />
         </button>
       </div>
       <DestructiveConfirmModal
@@ -1488,9 +1637,7 @@ function SubscriptionsMasterSwitch({ isViewer }) {
         targetLabel="store_settings/config (subscriptions_enabled)"
         consequences={
           confirmFlipNext
-            ? [
-                "Customers on the latest app will immediately see and be able to buy subscription plans.",
-              ]
+            ? ["Customers on the latest app will immediately see and be able to buy subscription plans."]
             : [
                 "Removes the Subscribe screen and Profile tile for customers without an active plan.",
                 "Existing subscribers keep their plans and can still book pickups.",
@@ -1504,11 +1651,6 @@ function SubscriptionsMasterSwitch({ isViewer }) {
   );
 }
 
-/**
- * Global wallet cashback & standard turnaround defaults stored in
- * `store_settings/config`. Only saves when the admin explicitly clicks Save
- * defaults — never mutates live values on load.
- */
 function GlobalPlanDefaultsCard({ isViewer }) {
   const [loaded, setLoaded] = useState(null);
   const [form, setForm] = useState({
@@ -1571,7 +1713,7 @@ function GlobalPlanDefaultsCard({ isViewer }) {
       batch.set(
         doc(db, "store_settings", "config"),
         { cashback: nextCashback, standard_turnaround_hours: nextTurnaround, updatedAt: serverTimestamp() },
-        { merge: true },
+        { merge: true }
       );
       batch.set(doc(collection(db, "admin_settings_audit")), {
         kind: "global_plan_defaults",
@@ -1590,7 +1732,7 @@ function GlobalPlanDefaultsCard({ isViewer }) {
       setError(
         e?.code === "permission-denied"
           ? "Your account can't change store settings. Only admin accounts can edit global defaults."
-          : e?.message || "Couldn't save global defaults.",
+          : e?.message || "Couldn't save global defaults."
       );
     } finally {
       setSaving(false);
@@ -1598,19 +1740,21 @@ function GlobalPlanDefaultsCard({ isViewer }) {
   };
 
   if (!loaded && !error) return null;
-  const inputCls = "w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 disabled:bg-slate-50";
-  const labelCls = "mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500";
+
+  const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div className="console-card p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-extrabold text-slate-900">Global Cashback &amp; Turnaround Defaults</h2>
-          <p className="text-xs text-slate-500">
+          <h2 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+            Global Cashback &amp; Turnaround Defaults
+          </h2>
+          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
             Applies across website &amp; mobile when a plan doesn&apos;t set its own override. Per-plan price, Society price, dry cleaning/ironing counts, pickup limits, cashback %, min order, and turnaround stay editable inside each plan.
           </p>
         </div>
-        <label className="inline-flex items-center gap-2 text-xs font-bold text-slate-700">
+        <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-semibold text-[var(--text-primary)]">
           <input type="checkbox" checked={form.enabled} disabled={isViewer || saving} onChange={set("enabled")} />
           <span>Cashback active</span>
         </label>
@@ -1618,26 +1762,26 @@ function GlobalPlanDefaultsCard({ isViewer }) {
       <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div>
           <label className={labelCls}>Default cashback (%)</label>
-          <input className={inputCls} type="number" min="0" max="50" step="0.5" disabled={isViewer || saving} value={form.percent} onChange={set("percent")} />
+          <input className="console-input tabular" type="number" min="0" max="50" step="0.5" disabled={isViewer || saving} value={form.percent} onChange={set("percent")} />
         </div>
         <div>
           <label className={labelCls}>Cashback min. order (₹)</label>
-          <input className={inputCls} type="number" min="0" step="1" disabled={isViewer || saving} value={form.minOrder} onChange={set("minOrder")} />
+          <input className="console-input tabular" type="number" min="0" step="1" disabled={isViewer || saving} value={form.minOrder} onChange={set("minOrder")} />
         </div>
         <div>
           <label className={labelCls}>Cashback cap (₹, 0=none)</label>
-          <input className={inputCls} type="number" min="0" step="1" disabled={isViewer || saving} value={form.cap} onChange={set("cap")} />
+          <input className="console-input tabular" type="number" min="0" step="1" disabled={isViewer || saving} value={form.cap} onChange={set("cap")} />
         </div>
         <div>
           <label className={labelCls}>Standard turnaround (hrs)</label>
-          <input className={inputCls} type="number" min="6" max="240" step="1" disabled={isViewer || saving} value={form.turnaroundHours} onChange={set("turnaroundHours")} />
+          <input className="console-input tabular" type="number" min="6" max="240" step="1" disabled={isViewer || saving} value={form.turnaroundHours} onChange={set("turnaroundHours")} />
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="text-xs">
-          {error && <span className="font-semibold text-red-700">{error}</span>}
-          {msg && <span className="font-semibold text-emerald-700">{msg}</span>}
-          {!error && !msg && dirty && <span className="font-semibold text-amber-700">Unsaved changes</span>}
+        <div className="text-[12px]">
+          {error && <span className="font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{error}</span>}
+          {msg && <span className="font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>{msg}</span>}
+          {!error && !msg && dirty && <span className="font-semibold" style={{ color: "var(--sem-amber-fg)" }}>Unsaved changes</span>}
         </div>
         {!isViewer && (
           <div className="flex items-center gap-2">
@@ -1646,7 +1790,7 @@ function GlobalPlanDefaultsCard({ isViewer }) {
                 type="button"
                 disabled={saving}
                 onClick={() => { setForm(loaded); setDirty(false); setError(""); setMsg(""); }}
-                className="rounded-xl border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                className="console-btn-secondary px-3 py-1.5 text-[12px]"
               >
                 Reset
               </button>
@@ -1655,7 +1799,7 @@ function GlobalPlanDefaultsCard({ isViewer }) {
               type="button"
               disabled={saving || !dirty}
               onClick={save}
-              className="rounded-xl bg-blue-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-45"
+              className="console-btn-primary px-4 py-1.5 text-[12px]"
             >
               {saving ? "Saving…" : "Save defaults"}
             </button>
@@ -1666,7 +1810,6 @@ function GlobalPlanDefaultsCard({ isViewer }) {
   );
 }
 
-/** Who / why / who told you / approver, then the approver's WhatsApp code. */
 function DeleteModal({ plan, defaultName, onClose }) {
   const [step, setStep] = useState("details"); // details → code → done
   const [approvers, setApprovers] = useState(null);
@@ -1693,8 +1836,11 @@ function DeleteModal({ plan, defaultName, onClose }) {
     setBusy(true); setError("");
     try {
       const r = await callFn("requestPlanDeletionOtp", {
-        planId: plan.id, deletedByName: form.deletedByName, reason: form.reason,
-        authorizedBy: form.authorizedBy, approverIndex: Number(form.approverIndex),
+        planId: plan.id,
+        deletedByName: form.deletedByName,
+        reason: form.reason,
+        authorizedBy: form.authorizedBy,
+        approverIndex: Number(form.approverIndex),
       });
       setRequest(r); setStep("code");
     } catch (e) { setError(e?.message || "Couldn't send the code."); }
@@ -1711,34 +1857,46 @@ function DeleteModal({ plan, defaultName, onClose }) {
     finally { setBusy(false); }
   };
 
-  const input = "mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-red-400 focus:outline-none";
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-xl">
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center p-4 backdrop-blur-[3px]"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+    >
+      <div className="w-full max-w-md rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-6 text-[var(--text-primary)] shadow-[var(--shadow-lg)]">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Delete plan</h2>
-            <p className="text-sm text-slate-500">{name} · {fmt(plan.price)} · {plan.id}</p>
+            <h2 className="font-display text-[16px] font-bold text-[var(--text-primary)]">Delete plan</h2>
+            <p className="text-[12px] text-[var(--text-muted)]">{name} · {fmt(plan.price)} · {plan.id}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1 text-slate-400 hover:bg-slate-100"><FiX size={18} /></button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+          >
+            <FiX size={18} />
+          </button>
         </div>
 
         {step === "details" && (
           <div className="mt-4 space-y-3">
-            <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
-              The plan leaves this page and the app for good and can't be turned back on. Customers who already have it keep it until it runs out.
+            <p
+              className="rounded-xl border p-3 text-[12px]"
+              style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+            >
+              The plan leaves this page and the app for good and can&apos;t be turned back on. Customers who already have it keep it until it runs out.
             </p>
-            <label className="block text-xs font-bold text-slate-600">Your name
-              <input className={input} value={form.deletedByName} onChange={set("deletedByName")} maxLength={80} />
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Your name
+              <input className="console-input mt-1" value={form.deletedByName} onChange={set("deletedByName")} maxLength={80} />
             </label>
-            <label className="block text-xs font-bold text-slate-600">Why are you deleting it?
-              <textarea className={input} rows={3} value={form.reason} onChange={set("reason")} maxLength={500} />
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Why are you deleting it?
+              <textarea className="console-input mt-1" rows={3} value={form.reason} onChange={set("reason")} maxLength={500} />
             </label>
-            <label className="block text-xs font-bold text-slate-600">Who told you to delete it?
-              <input className={input} value={form.authorizedBy} onChange={set("authorizedBy")} maxLength={80} />
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Who told you to delete it?
+              <input className="console-input mt-1" value={form.authorizedBy} onChange={set("authorizedBy")} maxLength={80} />
             </label>
-            <label className="block text-xs font-bold text-slate-600">Send the approval code to
-              <select className={input} value={form.approverIndex} onChange={set("approverIndex")} disabled={!approvers}>
+            <label className="block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Send the approval code to
+              <select className="console-input mt-1" value={form.approverIndex} onChange={set("approverIndex")} disabled={!approvers}>
                 <option value="">{approvers === null ? "Loading…" : approvers.length ? "Pick an approver" : "No approvers set up"}</option>
                 {(approvers || []).map((a) => <option key={a.index} value={a.index}>{a.name} ({a.phone})</option>)}
               </select>
@@ -1748,44 +1906,56 @@ function DeleteModal({ plan, defaultName, onClose }) {
 
         {step === "code" && (
           <div className="mt-4 space-y-3">
-            <p className="text-sm text-slate-700">
-              A 6-digit code was sent on WhatsApp to <b>{request.approverName}</b> ({request.approverPhone}). Ask them for it. It works for 10 minutes.
+            <p className="text-[13px] text-[var(--text-secondary)]">
+              A 6-digit code was sent on WhatsApp to <b className="text-[var(--text-primary)]">{request.approverName}</b> ({request.approverPhone}). Ask them for it. It works for 10 minutes.
             </p>
-            <input className={`${input} text-center text-lg tracking-[0.4em]`} inputMode="numeric" maxLength={6}
-              value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} placeholder="••••••" autoFocus />
+            <input
+              className="console-input text-center font-mono text-[20px] tracking-[0.4em]"
+              inputMode="numeric"
+              maxLength={6}
+              value={code}
+              onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))}
+              placeholder="••••••"
+              autoFocus
+            />
           </div>
         )}
 
         {step === "done" && (
-          <div className="mt-4 space-y-2 text-sm text-slate-700">
-            <p className="font-bold text-emerald-700">"{name}" is deleted.</p>
+          <div className="mt-4 space-y-2 text-[13px] text-[var(--text-secondary)]">
+            <p className="font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>&quot;{name}&quot; is deleted.</p>
             {result?.activeSubscribers > 0 && (
               <p>{result.activeSubscribers} customer{result.activeSubscribers === 1 ? " has" : "s have"} this plan and keep{result.activeSubscribers === 1 ? "s" : ""} it until it runs out.</p>
             )}
-            <p className="text-xs text-slate-500">It's recorded in Deletion history below.</p>
+            <p className="text-[12px] text-[var(--text-muted)]">It&apos;s recorded in Deletion history below.</p>
           </div>
         )}
 
-        {error && <p className="mt-3 rounded-lg bg-red-50 p-2 text-sm font-semibold text-red-700">{error}</p>}
+        {error && (
+          <p
+            className="mt-3 rounded-xl border p-2.5 text-[12px] font-semibold"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
+            {error}
+          </p>
+        )}
 
         <div className="mt-5 flex justify-end gap-2">
           {step !== "done" && (
-            <button type="button" onClick={onClose} className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50">Cancel</button>
+            <button type="button" onClick={onClose} className="console-btn-secondary">Cancel</button>
           )}
           {step === "details" && (
-            <button type="button" onClick={sendCode} disabled={busy || !approvers?.length}
-              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+            <button type="button" onClick={sendCode} disabled={busy || !approvers?.length} className="console-btn-danger">
               {busy ? "Sending…" : "Send code"}
             </button>
           )}
           {step === "code" && (
-            <button type="button" onClick={confirm} disabled={busy}
-              className="rounded-lg bg-red-600 px-4 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-50">
+            <button type="button" onClick={confirm} disabled={busy} className="console-btn-danger">
               {busy ? "Deleting…" : "Delete plan"}
             </button>
           )}
           {step === "done" && (
-            <button type="button" onClick={onClose} className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-bold text-white">Close</button>
+            <button type="button" onClick={onClose} className="console-btn-primary">Close</button>
           )}
         </div>
       </div>
@@ -1799,8 +1969,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const navigate = useNavigate();
-  // Leaving this page from the sidebar: tabs with their own page go there,
-  // the rest open on the main dashboard (same as the Wallets page).
+
   const onSidebar = useCallback((tab) => {
     setIsMobileMenuOpen(false);
     const routes = {
@@ -1813,16 +1982,17 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
     if (routes[tab]) { navigate(routes[tab]); return; }
     navigate("/admin", { state: { initialTab: tab } });
   }, [navigate]);
+
   const [plans, setPlans] = useState(null);
   const [societyPlans, setSocietyPlans] = useState(null);
   const [studentPlans, setStudentPlans] = useState(null);
-  const [section, setSection] = useUrlState("section", defaultSection); // regular | society | student | subscribers | manual
+  const [section, setSection] = useUrlState("section", defaultSection); // regular | society | student | delivery | subscribers | manual
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [editing, setEditing] = useState(undefined); // undefined: closed, null: new
+  const [editing, setEditing] = useState(undefined);
   const [busyId, setBusyId] = useState(null);
-  const [confirmPlanModal, setConfirmPlanModal] = useState(null); // { kind: "toggle" | "move", plan } // plan whose on/off switch is saving
-  const [deleting, setDeleting] = useState(null); // plan in the delete dialog
+  const [confirmPlanModal, setConfirmPlanModal] = useState(null);
+  const [deleting, setDeleting] = useState(null);
   const [history, setHistory] = useState(null);
   const [historyError, setHistoryError] = useState("");
   const [cutoverOpen, setCutoverOpen] = useState(false);
@@ -1832,7 +2002,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
   useEffect(() => onSnapshot(
     query(collection(db, "subscription_plan_deletions"), orderBy("deletedAt", "desc"), limit(50)),
     (snap) => setHistory(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    (err) => setHistoryError(err.message),
+    (err) => setHistoryError(err.message)
   ), []);
 
   useEffect(() => {
@@ -1849,25 +2019,24 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
   useEffect(() => onSnapshot(
     collection(db, "subscription_plans"),
     (snap) => setPlans(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    (err) => setLoadError(err.message),
+    (err) => setLoadError(err.message)
   ), []);
 
   useEffect(() => onSnapshot(
     collection(db, "society_plans"),
     (snap) => setSocietyPlans(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    (err) => setLoadError(err.message),
+    (err) => setLoadError(err.message)
   ), []);
 
   useEffect(() => onSnapshot(
     collection(db, "student_plans"),
     (snap) => setStudentPlans(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    (err) => setLoadError(err.message),
+    (err) => setLoadError(err.message)
   ), []);
 
   const isSocietySection = section === "society";
   const isStudentSection = section === "student";
   const coll = isSocietySection ? "society_plans" : isStudentSection ? "student_plans" : "subscription_plans";
-  // Deleted plans stay in Firestore (for in-flight payments) but not on this page.
   const byOrder = (list) => (list || []).filter((p) => p.deleted !== true && !p.movedTo).sort(
     (a, b) => (Number(a.sortOrder) || 999) - (Number(b.sortOrder) || 999) || Number(a.kg) - Number(b.kg));
   const regularSorted = useMemo(() => byOrder(plans), [plans]);
@@ -1933,12 +2102,16 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
     try {
       const batch = writeBatch(db);
       batch.update(doc(db, coll, p.id), { active: !hiding, updatedAt: serverTimestamp() });
-      batch.set(doc(collection(db, "admin_settings_audit")),
-        auditEntry(p.id, hiding ? "turn_off" : "turn_on", p, { ...pick(p), active: !hiding }, coll));
+      batch.set(
+        doc(collection(db, "admin_settings_audit")),
+        auditEntry(p.id, hiding ? "turn_off" : "turn_on", p, { ...pick(p), active: !hiding }, coll)
+      );
       await batch.commit();
+    } catch (err) {
+      setActionError(err?.message || "Could not update the plan.");
+    } finally {
+      setBusyId(null);
     }
-    catch (err) { setActionError(err?.message || "Could not update the plan."); }
-    finally { setBusyId(null); }
   };
 
   const toggle = (p) => {
@@ -1950,10 +2123,6 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
     executeToggle(p);
   };
 
-  // Moves a plan to the other section: a copy goes into the other collection
-  // (society plans need a soc_ id, which is how the server tells them apart)
-  // and the original is switched off and hidden. Customers who already hold
-  // the plan keep it, and payments already started for it still activate.
   const movePlan = (p) => {
     setConfirmPlanModal({ kind: "move", plan: p });
   };
@@ -1973,19 +2142,29 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
       await batch.commit();
       setSection(toSociety ? "society" : "regular");
     } catch (err) {
-      setActionError(err?.code === "permission-denied"
-        ? "Couldn't move the plan: your account isn't an admin, or the plan breaks a limit."
-        : err?.message || "Could not move the plan.");
-    } finally { setBusyId(null); }
+      setActionError(
+        err?.code === "permission-denied"
+          ? "Couldn't move the plan: your account isn't an admin, or the plan breaks a limit."
+          : err?.message || "Could not move the plan."
+      );
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar
-        activeTab="subscriptions" setActiveTab={onSidebar} user={client} onLogout={logout}
-        isCollapsed={isSidebarCollapsed} setIsCollapsed={setIsSidebarCollapsed}
-        isMobileOpen={isMobileMenuOpen} setIsMobileOpen={setIsMobileMenuOpen}
+        activeTab="subscriptions"
+        setActiveTab={onSidebar}
+        user={client}
+        onLogout={logout}
+        isCollapsed={isSidebarCollapsed}
+        setIsCollapsed={setIsSidebarCollapsed}
+        isMobileOpen={isMobileMenuOpen}
+        setIsMobileOpen={setIsMobileMenuOpen}
       />
+
       {editing !== undefined && (
         <PlanModal plan={editing} nextOrder={nextOrder} collectionName={coll} onClose={() => setEditing(undefined)} onSaved={() => setEditing(undefined)} />
       )}
@@ -2042,37 +2221,39 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
         }
         onClose={() => setConfirmPlanModal(null)}
       />
-      <main className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${"lg:ml-[var(--admin-rail-w,212px)]"} ml-0`}>
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 shadow-sm backdrop-blur">
-          <div className="flex items-center justify-between gap-4 px-4 py-4 lg:px-8">
-            <div className="flex items-center gap-3">
-              <button type="button" onClick={() => setIsMobileMenuOpen(true)} aria-label="Open sidebar"
-                className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm lg:hidden">
-                <FiMenu size={20} />
-              </button>
-              <div>
-                <p className="text-xs font-bold uppercase tracking-[0.2em] text-slate-400">Admin Portal</p>
-                <h1 className="flex items-center gap-2 text-xl font-extrabold tracking-tight text-slate-950">
-                  <FiRepeat size={20} className="text-blue-500" /> Subscriptions
-                </h1>
-              </div>
-            </div>
-            {!isViewer && section !== "subscribers" && section !== "manual" && section !== "delivery" && (
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setSection("manual")}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-sm font-bold text-white shadow hover:bg-emerald-700">
-                  <FiCheckCircle size={15} /> Manual Activate
-                </button>
-                <button type="button" onClick={() => setEditing(null)}
-                  className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2 text-sm font-bold text-white shadow hover:bg-blue-700">
-                  <FiPlus size={16} /> {isSocietySection ? "New society plan" : isStudentSection ? "New student plan" : "New plan"}
-                </button>
-              </div>
-            )}
-          </div>
-        </header>
 
-        <div className="space-y-4 p-4 lg:p-8">
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
+        <AdminPageHeader
+          title="Subscriptions"
+          subtitle="Manage recurring laundry plans, society & student tiers, first-purchase coupons, stall codes, and live subscribers."
+          hideStoreSwitcher
+          onMenuClick={() => setIsMobileMenuOpen(true)}
+          actions={
+            !isViewer && section !== "subscribers" && section !== "manual" && section !== "delivery" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setSection("manual")}
+                  className="console-btn-secondary h-8 px-2.5 text-[12px] whitespace-nowrap"
+                >
+                  <FiCheckCircle size={13} />
+                  <span className="hidden sm:inline">Manual Activate</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(null)}
+                  className="console-btn-primary h-8 px-3 text-[12px] whitespace-nowrap"
+                >
+                  <FiPlus size={14} />
+                  <span>{isSocietySection ? "New society plan" : isStudentSection ? "New student plan" : "New plan"}</span>
+                </button>
+              </>
+            ) : null
+          }
+        />
+
+        {/* Luminous Hairline Navigation Band */}
+        <section className="console-band console-hero-aura mt-1 px-4 py-3.5 lg:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <SlidingTabs
               tabs={[
@@ -2087,19 +2268,42 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
               Manage recurring laundry plans and VIP Andes Pass independently.
             </span>
           </div>
+        </section>
+
+        <div className="space-y-4 px-4 py-5 lg:px-6">
           {cutoverNotice && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
+            <div
+              className="flex items-center justify-between gap-2 rounded-xl border px-4 py-3 text-[12px] font-semibold"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
               <span>{cutoverNotice}</span>
               <button type="button" onClick={() => setCutoverNotice("")}><FiX size={14} /></button>
             </div>
           )}
-          <div className={`flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 text-xs shadow-sm ${
-            cutoverStatus.isLive
-              ? "border-emerald-200 bg-emerald-50/70 text-emerald-950"
-              : "border-amber-200 bg-amber-50/80 text-amber-950"
-          }`}>
-            <div className="space-y-0.5 max-w-2xl">
-              <p className="text-sm font-extrabold">
+
+          {/* Dec 2026 Cutover Banner */}
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-[12px]"
+            style={
+              cutoverStatus.isLive
+                ? {
+                    backgroundColor: "var(--sem-emerald-bg)",
+                    borderColor: "var(--sem-emerald-bd)",
+                    color: "var(--sem-emerald-fg)",
+                  }
+                : {
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }
+            }
+          >
+            <div className="max-w-2xl space-y-0.5">
+              <p className="text-[13.5px] font-semibold">
                 {cutoverStatus.isLive
                   ? "Dec 2026 Plans Live (₹499 Plus & ₹999 Premium)"
                   : "Dec 2026 Plan Cutover Ready (Grandfather-Safe)"}
@@ -2114,7 +2318,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
               <button
                 type="button"
                 onClick={() => navigate("/admin/subscriptions?section=subscribers&subGen=legacy&subSort=expiry_asc")}
-                className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                className="console-btn-secondary px-3 py-1.5 text-[11.5px]"
               >
                 View Previous Subscribers &amp; End Dates →
               </button>
@@ -2123,31 +2327,35 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                   type="button"
                   disabled={cutoverBusy}
                   onClick={() => setCutoverOpen(true)}
-                  className="rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  className="console-btn-primary px-3 py-1.5 text-[11.5px]"
                 >
                   Switch to Dec 2026 Plans
                 </button>
               )}
             </div>
           </div>
+
           <SubscriptionsMasterSwitch isViewer={isViewer} />
           <GlobalPlanDefaultsCard isViewer={isViewer} />
           <SubscriptionHeroImage isViewer={isViewer} />
-          <div className="inline-flex flex-wrap rounded-xl border border-slate-200 bg-white p-1 shadow-sm">
-            {[
-              ["regular", "Regular plans"],
-              ["society", "Society plans"],
-              ["student", "Student plans"],
-              ["delivery", "Delivery & Min Order"],
-              ["subscribers", "Subscribers (Live)"],
-              ["manual", "Manual Activation"],
-            ].map(([k, label]) => (
-              <button key={k} type="button" onClick={() => setSection(k)}
-                className={`rounded-lg px-4 py-2 text-sm font-bold ${section === k ? (k === "manual" ? "bg-emerald-600 text-white" : "bg-blue-600 text-white") : "text-slate-600 hover:bg-slate-50"}`}>
-                {label}
-              </button>
-            ))}
+
+          {/* Section SlidingTabs */}
+          <div className="pt-1">
+            <SlidingTabs
+              tabs={[
+                { id: "regular", label: "Regular plans" },
+                { id: "society", label: "Society plans" },
+                { id: "student", label: "Student plans" },
+                { id: "delivery", label: "Delivery & Min Order" },
+                { id: "subscribers", label: "Subscribers (Live)" },
+                { id: "manual", label: "Manual Activation" },
+              ]}
+              activeId={section}
+              onChange={setSection}
+              layoutId="subscriptions-section-tabs"
+            />
           </div>
+
           {section === "delivery" ? (
             <DeliveryFeeSettingsPanel isViewer={isViewer} />
           ) : section === "manual" ? (
@@ -2161,156 +2369,232 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
             <SubscribersLivePanel />
           ) : (
             <>
-          <p className="text-xs text-slate-500">
-            {isSocietySection
-              ? "For customers who signed up at a society stall with a stall code: a special price on their first plan. Regular customers never see these. After the first plan they renew on the regular plans."
-              : isStudentSection
-                ? "Plans for students, shown on a separate \"Student plans\" tab in the customer app. Any customer can open the tab and buy one. Only apps updated with the Student tab show them."
-                : "For everyone else (and for society customers when they renew). First-purchase coupons below give a regular customer a lower price on their first plan only."}
-          </p>
-          {isSocietySection && <StallCodesPanel isViewer={isViewer} />}
-          {!isSocietySection && !isStudentSection && (
-            <GuardedSubscriptionCouponsPanel
-              isViewer={isViewer}
-              plans={regularSorted}
-              canOverride={isStrictAdminUser(client)}
-              actorEmail={client?.email || ""}
-              actorRole={client?.role || ""}
-            />
-          )}
-          {loadError && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">Could not load plans: {loadError}</p>}
-          {actionError && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{actionError}</p>}
-          {((isSocietySection ? societyPlans : isStudentSection ? studentPlans : plans) || null) && sorted.length === 0 && !loadError && (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500">
-              {isSocietySection
-                ? "No society plans yet. Add the plans stall customers should see for their first purchase."
-                : isStudentSection
-                  ? "No student plans yet. Add the plans students should see; the Student tab appears in the app once at least one plan is on."
-                  : "No plans yet, so the app shows its built-in plans (5, 10 and 20 kg). Once any plan is saved here, the app shows only the plans listed on this page."}
-            </div>
-          )}
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {sorted.map((p) => {
-              const active = isActive(p);
-              const discounted = Number(p.originalPrice) > Number(p.price);
-              return (
-                <div key={p.id} className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${active ? "" : "opacity-60"}`}>
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <h3 className="text-base font-extrabold text-slate-900">{p.label || `${p.kg} kg Plan`}</h3>
-                        {kindOf(p) === "perks" && (
-                          <span className="rounded-md border border-amber-300 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                            Legacy Bridge · Manage in Andes Pass tab
+              <p className="text-[12px] text-[var(--text-muted)]">
+                {isSocietySection
+                  ? "For customers who signed up at a society stall with a stall code: a special price on their first plan. Regular customers never see these. After the first plan they renew on the regular plans."
+                  : isStudentSection
+                    ? "Plans for students, shown on a separate \"Student plans\" tab in the customer app. Any customer can open the tab and buy one. Only apps updated with the Student tab show them."
+                    : "For everyone else (and for society customers when they renew). First-purchase coupons below give a regular customer a lower price on their first plan only."}
+              </p>
+
+              {isSocietySection && <StallCodesPanel isViewer={isViewer} />}
+              {!isSocietySection && !isStudentSection && (
+                <GuardedSubscriptionCouponsPanel
+                  isViewer={isViewer}
+                  plans={regularSorted}
+                  canOverride={isStrictAdminUser(client)}
+                  actorEmail={client?.email || ""}
+                  actorRole={client?.role || ""}
+                />
+              )}
+
+              {loadError && (
+                <p
+                  className="rounded-xl border p-3 text-[12.5px] font-semibold"
+                  style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                >
+                  Could not load plans: {loadError}
+                </p>
+              )}
+              {actionError && (
+                <p
+                  className="rounded-xl border p-3 text-[12.5px] font-semibold"
+                  style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                >
+                  {actionError}
+                </p>
+              )}
+
+              {((isSocietySection ? societyPlans : isStudentSection ? studentPlans : plans) || null) && sorted.length === 0 && !loadError && (
+                <div className="console-card border-dashed p-8 text-center text-[13px] text-[var(--text-muted)]">
+                  {isSocietySection
+                    ? "No society plans yet. Add the plans stall customers should see for their first purchase."
+                    : isStudentSection
+                      ? "No student plans yet. Add the plans students should see; the Student tab appears in the app once at least one plan is on."
+                      : "No plans yet, so the app shows its built-in plans (5, 10 and 20 kg). Once any plan is saved here, the app shows only the plans listed on this page."}
+                </div>
+              )}
+
+              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                {sorted.map((p) => {
+                  const active = isActive(p);
+                  const discounted = Number(p.originalPrice) > Number(p.price);
+                  return (
+                    <div
+                      key={p.id}
+                      className={`console-card flex flex-col justify-between p-5 ${active ? "" : "opacity-65"}`}
+                    >
+                      <div>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="font-display text-[15.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                                {p.label || `${p.kg} kg Plan`}
+                              </h3>
+                              {kindOf(p) === "perks" && (
+                                <StatusPill tone="amber" label="Legacy Bridge" size="xs" />
+                              )}
+                            </div>
+                            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+                              {p.subtitle || (kindOf(p) === "perks" ? "VIP Benefits Pass" : "Wash & Iron")}
+                            </p>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <span
+                              className="text-[11px] font-semibold"
+                              style={{ color: active ? "var(--sem-emerald-fg)" : "var(--text-muted)" }}
+                            >
+                              {active ? "On" : "Off"}
+                            </span>
+                            <button
+                              type="button"
+                              role="switch"
+                              aria-checked={active}
+                              aria-label={`${active ? "Turn off" : "Turn on"} ${p.label || `${p.kg} kg plan`}`}
+                              disabled={isViewer || busyId === p.id}
+                              onClick={() => toggle(p)}
+                              className={`relative inline-flex h-5 w-9 items-center rounded-full border border-transparent transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                                active ? "bg-[var(--accent)]" : "bg-[var(--border-strong)]"
+                              }`}
+                            >
+                              <span className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${active ? "translate-x-4" : "translate-x-0.5"}`} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mt-3 flex flex-wrap items-baseline gap-2">
+                          <span className="tabular font-display text-[24px] font-bold tracking-tight text-[var(--text-primary)]">
+                            {fmt(p.price)}
                           </span>
-                        )}
+                          {discounted && (
+                            <span className="tabular text-[13px] text-[var(--text-subtle)] line-through">
+                              {fmt(p.originalPrice)}
+                            </span>
+                          )}
+                          {!isSocietySection && Number(p.societyPrice) >= MIN_PRICE && (
+                            <StatusPill tone="emerald" label={`Society ${fmt(p.societyPrice)}`} size="xs" />
+                          )}
+                        </div>
+
+                        <p className="mt-1.5 text-[13px] font-semibold text-[var(--text-secondary)]">
+                          {planIncludes(p).join(" + ") || "—"}
+                        </p>
+                        <p className="tabular mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                          {p.validityDays || 30} days · {pickupText(p)}
+                          {Number(p.maxKgPerPickup) > 0 ? ` · max ${p.maxKgPerPickup} kg/pickup` : ""}
+                          {Number(p.turnaroundHours) > 0 ? ` · ${p.turnaroundHours}h turnaround` : ""}
+                        </p>
+
+                        <div className="mt-2.5 flex flex-wrap gap-1.5">
+                          {p.promoTag ? <StatusPill tone="amber" label={p.promoTag} size="xs" /> : null}
+                          {p.badge ? <StatusPill tone="blue" label={p.badge} size="xs" /> : null}
+                        </div>
+                        {p.bonusText ? (
+                          <p className="mt-1.5 text-[12px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+                            Bonus: {p.bonusText}
+                          </p>
+                        ) : null}
+                        {discountText(p) ? (
+                          <p className="mt-1 text-[12px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                            {discountText(p)}
+                          </p>
+                        ) : null}
+                        <p className="tabular mt-2 font-mono text-[10.5px] text-[var(--text-subtle)]">
+                          Order {p.sortOrder ?? "—"} · {p.id}
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-500">{p.subtitle || (kindOf(p) === "perks" ? "VIP Benefits Pass" : "Wash & Iron")}</p>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                      <span className={`text-xs font-bold ${active ? "text-emerald-700" : "text-slate-500"}`}>
-                        {active ? "On" : "Off"}
-                      </span>
-                      <button
-                        type="button" role="switch" aria-checked={active}
-                        aria-label={`${active ? "Turn off" : "Turn on"} ${p.label || `${p.kg} kg plan`}`}
-                        disabled={isViewer || busyId === p.id}
-                        onClick={() => toggle(p)}
-                        className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${active ? "bg-emerald-500" : "bg-slate-300"}`}
-                      >
-                        <span className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${active ? "translate-x-5" : "translate-x-0.5"}`} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="mt-3 flex flex-wrap items-baseline gap-2">
-                    <span className="text-2xl font-black text-slate-900">{fmt(p.price)}</span>
-                    {discounted && <span className="text-sm text-slate-400 line-through">{fmt(p.originalPrice)}</span>}
-                    {!isSocietySection && Number(p.societyPrice) >= MIN_PRICE && (
-                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                        Society {fmt(p.societyPrice)}
-                      </span>
-                    )}
-                  </div>
-                  <p className="mt-1 text-sm font-semibold text-slate-700">{planIncludes(p).join(" + ") || "—"}</p>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    {p.validityDays || 30} days · {pickupText(p)}
-                    {Number(p.maxKgPerPickup) > 0 ? ` · max ${p.maxKgPerPickup} kg/pickup` : ""}
-                    {Number(p.turnaroundHours) > 0 ? ` · ${p.turnaroundHours}h turnaround` : ""}
-                  </p>
-                  {p.promoTag ? <p className="mt-2 mr-1 inline-block rounded-md bg-amber-50 border border-amber-200 px-2 py-0.5 text-[11px] font-bold text-amber-900">{p.promoTag}</p> : null}
-                  {p.badge ? <p className="mt-2 inline-block rounded-md bg-blue-50 px-2 py-0.5 text-xs font-bold text-blue-700">{p.badge}</p> : null}
-                  {p.bonusText ? <p className="mt-1 text-xs font-bold text-amber-700">Bonus: {p.bonusText}</p> : null}
-                  {discountText(p) ? <p className="mt-1 text-xs font-bold text-emerald-700">{discountText(p)}</p> : null}
-                  <p className="mt-2 text-[11px] text-slate-400">Order {p.sortOrder ?? "—"} · {p.id}</p>
-                  {!isViewer && (
-                    <div className="mt-4 flex gap-2">
-                      <button type="button" onClick={() => setEditing(p)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50">
-                        <FiEdit2 size={13} /> Edit
-                      </button>
-                      {!isStudentSection && (
-                        <button type="button" onClick={() => movePlan(p)} disabled={busyId === p.id}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 px-3 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-50">
-                          <FiRepeat size={13} /> {isSocietySection ? "Move to Regular" : "Move to Society"}
-                        </button>
+
+                      {!isViewer && (
+                        <div className="mt-4 flex flex-wrap gap-2 border-t border-[var(--border-hairline)] pt-3">
+                          <button type="button" onClick={() => setEditing(p)} className="console-btn-secondary px-3 py-1.5 text-[11.5px]">
+                            <FiEdit2 size={12} /> Edit
+                          </button>
+                          {!isStudentSection && (
+                            <button
+                              type="button"
+                              onClick={() => movePlan(p)}
+                              disabled={busyId === p.id}
+                              className="console-btn-secondary px-3 py-1.5 text-[11.5px]"
+                              style={{ borderColor: "var(--accent-border)", color: "var(--accent-ink)" }}
+                            >
+                              <FiRepeat size={12} /> {isSocietySection ? "Move to Regular" : "Move to Society"}
+                            </button>
+                          )}
+                          {!isSocietySection && !isStudentSection && canDeletePlans && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleting(p)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[11.5px] font-semibold transition-opacity hover:opacity-85"
+                              style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+                            >
+                              <FiTrash2 size={12} /> Delete
+                            </button>
+                          )}
+                        </div>
                       )}
-                      {!isSocietySection && !isStudentSection && canDeletePlans && (
-                        <button type="button" onClick={() => setDeleting(p)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50">
-                          <FiTrash2 size={13} /> Delete
-                        </button>
-                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {!isSocietySection && !isStudentSection && (
+                <section className="console-card p-5">
+                  <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
+                    <FiClock size={15} className="text-[var(--text-muted)]" /> Deletion history
+                  </h2>
+                  {historyError && (
+                    <p className="mt-2 text-[12.5px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
+                      Could not load history: {historyError}
+                    </p>
+                  )}
+                  {history && history.length === 0 && (
+                    <p className="mt-2 text-[12.5px] text-[var(--text-muted)]">No plans have been deleted.</p>
+                  )}
+                  {history && history.length > 0 && (
+                    <div className="console-table-wrap mt-3 rounded-xl border border-[var(--border-hairline)]">
+                      <table className="console-table min-w-[760px] text-[12px]">
+                        <thead>
+                          <tr>
+                            <th>When</th>
+                            <th>Plan</th>
+                            <th>Deleted by</th>
+                            <th>Why</th>
+                            <th>Told by</th>
+                            <th>Approved by</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {history.map((h) => (
+                            <tr key={h.id}>
+                              <td className="tabular whitespace-nowrap align-top text-[var(--text-secondary)]">{tsText(h.deletedAt)}</td>
+                              <td className="align-top">
+                                <p className="font-semibold text-[var(--text-primary)]">{h.planLabel}</p>
+                                <p className="text-[11px] text-[var(--text-muted)]">
+                                  {h.price != null ? fmt(h.price) : "—"} · {h.plan ? planIncludes(h.plan).join(" + ") : ""}
+                                  {h.plan?.validityDays ? ` · ${h.plan.validityDays} days` : ""}
+                                </p>
+                                <p className="font-mono text-[10.5px] text-[var(--text-subtle)]">
+                                  {h.planId} · was {h.wasActive ? "on" : "off"}
+                                  {h.activeSubscribers != null ? ` · ${h.activeSubscribers} active customer${h.activeSubscribers === 1 ? "" : "s"}` : ""}
+                                </p>
+                              </td>
+                              <td className="align-top">
+                                <p className="font-semibold text-[var(--text-primary)]">{h.deletedByName}</p>
+                                <p className="text-[11px] text-[var(--text-muted)]">{h.deletedByEmail || h.deletedByUid}</p>
+                              </td>
+                              <td className="whitespace-pre-wrap align-top text-[var(--text-secondary)]">{h.reason}</td>
+                              <td className="align-top text-[var(--text-secondary)]">{h.authorizedBy}</td>
+                              <td className="align-top text-[var(--text-secondary)]">
+                                {h.approverName} <span className="text-[11px] text-[var(--text-muted)]">({h.approverPhone})</span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
                     </div>
                   )}
-                </div>
-              );
-            })}
-          </div>
-
-          {!isSocietySection && !isStudentSection && <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-            <h2 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <FiClock size={16} className="text-slate-400" /> Deletion history
-            </h2>
-            {historyError && <p className="mt-2 text-sm text-red-700">Could not load history: {historyError}</p>}
-            {history && history.length === 0 && <p className="mt-2 text-sm text-slate-500">No plans have been deleted.</p>}
-            {history && history.length > 0 && (
-              <div className="mt-3 overflow-x-auto">
-                <table className="w-full min-w-[760px] text-left text-sm">
-                  <thead className="text-xs uppercase tracking-wide text-slate-400">
-                    <tr>
-                      <th className="py-2 pr-3">When</th><th className="py-2 pr-3">Plan</th><th className="py-2 pr-3">Deleted by</th>
-                      <th className="py-2 pr-3">Why</th><th className="py-2 pr-3">Told by</th><th className="py-2 pr-3">Approved by</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 align-top">
-                    {history.map((h) => (
-                      <tr key={h.id}>
-                        <td className="py-2 pr-3 whitespace-nowrap text-slate-600">{tsText(h.deletedAt)}</td>
-                        <td className="py-2 pr-3">
-                          <p className="font-bold text-slate-900">{h.planLabel}</p>
-                          <p className="text-xs text-slate-500">
-                            {h.price != null ? fmt(h.price) : "—"} · {h.plan ? planIncludes(h.plan).join(" + ") : ""}
-                            {h.plan?.validityDays ? ` · ${h.plan.validityDays} days` : ""}
-                          </p>
-                          <p className="text-[11px] text-slate-400">
-                            {h.planId} · was {h.wasActive ? "on" : "off"}
-                            {h.activeSubscribers != null ? ` · ${h.activeSubscribers} active customer${h.activeSubscribers === 1 ? "" : "s"}` : ""}
-                          </p>
-                        </td>
-                        <td className="py-2 pr-3">
-                          <p className="font-semibold text-slate-800">{h.deletedByName}</p>
-                          <p className="text-xs text-slate-500">{h.deletedByEmail || h.deletedByUid}</p>
-                        </td>
-                        <td className="py-2 pr-3 text-slate-700 whitespace-pre-wrap">{h.reason}</td>
-                        <td className="py-2 pr-3 text-slate-700">{h.authorizedBy}</td>
-                        <td className="py-2 pr-3 text-slate-700">{h.approverName} <span className="text-xs text-slate-400">({h.approverPhone})</span></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </section>}
+                </section>
+              )}
             </>
           )}
         </div>
