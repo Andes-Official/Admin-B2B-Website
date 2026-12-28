@@ -45,12 +45,16 @@ function normalizeStoreDoc(docId, data = {}) {
     data.status || (data.active === false ? "inactive" : fallback?.status || "active")
   ).trim();
 
+  const shortName = String(data.shortName || data.label || fallback?.shortName || deriveShortName(docId, name)).trim();
+
   return {
     ...(fallback || {}),
     ...data,
     id: docId,
     name,
-    shortName: String(data.shortName || data.label || fallback?.shortName || deriveShortName(docId, name)).trim(),
+    shortName,
+    label: name,
+    shortLabel: shortName,
     type,
     status,
     city: String(data.city || fallback?.city || "Pune").trim(),
@@ -199,7 +203,7 @@ export function StoreProvider({ children }) {
 
   const storeOptions = useMemo(
     () => [
-      { id: "all", name: "All Stores", shortName: "All Stores", type: "all", status: "active" },
+      { id: "all", name: "All Stores", shortName: "All Stores", label: "All Stores", shortLabel: "All Stores", type: "all", status: "active" },
       ...stores,
     ],
     [stores]
@@ -237,8 +241,8 @@ export function useStore() {
       setActiveStoreId: () => {},
       activeStore: null,
       storeOptions: [
-        { id: "all", name: "All Stores", shortName: "All Stores", type: "all", status: "active" },
-        ...DEFAULT_STORES,
+        { id: "all", name: "All Stores", shortName: "All Stores", label: "All Stores", shortLabel: "All Stores", type: "all", status: "active" },
+        ...DEFAULT_STORES.map((s) => ({ ...s, label: s.name, shortLabel: s.shortName })),
       ],
       isAllStores: true,
       getManagerPortalUrl,

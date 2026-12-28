@@ -746,7 +746,7 @@ export default function AdminTierTesting() {
         </button>
       </header>
 
-      <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[242px] lg:pr-8 lg:pb-14 lg:pt-9">
+      <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[calc(var(--admin-rail-w,212px)+24px)] lg:pr-8 lg:pb-14 lg:pt-9">
         <div className="mx-auto max-w-6xl space-y-5">
           {/* Header */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">

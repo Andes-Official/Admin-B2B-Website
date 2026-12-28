@@ -68,9 +68,9 @@ const inr = (n) =>
 
 function chartPalette(isDark) {
   return {
-    accent: isDark ? "#38bdf8" : "#0ea5e9",
-    accentFillTop: isDark ? "rgba(56,189,248,0.28)" : "rgba(14,165,233,0.22)",
-    accentFillBottom: isDark ? "rgba(56,189,248,0.02)" : "rgba(14,165,233,0.01)",
+    accent: isDark ? "#38bdf8" : "#1390f1",
+    accentFillTop: isDark ? "rgba(56,189,248,0.26)" : "rgba(19,144,241,0.18)",
+    accentFillBottom: isDark ? "rgba(56,189,248,0.01)" : "rgba(19,144,241,0.00)",
     emerald: isDark ? "#34d399" : "#10b981",
     amber: isDark ? "#fbbf24" : "#f59e0b",
     rose: isDark ? "#fb7185" : "#e11d48",
@@ -86,14 +86,14 @@ function chartPalette(isDark) {
   };
 }
 
-function KpiTile({ label, value, prefix = "", suffix = "", decimals = 0, formatINR = false, sub = null }) {
+function KpiTile({ label, value, prefix = "", suffix = "", decimals = 0, formatINR = false, sub = null, className = "" }) {
   return (
-    <div className="console-card flex min-w-0 flex-col justify-between p-4 sm:p-5">
-      <p className="text-[12px] font-medium text-[var(--text-muted)]">{label}</p>
-      <div className="mt-2 font-display text-[26px] font-bold leading-none tracking-[-0.025em] text-[var(--text-primary)] sm:text-[28px]">
+    <div className={`flex min-w-0 flex-col justify-between p-4 sm:p-5 ${className}`}>
+      <p className="text-[11.5px] font-medium text-[var(--text-muted)]">{label}</p>
+      <div className="mt-2.5 font-display text-[clamp(24px,2.4vw,30px)] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
         <RollingNumber value={value} prefix={prefix} suffix={suffix} decimals={decimals} formatINR={formatINR} />
       </div>
-      {sub && <div className="mt-2 text-[12px] font-medium text-[var(--text-secondary)]">{sub}</div>}
+      {sub && <div className="mt-2 text-[11.5px] font-medium text-[var(--text-secondary)]">{sub}</div>}
     </div>
   );
 }
@@ -140,11 +140,12 @@ function ExecutiveRevenueTab({ data, isDark }) {
         {
           name: "Net Revenue",
           type: "line",
-          smooth: 0.25,
-          showSymbol: dailySeries.length <= 20,
-          symbolSize: 5,
+          smooth: 0.42,
+          showSymbol: false,
+          symbol: "circle",
+          symbolSize: 6,
           data: dailySeries.map((d) => d.netRevenue),
-          lineStyle: { width: 2.5, color: pal.accent },
+          lineStyle: { width: 2.25, color: pal.accent },
           itemStyle: { color: pal.accent },
           areaStyle: {
             color: {
@@ -255,13 +256,14 @@ function ExecutiveRevenueTab({ data, isDark }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile
           label="Net revenue"
           value={kpis.netRevenue}
           prefix="₹"
           formatINR
           sub={<DeltaText pct={kpis.prevPeriodDeltaPct} />}
+          className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0"
         />
         <KpiTile
           label="Revenue per kg"
@@ -269,12 +271,14 @@ function ExecutiveRevenueTab({ data, isDark }) {
           prefix="₹"
           formatINR
           sub={<span className="tabular">{kpis.deliveredWeightKg.toLocaleString("en-IN")} kg delivered</span>}
+          className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0"
         />
         <KpiTile
           label="Orders delivered"
           value={kpis.ordersDelivered}
           formatINR
           sub={<span className="tabular">{kpis.deliveryRatePct}% of {kpis.ordersPlaced.toLocaleString("en-IN")} placed</span>}
+          className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r"
         />
         <KpiTile
           label="Average order value"
@@ -1304,14 +1308,14 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
   };
 
   return (
-    <div className="min-w-0 space-y-5 p-4 pb-24 sm:p-6 lg:p-8 lg:pb-12 console-font">
+    <div className="min-w-0 space-y-5 bg-[var(--bg-surface)] dark:bg-[var(--bg-canvas)] p-4 pb-24 sm:p-6 lg:pb-12 console-font">
       {/* Page Heading + Export */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
         <div>
-          <h1 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[var(--text-primary)] sm:text-[26px]">
+          <h1 className="font-display text-[22px] font-bold tracking-[-0.025em] text-[var(--text-primary)] sm:text-[24px]">
             Andes Analytics
           </h1>
-          <p className="mt-1 text-[13px] text-[var(--text-muted)]">
+          <p className="mt-0.5 text-[12.5px] text-[var(--text-muted)]">
             Reconciled live intelligence · <span className="tabular">{data.meta.start} to {data.meta.end}</span> (IST)
             {data.meta.testOrdersExcludedCount > 0 && (
               <span> · {data.meta.testOrdersExcludedCount} test orders excluded</span>
@@ -1332,8 +1336,8 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
         )}
       </div>
 
-      {/* Shared Top Filter Bar */}
-      <div className="console-card flex flex-wrap items-center gap-2.5 p-3 sm:p-3.5">
+      {/* Shared Top Filter Bar (hairline strip, zero floating box soup) */}
+      <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-hairline)] pb-4">
         <div
           className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5"
           role="group"
@@ -1475,7 +1479,7 @@ export default function AdminAnalytics() {
         isMobileOpen={isMobileOpen}
         setIsMobileOpen={setIsMobileOpen}
       />
-      <main className="ml-0 flex min-h-screen min-w-0 flex-1 flex-col lg:ml-[218px]">
+      <main className="flex min-h-screen min-w-0 flex-1 flex-col transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminTopBar
           title="Analytics"
           hideDateFilter

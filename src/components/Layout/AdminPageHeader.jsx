@@ -3,19 +3,27 @@ import { useTheme } from "../../context/ThemeContext";
 import { useStore } from "../../context/StoreContext";
 import { openCommandPalette } from "./AdminTopBar";
 
-// Shared Executive Command Console header across all Admin pages:
-// sticky frosted utility bar (Store Switcher, Cmd+K, Light/Dark, page actions)
-// plus a compact, high-contrast title block.
-export default function AdminPageHeader({ title, subtitle, actions, onMenuClick, hideStoreSwitcher = false }) {
+// Shared architectural hairline top bar across Admin pages.
+// Pass `compact` on Overview so the hero revenue band starts right above the fold.
+export default function AdminPageHeader({
+  title,
+  subtitle,
+  actions,
+  onMenuClick,
+  hideStoreSwitcher = false,
+  compact = false,
+}) {
   const { isDark, toggleTheme } = useTheme();
   const { storeOptions, activeStoreId, setActiveStoreId } = useStore();
 
+  const optionLabel = (opt) => opt.shortLabel || opt.shortName || opt.label || opt.name || opt.id;
+
   return (
-    <header className="w-full">
+    <header className="w-full console-font">
       <div
-        className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-2.5 border-b px-4 py-2.5 backdrop-blur-md lg:px-8"
+        className="sticky top-0 z-30 flex h-12 items-center justify-between gap-2 border-b px-4 backdrop-blur-md lg:px-6"
         style={{
-          backgroundColor: "color-mix(in srgb, var(--bg-surface) 90%, transparent)",
+          backgroundColor: "var(--bg-topbar)",
           borderColor: "var(--border-hairline)",
         }}
       >
@@ -25,17 +33,22 @@ export default function AdminPageHeader({ title, subtitle, actions, onMenuClick,
               type="button"
               onClick={onMenuClick}
               aria-label="Open menu"
-              className="console-btn-secondary inline-flex h-9 w-9 shrink-0 items-center justify-center p-0 lg:hidden"
+              className="console-btn-secondary inline-flex h-8 w-8 shrink-0 items-center justify-center p-0 lg:hidden"
             >
-              <FiMenu size={17} />
+              <FiMenu size={16} />
             </button>
           )}
-          <span className="truncate text-[13px] font-semibold tracking-tight" style={{ color: "var(--text-primary)" }}>
-            Andes Admin
-          </span>
+          <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+            <span className="hidden font-medium text-[var(--text-muted)] sm:inline">Andes</span>
+            <span className="hidden text-[var(--text-subtle)] sm:inline">/</span>
+            <span className="truncate font-semibold tracking-tight text-[var(--text-primary)]">
+              {title || "Admin"}
+            </span>
+          </div>
+
           {!hideStoreSwitcher && Array.isArray(storeOptions) && storeOptions.length > 0 && (
             <div
-              className="hidden items-center gap-0.5 rounded-lg border p-0.5 sm:flex"
+              className="ml-2 hidden items-center gap-0.5 rounded-lg border p-0.5 sm:flex"
               style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-surface-2)" }}
               role="tablist"
               aria-label="Store filter"
@@ -49,12 +62,13 @@ export default function AdminPageHeader({ title, subtitle, actions, onMenuClick,
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveStoreId(opt.id)}
-                    className={`rounded-md px-2.5 py-1 text-[12px] font-medium transition-colors whitespace-nowrap ${
-                      active ? "bg-[var(--accent)] text-white" : "hover:bg-[var(--bg-surface)]"
+                    className={`rounded-md px-2 py-[3px] text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                      active
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
-                    style={active ? undefined : { color: "var(--text-secondary)" }}
                   >
-                    {opt.shortLabel || opt.label}
+                    {optionLabel(opt)}
                   </button>
                 );
               })}
@@ -62,36 +76,43 @@ export default function AdminPageHeader({ title, subtitle, actions, onMenuClick,
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={openCommandPalette}
-            className="console-btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px] font-medium"
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             aria-label="Search or jump to page"
           >
             <FiSearch size={13} />
-            <span className="hidden sm:inline">Search</span>
+            <span className="hidden md:inline">Search</span>
             <kbd
-              className="hidden rounded border px-1 py-0.5 font-mono text-[10px] sm:inline"
+              className="hidden rounded border px-1 py-[1px] font-mono text-[10px] leading-none md:inline"
               style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
             >
               ⌘K
             </kbd>
           </button>
+
           <button
             type="button"
             onClick={toggleTheme}
             aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-            className="console-btn-secondary inline-flex h-8 w-8 items-center justify-center p-0"
+            title={isDark ? "Light mode" : "Dark mode"}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
           >
-            {isDark ? <FiSun size={14} /> : <FiMoon size={14} />}
+            {isDark ? <FiSun size={13.5} /> : <FiMoon size={13.5} />}
           </button>
-          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+
+          {actions && <div className="flex items-center gap-1.5">{actions}</div>}
         </div>
       </div>
 
       {!hideStoreSwitcher && Array.isArray(storeOptions) && storeOptions.length > 0 && (
-        <div className="flex gap-1.5 overflow-x-auto px-4 pt-3 sm:hidden" role="tablist" aria-label="Store filter mobile">
+        <div
+          className="flex gap-1.5 overflow-x-auto border-b border-[var(--border-hairline)] px-4 py-2 sm:hidden"
+          role="tablist"
+          aria-label="Store filter mobile"
+        >
           {storeOptions.map((opt) => {
             const active = activeStoreId === opt.id;
             return (
@@ -101,32 +122,34 @@ export default function AdminPageHeader({ title, subtitle, actions, onMenuClick,
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveStoreId(opt.id)}
-                className={`shrink-0 rounded-lg border px-2.5 py-1.5 text-[12px] font-medium ${
-                  active ? "border-transparent bg-[var(--accent)] text-white" : ""
-                }`}
-                style={
+                className={`shrink-0 rounded-md border px-2.5 py-1 text-[11.5px] font-medium ${
                   active
-                    ? undefined
-                    : { borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-surface)", color: "var(--text-secondary)" }
-                }
+                    ? "border-[var(--accent)] bg-[var(--accent)] text-white"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
+                }`}
               >
-                {opt.shortLabel || opt.label}
+                {optionLabel(opt)}
               </button>
             );
           })}
         </div>
       )}
 
-      <div className="px-4 pt-4 pb-2 lg:px-8 lg:pt-6">
-        <h1 className="text-[clamp(22px,3vw,30px)] font-semibold leading-tight tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
-          {title}
-        </h1>
-        {subtitle && (
-          <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-            {subtitle}
-          </p>
-        )}
-      </div>
+      {!compact && (
+        <div className="px-4 pt-4 pb-2 lg:px-6 lg:pt-5">
+          <h1
+            className="font-display text-[clamp(20px,2.4vw,26px)] font-semibold leading-tight tracking-[-0.025em]"
+            style={{ color: "var(--text-primary)" }}
+          >
+            {title}
+          </h1>
+          {subtitle && (
+            <p className="mt-1 text-[12.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              {subtitle}
+            </p>
+          )}
+        </div>
+      )}
     </header>
   );
 }

@@ -1969,7 +1969,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         isMobileOpen={mobileOpen}
         setIsMobileOpen={setMobileOpen}
       />
-      <main className={`ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"}`}>
+      <main className={`ml-0 flex min-w-0 flex-1 flex-col transition-all duration-300 ${"lg:ml-[var(--admin-rail-w,212px)]"}`}>
         {bodyContent}
       </main>
     </div>

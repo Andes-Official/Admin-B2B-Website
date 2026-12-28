@@ -387,7 +387,7 @@ export default function AdminAndesPass() {
         </Link>
       </header>
 
-      <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[242px] lg:pr-8 lg:pb-14 lg:pt-9">
+      <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[calc(var(--admin-rail-w,212px)+24px)] lg:pr-8 lg:pb-14 lg:pt-9">
         <div className="mx-auto max-w-6xl space-y-5">
           {/* Shared Cross-Link Nav */}
           <div className="flex flex-wrap items-center justify-between gap-3">

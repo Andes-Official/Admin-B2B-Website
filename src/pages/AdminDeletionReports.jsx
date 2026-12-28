@@ -264,7 +264,7 @@ export default function AdminDeletionReports() {
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className="ml-0 flex min-w-0 flex-1 flex-col lg:ml-[218px]">
+      <main className="ml-0 flex min-w-0 flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
         <AdminTopBar
           title="Deletion Reports"
           hideDateFilter

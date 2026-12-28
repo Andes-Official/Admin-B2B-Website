@@ -759,7 +759,7 @@ export default function AdminServiceCoverage() {
     return (
       <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
         <AdminSidebar activeTab="serviceCoverage" user={client} onLogout={logout} isMobileOpen={isMobileOpen} setIsMobileOpen={setIsMobileOpen} />
-        <main className="flex flex-1 items-center justify-center p-6 lg:pl-[218px]">
+        <main className="flex flex-1 items-center justify-center p-6 lg:pl-[var(--admin-rail-w,212px)]">
           <div className="max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center shadow-sm">
             <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-rose-50 text-rose-600">
               <FiLock size={22} />
@@ -784,7 +784,7 @@ export default function AdminServiceCoverage() {
         setIsMobileOpen={setIsMobileOpen}
       />
 
-      <main className="flex-1 lg:pl-[218px]">
+      <main className="flex-1 lg:pl-[var(--admin-rail-w,212px)]">
         {/* Top Bar */}
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3.5 backdrop-blur-md sm:px-6">
           <div className="flex flex-wrap items-center justify-between gap-3">

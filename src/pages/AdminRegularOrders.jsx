@@ -82,7 +82,7 @@ export default function AdminRegularOrders() {
 
       <main
         className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${
-          isSidebarCollapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"
+          "lg:ml-[var(--admin-rail-w,212px)]"
         } ml-0`}
       >
         {/* Clean page-level top bar — no global date picker, no expenses/calculator shortcuts */}

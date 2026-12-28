@@ -200,7 +200,7 @@ export default function InvestorDashboard() {
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      <main className="ml-0 flex min-h-screen min-w-0 flex-1 flex-col lg:ml-[218px]">
+      <main className="ml-0 flex min-h-screen min-w-0 flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
         <AdminTopBar
           title="Investor Relations"
           hideDateFilter

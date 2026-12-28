@@ -777,7 +777,7 @@ export default function AdminStaffs() {
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className={`min-h-screen pb-24 transition-all lg:pb-8 ${collapsed ? "lg:pl-16" : "lg:pl-[218px]"}`}>
+      <main className={`min-h-screen pb-24 transition-all lg:pb-8 ${"lg:pl-[var(--admin-rail-w,212px)]"}`}>
         {/* Sticky Header */}
         <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 py-3.5 backdrop-blur-md sm:px-6">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">

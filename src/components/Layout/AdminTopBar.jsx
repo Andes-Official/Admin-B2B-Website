@@ -30,6 +30,8 @@ export default function AdminTopBar({
   const { isDark, toggleTheme } = useTheme();
   const { storeOptions, activeStoreId, setActiveStoreId } = useStore();
 
+  const optionLabel = (opt) => opt.shortLabel || opt.shortName || opt.label || opt.name || opt.id;
+
   useEffect(() => {
     if (!dateFrom || !dateTo) {
       setActivePreset(null);
@@ -78,62 +80,65 @@ export default function AdminTopBar({
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-16 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-3 backdrop-blur-md sm:px-5 lg:px-7 console-font">
-      {/* Left: Mobile menu + Title */}
+    <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 backdrop-blur-md lg:px-6 console-font">
+      {/* Left: Mobile menu + Breadcrumb Title */}
       <div className="flex min-w-0 items-center gap-2.5">
         <button
           type="button"
           onClick={onMenuClick}
           aria-label="Open mobile navigation menu"
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] lg:hidden"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] lg:hidden"
         >
-          <FiMenu size={18} />
+          <FiMenu size={16} />
         </button>
-        <h1 className="truncate font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)] sm:text-[16.5px]">
-          {title}
-        </h1>
+        <div className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+          <span className="hidden font-medium text-[var(--text-muted)] sm:inline">Andes</span>
+          <span className="hidden text-[var(--text-subtle)] sm:inline">/</span>
+          <h1 className="truncate font-semibold tracking-[-0.015em] text-[var(--text-primary)]">
+            {title}
+          </h1>
+        </div>
+
+        {/* Store Switcher Segmented Pill */}
+        {!hideStoreSwitcher && storeOptions.length > 0 && (
+          <div
+            className="ml-2 hidden items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5 xl:inline-flex"
+            role="group"
+            aria-label="Filter active store"
+          >
+            {storeOptions.slice(0, 4).map((opt) => {
+              const active = activeStoreId === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setActiveStoreId(opt.id)}
+                  className={`whitespace-nowrap rounded-md px-2 py-[3px] text-[11.5px] font-medium transition-colors ${
+                    active
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {optionLabel(opt)}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
-      {/* Center: Global Store Switcher Segmented Pill (desktop xl/lg) */}
-      {!hideStoreSwitcher && storeOptions.length > 0 && (
-        <div
-          className="hidden items-center gap-0.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-1 xl:inline-flex"
-          role="group"
-          aria-label="Filter active store"
-        >
-          {storeOptions.slice(0, 4).map((opt) => {
-            const active = activeStoreId === opt.id;
-            return (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setActiveStoreId(opt.id)}
-                className={`whitespace-nowrap rounded-lg px-2.5 py-1 text-[11.5px] font-semibold transition-colors ${
-                  active
-                    ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)]"
-                    : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                }`}
-              >
-                {opt.shortName || opt.name}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
       {/* Right controls */}
-      <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
-        {/* Compact Store Select on smaller screens */}
+      <div className="flex shrink-0 items-center gap-1.5">
         {!hideStoreSwitcher && storeOptions.length > 0 && (
           <select
             aria-label="Select active store"
             value={activeStoreId}
             onChange={(e) => setActiveStoreId(e.target.value)}
-            className="hidden h-9 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-[11.5px] font-semibold text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:block xl:hidden"
+            className="hidden h-8 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 text-[11.5px] font-medium text-[var(--text-primary)] outline-none focus:border-[var(--accent)] sm:block xl:hidden"
           >
             {storeOptions.map((opt) => (
               <option key={opt.id} value={opt.id}>
-                {opt.shortName || opt.name}
+                {optionLabel(opt)}
               </option>
             ))}
           </select>
@@ -147,9 +152,9 @@ export default function AdminTopBar({
                   key={key}
                   type="button"
                   onClick={() => applyPreset(key)}
-                  className={`rounded-md px-2 py-1 text-[11px] font-semibold transition-colors ${
+                  className={`rounded-md px-2 py-[3px] text-[11px] font-medium transition-colors ${
                     activePreset === key
-                      ? "bg-[var(--bg-surface)] text-[var(--accent-ink)] shadow-[var(--shadow-xs)]"
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
                       : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
@@ -158,22 +163,22 @@ export default function AdminTopBar({
               ))}
             </div>
 
-            <div className="hidden items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1.5 sm:flex">
-              <FiCalendar size={13} className="shrink-0 text-[var(--text-muted)]" />
+            <div className="hidden h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 sm:flex">
+              <FiCalendar size={12.5} className="shrink-0 text-[var(--text-muted)]" />
               <input
                 type="date"
                 aria-label="Filter from date"
                 value={dateFrom || ""}
                 onChange={(e) => setDateFrom(e.target.value)}
-                className="tabular w-[108px] border-none bg-transparent text-[11.5px] font-medium text-[var(--text-primary)] outline-none"
+                className="tabular w-[104px] border-none bg-transparent text-[11.5px] font-medium text-[var(--text-primary)] outline-none"
               />
-              <span className="text-[11px] text-[var(--text-subtle)]">—</span>
+              <span className="text-[11px] text-[var(--text-subtle)]">/</span>
               <input
                 type="date"
                 aria-label="Filter to date"
                 value={dateTo || ""}
                 onChange={(e) => setDateTo(e.target.value)}
-                className="tabular w-[108px] border-none bg-transparent text-[11.5px] font-medium text-[var(--text-primary)] outline-none"
+                className="tabular w-[104px] border-none bg-transparent text-[11.5px] font-medium text-[var(--text-primary)] outline-none"
               />
             </div>
           </>
@@ -184,11 +189,11 @@ export default function AdminTopBar({
           type="button"
           onClick={handleOpenCmd}
           aria-label="Open command palette"
-          className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
         >
-          <FiSearch size={14} />
+          <FiSearch size={13} />
           <span className="hidden md:inline">Search</span>
-          <kbd className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-muted)] md:inline">
+          <kbd className="hidden rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1 py-[1px] font-mono text-[10px] leading-none text-[var(--text-muted)] md:inline">
             ⌘K
           </kbd>
         </button>
@@ -198,18 +203,17 @@ export default function AdminTopBar({
           type="button"
           onClick={toggleTheme}
           aria-label={isDark ? "Switch to light mode" : "Switch to dark mode"}
-          title={isDark ? "Light Mode" : "Obsidian Dark Mode"}
-          className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          title={isDark ? "Light mode" : "Dark mode"}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
         >
-          {isDark ? <FiSun size={15} /> : <FiMoon size={15} />}
+          {isDark ? <FiSun size={13.5} /> : <FiMoon size={13.5} />}
         </button>
 
-        {/* Export Orders CSV (when orders prop passed) */}
         {Array.isArray(orders) && (
           <div className="hidden sm:block">
             <ExportCSV
               orders={orders}
-              className="!rounded-lg !bg-[var(--accent)] !p-2 !text-white hover:!bg-[var(--accent-hover)] transition-colors"
+              className="!h-8 !rounded-lg !bg-[var(--accent)] !px-2.5 !py-0 !text-white hover:!bg-[var(--accent-hover)] transition-colors"
             />
           </div>
         )}

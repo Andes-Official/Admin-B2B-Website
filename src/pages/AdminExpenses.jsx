@@ -55,7 +55,7 @@ export default function AdminExpenses() {
 
       <main
         className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${
-          isSidebarCollapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"
+          "lg:ml-[var(--admin-rail-w,212px)]"
         } ml-0`}
       >
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-[#eef5f0]/95 backdrop-blur">

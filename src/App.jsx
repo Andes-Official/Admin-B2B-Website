@@ -47,8 +47,8 @@ const CodePrintPage = lazyWithRetry(() => import("./pages/CodePrintPage"));
 function RouteFallback() {
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
-      <div className="hidden lg:block fixed left-0 top-0 h-screen w-[218px] border-r border-[var(--border-sidebar)] bg-[var(--bg-sidebar)]" />
-      <div className="flex-1 lg:pl-[218px]">
+      <div className="hidden lg:block fixed left-0 top-0 h-screen w-[var(--admin-rail-w,212px)] border-r border-[var(--border-sidebar)] bg-[var(--bg-sidebar)]" />
+      <div className="flex-1 lg:pl-[var(--admin-rail-w,212px)]">
         <ConsoleSkeleton variant="page" rows={6} />
       </div>
     </div>

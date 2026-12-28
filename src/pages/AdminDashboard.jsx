@@ -174,7 +174,16 @@ export default function AdminDashboard() {
   // A single registry keeps tab rendering in one place instead of scattering conditionals.
   const activeTabPanel = useMemo(() => {
     const panels = {
-      overview: <AdminOverviewTab orders={baseOrders} dateFrom={dateFrom} dateTo={dateTo} onGo={goTo} />,
+      overview: (
+        <AdminOverviewTab
+          orders={baseOrders}
+          dateFrom={dateFrom}
+          setDateFrom={setDateFrom}
+          dateTo={dateTo}
+          setDateTo={setDateTo}
+          onGo={goTo}
+        />
+      ),
       analytics: (
         <div className="space-y-5 px-4 pb-10 pt-4 lg:px-8">
           <div className="flex gap-6 border-b" style={{ borderColor: "var(--border-hairline)" }}>
@@ -224,6 +233,8 @@ export default function AdminDashboard() {
     handleEditIssue,
     goTo,
     overviewSubView,
+    setDateFrom,
+    setDateTo,
     isViewer,
     permissions.canDelete
   ]);
@@ -243,10 +254,11 @@ export default function AdminDashboard() {
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      <main className={`flex-1 flex flex-col min-h-screen pb-20 lg:pb-0 transition-all duration-200 ${isSidebarCollapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
+      <main className="flex flex-1 flex-col min-h-screen min-w-0 pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title={PAGE_HEADINGS[activeTab]?.title || activeTabConfig.title}
           subtitle={typeof PAGE_HEADINGS[activeTab]?.subtitle === "function" ? PAGE_HEADINGS[activeTab].subtitle({ kpiMonths }) : PAGE_HEADINGS[activeTab]?.subtitle}
+          compact={activeTab === "overview"}
           onMenuClick={() => setIsMobileMenuOpen(true)}
           actions={activeTab === "overview" && !isViewer ? (
             <>
@@ -254,9 +266,10 @@ export default function AdminDashboard() {
               <button
                 type="button"
                 onClick={() => setShowInvoiceModal(true)}
-                className="console-btn-secondary inline-flex h-8 items-center gap-1.5 px-3 text-[12px] font-medium"
+                className="console-btn-secondary inline-flex h-8 items-center gap-1.5 px-2.5 text-[12px] font-medium whitespace-nowrap"
               >
-                <FiFileText size={13} /> Generate invoice
+                <FiFileText size={13} />
+                <span className="hidden sm:inline">Invoice</span>
               </button>
             </>
           ) : null}

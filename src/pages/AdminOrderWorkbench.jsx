@@ -1629,7 +1629,7 @@ export default function AdminOrderWorkbench() {
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      <main className="flex min-h-screen flex-1 flex-col lg:ml-[218px]">
+      <main className="flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="Order Editor"
           subtitle="Look up any order number to edit services, bags, weights, details, and payment reconciliation in one place."
@@ -2757,7 +2757,7 @@ export default function AdminOrderWorkbench() {
 
         {/* Sticky Bottom Save Bar */}
         {orderDoc && orderForm && !isViewer && (
-          <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] backdrop-blur lg:left-[218px] lg:px-8">
+          <div className="fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 bg-white/95 px-4 py-3 shadow-[0_-6px_24px_rgba(15,23,42,0.08)] backdrop-blur lg:left-[var(--admin-rail-w,212px)] lg:px-8">
             <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3">
               <div className="text-xs">
                 {saveErr ? (

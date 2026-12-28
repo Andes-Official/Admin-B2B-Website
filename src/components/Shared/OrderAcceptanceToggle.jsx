@@ -12,7 +12,7 @@ import {
 import { db } from "../../firebase";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { logStaffActivity } from "../../utils/staffActivityLog";
-import { FiCheck, FiAlertCircle, FiClock, FiCalendar } from "react-icons/fi";
+import { FiCheck, FiChevronDown, FiClock } from "react-icons/fi";
 
 function getStartOfTodayIST() {
   const formatter = new Intl.DateTimeFormat("en-CA", {
@@ -34,10 +34,32 @@ export default function OrderAcceptanceToggle() {
   const [isSavingLimit, setIsSavingLimit] = useState(false);
   const [todayOrderCount, setTodayOrderCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [open, setOpen] = useState(false);
+
   const serverSyncRef = useRef({ loaded: false, isReached: null, todayCount: null, dateStr: null });
   const inputFocusedRef = useRef(false);
+  const wrapRef = useRef(null);
 
-  // ── 1. Read / Sync Config from store_settings/config ───────────────────────
+  // Close popover on outside click or Escape
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointerDown = (e) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  // 1. Read / Sync Config from store_settings/config
   useEffect(() => {
     const configDocRef = doc(db, "store_settings", "config");
 
@@ -81,7 +103,7 @@ export default function OrderAcceptanceToggle() {
     return () => unsubscribe();
   }, [isViewer]);
 
-  // ── 2. Listen to Today's Customer App Orders (cartdetails) in Real Time ─────
+  // 2. Listen to Today's Customer App Orders (cartdetails) in Real Time
   useEffect(() => {
     try {
       const startOfToday = getStartOfTodayIST();
@@ -110,7 +132,7 @@ export default function OrderAcceptanceToggle() {
     }
   }, []);
 
-  // ── 3. Keep is_daily_limit_reached synchronized in store_settings/config (only on real diff & non-viewer)
+  // 3. Keep is_daily_limit_reached synchronized in store_settings/config (only on real diff & non-viewer)
   useEffect(() => {
     if (loading || isViewer || !serverSyncRef.current.loaded) return;
     const isReached = limitEnabled && todayOrderCount >= maxOrders;
@@ -137,7 +159,7 @@ export default function OrderAcceptanceToggle() {
     });
   }, [loading, isViewer, limitEnabled, todayOrderCount, maxOrders]);
 
-  // ── 4. Toggle Store Status ────────────────────────────────────────────────
+  // 4. Toggle Store Status
   const handleToggleStoreStatus = async () => {
     if (isViewer) return;
     const configDocRef = doc(db, "store_settings", "config");
@@ -160,7 +182,7 @@ export default function OrderAcceptanceToggle() {
     }
   };
 
-  // ── 5. Toggle Daily Limit Switch ──────────────────────────────────────────
+  // 5. Toggle Daily Limit Switch
   const handleToggleDailyLimit = async () => {
     if (isViewer) return;
     const configDocRef = doc(db, "store_settings", "config");
@@ -184,7 +206,7 @@ export default function OrderAcceptanceToggle() {
     }
   };
 
-  // ── 6. Save Max Orders Limit ──────────────────────────────────────────────
+  // 6. Save Max Orders Limit
   const handleSaveMaxOrders = async (e) => {
     if (e && e.preventDefault) e.preventDefault();
     if (isViewer) return;
@@ -213,207 +235,193 @@ export default function OrderAcceptanceToggle() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-sm font-medium text-slate-500 px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-xl animate-pulse">
-        <div className="w-4 h-4 rounded-full border-2 border-slate-300 border-t-slate-500 animate-spin"></div>
-        Loading Controls...
+      <div className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[12px] text-[var(--text-muted)]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[var(--text-subtle)] animate-pulse" />
+        <span className="tabular">Status</span>
       </div>
     );
   }
 
   const isLimitReached = limitEnabled && todayOrderCount >= maxOrders;
-  const capacityPercent = limitEnabled && maxOrders > 0
-    ? Math.min(100, Math.round((todayOrderCount / maxOrders) * 100))
-    : 0;
+  const capacityPercent =
+    limitEnabled && maxOrders > 0
+      ? Math.min(100, Math.round((todayOrderCount / maxOrders) * 100))
+      : 0;
+
+  const dotColor = !isAccepting || isLimitReached
+    ? "#f43f5e"
+    : limitEnabled && capacityPercent >= 80
+      ? "#f59e0b"
+      : "#1390f1";
+
+  const pillLabel = !isAccepting
+    ? "Paused"
+    : limitEnabled
+      ? `Accepting · ${todayOrderCount}/${maxOrders}`
+      : `Accepting · ${todayOrderCount}`;
 
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      {/* ── Block 1: Store Accepting / Paused Switch ── */}
-      <div
-        className={`flex items-center gap-3.5 px-4 py-2 border rounded-xl shadow-sm transition-all duration-300 ${
-          isAccepting
-            ? "bg-emerald-50/60 border-emerald-200/80"
-            : "bg-rose-50/60 border-rose-200/80"
-        }`}
+    <div ref={wrapRef} className="relative console-font">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        className="inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-hover)] whitespace-nowrap"
       >
-        <div className="flex flex-col">
-          <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">
-            Store Status
-          </span>
-          <div className="flex items-center gap-1.5 mt-0.5">
-            <span className="relative flex h-2 w-2">
-              {isAccepting && (
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              )}
+        <span
+          className="h-[6px] w-[6px] shrink-0 rounded-full"
+          style={{ backgroundColor: dotColor }}
+          aria-hidden="true"
+        />
+        <span className="tabular">{pillLabel}</span>
+        <FiChevronDown
+          size={12}
+          className={`text-[var(--text-muted)] transition-transform duration-150 ${open ? "rotate-180" : ""}`}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="dialog"
+          aria-label="Online intake controls"
+          className="absolute right-0 top-[calc(100%+6px)] z-50 w-[290px] rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+        >
+          {/* Accepting Orders row */}
+          <div className="flex items-center justify-between gap-3 pb-3 border-b border-[var(--border-hairline)]">
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                Accepting online orders
+              </p>
+              <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                {isAccepting ? "Customers can schedule new pickups." : "Intake paused across web and app."}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isViewer}
+              onClick={handleToggleStoreStatus}
+              role="switch"
+              aria-checked={isAccepting}
+              aria-label="Accepting online orders"
+              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                isViewer ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+              }`}
+              style={{
+                backgroundColor: isAccepting ? "var(--accent)" : "var(--text-subtle)",
+              }}
+            >
               <span
-                className={`relative inline-flex rounded-full h-2 w-2 ${
-                  isAccepting ? "bg-emerald-500" : "bg-rose-500"
+                aria-hidden="true"
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                  isAccepting ? "translate-x-[19px]" : "translate-x-[3px]"
                 }`}
-              ></span>
-            </span>
-            <span
-              className={`text-xs font-black ${
-                isAccepting ? "text-emerald-800" : "text-rose-800"
-              }`}
-            >
-              {isAccepting ? "Accepting" : "Paused"}
-            </span>
-          </div>
-        </div>
-
-        {/* Store Toggle Button */}
-        <button
-          disabled={isViewer}
-          onClick={handleToggleStoreStatus}
-          className={`relative inline-flex h-6 w-11 flex-shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-            isViewer ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:opacity-90"
-          } ${
-            isAccepting ? "bg-emerald-500" : "bg-rose-500"
-          }`}
-          role="switch"
-          aria-checked={isAccepting}
-          title={isAccepting ? "Pause Store Orders" : "Start Accepting Orders"}
-        >
-          <span className="sr-only">Toggle store status</span>
-          <span
-            aria-hidden="true"
-            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-              isAccepting ? "translate-x-5" : "translate-x-0"
-            }`}
-          />
-        </button>
-      </div>
-
-      {/* ── Block 2: Daily Order Limit & Intake Counter ── */}
-      <div
-        className={`flex flex-wrap items-center gap-3 px-4 py-2 border rounded-xl shadow-sm transition-all duration-300 ${
-          isLimitReached
-            ? "bg-amber-50/70 border-amber-200"
-            : limitEnabled
-            ? "bg-blue-50/50 border-blue-200"
-            : "bg-slate-50 border-slate-200"
-        }`}
-      >
-        {/* Switch: Daily Limit ON/OFF */}
-        <div className="flex items-center gap-2.5 pr-2 border-r border-slate-200/80">
-          <div className="flex flex-col">
-            <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">
-              Daily Limit
-            </span>
-            <span
-              className={`text-xs font-bold ${
-                limitEnabled ? "text-blue-900" : "text-slate-500"
-              }`}
-            >
-              {limitEnabled ? "Enabled" : "Off"}
-            </span>
-          </div>
-
-          <button
-            disabled={isViewer}
-            onClick={handleToggleDailyLimit}
-            className={`relative inline-flex h-6 w-11 flex-shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-              isViewer ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:opacity-90"
-            } ${
-              limitEnabled ? "bg-blue-600" : "bg-slate-300"
-            }`}
-            role="switch"
-            aria-checked={limitEnabled}
-            title={limitEnabled ? "Disable Daily Limit" : "Enable Daily Limit"}
-          >
-            <span className="sr-only">Toggle daily order limit</span>
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                limitEnabled ? "translate-x-5" : "translate-x-0"
-              }`}
-            />
-          </button>
-        </div>
-
-        {/* Number Input: Max Daily Orders */}
-        <form
-          onSubmit={handleSaveMaxOrders}
-          className="flex items-center gap-1.5"
-        >
-          <div className="flex flex-col">
-            <label className="text-[9px] font-black uppercase tracking-wider text-slate-400">
-              Max / Day
-            </label>
-            <div className="flex items-center gap-1 mt-0.5">
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={inputLimit}
-                disabled={isViewer || !limitEnabled}
-                onFocus={() => { inputFocusedRef.current = true; }}
-                onChange={(e) => setInputLimit(e.target.value)}
-                onBlur={(e) => {
-                  inputFocusedRef.current = false;
-                  handleSaveMaxOrders(e);
-                }}
-                className={`w-14 rounded-lg border px-2 py-0.5 text-xs font-black text-slate-900 focus:outline-none focus:ring-1 focus:ring-blue-500 text-center ${
-                  limitEnabled && !isViewer
-                    ? "border-blue-300 bg-white"
-                    : "border-slate-200 bg-slate-100 text-slate-400 cursor-not-allowed"
-                }`}
-                title="Max orders accepted per day"
               />
-              {!isViewer && inputLimit !== String(maxOrders) && limitEnabled && (
-                <button
-                  type="submit"
-                  disabled={isSavingLimit}
-                  className="rounded-md bg-blue-600 p-1 text-white hover:bg-blue-700 text-[10px]"
-                  title="Save Limit"
-                >
-                  <FiCheck size={12} />
-                </button>
-              )}
-            </div>
+            </button>
           </div>
-        </form>
 
-        {/* Live Intake Status & Counter */}
-        <div className="flex items-center gap-2 pl-2 border-l border-slate-200/80">
-          <div className="flex flex-col">
-            <span className="text-[9px] font-black uppercase tracking-wider text-slate-400">
-              Today's Orders
-            </span>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="text-xs font-black text-slate-900">
-                {todayOrderCount}
-                {limitEnabled ? ` / ${maxOrders}` : ""}
-              </span>
-
-              {limitEnabled && (
+          {/* Daily Order Cap row */}
+          <div className="pt-3 space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                  Daily order cap
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+                  Shifts overflow pickups to tomorrow.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isViewer}
+                onClick={handleToggleDailyLimit}
+                role="switch"
+                aria-checked={limitEnabled}
+                aria-label="Daily order cap"
+                className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
+                  isViewer ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+                }`}
+                style={{
+                  backgroundColor: limitEnabled ? "var(--accent)" : "var(--text-subtle)",
+                }}
+              >
                 <span
-                  className={`rounded-full px-1.5 py-0.5 text-[10px] font-black ${
-                    isLimitReached
-                      ? "bg-rose-100 text-rose-800 border border-rose-300 animate-pulse"
-                      : capacityPercent >= 80
-                      ? "bg-amber-100 text-amber-800 border border-amber-200"
-                      : "bg-blue-100 text-blue-800 border border-blue-200"
+                  aria-hidden="true"
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                    limitEnabled ? "translate-x-[19px]" : "translate-x-[3px]"
                   }`}
-                  title={`${capacityPercent}% of today's limit used`}
-                >
-                  {isLimitReached ? "100% Full" : `${capacityPercent}%`}
+                />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMaxOrders} className="flex items-center justify-between gap-2">
+              <label htmlFor="andes-max-daily-orders" className="text-[11.5px] font-medium text-[var(--text-secondary)]">
+                Max / day
+              </label>
+              <div className="flex items-center gap-1.5">
+                <input
+                  id="andes-max-daily-orders"
+                  type="number"
+                  min="1"
+                  step="1"
+                  value={inputLimit}
+                  disabled={isViewer || !limitEnabled}
+                  onFocus={() => {
+                    inputFocusedRef.current = true;
+                  }}
+                  onChange={(e) => setInputLimit(e.target.value)}
+                  onBlur={() => {
+                    inputFocusedRef.current = false;
+                  }}
+                  className="console-input tabular !w-16 !py-1 !px-2 text-center !text-[12px]"
+                />
+                {!isViewer && limitEnabled && (
+                  <button
+                    type="submit"
+                    disabled={isSavingLimit || inputLimit === String(maxOrders)}
+                    className="console-btn-primary !h-[28px] !px-2.5 !py-0 !text-[11.5px]"
+                  >
+                    <FiCheck size={12} />
+                    Save
+                  </button>
+                )}
+              </div>
+            </form>
+
+            {/* Live progress bar */}
+            <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-medium text-[var(--text-secondary)]">Today&apos;s intake</span>
+                <span className="tabular font-semibold text-[var(--text-primary)]">
+                  {todayOrderCount}
+                  {limitEnabled ? ` / ${maxOrders} (${capacityPercent}%)` : " orders"}
                 </span>
+              </div>
+              {limitEnabled && (
+                <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--border-hairline)]">
+                  <div
+                    className="h-full rounded-full transition-all duration-300"
+                    style={{
+                      width: `${capacityPercent}%`,
+                      backgroundColor: isLimitReached
+                        ? "#f43f5e"
+                        : capacityPercent >= 80
+                          ? "#f59e0b"
+                          : "var(--accent)",
+                    }}
+                  />
+                </div>
+              )}
+              {isLimitReached && (
+                <p className="mt-1.5 flex items-center gap-1 text-[10.5px] font-medium text-[var(--sem-amber-fg)]">
+                  <FiClock size={11} className="shrink-0" />
+                  Cap reached. New orders scheduled for next day.
+                </p>
               )}
             </div>
           </div>
-
-          {/* Limit Reached Pill Alert */}
-          {isLimitReached && (
-            <div
-              className="flex items-center gap-1 rounded-lg bg-amber-100 border border-amber-300 px-2 py-1 text-[11px] font-bold text-amber-900"
-              title="Today's order limit has been reached. App is now scheduling new orders for tomorrow."
-            >
-              <FiClock size={12} className="text-amber-700 shrink-0" />
-              <span>Next-Day Mode Active</span>
-            </div>
-          )}
         </div>
-      </div>
+      )}
     </div>
   );
 }

@@ -1930,7 +1930,7 @@ export default function AdminDarkStore() {
   }
 
   return (
-    <div className="min-h-screen bg-[#f5f7f6] lg:pl-[218px]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="min-h-screen bg-[#f5f7f6] lg:pl-[var(--admin-rail-w,212px)]" style={{ fontFamily: "DM Sans, sans-serif" }}>
       <AdminSidebar
         activeTab="darkStore"
         user={client}

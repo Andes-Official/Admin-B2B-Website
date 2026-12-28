@@ -299,7 +299,7 @@ export default function AdminActivityLog() {
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[218px]">
+      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
         <AdminTopBar
           title="Activity & Audit Log"
           hideDateFilter

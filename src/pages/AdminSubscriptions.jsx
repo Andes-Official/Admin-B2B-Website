@@ -2042,7 +2042,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
         }
         onClose={() => setConfirmPlanModal(null)}
       />
-      <main className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${isSidebarCollapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
+      <main className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${"lg:ml-[var(--admin-rail-w,212px)]"} ml-0`}>
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/95 shadow-sm backdrop-blur">
           <div className="flex items-center justify-between gap-4 px-4 py-4 lg:px-8">
             <div className="flex items-center gap-3">

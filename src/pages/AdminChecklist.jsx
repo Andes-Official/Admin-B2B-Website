@@ -711,7 +711,7 @@ export default function AdminChecklist() {
         setIsMobileOpen={setIsMobileOpen}
       />
 
-      <main className="ml-0 flex min-h-screen flex-1 flex-col pb-24 lg:ml-[218px] lg:pb-12">
+      <main className="ml-0 flex min-h-screen flex-1 flex-col pb-24 lg:ml-[var(--admin-rail-w,212px)] lg:pb-12">
         <AdminPageHeader
           eyebrow="Operations workspace · Admins & Developers"
           title="Daily operations checklist"

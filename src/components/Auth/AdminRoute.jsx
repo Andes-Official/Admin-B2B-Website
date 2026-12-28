@@ -15,7 +15,7 @@ function ConsoleHydrationShell({ tabKey, client, logout }) {
         isMobileOpen={false}
         setIsMobileOpen={() => {}}
       />
-      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[218px]">
+      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[var(--admin-rail-w,212px)]">
         <div className="sticky top-0 z-30 flex h-14 items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 backdrop-blur-md lg:px-7">
           <div className="console-skeleton h-4 w-36" />
           <div className="flex items-center gap-2">

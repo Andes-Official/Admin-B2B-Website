@@ -2479,7 +2479,7 @@ export default function AdminRiders() {
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar activeTab="riders" setActiveTab={onSidebar} user={client} onLogout={logout}
         isCollapsed={collapsed} setIsCollapsed={setCollapsed} isMobileOpen={mobileOpen} setIsMobileOpen={setMobileOpen} />
-      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
+      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${"lg:ml-[var(--admin-rail-w,212px)]"} ml-0`}>
         <AdminPageHeader
           title="Riders"
           subtitle="Manage delivery riders, assigned stores, service area coverage, auto-assignment, and live transit tracking."

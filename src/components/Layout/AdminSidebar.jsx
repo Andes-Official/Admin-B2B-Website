@@ -1,10 +1,12 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   FiArrowUpRight,
   FiBarChart2,
   FiCheckSquare,
+  FiChevronLeft,
+  FiChevronRight,
   FiGrid,
   FiLogOut,
   FiMapPin,
@@ -18,7 +20,10 @@ import {
   MANAGER_DEEP_LINKS,
 } from "../../config/adminTabs";
 import { useStore } from "../../context/StoreContext";
+import AndesLogo from "../Shared/AndesLogo";
 import AdminSettingsModal from "../Shared/AdminSettingsModal";
+
+const RAIL_STORAGE_KEY = "andes_admin_rail_collapsed";
 
 // Keep sidebar scroll position steady across page navigations so clicking a tab never jumps the menu.
 let savedSidebarScrollTop = 0;
@@ -29,6 +34,15 @@ const ACTIVE_PILL_TRANSITION = {
   damping: 40,
   mass: 0.7,
 };
+
+function readInitialCollapsed() {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(RAIL_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 export default function AdminSidebar({
   activeTab,
@@ -42,13 +56,39 @@ export default function AdminSidebar({
   const navigate = useNavigate();
   const navRef = useRef(null);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [railCollapsed, setRailCollapsed] = useState(readInitialCollapsed);
+  const [showBottomFade, setShowBottomFade] = useState(false);
   const { activeStoreId, getManagerPortalUrl } = useStore();
 
-  useLayoutEffect(() => {
-    if (navRef.current && savedSidebarScrollTop > 0) {
-      navRef.current.scrollTop = savedSidebarScrollTop;
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.setAttribute("data-rail", railCollapsed ? "collapsed" : "expanded");
     }
-  }, [activeTab]);
+    try {
+      window.localStorage.setItem(RAIL_STORAGE_KEY, railCollapsed ? "1" : "0");
+    } catch {
+      // ignore storage errors
+    }
+  }, [railCollapsed]);
+
+  const syncFade = () => {
+    const el = navRef.current;
+    if (!el) return;
+    setShowBottomFade(el.scrollHeight - el.scrollTop - el.clientHeight > 6);
+  };
+
+  useLayoutEffect(() => {
+    const el = navRef.current;
+    if (el && savedSidebarScrollTop > 0) {
+      el.scrollTop = savedSidebarScrollTop;
+    }
+    syncFade();
+  }, [activeTab, railCollapsed]);
+
+  useEffect(() => {
+    window.addEventListener("resize", syncFade);
+    return () => window.removeEventListener("resize", syncFade);
+  }, []);
 
   const navGroups = useMemo(() => getNavGroupsForUser(user), [user]);
   const allowedKeys = useMemo(() => {
@@ -86,141 +126,200 @@ export default function AdminSidebar({
     <>
       {isMobileOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-[3px] lg:hidden"
+          className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] lg:hidden"
           onClick={() => setIsMobileOpen?.(false)}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`fixed left-0 top-0 z-50 flex h-screen w-[218px] flex-col border-r border-[var(--border-sidebar)] bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-transform duration-200 console-font ${
-          isMobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
-        }`}
+        className={`fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-[var(--border-sidebar)] bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-[width,transform] duration-200 ease-out console-font w-[212px] ${
+          railCollapsed ? "lg:w-[56px]" : "lg:w-[212px]"
+        } ${isMobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
         aria-label="Admin navigation"
       >
-        {/* Brand */}
-        <div className="flex h-16 shrink-0 items-center justify-between gap-2 border-b border-[var(--border-sidebar)] px-4">
+        {/* Brand + Collapse Control */}
+        <div
+          className={`flex h-12 shrink-0 items-center border-b border-[var(--border-sidebar)] ${
+            railCollapsed ? "lg:justify-center lg:px-0 px-3 justify-between" : "justify-between px-3"
+          }`}
+        >
           <button
             type="button"
             onClick={() => open("overview")}
-            className="flex min-w-0 items-center gap-2.5 text-left focus:outline-none"
+            title="Andes Admin Console"
+            className="flex min-w-0 items-center gap-2 text-left focus:outline-none"
           >
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-[var(--accent)] shadow-[0_2px_10px_rgba(19,144,241,0.35)]">
-              <img src="/andes-logo.png" alt="" className="h-[19px] w-[19px] object-contain brightness-0 invert" />
-            </span>
-            <span className="flex min-w-0 flex-col">
-              <span className="font-display text-[17px] font-bold leading-none tracking-[-0.03em] text-white">
+            <AndesLogo size={22} />
+            <span className={`flex min-w-0 flex-col ${railCollapsed ? "lg:hidden" : ""}`}>
+              <span className="font-display text-[15px] font-bold leading-none tracking-[-0.03em] text-[var(--text-sidebar-active)]">
                 andes
               </span>
-              <span className="mt-0.5 text-[10px] font-medium tracking-[0.04em] text-slate-400">
-                Admin Console
+              <span className="mt-[2px] text-[9.5px] font-medium tracking-[0.03em] text-[var(--text-sidebar-muted)]">
+                Admin
               </span>
             </span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setRailCollapsed((v) => !v)}
+            aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+            className={`hidden h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-sidebar-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-sidebar-active)] lg:inline-flex ${
+              railCollapsed ? "absolute -right-3 top-3 z-50 border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs" : ""
+            }`}
+          >
+            {railCollapsed ? <FiChevronRight size={13} /> : <FiChevronLeft size={14} />}
+          </button>
         </div>
 
-        {/* Navigation Groups */}
-        <nav
-          ref={navRef}
-          onScroll={(e) => {
-            savedSidebarScrollTop = e.currentTarget.scrollTop;
-          }}
-          className="console-sidebar-scroll flex-1 overflow-y-auto px-2.5 pb-4 pt-2"
-        >
-          {navGroups.map((group) => (
-            <div key={group.label} className="mb-1.5">
-              <p className="px-2.5 pb-1 pt-3.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-sidebar-muted)]">
-                {group.label}
-              </p>
-              <div className="space-y-0.5">
-                {group.items.map(([key, label]) => {
-                  const active = activeTab === key;
-                  const cfg = ADMIN_TAB_CONFIG[key];
-                  const Icon = cfg?.navIcon;
-                  const badgeCount = cfg?.badgeKey === "issuesCount" && issuesCount > 0 ? issuesCount : 0;
+        {/* Navigation Groups with bottom scroll fade */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
+          <nav
+            ref={navRef}
+            onScroll={(e) => {
+              savedSidebarScrollTop = e.currentTarget.scrollTop;
+              syncFade();
+            }}
+            className={`console-sidebar-scroll flex-1 overflow-y-auto pb-6 pt-1.5 ${
+              railCollapsed ? "lg:px-1.5 px-2" : "px-2"
+            }`}
+          >
+            {navGroups.map((group, gi) => (
+              <div key={group.label} className={gi === 0 ? "mb-1" : "mt-2 mb-1"}>
+                <p
+                  className={`px-2 pb-1 pt-2 text-[9.5px] font-semibold uppercase tracking-[0.09em] text-[var(--text-sidebar-muted)] ${
+                    railCollapsed ? "lg:hidden" : ""
+                  }`}
+                >
+                  {group.label}
+                </p>
+                {railCollapsed && gi > 0 && (
+                  <div className="mx-2 my-1.5 hidden h-px bg-[var(--border-sidebar)] lg:block" aria-hidden="true" />
+                )}
+                <div className="space-y-0.5">
+                  {group.items.map(([key, label]) => {
+                    const active = activeTab === key;
+                    const cfg = ADMIN_TAB_CONFIG[key];
+                    const Icon = cfg?.navIcon;
+                    const badgeCount = cfg?.badgeKey === "issuesCount" && issuesCount > 0 ? issuesCount : 0;
 
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => open(key)}
-                      aria-current={active ? "page" : undefined}
-                      className={`group relative flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-[7px] text-left text-[12.5px] font-medium transition-colors ${
-                        active
-                          ? "text-white"
-                          : "text-slate-300/90 hover:bg-white/[0.05] hover:text-white"
-                      }`}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="admin-sidebar-active-pill"
-                          transition={ACTIVE_PILL_TRANSITION}
-                          className="absolute inset-0 rounded-lg bg-[var(--accent)]/[0.18] ring-1 ring-inset ring-[var(--accent)]/[0.38]"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span className="relative z-10 flex min-w-0 items-center gap-2">
-                        {Icon && (
-                          <Icon
-                            size={14}
-                            className={`shrink-0 transition-colors ${
-                              active ? "text-[#38bdf8]" : "text-slate-400 group-hover:text-slate-200"
-                            }`}
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => open(key)}
+                        title={label}
+                        aria-label={label}
+                        aria-current={active ? "page" : undefined}
+                        className={`group relative flex w-full items-center rounded-md text-left text-[12.5px] font-medium transition-colors ${
+                          railCollapsed
+                            ? "lg:h-8 lg:justify-center lg:px-0 px-2 py-[6px] justify-between gap-2"
+                            : "justify-between gap-2 px-2 py-[6px]"
+                        } ${
+                          active
+                            ? "text-[var(--text-sidebar-active)] font-semibold"
+                            : "text-[var(--text-sidebar)] opacity-85 hover:opacity-100 hover:bg-[var(--bg-hover)]"
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="admin-sidebar-active-pill"
+                            transition={ACTIVE_PILL_TRANSITION}
+                            className="absolute inset-0 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-sidebar-elevated)] shadow-[var(--shadow-xs)] dark:border-[var(--accent)]/35 dark:bg-[var(--accent)]/15"
                             aria-hidden="true"
                           />
                         )}
-                        <span className="truncate">{label}</span>
-                      </span>
-                      {badgeCount > 0 && (
-                        <span className="tabular relative z-10 rounded-full bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-rose-300">
-                          {badgeCount}
+                        <span
+                          className={`relative z-10 flex min-w-0 items-center ${
+                            railCollapsed ? "lg:justify-center gap-2" : "gap-2"
+                          }`}
+                        >
+                          {Icon && (
+                            <Icon
+                              size={14}
+                              className={`shrink-0 transition-colors ${
+                                active
+                                  ? "text-[var(--accent)]"
+                                  : "text-[var(--text-sidebar-muted)] group-hover:text-[var(--text-sidebar-active)]"
+                              }`}
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span className={`truncate ${railCollapsed ? "lg:hidden" : ""}`}>{label}</span>
                         </span>
-                      )}
-                    </button>
+                        {badgeCount > 0 && (
+                          <span
+                            className={`tabular relative z-10 rounded-full bg-[var(--sem-rose-bg)] px-1.5 py-[1px] text-[10px] font-semibold leading-none text-[var(--sem-rose-fg)] ${
+                              railCollapsed ? "lg:absolute lg:right-0.5 lg:top-0.5 lg:h-2 lg:w-2 lg:overflow-hidden lg:p-0 lg:text-[0px] lg:bg-rose-500" : ""
+                            }`}
+                          >
+                            {badgeCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+
+            {/* Compact Manager Portal Deep Links */}
+            <div className={`mt-2.5 border-t border-[var(--border-sidebar)] pt-2 ${railCollapsed ? "lg:hidden" : ""}`}>
+              <p className="px-2 pb-1 text-[9.5px] font-semibold uppercase tracking-[0.09em] text-[var(--text-sidebar-muted)]">
+                Manager Portal
+              </p>
+              <div className="space-y-0.5">
+                {MANAGER_DEEP_LINKS.map((link) => {
+                  const href = getManagerPortalUrl({ tab: link.tab, storeId: activeStoreId });
+                  return (
+                    <a
+                      key={link.key}
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="group flex w-full items-center justify-between gap-2 rounded-md px-2 py-[5px] text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    >
+                      <span className="truncate">{link.label}</span>
+                      <FiArrowUpRight
+                        size={12}
+                        className="shrink-0 text-[var(--text-subtle)] transition-transform group-hover:translate-x-[1px] group-hover:-translate-y-[1px] group-hover:text-[var(--accent)]"
+                        aria-hidden="true"
+                      />
+                    </a>
                   );
                 })}
               </div>
             </div>
-          ))}
+          </nav>
 
-          {/* Compact Manager Portal Deep Links */}
-          <div className="mt-3 border-t border-[var(--border-sidebar)] pt-3">
-            <p className="px-2.5 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-sidebar-muted)]">
-              Manager Portal
-            </p>
-            <div className="space-y-0.5">
-              {MANAGER_DEEP_LINKS.map((link) => {
-                const href = getManagerPortalUrl({ tab: link.tab, storeId: activeStoreId });
-                return (
-                  <a
-                    key={link.key}
-                    href={href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-[6px] text-[12px] font-medium text-slate-400 transition-colors hover:bg-white/[0.05] hover:text-slate-100"
-                  >
-                    <span className="truncate">{link.label}</span>
-                    <FiArrowUpRight
-                      size={12.5}
-                      className="shrink-0 text-slate-500 transition-transform group-hover:translate-x-[1px] group-hover:-translate-y-[1px] group-hover:text-[#38bdf8]"
-                      aria-hidden="true"
-                    />
-                  </a>
-                );
-              })}
-            </div>
-          </div>
-        </nav>
+          {/* Soft bottom gradient fade so nav headings never clip harshly behind the footer */}
+          <div
+            aria-hidden="true"
+            className={`console-rail-fade pointer-events-none absolute inset-x-0 bottom-0 h-8 transition-opacity duration-150 ${
+              showBottomFade ? "opacity-100" : "opacity-0"
+            }`}
+          />
+        </div>
 
         {/* Footer */}
-        <div className="shrink-0 border-t border-[var(--border-sidebar)] px-2.5 py-3">
+        <div
+          className={`shrink-0 border-t border-[var(--border-sidebar)] py-2 ${
+            railCollapsed ? "lg:px-1.5 px-2" : "px-2"
+          }`}
+        >
           {user?.email && (
-            <div className="mb-2 rounded-lg bg-white/[0.04] px-2.5 py-2">
-              <p className="truncate text-[11px] font-medium text-slate-300" title={user.email}>
+            <div
+              className={`mb-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 dark:bg-white/[0.03] ${
+                railCollapsed ? "lg:hidden" : ""
+              }`}
+            >
+              <p className="truncate text-[11px] font-medium text-[var(--text-primary)]" title={user.email}>
                 {user.email}
               </p>
               {user?.role && (
-                <span className="mt-1 inline-flex items-center gap-1 rounded-md border border-[var(--accent)]/30 bg-[var(--accent)]/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.06em] text-[#7dd3fc]">
+                <span className="mt-1 inline-flex items-center rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-[1px] text-[9px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">
                   {user.role}
                   {user.role === "developer" && user.adminPermissions ? " + admin" : ""}
                 </span>
@@ -234,24 +333,32 @@ export default function AdminSidebar({
                 setIsMobileOpen?.(false);
                 setShowSettingsModal(true);
               }}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-[7px] text-left text-[12.5px] font-medium text-slate-300 transition-colors hover:bg-white/[0.06] hover:text-white"
+              title="Settings"
+              aria-label="Settings"
+              className={`flex w-full items-center rounded-md text-left text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] ${
+                railCollapsed ? "lg:h-8 lg:justify-center lg:px-0 gap-2 px-2 py-[6px]" : "gap-2 px-2 py-[6px]"
+              }`}
             >
-              <FiSettings size={14} className="text-slate-400" />
-              <span>Settings</span>
+              <FiSettings size={14} className="shrink-0 text-[var(--text-sidebar-muted)]" />
+              <span className={railCollapsed ? "lg:hidden" : ""}>Settings</span>
             </button>
             <button
               type="button"
               onClick={onLogout}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-[7px] text-left text-[12.5px] font-medium text-slate-300 transition-colors hover:bg-rose-500/15 hover:text-rose-300"
+              title="Sign out"
+              aria-label="Sign out"
+              className={`flex w-full items-center rounded-md text-left text-[12px] font-medium text-[var(--text-secondary)] transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)] ${
+                railCollapsed ? "lg:h-8 lg:justify-center lg:px-0 gap-2 px-2 py-[6px]" : "gap-2 px-2 py-[6px]"
+              }`}
             >
-              <FiLogOut size={14} className="text-slate-400" />
-              <span>Sign out</span>
+              <FiLogOut size={14} className="shrink-0 text-[var(--text-sidebar-muted)]" />
+              <span className={railCollapsed ? "lg:hidden" : ""}>Sign out</span>
             </button>
           </div>
         </div>
       </aside>
 
-      {/* Mobile-only bottom navigation bar (390px near-native, hidden on desktop lg+) */}
+      {/* Mobile-only bottom navigation bar (hidden on desktop lg+) */}
       <nav
         aria-label="Mobile navigation"
         className="fixed bottom-0 left-0 right-0 z-40 border-t border-[var(--border-hairline)] bg-[var(--bg-topbar)] backdrop-blur-md lg:hidden console-font"
@@ -268,13 +375,13 @@ export default function AdminSidebar({
                 key={item.key}
                 type="button"
                 onClick={() => open(item.key)}
-                className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10.5px] font-semibold transition active:scale-95 ${
+                className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[10.5px] font-medium transition active:scale-95 ${
                   active
                     ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]"
                     : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 }`}
               >
-                <Icon size={17} />
+                <Icon size={16} />
                 <span className="truncate">{item.label}</span>
               </button>
             );
@@ -282,13 +389,13 @@ export default function AdminSidebar({
           <button
             type="button"
             onClick={() => setIsMobileOpen?.((v) => !v)}
-            className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 text-[10.5px] font-semibold transition active:scale-95 ${
+            className={`flex min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-lg px-1 py-1.5 text-[10.5px] font-medium transition active:scale-95 ${
               isMobileOpen
                 ? "bg-[var(--accent-soft)] text-[var(--accent-ink)]"
                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
             }`}
           >
-            <FiMenu size={17} />
+            <FiMenu size={16} />
             <span className="truncate">More</span>
           </button>
         </div>
