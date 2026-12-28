@@ -68,7 +68,40 @@ function findMatchingPreset(cal, presets) {
   return "custom";
 }
 
-function MiniParticleCanvas({ mode, cal }) {
+const PREVIEW_NY_PALETTES = {
+  champagne_gold: {
+    bg: "border-amber-300/40 bg-gradient-to-b from-[#051226] via-[#0B2040] to-[#163056]",
+    dot: "bg-amber-300",
+    label: "Champagne & Gold",
+    bubbleStroke: "#FDE68A",
+    bubbleFill: "rgba(255, 251, 235, 0.35)",
+    ribbonA: "#FDE047",
+    ribbonB: "#FFFDF5",
+    ribbonC: "#38BDF8",
+  },
+  sapphire_silver: {
+    bg: "border-sky-300/40 bg-gradient-to-b from-[#041024] via-[#0A2248] to-[#173A6B]",
+    dot: "bg-sky-300",
+    label: "Sapphire & Silver",
+    bubbleStroke: "#93C5FD",
+    bubbleFill: "rgba(240, 249, 255, 0.35)",
+    ribbonA: "#E2E8F0",
+    ribbonB: "#BFDBFE",
+    ribbonC: "#38BDF8",
+  },
+  firework_carnival: {
+    bg: "border-pink-300/40 bg-gradient-to-b from-[#0B1026] via-[#1B173D] to-[#2B1F4E]",
+    dot: "bg-pink-300",
+    label: "Firework Carnival",
+    bubbleStroke: "#F472B6",
+    bubbleFill: "rgba(253, 242, 248, 0.32)",
+    ribbonA: "#FDE047",
+    ribbonB: "#F472B6",
+    ribbonC: "#67E8F9",
+  },
+};
+
+function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", cal }) {
   const canvasRef = useRef(null);
 
   useEffect(() => {
@@ -148,9 +181,9 @@ function MiniParticleCanvas({ mode, cal }) {
           b.x = Math.random() * w;
         }
         ctx.globalAlpha = Math.min(1, b.alpha * cal.opacity);
-        ctx.strokeStyle = "#FDE68A";
+        ctx.strokeStyle = (PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold).bubbleStroke;
         ctx.lineWidth = 0.8;
-        ctx.fillStyle = "rgba(255, 251, 235, 0.35)";
+        ctx.fillStyle = (PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold).bubbleFill;
         ctx.beginPath();
         ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
         ctx.fill();
@@ -205,8 +238,9 @@ function MiniParticleCanvas({ mode, cal }) {
           ctx.closePath();
           ctx.fill();
         } else {
+          const nyp = PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold;
           ctx.scale(1, 0.35 + 0.65 * Math.abs(Math.cos(p.tilt)));
-          ctx.fillStyle = p.kind === "sapphire" ? "#38BDF8" : p.kind === "ivory" ? "#FFFDF5" : "#FDE047";
+          ctx.fillStyle = p.kind === "sapphire" ? nyp.ribbonC : p.kind === "ivory" ? nyp.ribbonB : nyp.ribbonA;
           ctx.fillRect(-p.size * 0.65, -p.size * 0.28, p.size * 1.3, p.size * 0.56);
         }
         ctx.restore();
@@ -227,7 +261,7 @@ function MiniParticleCanvas({ mode, cal }) {
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.removeEventListener("resize", onResize);
     };
-  }, [mode, cal]);
+  }, [mode, nyStyle, cal]);
 
   return (
     <canvas
@@ -291,6 +325,7 @@ function CalibrationRow({ label, hint, value, min, max, step, unit = "", formatV
 
 export default function ParticleCalibrationPanel({
   activeTheme,
+  nyStyle = "champagne_gold",
   domain,
   savedSnow,
   savedNy,
@@ -386,33 +421,38 @@ export default function ParticleCalibrationPanel({
 
       <div className="space-y-4 px-5 py-4 sm:px-6 sm:py-5">
         {/* Live Mini Canvas Preview */}
-        <div
-          className={`relative overflow-hidden rounded-xl border ${
-            isSnow
-              ? "border-sky-200/60 bg-gradient-to-b from-[#0A2540] via-[#123A63] to-[#1E5080]"
-              : "border-amber-300/40 bg-gradient-to-b from-[#051226] via-[#0B2040] to-[#163056]"
-          }`}
-        >
-          <MiniParticleCanvas mode={mode} cal={currentDraft} />
-          <div className="pointer-events-none absolute inset-x-3 top-2.5 flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur-sm">
-              <span className={`h-1.5 w-1.5 rounded-full ${isSnow ? "bg-sky-300" : "bg-amber-300"}`} />
-              Live Preview · {isSnow ? "Winter Snow" : "New Year 2027"}
-            </span>
-            <span className="rounded-full bg-black/35 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-white/95 backdrop-blur-sm">
-              {isSnow
-                ? `${snowDraft.count} desktop · ${snowDraft.mobile_count} mobile`
-                : `${nyDraft.confetti_count} confetti · ${nyDraft.mobile_confetti_count} mobile · ${nyDraft.bubbles_count} bubbles`}
-            </span>
-          </div>
-          {((isSnow && snowDraft.count === 0) || (!isSnow && nyDraft.confetti_count === 0 && nyDraft.bubbles_count === 0)) && (
-            <div className="pointer-events-none absolute inset-0 grid place-items-center">
-              <span className="rounded-full bg-black/50 px-3 py-1 text-xs font-semibold text-white/90">
-                0 particles (completely clear)
-              </span>
+        {(() => {
+          const nyp = PREVIEW_NY_PALETTES[nyStyle] || PREVIEW_NY_PALETTES.champagne_gold;
+          return (
+            <div
+              className={`relative overflow-hidden rounded-xl border ${
+                isSnow
+                  ? "border-sky-200/60 bg-gradient-to-b from-[#0A2540] via-[#123A63] to-[#1E5080]"
+                  : nyp.bg
+              }`}
+            >
+              <MiniParticleCanvas mode={mode} nyStyle={nyStyle} cal={currentDraft} />
+              <div className="pointer-events-none absolute inset-x-3 top-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-black/35 px-2.5 py-0.5 text-[10.5px] font-semibold text-white backdrop-blur-sm">
+                  <span className={`h-1.5 w-1.5 rounded-full ${isSnow ? "bg-sky-300" : nyp.dot}`} />
+                  Live Preview · {isSnow ? "Winter Snow" : nyp.label}
+                </span>
+                <span className="rounded-full bg-black/35 px-2.5 py-0.5 font-mono text-[10.5px] font-semibold text-white/95 backdrop-blur-sm">
+                  {isSnow
+                    ? `${snowDraft.count} desktop · ${snowDraft.mobile_count} mobile`
+                    : `${nyDraft.confetti_count} confetti · ${nyDraft.mobile_confetti_count} mobile · ${nyDraft.bubbles_count} bubbles`}
+                </span>
+              </div>
+              {((isSnow && snowDraft.count === 0) || (!isSnow && nyDraft.confetti_count === 0 && nyDraft.bubbles_count === 0)) && (
+                <div className="pointer-events-none absolute inset-0 grid place-items-center">
+                  <span className="rounded-full bg-black/50 px-3 py-1 text-xs font-semibold text-white/90">
+                    0 particles (completely clear)
+                  </span>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          );
+        })()}
 
         {/* Preset Chips */}
         <div className="flex flex-wrap items-center justify-between gap-2">
