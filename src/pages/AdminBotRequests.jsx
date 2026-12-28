@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc } from "firebase/firestore";
+import { ExternalLink, Phone, Search } from "lucide-react";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import AdminTopBar from "../components/Layout/AdminTopBar";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
+import { ConsoleSkeleton, SlidingTabs, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useStore } from "../context/StoreContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db } from "../firebase";
 import { logStaffActivity } from "../utils/staffActivityLog";
-
-// Requests created by the WhatsApp bot / AI-calling vendor through the Bot API:
-// complaints, enquiries, support requests, and cancel / reschedule requests.
-// Cancel and reschedule are only requests: the team does the change in the
-// usual order screens, then marks the request done here.
 
 const TYPES = {
   complaint: "Complaint",
@@ -21,117 +19,378 @@ const TYPES = {
   cancel_request: "Cancel order",
   reschedule_request: "Reschedule",
 };
-const STATUS_STYLE = {
-  open: "bg-amber-50 text-amber-800 border-amber-200",
-  done: "bg-emerald-50 text-emerald-800 border-emerald-200",
-  rejected: "bg-slate-100 text-slate-600 border-slate-200",
+
+const TYPE_PILLS = [
+  { id: "all", label: "All Types" },
+  ...Object.entries(TYPES).map(([id, label]) => ({ id, label })),
+];
+
+export function sanitizeBotError(raw) {
+  if (!raw) return "";
+  const text = typeof raw === "string" ? raw : String(raw?.message || raw?.error || "");
+  if (!text.trim()) return "";
+
+  const lower = text.toLowerCase();
+  if (lower.includes("permission-denied") || lower.includes("missing or insufficient permissions")) {
+    return "You do not have permission to perform this action.";
+  }
+  if (lower.includes("verifytoken") || lower.includes("invalid token") || lower.includes("unauthorized") || lower.includes("http 401") || lower.includes("http 403")) {
+    return "Could not reach the bot webhook — please verify integration authentication in settings.";
+  }
+  if (lower.includes("http 400") || lower.includes("bad request")) {
+    return "The bot request payload could not be processed. Please review the details and retry.";
+  }
+  if (lower.includes("http 5") || lower.includes("timeout") || lower.includes("network")) {
+    return "Temporary connection issue with the bot service. Please try again in a moment.";
+  }
+
+  let cleaned = text
+    // Strip stack trace lines
+    .split(/\r?\n/)[0]
+    .replace(/\bat\s+[\w.$<>]+\s*\([^)]*\)/g, "")
+    // Strip Firestore full paths
+    .replace(/projects\/[a-z0-9_-]+\/databases\/[^/\s]+\/documents\/[^\s)'"]+/gi, "record")
+    .replace(/\b(bot_requests|users|orders|wallets|store_settings)\/[a-zA-Z0-9_-]{8,}/g, "record")
+    // Strip raw verifyToken / HTTP codes / Firebase prefixes
+    .replace(/verifytoken[^\s,.;:]*/gi, "authentication")
+    .replace(/\bHTTP\s*[45]\d\d\b[:\s-]*/gi, "")
+    .replace(/\bFirebaseError:\s*/gi, "")
+    .replace(/\s*\([a-z0-9-]+\/[a-z0-9-]+\)\s*$/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  if (!cleaned || cleaned.length < 4) {
+    return "Something went wrong while processing this bot request.";
+  }
+  return cleaned.length > 180 ? `${cleaned.slice(0, 177).trim()}…` : cleaned;
+}
+
+const getMillis = (ts) => {
+  if (!ts) return 0;
+  if (typeof ts === "number") return ts;
+  if (typeof ts.toMillis === "function") return ts.toMillis();
+  if (typeof ts.toDate === "function") return ts.toDate().getTime();
+  if (typeof ts === "object" && Number.isFinite(ts.seconds)) return ts.seconds * 1000;
+  return Date.parse(ts) || 0;
 };
 
+export function dedupeBotRequests(rows = [], windowMs = 10 * 60 * 1000) {
+  const sorted = [...rows].sort((a, b) => getMillis(b.createdAt) - getMillis(a.createdAt));
+  const kept = [];
+  const seenBuckets = new Map();
+
+  for (const r of sorted) {
+    const key = [
+      String(r.type || "").trim().toLowerCase(),
+      String(r.orderId || "").trim().toLowerCase(),
+      String(r.phone || "").replace(/\D/g, ""),
+      String(r.message || "").trim().toLowerCase().replace(/\s+/g, " "),
+    ].join("|");
+    const ts = getMillis(r.createdAt);
+    const list = seenBuckets.get(key) || [];
+    const match = list.find((item) => {
+      if (!ts || !item._ts) return false;
+      return Math.abs(item._ts - ts) <= windowMs;
+    });
+    if (match) {
+      match.duplicateCount = (match.duplicateCount || 1) + 1;
+    } else {
+      const entry = { ...r, _ts: ts, duplicateCount: 1 };
+      list.push(entry);
+      seenBuckets.set(key, list);
+      kept.push(entry);
+    }
+  }
+  return kept;
+}
+
 const fmt = (ts) => {
-  const ms = ts && typeof ts.toMillis === "function" ? ts.toMillis() : null;
+  const ms = getMillis(ts);
   return ms
-    ? new Date(ms).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", hour12: false })
+    ? new Date(ms).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+      })
     : "—";
 };
 
-function Row({ r, onSet, busy, isViewer }) {
-  const urgent = r.status === "open" && (r.type === "cancel_request" || r.type === "reschedule_request");
-  return (
-    <div className={`rounded-xl border bg-white p-4 ${urgent ? "border-amber-300" : "border-[#dfe8e2]"}`}>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="rounded-md bg-[#16654e] px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-white">{TYPES[r.type] || r.type}</span>
-        <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold uppercase ${STATUS_STYLE[r.status] || STATUS_STYLE.open}`}>{r.status || "open"}</span>
-        <span className="text-xs text-[#58706a]">{fmt(r.createdAt)}</span>
-        {!r.customerFound && r.customerFound !== undefined && <span className="text-xs font-semibold text-red-600">No customer account for this number</span>}
-      </div>
+function formatShortOrderRef(orderId) {
+  const raw = String(orderId || "").trim();
+  if (!raw) return "";
+  if (raw.startsWith("#")) return raw;
+  return raw.length > 10 ? `#${raw.slice(-6).toUpperCase()}` : `#${raw}`;
+}
 
-      <div className="mt-2 text-sm text-[#172c28]">
-        {r.message && <p className="whitespace-pre-wrap">{r.message}</p>}
-        {r.reason && <p><b>Reason:</b> {r.reason}</p>}
-        {r.type === "reschedule_request" && (
-          <p><b>Wants {r.leg}</b> on <b>{r.requestedDate}</b>, slot <b>{r.requestedSlot}</b></p>
+function Row({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
+  const urgent = (r.status || "open") === "open" && (r.type === "cancel_request" || r.type === "reschedule_request");
+  const cleanMessage = sanitizeBotError(r.message);
+  const cleanReason = sanitizeBotError(r.reason);
+  const orderHref = r.orderId ? getManagerPortalUrl({ tab: "orders", orderId: r.orderId }) : "";
+
+  return (
+    <article
+      className={`console-card p-4 transition-colors ${
+        urgent ? "border-amber-400/70 dark:border-amber-500/50" : ""
+      }`}
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <StatusPill
+          tone={urgent ? "amber" : "blue"}
+          label={TYPES[r.type] || r.type || "Request"}
+          size="xs"
+        />
+        <StatusPill status={r.status || "open"} size="xs" />
+        <span className="tabular text-[11.5px] text-[var(--text-muted)]">{fmt(r.createdAt)}</span>
+        {r.duplicateCount > 1 && (
+          <StatusPill
+            tone="slate"
+            label={`${r.duplicateCount - 1} duplicate retr${r.duplicateCount - 1 === 1 ? "y" : "ies"} collapsed`}
+            size="xs"
+          />
+        )}
+        {!r.customerFound && r.customerFound !== undefined && (
+          <StatusPill tone="rose" label="Unmatched number" size="xs" />
         )}
       </div>
 
-      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#58706a]">
-        <a className="font-semibold text-[#172c28] underline" href={`tel:${r.phone}`}>{r.phone}</a>
-        {r.orderId && <span>Order <code className="rounded bg-slate-100 px-1">{r.orderId}</code></span>}
-        {r.category && <span>Category: {r.category}</span>}
-        {r.handledAt && <span>Handled {fmt(r.handledAt)}{r.handledBy ? ` by ${r.handledBy}` : ""}</span>}
+      <div className="mt-2.5 space-y-1 text-[13.5px] text-[var(--text-primary)]">
+        {cleanMessage && <p className="whitespace-pre-wrap leading-relaxed">{cleanMessage}</p>}
+        {cleanReason && (
+          <p className="text-[12.5px] text-[var(--text-secondary)]">
+            <span className="font-semibold text-[var(--text-primary)]">Reason:</span> {cleanReason}
+          </p>
+        )}
+        {r.type === "reschedule_request" && (
+          <p className="text-[12.5px] text-[var(--text-secondary)]">
+            Wants <strong className="text-[var(--text-primary)]">{r.leg}</strong> on{" "}
+            <strong className="text-[var(--text-primary)]">{r.requestedDate}</strong>, slot{" "}
+            <strong className="text-[var(--text-primary)]">{r.requestedSlot}</strong>
+          </p>
+        )}
       </div>
 
-      {!isViewer && r.status === "open" && (
-        <div className="mt-3 flex gap-2">
-          <button type="button" disabled={busy} onClick={() => onSet(r, "done")}
-            className="rounded-lg bg-[#16654e] px-3 py-1.5 text-xs font-bold text-white disabled:opacity-50">Mark done</button>
-          <button type="button" disabled={busy} onClick={() => onSet(r, "rejected")}
-            className="rounded-lg border border-[#dfe8e2] px-3 py-1.5 text-xs font-bold text-[#58706a] disabled:opacity-50">Reject</button>
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-[var(--text-muted)]">
+        {r.phone && (
+          <a
+            className="tabular inline-flex items-center gap-1 font-semibold text-[var(--text-primary)] hover:text-[var(--accent)]"
+            href={`tel:${r.phone}`}
+          >
+            <Phone size={12} /> {r.phone}
+          </a>
+        )}
+        {r.orderId && (
+          <a
+            href={orderHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="tabular inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 font-mono text-[11.5px] font-semibold text-[var(--accent-ink)] hover:border-[var(--accent)]"
+            title={`Open order ${r.orderId} in Manager Order Editor`}
+          >
+            <span>Order {formatShortOrderRef(r.orderId)}</span>
+            <ExternalLink size={11} />
+          </a>
+        )}
+        {r.category && <span>Category: {r.category}</span>}
+        {r.handledAt && (
+          <span className="tabular">
+            Handled {fmt(r.handledAt)}
+            {r.handledBy ? ` by ${r.handledBy}` : ""}
+          </span>
+        )}
+      </div>
+
+      {!isViewer && (r.status || "open") === "open" && (
+        <div className="mt-3.5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onSet(r, "done")}
+            className="console-btn-primary"
+          >
+            Mark done
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => onSet(r, "rejected")}
+            className="console-btn-secondary"
+          >
+            Reject
+          </button>
         </div>
       )}
-    </div>
+    </article>
   );
 }
 
 function BotRequestsList({ adminEmail, isViewer }) {
+  const { getManagerPortalUrl } = useStore();
   const [rows, setRows] = useState(null);
   const [error, setError] = useState("");
   const [filter, setFilter] = useUrlState("status", "open");
   const [type, setType] = useUrlState("type", "all");
+  const [search, setSearch] = useUrlState("q", "");
   const [busyId, setBusyId] = useState("");
 
   useEffect(() => {
     const q = query(collection(db, "bot_requests"), orderBy("createdAt", "desc"), limit(200));
     return onSnapshot(
       q,
-      (snap) => { setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() }))); setError(""); },
-      (e) => setError(e.code === "permission-denied" ? "You don't have access to these requests." : "Could not load requests."),
+      (snap) => {
+        setRows(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        setError("");
+      },
+      (e) => setError(sanitizeBotError(e) || "Could not load bot requests.")
     );
   }, []);
 
-  const setStatus = useCallback(async (r, status) => {
-    if (!window.confirm(`${status === "done" ? "Mark as done" : "Reject"} this ${TYPES[r.type] || "request"}?`)) return;
-    setBusyId(r.id);
-    try {
-      await updateDoc(doc(db, "bot_requests", r.id), {
-        status, handledAt: serverTimestamp(), handledBy: adminEmail || "admin",
-      });
-      logStaffActivity({
-        action: "bot_request_updated",
-        details: `Marked bot request ${r.id} (${TYPES[r.type] || r.type}) as ${status}`,
-        metadata: { requestId: r.id, type: r.type, status },
-      });
-    } catch (e) {
-      window.alert("Could not update the request.");
-    } finally {
-      setBusyId("");
-    }
-  }, [adminEmail]);
+  const dedupedRows = useMemo(() => (rows ? dedupeBotRequests(rows) : null), [rows]);
 
-  const shown = useMemo(() => (rows || []).filter((r) =>
-    (filter === "all" || (r.status || "open") === filter) && (type === "all" || r.type === type)), [rows, filter, type]);
-  const openCount = (rows || []).filter((r) => (r.status || "open") === "open").length;
+  const setStatus = useCallback(
+    async (r, status) => {
+      if (!window.confirm(`${status === "done" ? "Mark as done" : "Reject"} this ${TYPES[r.type] || "request"}?`)) return;
+      setBusyId(r.id);
+      try {
+        await updateDoc(doc(db, "bot_requests", r.id), {
+          status,
+          handledAt: serverTimestamp(),
+          handledBy: adminEmail || "admin",
+        });
+        logStaffActivity({
+          action: "bot_request_updated",
+          details: `Marked bot request ${r.id} (${TYPES[r.type] || r.type}) as ${status}`,
+          metadata: { requestId: r.id, type: r.type, status },
+        });
+      } catch (err) {
+        window.alert(sanitizeBotError(err) || "Could not update the request.");
+      } finally {
+        setBusyId("");
+      }
+    },
+    [adminEmail]
+  );
 
-  if (error) return <p className="rounded-xl bg-red-50 p-4 text-sm text-red-700">{error}</p>;
-  if (!rows) return <p className="text-sm text-[#58706a]">Loading…</p>;
+  const counts = useMemo(() => {
+    const list = dedupedRows || [];
+    return {
+      open: list.filter((r) => (r.status || "open") === "open").length,
+      done: list.filter((r) => r.status === "done").length,
+      rejected: list.filter((r) => r.status === "rejected").length,
+      all: list.length,
+    };
+  }, [dedupedRows]);
 
-  const pill = (active) => `rounded-full border px-3 py-1 text-xs font-bold ${active ? "border-[#16654e] bg-[#16654e] text-white" : "border-[#dfe8e2] bg-white text-[#58706a]"}`;
+  const shown = useMemo(() => {
+    const needle = String(search || "").trim().toLowerCase();
+    return (dedupedRows || []).filter((r) => {
+      if (filter !== "all" && (r.status || "open") !== filter) return false;
+      if (type !== "all" && r.type !== type) return false;
+      if (!needle) return true;
+      const hay = [r.phone, r.orderId, r.message, r.reason, r.category, TYPES[r.type], r.handledBy]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return hay.includes(needle);
+    });
+  }, [dedupedRows, filter, type, search]);
+
+  if (error) {
+    return (
+      <div
+        className="rounded-xl border px-4 py-3 text-[13px] font-semibold"
+        style={{
+          backgroundColor: "var(--sem-rose-bg)",
+          borderColor: "var(--sem-rose-bd)",
+          color: "var(--sem-rose-fg)",
+        }}
+      >
+        {error}
+      </div>
+    );
+  }
+
+  if (!dedupedRows) return <ConsoleSkeleton variant="table" rows={6} />;
+
+  const statusTabs = [
+    { id: "open", label: "Open", count: counts.open },
+    { id: "done", label: "Done", count: counts.done },
+    { id: "rejected", label: "Rejected", count: counts.rejected },
+    { id: "all", label: "All", count: counts.all },
+  ];
+
+  const collapsedCount = (rows?.length || 0) - dedupedRows.length;
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        {[["open", `Open (${openCount})`], ["done", "Done"], ["rejected", "Rejected"], ["all", "All"]].map(([k, l]) => (
-          <button key={k} type="button" onClick={() => setFilter(k)} className={pill(filter === k)}>{l}</button>
-        ))}
-        <select value={type} onChange={(e) => setType(e.target.value)}
-          className="ml-auto rounded-lg border border-[#dfe8e2] bg-white px-2 py-1.5 text-xs font-semibold text-[#172c28]">
-          <option value="all">All types</option>
-          {Object.entries(TYPES).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
-        </select>
+      <div className="console-card space-y-3 p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <SlidingTabs
+            tabs={statusTabs}
+            activeId={filter}
+            onChange={setFilter}
+            layoutId="bot-requests-status"
+          />
+          <div className="relative min-w-[220px] flex-1 sm:max-w-xs">
+            <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search phone, #order, message…"
+              className="console-input pl-9"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {TYPE_PILLS.map((tp) => {
+              const active = type === tp.id;
+              return (
+                <button
+                  key={tp.id}
+                  type="button"
+                  onClick={() => setType(tp.id)}
+                  className={`rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors ${
+                    active
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {tp.label}
+                </button>
+              );
+            })}
+          </div>
+          {collapsedCount > 0 && (
+            <span className="tabular text-[11.5px] font-medium text-[var(--text-muted)]">
+              Deduplicated {collapsedCount} repeated retry{collapsedCount === 1 ? "" : "ies"}
+            </span>
+          )}
+        </div>
       </div>
 
       {shown.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-[#dfe8e2] p-8 text-center text-sm text-[#58706a]">Nothing here.</p>
+        <div className="console-card border-dashed p-10 text-center text-[13px] font-medium text-[var(--text-muted)]">
+          No bot requests match your current filters.
+        </div>
       ) : (
-        <div className="space-y-3">{shown.map((r) => <Row key={r.id} r={r} onSet={setStatus} busy={busyId === r.id} isViewer={isViewer} />)}</div>
+        <div className="space-y-3">
+          {shown.map((r) => (
+            <Row
+              key={r.id}
+              r={r}
+              onSet={setStatus}
+              busy={busyId === r.id}
+              isViewer={isViewer}
+              getManagerPortalUrl={getManagerPortalUrl}
+            />
+          ))}
+        </div>
       )}
     </div>
   );
@@ -140,33 +399,30 @@ function BotRequestsList({ adminEmail, isViewer }) {
 export default function AdminBotRequests() {
   const navigate = useNavigate();
   const { client, logout, isViewer } = useHostelAuth();
-  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-
-  useEffect(() => {
-    const onResize = () => {
-      const mobile = window.innerWidth < 1024;
-      setCollapsed(mobile);
-      if (!mobile) setMobileOpen(false);
-    };
-    onResize();
-    window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
-  }, []);
 
   const onSidebar = useCallback((tab) => navigate("/admin", { state: { initialTab: tab } }), [navigate]);
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
-      <AdminSidebar activeTab="botRequests" setActiveTab={onSidebar} user={client} onLogout={logout}
-        isCollapsed={collapsed} setIsCollapsed={setCollapsed} isMobileOpen={mobileOpen} setIsMobileOpen={setMobileOpen} />
-      <main className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
-        <AdminPageHeader
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
+      <AdminSidebar
+        activeTab="botRequests"
+        setActiveTab={onSidebar}
+        user={client}
+        onLogout={logout}
+        isMobileOpen={mobileOpen}
+        setIsMobileOpen={setMobileOpen}
+      />
+      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[218px]">
+        <AdminTopBar
           title="Bot Requests"
-          subtitle="Complaints, enquiries and cancel or reschedule requests from the WhatsApp bot and AI calls."
+          hideDateFilter
           onMenuClick={() => setMobileOpen(true)}
         />
-        <div className="px-4 pb-10 pt-6 lg:px-10">
+        <div className="space-y-4 p-4 sm:p-6 lg:p-8">
+          <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
+            Complaints, enquiries, and cancel/reschedule requests from WhatsApp bot and AI calls. Order links open directly in the Manager Order Editor.
+          </p>
           <SectionErrorBoundary section="bot-requests" title="Bot requests could not be displayed">
             <BotRequestsList adminEmail={client && client.email} isViewer={isViewer} />
           </SectionErrorBoundary>

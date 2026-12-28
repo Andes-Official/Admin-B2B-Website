@@ -807,7 +807,7 @@ export default function AdminServiceCoverage() {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500">
-                  Live Firebase control center for active Pune areas, High-Demand blocked zones, and global availability across App &amp; Website.
+                  Live Firebase control center for active Pune areas, Paused · High Demand zones, and global availability across App &amp; Website.
                 </p>
               </div>
             </div>
@@ -869,20 +869,25 @@ export default function AdminServiceCoverage() {
               <p className="mt-1 text-2xl font-black text-slate-900">{counts.active}</p>
               <p className="mt-0.5 text-[11px] text-slate-500">Live on App, Web &amp; Racks</p>
             </div>
-            <div className="rounded-2xl border border-rose-200/80 bg-white p-4 shadow-sm">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-rose-600">High Demand (Blocked)</p>
-              <p className="mt-1 text-2xl font-black text-rose-700">{counts.highDemand}</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">{rawHdPincodes.length} blocked pincodes</p>
+            <div className="rounded-2xl border border-amber-200/80 bg-white p-4 shadow-sm">
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">Paused · High Demand</p>
+              <p className="mt-1 text-2xl font-black text-amber-700">{counts.highDemand}</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">{rawHdPincodes.length} paused pincodes</p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Inactive / Upcoming</p>
+              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Off / Upcoming</p>
               <p className="mt-1 text-2xl font-black text-slate-700">{counts.inactive}</p>
               <p className="mt-0.5 text-[11px] text-slate-500">Ready to activate anytime</p>
             </div>
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-              <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">HQ Service Radius</p>
-              <p className="mt-1 text-2xl font-black text-[#112d25]">{serviceRadiusKm} km</p>
-              <p className="mt-0.5 text-[11px] text-slate-500">From Andes Dark Store HQ</p>
+              <div className="flex items-center justify-between gap-1">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">HQ Service Radius</p>
+                <span className="rounded-full border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[9.5px] font-bold text-sky-700">
+                  10km server backstop
+                </span>
+              </div>
+              <p className="tabular mt-1 text-2xl font-black text-slate-900">{serviceRadiusKm} km</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">Hard-capped server-side at 10 km</p>
             </div>
             <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-1">
               <p className="text-[10px] font-extrabold uppercase tracking-wider text-slate-500">Live Ordering</p>
@@ -989,8 +994,8 @@ export default function AdminServiceCoverage() {
                       <div className="mt-3 grid grid-cols-3 gap-1.5">
                         {[
                           { id: "active", label: "Active", cls: "bg-emerald-600 text-white" },
-                          { id: "high_demand", label: "High Demand", cls: "bg-rose-600 text-white" },
-                          { id: "inactive", label: "Inactive", cls: "bg-slate-700 text-white" },
+                          { id: "high_demand", label: "Pause", cls: "bg-amber-600 text-white" },
+                          { id: "inactive", label: "Off", cls: "bg-slate-700 text-white" },
                         ].map((opt) => (
                           <button
                             key={opt.id}
@@ -1024,15 +1029,15 @@ export default function AdminServiceCoverage() {
                     Pune Area &amp; High-Demand Controls
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Toggle any locality between Active, High Demand (blocked on App &amp; Web), or Inactive. Changes sync immediately.
+                    Toggle any locality between Active, Paused · High Demand, or Off. Changes sync immediately.
                   </p>
                 </div>
                 <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
                   {[
                     { id: "all", label: `All (${counts.total})` },
                     { id: "active", label: `Active (${counts.active})` },
-                    { id: "high_demand", label: `High Demand (${counts.highDemand})` },
-                    { id: "inactive", label: `Inactive (${counts.inactive})` },
+                    { id: "high_demand", label: `Paused · High Demand (${counts.highDemand})` },
+                    { id: "inactive", label: `Off (${counts.inactive})` },
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -1082,7 +1087,7 @@ export default function AdminServiceCoverage() {
                     onChange={(e) => setCustomTarget(e.target.value)}
                     className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 text-xs font-bold text-slate-700"
                   >
-                    <option value="high_demand">Block (High Demand)</option>
+                    <option value="high_demand">Pause (High Demand)</option>
                     <option value="active">Activate Area</option>
                   </select>
                   <button
@@ -1161,11 +1166,11 @@ export default function AdminServiceCoverage() {
                             onClick={() => handleSetAreaStatus(area, "high_demand")}
                             className={`rounded-md px-2.5 py-1 transition ${
                               area.status === "high_demand"
-                                ? "bg-rose-600 text-white"
-                                : "text-slate-500 hover:text-rose-700"
+                                ? "bg-amber-600 text-white"
+                                : "text-slate-500 hover:text-amber-700"
                             }`}
                           >
-                            High Demand
+                            Pause
                           </button>
                           <button
                             type="button"
@@ -1177,7 +1182,7 @@ export default function AdminServiceCoverage() {
                                 : "text-slate-500 hover:text-slate-900"
                             }`}
                           >
-                            Inactive
+                            Off
                           </button>
                         </div>
                       </div>
@@ -1189,8 +1194,8 @@ export default function AdminServiceCoverage() {
               {/* Blocked Pincodes Chips */}
               {rawHdPincodes.length > 0 && (
                 <div className="border-t border-slate-100 pt-3">
-                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-700 mb-2">
-                    High-Demand Blocked Pincodes ({rawHdPincodes.length})
+                  <p className="text-[11px] font-extrabold uppercase tracking-wider text-amber-700 mb-2">
+                    Paused · High Demand Pincodes ({rawHdPincodes.length})
                   </p>
                   <div className="flex flex-wrap gap-1.5">
                     {rawHdPincodes.map((pin) => (

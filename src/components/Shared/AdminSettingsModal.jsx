@@ -3,11 +3,29 @@ import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { useNavigate } from "react-router-dom";
-import { FiAlertTriangle, FiCheckCircle, FiEye, FiEyeOff, FiKey, FiLock, FiMap, FiRotateCcw, FiSettings, FiSliders, FiX } from "react-icons/fi";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  FiAlertTriangle,
+  FiCheckCircle,
+  FiEye,
+  FiEyeOff,
+  FiKey,
+  FiLock,
+  FiMap,
+  FiRotateCcw,
+  FiSettings,
+  FiSliders,
+  FiX,
+} from "react-icons/fi";
 import { isSuperAdminEmail } from "../../config/adminTabs";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { auth, db, functions } from "../../firebase";
-import { computeQrLabelMetrics, DEFAULT_QR_PRINT_DIMS, generateQrDataUrl, normalizeQrPrintDims } from "../../utils/darkStore";
+import {
+  computeQrLabelMetrics,
+  DEFAULT_QR_PRINT_DIMS,
+  generateQrDataUrl,
+  normalizeQrPrintDims,
+} from "../../utils/darkStore";
 import {
   loadProfileQrPrintDims,
   QR_PRINT_PRESETS,
@@ -16,15 +34,26 @@ import {
 } from "../../utils/qrPrintSettings";
 
 const changeOwnPasswordFn = httpsCallable(functions, "changeOwnPassword", { timeout: 60000 });
+const MODAL_EASE = [0.22, 0.8, 0.2, 1];
 
 export default function AdminSettingsModal({ open, onClose }) {
-  const { client, clearAuthAckForUid, forceSignOutWithNotice } = useHostelAuth();
+  const { client, hasAdminPermissions, clearAuthAckForUid, forceSignOutWithNotice } = useHostelAuth();
   const navigate = useNavigate();
   const uid = client?.uid || auth.currentUser?.uid || null;
   const profileEmail = client?.email || auth.currentUser?.email || "";
-  const isStrictAdmin = Boolean(
-    client && (isSuperAdminEmail(client) || client.role === "admin" || client.adminPermissions === true)
+
+  // Security & Password is strictly Admin-only (never manager/ops/finance/viewer/non-admin developer).
+  const canEditSecurity = Boolean(
+    client &&
+      (isSuperAdminEmail(client) ||
+        client.role === "admin" ||
+        client.role === "dashboardAdmin" ||
+        client.adminPermissions === true ||
+        hasAdminPermissions)
   );
+
+  // Maps & API Key is strictly Developer-only.
+  const canEditApiKeys = Boolean(client && client.role === "developer");
 
   const [tab, setTab] = useState("print"); // 'print' | 'password' | 'maps'
 
@@ -37,7 +66,7 @@ export default function AdminSettingsModal({ open, onClose }) {
   const [printNotice, setPrintNotice] = useState("");
   const [printError, setPrintError] = useState("");
 
-  // Maps & Integrations state (Admin only)
+  // Maps & Integrations state (Developer only)
   const [gmapsKey, setGmapsKey] = useState("");
   const [savedGmapsKey, setSavedGmapsKey] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -45,7 +74,7 @@ export default function AdminSettingsModal({ open, onClose }) {
   const [mapNotice, setMapNotice] = useState("");
   const [mapError, setMapError] = useState("");
 
-  // Change Password state
+  // Change Password state (Admin only)
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -57,6 +86,7 @@ export default function AdminSettingsModal({ open, onClose }) {
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;
+    setTab("print");
     setPrintError("");
     setPrintNotice("");
     setMapError("");
@@ -85,7 +115,7 @@ export default function AdminSettingsModal({ open, onClose }) {
     });
 
     let unsubMap = () => {};
-    if (isStrictAdmin) {
+    if (canEditApiKeys) {
       unsubMap = onSnapshot(
         doc(db, "feature_flags", "rider_tracking"),
         (snap) => {
@@ -98,13 +128,27 @@ export default function AdminSettingsModal({ open, onClose }) {
       );
     }
 
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !printBusy && !mapBusy && !pwBusy) {
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+
     return () => {
       alive = false;
       unsubMap();
+      window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, uid, isStrictAdmin]);
+  }, [open, uid, canEditApiKeys]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!open) return null;
+  // Guard against stale tab state if permissions change
+  const activeTab =
+    tab === "password" && !canEditSecurity
+      ? "print"
+      : tab === "maps" && !canEditApiKeys
+        ? "print"
+        : tab;
 
   const previewDims = normalizeQrPrintDims({ widthMm, heightMm, marginMm });
   const metrics = computeQrLabelMetrics(previewDims, "A7K2");
@@ -143,7 +187,7 @@ export default function AdminSettingsModal({ open, onClose }) {
 
   const handleSaveMapsKey = async (e) => {
     e.preventDefault();
-    if (!isStrictAdmin || mapBusy) return;
+    if (!canEditApiKeys || mapBusy) return;
     setMapBusy(true);
     setMapError("");
     setMapNotice("");
@@ -154,7 +198,7 @@ export default function AdminSettingsModal({ open, onClose }) {
         {
           googleMapsApiKey: trimmed,
           updatedAt: serverTimestamp(),
-          updatedBy: profileEmail || uid || "admin",
+          updatedBy: profileEmail || uid || "developer",
         },
         { merge: true }
       );
@@ -173,6 +217,7 @@ export default function AdminSettingsModal({ open, onClose }) {
 
   const handleChangePassword = async (e) => {
     e.preventDefault();
+    if (!canEditSecurity) return;
     setPwError("");
     if (!currentPassword) return setPwError("Enter your current password.");
     if (newPassword.length < 6) return setPwError("New password must be at least 6 characters.");
@@ -211,346 +256,415 @@ export default function AdminSettingsModal({ open, onClose }) {
     }
   };
 
+  const tabs = [
+    { id: "print", label: "Thermal Printer", icon: FiSliders },
+    ...(canEditSecurity ? [{ id: "password", label: "Security & Password", icon: FiKey }] : []),
+    ...(canEditApiKeys ? [{ id: "maps", label: "Maps API Key", icon: FiMap }] : []),
+  ];
+
   return (
-    <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
-      onClick={() => !printBusy && !mapBusy && !pwBusy && onClose?.()}
-    >
-      <div
-        className="w-full max-w-lg overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#112d25] text-[#bceb90]">
-              <FiSettings size={17} />
-            </span>
-            <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Settings</h3>
-              <p className="text-[11px] font-medium text-slate-500">
-                {profileEmail || "Workspace preferences"}
-              </p>
+    <AnimatePresence>
+      {open && (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center p-4 console-font"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Settings"
+        >
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16, ease: MODAL_EASE }}
+            className="fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
+            onClick={() => !printBusy && !mapBusy && !pwBusy && onClose?.()}
+          />
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96, y: 8 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ duration: 0.18, ease: MODAL_EASE }}
+            className="relative z-10 w-full max-w-lg overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-5 py-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+                  <FiSettings size={17} />
+                </span>
+                <div>
+                  <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Console Settings</h3>
+                  <p className="text-[11.5px] font-medium text-[var(--text-muted)]">
+                    {profileEmail || "Workspace preferences"}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={printBusy || mapBusy || pwBusy}
+                onClick={() => onClose?.()}
+                aria-label="Close settings"
+                className="rounded-lg p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              >
+                <FiX size={18} />
+              </button>
             </div>
-          </div>
-          <button
-            type="button"
-            disabled={printBusy || mapBusy}
-            onClick={() => onClose?.()}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-40"
-          >
-            <FiX size={18} />
-          </button>
-        </div>
 
-        {/* Tabs */}
-        <div className="flex gap-1 border-b border-slate-100 bg-slate-50/50 px-5 pt-2">
-          <button
-            type="button"
-            onClick={() => setTab("print")}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-extrabold transition ${
-              tab === "print"
-                ? "border-[#112d25] text-[#112d25]"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            <FiSliders size={13} /> Print Settings
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab("password")}
-            className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-extrabold transition ${
-              tab === "password"
-                ? "border-[#112d25] text-[#112d25]"
-                : "border-transparent text-slate-500 hover:text-slate-800"
-            }`}
-          >
-            <FiKey size={13} /> Security &amp; Password
-          </button>
-          {isStrictAdmin && (
-            <button
-              type="button"
-              onClick={() => setTab("maps")}
-              className={`inline-flex items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-extrabold transition ${
-                tab === "maps"
-                  ? "border-[#112d25] text-[#112d25]"
-                  : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              <FiMap size={13} /> Maps &amp; API Key
-            </button>
-          )}
-        </div>
-
-        {/* Print Tab */}
-        {tab === "print" && (
-          <form onSubmit={handleSavePrint} className="space-y-4 p-5 text-xs">
-            <p className="leading-relaxed text-slate-600">
-              Default thermal sticker size is <strong className="text-slate-900">60 × 60 mm</strong> (1 mm margin). Changes save to your profile across logins.
-            </p>
-
-            <div className="flex flex-wrap gap-1.5">
-              {QR_PRINT_PRESETS.map((preset) => {
-                const active =
-                  Number(widthMm) === preset.widthMm &&
-                  Number(heightMm) === preset.heightMm &&
-                  Number(marginMm) === preset.marginMm;
+            {/* Tabs */}
+            <div className="flex gap-1 overflow-x-auto border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/50 px-5 pt-2">
+              {tabs.map((t) => {
+                const Icon = t.icon;
+                const active = activeTab === t.id;
                 return (
                   <button
-                    key={preset.label}
+                    key={t.id}
                     type="button"
-                    onClick={() => applyPreset(preset)}
-                    className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition ${
+                    onClick={() => setTab(t.id)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2 text-[12px] font-semibold transition-colors ${
                       active
-                        ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
-                        : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                        ? "border-[var(--accent)] text-[var(--text-primary)]"
+                        : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {preset.label}
+                    <Icon size={13} /> {t.label}
                   </button>
                 );
               })}
             </div>
 
-            <div className="grid grid-cols-3 gap-2.5">
-              <div>
-                <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">Width (mm)</label>
-                <input
-                  type="number"
-                  min={20}
-                  max={150}
-                  step="1"
-                  value={widthMm}
-                  onChange={(e) => setWidthMm(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono font-bold text-slate-900 outline-none focus:border-emerald-600"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">Height (mm)</label>
-                <input
-                  type="number"
-                  min={20}
-                  max={150}
-                  step="1"
-                  value={heightMm}
-                  onChange={(e) => setHeightMm(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono font-bold text-slate-900 outline-none focus:border-emerald-600"
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">Margin (mm)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={10}
-                  step="0.5"
-                  value={marginMm}
-                  onChange={(e) => setMarginMm(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono font-bold text-slate-900 outline-none focus:border-emerald-600"
-                />
-              </div>
-            </div>
+            {/* Print Tab (Available to all signed-in staff) */}
+            {activeTab === "print" && (
+              <form onSubmit={handleSavePrint} className="space-y-4 p-5 text-[12.5px]">
+                <p className="leading-relaxed text-[var(--text-secondary)]">
+                  Default thermal sticker size is <strong className="tabular text-[var(--text-primary)]">60 × 60 mm</strong> (1 mm margin). Supports <span className="tabular">45–80 mm</span> rolls and syncs to your profile.
+                </p>
 
-            <div className="flex items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 py-3">
-              <div
-                style={{ width: boxW, height: boxH, padding: padPx }}
-                className="flex flex-col items-center justify-between bg-white shadow-sm ring-1 ring-slate-200"
-              >
-                {sampleQr ? (
-                  <img src={sampleQr} alt="Sample QR" style={{ width: qrPx, height: qrPx }} className="object-contain" />
-                ) : (
-                  <div style={{ width: qrPx, height: qrPx }} className="bg-slate-100" />
+                <div className="flex flex-wrap gap-1.5">
+                  {QR_PRINT_PRESETS.map((preset) => {
+                    const active =
+                      Number(widthMm) === preset.widthMm &&
+                      Number(heightMm) === preset.heightMm &&
+                      Number(marginMm) === preset.marginMm;
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        onClick={() => applyPreset(preset)}
+                        className={`tabular rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                          active
+                            ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Width (mm)</label>
+                    <input
+                      type="number"
+                      min={45}
+                      max={80}
+                      step="1"
+                      value={widthMm}
+                      onChange={(e) => setWidthMm(e.target.value)}
+                      className="console-input tabular font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Height (mm)</label>
+                    <input
+                      type="number"
+                      min={45}
+                      max={80}
+                      step="1"
+                      value={heightMm}
+                      onChange={(e) => setHeightMm(e.target.value)}
+                      className="console-input tabular font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Margin (mm)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={10}
+                      step="0.5"
+                      value={marginMm}
+                      onChange={(e) => setMarginMm(e.target.value)}
+                      className="console-input tabular font-mono"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-center rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/60 py-3">
+                  <div
+                    style={{ width: boxW, height: boxH, padding: padPx }}
+                    className="flex flex-col items-center justify-between bg-white shadow-sm ring-1 ring-slate-200"
+                  >
+                    {sampleQr ? (
+                      <img src={sampleQr} alt="Sample QR" style={{ width: qrPx, height: qrPx }} className="object-contain" />
+                    ) : (
+                      <div style={{ width: qrPx, height: qrPx }} className="bg-slate-100" />
+                    )}
+                    <span style={{ fontSize: codePx, lineHeight: 1 }} className="font-mono font-black tracking-wider text-black">
+                      A7K2
+                    </span>
+                  </div>
+                </div>
+
+                {printNotice && (
+                  <div
+                    className="flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--sem-emerald-bg)",
+                      borderColor: "var(--sem-emerald-bd)",
+                      color: "var(--sem-emerald-fg)",
+                    }}
+                  >
+                    <FiCheckCircle size={14} /> {printNotice}
+                  </div>
                 )}
-                <span style={{ fontSize: codePx, lineHeight: 1 }} className="font-mono font-black tracking-wider text-black">
-                  A7K2
-                </span>
-              </div>
-            </div>
+                {printError && (
+                  <div
+                    className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--sem-rose-bg)",
+                      borderColor: "var(--sem-rose-bd)",
+                      color: "var(--sem-rose-fg)",
+                    }}
+                  >
+                    {printError}
+                  </div>
+                )}
 
-            {printNotice && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-bold text-emerald-800">
-                <FiCheckCircle size={14} /> {printNotice}
-              </div>
-            )}
-            {printError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700">
-                {printError}
-              </div>
-            )}
-
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => applyPreset(DEFAULT_QR_PRINT_DIMS)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-3 py-2 font-bold text-slate-600 hover:bg-slate-50"
-              >
-                <FiRotateCcw size={13} /> Reset 60×60
-              </button>
-              <button
-                type="submit"
-                disabled={printBusy}
-                className="rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
-              >
-                {printBusy ? "Saving..." : "Save Print Settings"}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Security & Password Tab */}
-        {tab === "password" && (
-          <form onSubmit={handleChangePassword} className="space-y-3.5 p-5 text-xs">
-            <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900">
-              <FiAlertTriangle size={15} className="mt-0.5 shrink-0 text-amber-600" />
-              <span>
-                Changing your password immediately signs out <strong>all active sessions</strong> across Admin and Manager portals. You will need to sign back in with the new password.
-              </span>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">Current Password</label>
-              <div className="relative">
-                <input
-                  type={showCurrentPw ? "text" : "password"}
-                  autoComplete="current-password"
-                  value={currentPassword}
-                  onChange={(e) => setCurrentPassword(e.target.value)}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-9 font-semibold text-slate-900 outline-none focus:border-emerald-600"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrentPw((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                >
-                  {showCurrentPw ? <FiEyeOff size={14} /> : <FiEye size={14} />}
-                </button>
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">New Password</label>
-              <div className="relative">
-                <input
-                  type={showNewPw ? "text" : "password"}
-                  autoComplete="new-password"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  placeholder="At least 6 characters"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-9 font-semibold text-slate-900 outline-none focus:border-emerald-600"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPw((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                >
-                  {showNewPw ? <FiEyeOff size={14} /> : <FiEye size={14} />}
-                </button>
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">Confirm New Password</label>
-              <input
-                type={showNewPw ? "text" : "password"}
-                autoComplete="new-password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-semibold text-slate-900 outline-none focus:border-emerald-600"
-                required
-              />
-            </div>
-            {pwError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700">
-                {pwError}
-              </div>
-            )}
-            <div className="flex justify-end pt-1">
-              <button
-                type="submit"
-                disabled={pwBusy}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
-              >
-                <FiLock size={13} /> {pwBusy ? "Updating..." : "Update Password & Sign Out"}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Maps & API Key Tab (Admin Only) */}
-        {tab === "maps" && isStrictAdmin && (
-          <form onSubmit={handleSaveMapsKey} className="space-y-4 p-5 text-xs">
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900">
-                  <FiKey size={13} className="text-emerald-700" /> Google Maps API Key (Optional)
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                    savedGmapsKey ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
-                  }`}
-                >
-                  {savedGmapsKey ? "Configured" : "Free Esri / OSM Active"}
-                </span>
-              </div>
-              <p className="text-[11px] leading-relaxed text-slate-600">
-                All maps already work with zero API key using high-resolution Esri &amp; OpenStreetMap tiles. Add a Google Maps JavaScript API key only if you want Google Road / Satellite / Traffic layers on Live Map.
-              </p>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-[10px] font-black uppercase text-slate-400">API Key</label>
-              <div className="relative">
-                <input
-                  type={showKey ? "text" : "password"}
-                  autoComplete="off"
-                  value={gmapsKey}
-                  onChange={(e) => setGmapsKey(e.target.value)}
-                  placeholder="AIzaSy... (leave blank to use free maps)"
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-3 pr-9 font-mono text-[11.5px] font-semibold text-slate-900 outline-none focus:border-emerald-600"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKey((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
-                  title={showKey ? "Hide key" : "Show key"}
-                >
-                  {showKey ? <FiEyeOff size={14} /> : <FiEye size={14} />}
-                </button>
-              </div>
-            </div>
-
-            {mapNotice && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-bold text-emerald-800">
-                <FiCheckCircle size={14} /> {mapNotice}
-              </div>
-            )}
-            {mapError && (
-              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 font-bold text-rose-700">
-                {mapError}
-              </div>
+                <div className="flex items-center justify-between pt-1">
+                  <button
+                    type="button"
+                    onClick={() => applyPreset(DEFAULT_QR_PRINT_DIMS)}
+                    className="console-btn-secondary"
+                  >
+                    <FiRotateCcw size={13} /> Reset 60×60
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={printBusy}
+                    className="console-btn-primary"
+                  >
+                    {printBusy ? "Saving…" : "Save Print Settings"}
+                  </button>
+                </div>
+              </form>
             )}
 
-            <div className="flex items-center justify-end gap-2 pt-1">
-              {savedGmapsKey && (
-                <button
-                  type="button"
-                  disabled={mapBusy}
-                  onClick={() => setGmapsKey("")}
-                  className="rounded-xl border border-slate-200 px-3.5 py-2 font-bold text-slate-600 hover:bg-slate-50"
+            {/* Security & Password Tab (Strictly Admin-only) */}
+            {activeTab === "password" && canEditSecurity && (
+              <form onSubmit={handleChangePassword} className="space-y-3.5 p-5 text-[12.5px]">
+                <div
+                  className="flex items-start gap-2 rounded-xl border p-3 text-[11.5px] font-medium leading-relaxed"
+                  style={{
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
                 >
-                  Clear Key
-                </button>
-              )}
-              <button
-                type="submit"
-                disabled={mapBusy}
-                className="rounded-xl bg-[#112d25] px-4 py-2 font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
-              >
-                {mapBusy ? "Saving..." : "Save Map Settings"}
-              </button>
-            </div>
-          </form>
-        )}
-      </div>
-    </div>
+                  <FiAlertTriangle size={15} className="mt-0.5 shrink-0" />
+                  <span>
+                    Changing your password immediately signs out <strong>all active sessions</strong> across Admin and Manager portals. You will need to sign back in with the new password.
+                  </span>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                    Current Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showCurrentPw ? "text" : "password"}
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="console-input pr-9"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCurrentPw((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      {showCurrentPw ? <FiEyeOff size={14} /> : <FiEye size={14} />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                    New Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showNewPw ? "text" : "password"}
+                      autoComplete="new-password"
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      placeholder="At least 6 characters"
+                      className="console-input pr-9"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPw((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    >
+                      {showNewPw ? <FiEyeOff size={14} /> : <FiEye size={14} />}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                    Confirm New Password
+                  </label>
+                  <input
+                    type={showNewPw ? "text" : "password"}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="console-input"
+                    required
+                  />
+                </div>
+                {pwError && (
+                  <div
+                    className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--sem-rose-bg)",
+                      borderColor: "var(--sem-rose-bd)",
+                      color: "var(--sem-rose-fg)",
+                    }}
+                  >
+                    {pwError}
+                  </div>
+                )}
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="submit"
+                    disabled={pwBusy}
+                    className="console-btn-primary"
+                  >
+                    <FiLock size={13} /> {pwBusy ? "Updating…" : "Update Password & Sign Out"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* Maps API Key Tab (Strictly Developer-only) */}
+            {activeTab === "maps" && canEditApiKeys && (
+              <form onSubmit={handleSaveMapsKey} className="space-y-4 p-5 text-[12.5px]">
+                <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                      <FiKey size={13} className="text-[var(--accent)]" /> Google Maps API Key (Developer Only)
+                    </span>
+                    <span
+                      className="rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase"
+                      style={
+                        savedGmapsKey
+                          ? {
+                              backgroundColor: "var(--sem-emerald-bg)",
+                              borderColor: "var(--sem-emerald-bd)",
+                              color: "var(--sem-emerald-fg)",
+                            }
+                          : {
+                              backgroundColor: "var(--sem-slate-bg)",
+                              borderColor: "var(--sem-slate-bd)",
+                              color: "var(--sem-slate-fg)",
+                            }
+                      }
+                    >
+                      {savedGmapsKey ? "Configured" : "Free Esri / OSM Active"}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                    All maps already run with zero API key using Esri &amp; OpenStreetMap tiles. Add a Google Maps JavaScript API key only when enabling Google Road / Satellite / Traffic layers.
+                  </p>
+                </div>
+
+                <div>
+                  <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                    API Key
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showKey ? "text" : "password"}
+                      autoComplete="off"
+                      value={gmapsKey}
+                      onChange={(e) => setGmapsKey(e.target.value)}
+                      placeholder="AIzaSy… (leave blank for free maps)"
+                      className="console-input pr-9 font-mono text-[12px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowKey((v) => !v)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      title={showKey ? "Hide key" : "Show key"}
+                    >
+                      {showKey ? <FiEyeOff size={14} /> : <FiEye size={14} />}
+                    </button>
+                  </div>
+                </div>
+
+                {mapNotice && (
+                  <div
+                    className="flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--sem-emerald-bg)",
+                      borderColor: "var(--sem-emerald-bd)",
+                      color: "var(--sem-emerald-fg)",
+                    }}
+                  >
+                    <FiCheckCircle size={14} /> {mapNotice}
+                  </div>
+                )}
+                {mapError && (
+                  <div
+                    className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+                    style={{
+                      backgroundColor: "var(--sem-rose-bg)",
+                      borderColor: "var(--sem-rose-bd)",
+                      color: "var(--sem-rose-fg)",
+                    }}
+                  >
+                    {mapError}
+                  </div>
+                )}
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  {savedGmapsKey && (
+                    <button
+                      type="button"
+                      disabled={mapBusy}
+                      onClick={() => setGmapsKey("")}
+                      className="console-btn-secondary"
+                    >
+                      Clear Key
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={mapBusy}
+                    className="console-btn-primary"
+                  >
+                    {mapBusy ? "Saving…" : "Save Map Settings"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
   );
 }

@@ -13,7 +13,234 @@ import StallCodesPanel from "../components/Services/StallCodesPanel";
 import SubscriptionCouponsPanel from "../components/Services/SubscriptionCouponsPanel";
 import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage";
 import SubscribersLivePanel from "../components/Services/SubscribersLivePanel";
+import { SlidingTabs } from "../components/ui";
+import { isStrictAdminUser } from "../config/adminTabs";
 import { serviceStatusOf, uploadServiceImage } from "../utils/serviceCatalog";
+
+export function validateSubscriptionDiscount(planPrice, couponPrice) {
+  const base = Number(planPrice);
+  const discounted = Number(couponPrice);
+  if (!Number.isFinite(base) || base <= 0) {
+    return { ok: false, requiresOverride: false, discountPct: 0, error: "Invalid plan base price." };
+  }
+  if (!Number.isFinite(discounted) || discounted < 0) {
+    return { ok: false, requiresOverride: false, discountPct: 0, error: "Coupon price must be a valid non-negative number." };
+  }
+  if (discounted >= base) {
+    return { ok: false, requiresOverride: false, discountPct: 0, error: `Coupon price must be lower than the plan price (₹${base}).` };
+  }
+  const discountPct = Math.round(((base - discounted) / base) * 1000) / 10;
+  if (discountPct > 50) {
+    return {
+      ok: false,
+      requiresOverride: true,
+      discountPct,
+      error: `Discount of ${discountPct}% exceeds the 50% cap. Admin override with a ≥15-character audit reason is required.`,
+    };
+  }
+  return { ok: true, requiresOverride: false, discountPct };
+}
+
+function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEmail, actorRole }) {
+  const [coupons, setCoupons] = useState(null);
+  const [form, setForm] = useState({ code: "", planId: "", price: "" });
+  const [overrideAck, setOverrideAck] = useState(false);
+  const [overrideReason, setOverrideReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(
+    () =>
+      onSnapshot(
+        collection(db, "subscription_coupons"),
+        (snap) => setCoupons(snap.docs.map((d) => ({ code: d.id, ...d.data() })).sort((a, b) => a.code.localeCompare(b.code))),
+        (e) => { setCoupons([]); setError(e.message); }
+      ),
+    []
+  );
+
+  const planById = useMemo(() => Object.fromEntries((plans || []).map((p) => [p.id, p])), [plans]);
+  const selectedPlan = planById[form.planId];
+  const discountCheck = selectedPlan && form.price !== ""
+    ? validateSubscriptionDiscount(selectedPlan.price, form.price)
+    : null;
+
+  const save = async () => {
+    const code = form.code.trim().toUpperCase();
+    const price = Number(form.price);
+    if (!/^[A-Z0-9]{4,30}$/.test(code)) return setError("The code is 4 to 30 letters or numbers, no spaces.");
+    if (!selectedPlan) return setError("Pick the plan this code is for.");
+    if (!(price >= 49)) return setError("The price must be at least ₹49.");
+    const check = validateSubscriptionDiscount(selectedPlan.price, price);
+    if (!check.ok) {
+      if (!check.requiresOverride || !canOverride) {
+        return setError(check.error);
+      }
+      if (!overrideAck || overrideReason.trim().length < 15) {
+        return setError("To save a >50% subscription discount, check the Admin Override box and enter a reason (≥15 chars).");
+      }
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const existing = coupons?.find((c) => c.code === code);
+      const data = { planId: selectedPlan.id, price, active: true, label: selectedPlan.label || "", updatedAt: serverTimestamp() };
+      const batch = writeBatch(db);
+      if (existing) batch.update(doc(db, "subscription_coupons", code), data);
+      else batch.set(doc(db, "subscription_coupons", code), { ...data, createdAt: serverTimestamp() });
+      batch.set(doc(collection(db, "admin_settings_audit")), {
+        kind: "subscription_coupon",
+        target: `subscription_coupons/${code}`,
+        action: existing ? "update" : "create",
+        before: existing || null,
+        after: { planId: selectedPlan.id, price, active: true, discountPct: check.discountPct, overrideUsed: check.requiresOverride, overrideReason: check.requiresOverride ? overrideReason.trim() : "" },
+        by: actorEmail || auth.currentUser?.email || null,
+        byUid: auth.currentUser?.uid || null,
+        at: serverTimestamp(),
+      });
+      await batch.commit();
+      await logStaffActivity({
+        action: check.requiresOverride ? "subscription_coupon_over_cap_override" : "subscription_coupon_saved",
+        portal: "b2b",
+        category: "money_subs",
+        role: actorRole || "admin",
+        details: `${existing ? "Updated" : "Created"} subscription coupon ${code} (${selectedPlan.label || selectedPlan.id}: ₹${selectedPlan.price} → ₹${price}, ${check.discountPct}% off)${check.requiresOverride ? ` · Override Reason: ${overrideReason.trim()}` : ""}`,
+        metadata: { code, planId: selectedPlan.id, price, planPrice: selectedPlan.price, discountPct: check.discountPct, override: check.requiresOverride },
+      });
+      setForm({ code: "", planId: "", price: "" });
+      setOverrideAck(false);
+      setOverrideReason("");
+    } catch (e) {
+      setError(e?.message || "Couldn't save subscription coupon.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggle = async (c) => {
+    setBusy(true);
+    setError("");
+    try {
+      const batch = writeBatch(db);
+      batch.update(doc(db, "subscription_coupons", c.code), { active: !(c.active === true), updatedAt: serverTimestamp() });
+      batch.set(doc(collection(db, "admin_settings_audit")), {
+        kind: "subscription_coupon",
+        target: `subscription_coupons/${c.code}`,
+        action: c.active ? "turn_off" : "turn_on",
+        before: { active: c.active === true },
+        after: { active: !(c.active === true) },
+        by: actorEmail || auth.currentUser?.email || null,
+        byUid: auth.currentUser?.uid || null,
+        at: serverTimestamp(),
+      });
+      await batch.commit();
+    } catch (e) {
+      setError(e?.message || "Couldn't update the coupon.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="console-card p-5 space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-[15px] font-bold text-[var(--text-primary)]">First-purchase coupons (≤ 50% cap)</h2>
+          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+            Discounts above 50% are blocked unless an Admin checks the 2-step override and provides a ≥15-character audit reason.
+          </p>
+        </div>
+      </div>
+
+      {!isViewer && (
+        <div className="space-y-3">
+          <div className="grid gap-2 sm:grid-cols-4">
+            <input className="console-input uppercase font-mono" placeholder="Code (e.g. FIRST40)" value={form.code} onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))} maxLength={30} />
+            <select className="console-input" value={form.planId} onChange={(e) => setForm((f) => ({ ...f, planId: e.target.value }))}>
+              <option value="">Plan…</option>
+              {(plans || []).map((p) => <option key={p.id} value={p.id}>{p.label || p.id} (₹{Number(p.price).toLocaleString("en-IN")})</option>)}
+            </select>
+            <input className="console-input tabular" type="number" min="0" placeholder="First purchase price (₹)" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} />
+            <button type="button" onClick={save} disabled={busy} className="console-btn-primary">Save coupon</button>
+          </div>
+
+          {discountCheck?.requiresOverride && (
+            <div
+              className="space-y-2 rounded-xl border px-3.5 py-3 text-[12px]"
+              style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+            >
+              <p className="font-semibold">
+                {discountCheck.discountPct}% discount exceeds the 50% cap.
+                {!canOverride && " Only strict Admins can override this cap."}
+              </p>
+              {canOverride && (
+                <>
+                  <label className="flex cursor-pointer items-center gap-2 font-semibold">
+                    <input type="checkbox" checked={overrideAck} onChange={(e) => setOverrideAck(e.target.checked)} />
+                    <span>Admin Override: I authorize a {discountCheck.discountPct}% first-purchase discount</span>
+                  </label>
+                  <input
+                    className="console-input"
+                    value={overrideReason}
+                    onChange={(e) => setOverrideReason(e.target.value)}
+                    placeholder="Mandatory audit reason (minimum 15 characters)…"
+                  />
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <p className="rounded-xl border px-3 py-2 text-[12px] font-semibold" style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}>
+          {error}
+        </p>
+      )}
+
+      <div className="console-table-wrap">
+        <table className="console-table">
+          <thead>
+            <tr>
+              <th>Code</th>
+              <th>Plan</th>
+              <th>Regular Price</th>
+              <th>First Purchase</th>
+              <th>Discount</th>
+              <th>Status</th>
+              <th className="text-right">Action</th>
+            </tr>
+          </thead>
+          <tbody>
+            {coupons === null && <tr><td colSpan={7} className="py-4 text-[var(--text-muted)]">Loading…</td></tr>}
+            {coupons && coupons.length === 0 && <tr><td colSpan={7} className="py-4 text-[var(--text-muted)]">No coupons yet.</td></tr>}
+            {(coupons || []).map((c) => {
+              const plan = planById[c.planId];
+              const pct = plan && Number(plan.price) > 0 ? Math.round(((Number(plan.price) - Number(c.price)) / Number(plan.price)) * 100) : null;
+              return (
+                <tr key={c.code}>
+                  <td className="font-mono font-bold tracking-wider">{c.code}</td>
+                  <td>{plan?.label || c.label || c.planId}</td>
+                  <td className="tabular text-[var(--text-muted)]">{plan ? `₹${Number(plan.price).toLocaleString("en-IN")}` : "—"}</td>
+                  <td className="tabular font-bold text-emerald-600 dark:text-emerald-400">₹{Number(c.price).toLocaleString("en-IN")}</td>
+                  <td className="tabular">{pct !== null ? `${pct}%` : "—"}</td>
+                  <td>{c.active ? "On" : "Off"}</td>
+                  <td className="text-right">
+                    {!isViewer && (
+                      <button type="button" onClick={() => toggle(c)} disabled={busy} className="text-[12px] font-semibold text-[var(--accent)] hover:underline">
+                        {c.active ? "Turn off" : "Turn on"}
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { logStaffActivity } from "../utils/staffActivityLog";
@@ -1846,17 +2073,19 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
         </header>
 
         <div className="space-y-4 p-4 lg:p-8">
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 px-4 py-3 text-xs text-blue-950">
-            <p className="font-medium">
-              <strong>Andes Pass</strong> now has its own dedicated section — manage ₹49 Pass pricing, perks, and Pass holders separately without affecting Subscriptions.
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate("/admin/andes-pass")}
-              className="shrink-0 rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
-            >
-              Open Andes Pass →
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SlidingTabs
+              tabs={[
+                { id: "subscriptions", label: "Subscriptions" },
+                { id: "andesPass", label: "Andes Pass" },
+              ]}
+              activeId="subscriptions"
+              onChange={(id) => { if (id === "andesPass") navigate("/admin/andes-pass"); }}
+              layoutId="plans-cross-nav"
+            />
+            <span className="text-[12px] text-[var(--text-muted)]">
+              Manage recurring laundry plans and VIP Andes Pass independently.
+            </span>
           </div>
           {cutoverNotice && (
             <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-900">
@@ -1940,7 +2169,15 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                 : "For everyone else (and for society customers when they renew). First-purchase coupons below give a regular customer a lower price on their first plan only."}
           </p>
           {isSocietySection && <StallCodesPanel isViewer={isViewer} />}
-          {!isSocietySection && !isStudentSection && <SubscriptionCouponsPanel isViewer={isViewer} plans={regularSorted} />}
+          {!isSocietySection && !isStudentSection && (
+            <GuardedSubscriptionCouponsPanel
+              isViewer={isViewer}
+              plans={regularSorted}
+              canOverride={isStrictAdminUser(client)}
+              actorEmail={client?.email || ""}
+              actorRole={client?.role || ""}
+            />
+          )}
           {loadError && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">Could not load plans: {loadError}</p>}
           {actionError && <p className="rounded-xl bg-red-50 p-3 text-sm font-semibold text-red-700">{actionError}</p>}
           {((isSocietySection ? societyPlans : isStudentSection ? studentPlans : plans) || null) && sorted.length === 0 && !loadError && (

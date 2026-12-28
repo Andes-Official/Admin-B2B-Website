@@ -18,11 +18,11 @@ import {
   isFullAccessStaff,
 } from "../config/adminTabs";
 
-const ADMIN_PORTAL_ROLES = new Set(["admin", "developer", "manager", "ops", "finance", "admin_viewer"]);
+const ADMIN_PORTAL_ROLES = new Set(["admin", "dashboardAdmin", "developer", "manager", "ops", "finance", "admin_viewer"]);
 
 function defaultPortalsForRole(role) {
   if (role === "manager") return ["manager"];
-  if (role === "admin" || role === "developer" || role === "ops") return ["b2b", "manager"];
+  if (role === "admin" || role === "dashboardAdmin" || role === "developer" || role === "ops") return ["b2b", "manager"];
   return ["b2b"];
 }
 
@@ -1101,8 +1101,10 @@ export function HostelAuthProvider({ children }) {
         isAdmin,
         isDeveloper: client?.role === "developer",
         isDeveloperAdmin: isDeveloperWithAdminAccess(client),
-        isSuperAdmin: client?.role === "admin",
-        hasAdminPermissions: client?.role === "admin" || (client?.role === "developer" && Boolean(client?.adminPermissions)),
+        isSuperAdmin: client?.role === "admin" || client?.role === "dashboardAdmin",
+        hasAdminPermissions: client?.role === "admin" || client?.role === "dashboardAdmin" || (client?.role === "developer" && Boolean(client?.adminPermissions)),
+        hasCachedAdminSession: Boolean(client && client.disabled !== true && ADMIN_PORTAL_ROLES.has(client.role)),
+        authChecking: !authResolved,
         permissions,
         allowedTabs,
         canAccessTab,

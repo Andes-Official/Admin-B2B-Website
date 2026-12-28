@@ -7,7 +7,7 @@ import {
 } from "../../config/adminTabs";
 
 function websiteItemsFor(user) {
-  const grp = getNavGroupsForUser(user).find((g) => g.label === "Website");
+  const grp = getNavGroupsForUser(user).find((g) => g.label === "Website & Dev");
   return grp ? grp.items.map(([k]) => k) : [];
 }
 

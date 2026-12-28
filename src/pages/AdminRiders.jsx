@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { isStrictAdminUser } from "../config/adminTabs";
+import { useStore } from "../context/StoreContext";
 import { useNavigate } from "react-router-dom";
 import { collection, doc, limit, onSnapshot, orderBy, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
@@ -1814,15 +1816,21 @@ function RidersPanel({
           </div>
 
           {/* Desktop Table */}
-          <div className="hidden overflow-x-auto rounded-2xl border border-gray-100 bg-white shadow-sm lg:block">
-            <table className="w-full border-collapse text-left text-xs">
+          <div className="console-card hidden overflow-x-auto lg:block">
+            <table className="console-table">
               <thead>
-                <tr className="border-b border-slate-100 bg-slate-50/80 text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  <th className="px-4 py-3">Rider</th><th className="px-4 py-3">Load / Shift</th><th className="px-4 py-3">System Areas</th>
-                  <th className="px-4 py-3">Auto-Assign</th><th className="px-4 py-3">Documents</th><th className="px-4 py-3">Status</th><th className="px-4 py-3 text-right">Actions</th>
+                <tr>
+                  <th>Rider</th>
+                  <th>Assigned Store</th>
+                  <th>Load / Shift</th>
+                  <th>System Areas</th>
+                  <th>Auto-Assign</th>
+                  <th>Documents</th>
+                  <th>Status</th>
+                  <th className="text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 font-medium text-slate-700">
+              <tbody>
                 {list.map((r) => {
                   const docs = r.documents || {};
                   const removed = isRiderDisabled(r);
@@ -1835,15 +1843,21 @@ function RidersPanel({
                   const rTasks = riderTasksMap.get(r.id) || { pickups: [], deliveries: [] };
                   const sh = shiftByRider.get(r.id);
                   const linkedW = r.linkedWorkerId ? workerById.get(r.linkedWorkerId) : null;
+                  const assignedStoreLabel =
+                    r.assignedStoreName ||
+                    r.storeName ||
+                    (r.assignedStoreId === "bhugaon-outlet" || r.storeId === "bhugaon-outlet"
+                      ? "Bhugaon Outlet"
+                      : "Kothrud HQ");
                   return (
                     <tr
                       key={r.id}
                       onClick={() => setDrawerRider(r)}
-                      className={`cursor-pointer transition ${removed ? "bg-rose-50/20 hover:bg-rose-50/40" : "hover:bg-emerald-50/40"}`}
+                      className={`cursor-pointer transition ${removed ? "bg-rose-50/20 hover:bg-rose-50/40" : ""}`}
                     >
-                      <td className="px-4 py-3">
+                      <td>
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-extrabold text-slate-900">{r.name || "—"}</span>
+                          <span className="font-bold text-[var(--text-primary)]">{r.name || "—"}</span>
                           <span className="rounded bg-indigo-50 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-indigo-700 border border-indigo-100">
                             {String(r.riderType || "b2c").toUpperCase()}
                           </span>
@@ -1853,8 +1867,13 @@ function RidersPanel({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400">{r.phone || "—"} · {r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div>
+                        <div className="text-[11px] text-[var(--text-muted)]">{r.phone || "—"} · {r.email}{!isRider ? ` · ${roleLabel(r)}` : ""}</div>
                         {renderAdminPasswordStrip(r)}
+                      </td>
+                      <td className="whitespace-nowrap">
+                        <span className="inline-flex items-center rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--text-primary)]">
+                          {assignedStoreLabel}
+                        </span>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex flex-wrap items-center gap-1">
@@ -2277,7 +2296,8 @@ function RidersPanel({
 export default function AdminRiders() {
   const navigate = useNavigate();
   const { client, logout, isViewer, permissions } = useHostelAuth();
-  const isFullStaff = client?.role === "admin" || client?.role === "developer" || client?.adminPermissions === true;
+  const { getManagerPortalUrl } = useStore();
+  const isFullStaff = client?.role === "admin" || client?.role === "developer" || client?.adminPermissions === true || isStrictAdminUser(client);
   const canManageRiders = !isViewer && Boolean(isFullStaff || permissions?.canManageRiders);
   const canDeleteRiders = !isViewer && Boolean(isFullStaff || permissions?.canDelete);
   const [collapsed, setCollapsed] = useState(false);
@@ -2296,7 +2316,8 @@ export default function AdminRiders() {
   const [riderPasswords, setRiderPasswords] = useState({});
   const [passwordsLoading, setPasswordsLoading] = useState(false);
 
-  const canViewRiderPasswords = !isViewer && isFullStaff;
+  // KEEP read-only rider password lookup strictly for Admins; never expose to non-admins.
+  const canViewRiderPasswords = !isViewer && (Boolean(permissions?.canViewRiderPasswords) || isStrictAdminUser(client));
 
   useEffect(() => {
     if (!canViewRiderPasswords) {
@@ -2455,31 +2476,51 @@ export default function AdminRiders() {
   const onSidebar = useCallback((next) => navigate("/admin", { state: { initialTab: next } }), [navigate]);
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar activeTab="riders" setActiveTab={onSidebar} user={client} onLogout={logout}
         isCollapsed={collapsed} setIsCollapsed={setCollapsed} isMobileOpen={mobileOpen} setIsMobileOpen={setMobileOpen} />
       <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"} ml-0`}>
-        <AdminPageHeader title="Riders" subtitle="Manage delivery riders, service area coverage map, auto-assignment, and live transit tracking." onMenuClick={() => setMobileOpen(true)} />
+        <AdminPageHeader
+          title="Riders"
+          subtitle="Manage delivery riders, assigned stores, service area coverage, auto-assignment, and live transit tracking."
+          onMenuClick={() => setMobileOpen(true)}
+          actions={(
+            <a
+              href={getManagerPortalUrl({ tab: "live-map" })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="console-btn-primary whitespace-nowrap"
+            >
+              Open Live Map in Manager ↗
+            </a>
+          )}
+        />
         <div className="px-4 pb-10 pt-5 lg:px-10 space-y-4">
-          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 pb-3">
-            {[
-              { id: "directory", label: "Riders Directory" },
-              { id: "areas", label: "Area Assignment Map" },
-              { id: "live-tracking", label: "Live Map" },
-            ].map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`rounded-xl px-4 py-2 text-xs font-extrabold transition ${
-                  tab === item.id
-                    ? "bg-[#112d25] text-[#bceb90] shadow-sm"
-                    : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                }`}
-              >
-                {item.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] pb-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {[
+                { id: "directory", label: "Riders Directory" },
+                { id: "areas", label: "Area Assignment Map" },
+                { id: "live-tracking", label: "Live Map" },
+              ].map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setTab(item.id)}
+                  className={tab === item.id ? "console-btn-primary py-1.5 px-3.5 text-[12px]" : "console-btn-secondary py-1.5 px-3.5 text-[12px]"}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <a
+              href={getManagerPortalUrl({ tab: "live-map" })}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="console-btn-secondary py-1.5 px-3 text-[12px] sm:hidden"
+            >
+              Open Live Map in Manager ↗
+            </a>
           </div>
 
           {tab !== "directory" && error && (

@@ -69,6 +69,47 @@ function toInputDate(val) {
   return "";
 }
 
+const PLACEHOLDER_COUPON_PATTERNS = [
+  /full text shown in ui/i,
+  /\blorem\b/i,
+  /\btodo\b/i,
+  /\bplaceholder\b/i,
+  /\btbd\b/i,
+];
+
+export function hasPlaceholderCouponCopy(text) {
+  const s = String(text || "").trim();
+  if (!s) return false;
+  return PLACEHOLDER_COUPON_PATTERNS.some((re) => re.test(s));
+}
+
+function getCouponExpiryMs(coupon) {
+  const v = coupon?.validUntil;
+  if (!v) return 0;
+  if (typeof v === "number") return v;
+  if (typeof v.toMillis === "function") return v.toMillis();
+  if (typeof v.toDate === "function") return v.toDate().getTime();
+  if (typeof v === "object" && Number.isFinite(v.seconds)) return v.seconds * 1000;
+  return Date.parse(v) || 0;
+}
+
+function getCouponLifecycle(coupon, nowMs = Date.now()) {
+  const expMs = getCouponExpiryMs(coupon);
+  const startMs = (() => {
+    const v = coupon?.validFrom || coupon?.startsAt;
+    if (!v) return 0;
+    if (typeof v === "number") return v;
+    if (typeof v.toMillis === "function") return v.toMillis();
+    if (typeof v.toDate === "function") return v.toDate().getTime();
+    if (typeof v === "object" && Number.isFinite(v.seconds)) return v.seconds * 1000;
+    return Date.parse(v) || 0;
+  })();
+  if (coupon?.archived || coupon?.status === "expired" || (expMs > 0 && expMs < nowMs)) return "expired";
+  if (startMs > nowMs) return "scheduled";
+  if (coupon?.isActive) return "active";
+  return "inactive";
+}
+
 export default function AdminCouponsOffers() {
   const navigate = useNavigate();
   const { client, logout, isViewer, permissions } = useHostelAuth();
@@ -268,6 +309,10 @@ export default function AdminCouponsOffers() {
       return;
     }
     const newStatus = !coupon.isActive;
+    if (newStatus && (hasPlaceholderCouponCopy(coupon.title) || hasPlaceholderCouponCopy(coupon.description))) {
+      showToast("error", `Blocked: coupon "${coupon.code}" contains placeholder text. Edit it before activating.`);
+      return;
+    }
     try {
       await setDoc(
         doc(db, "available_coupons", coupon.id),
@@ -352,9 +397,12 @@ export default function AdminCouponsOffers() {
   // Filtered & Searched coupons list
   const filteredCoupons = useMemo(() => {
     if (!coupons) return [];
+    const nowMs = Date.now();
     return coupons.filter((c) => {
-      // Status filter
-      if (statusFilter === "active" && !c.isActive) return false;
+      const life = getCouponLifecycle(c, nowMs);
+      if (statusFilter === "active" && life !== "active") return false;
+      if (statusFilter === "scheduled" && life !== "scheduled") return false;
+      if (statusFilter === "expired" && life !== "expired") return false;
       if (statusFilter === "inactive" && c.isActive) return false;
 
       // Query filter
@@ -369,15 +417,65 @@ export default function AdminCouponsOffers() {
     });
   }, [coupons, statusFilter, searchQuery]);
 
+  // Hygiene audit: placeholder copy or expired-but-still-active coupons
+  const hygiene = useMemo(() => {
+    const nowMs = Date.now();
+    const list = coupons || [];
+    const placeholders = list.filter(
+      (c) => hasPlaceholderCouponCopy(c.title) || hasPlaceholderCouponCopy(c.description)
+    );
+    const expiredUnarchived = list.filter((c) => {
+      const expMs = getCouponExpiryMs(c);
+      return expMs > 0 && expMs < nowMs && (c.isActive || !c.archived);
+    });
+    return { placeholders, expiredUnarchived };
+  }, [coupons]);
+
+  const handleAutoArchiveExpired = async () => {
+    if (isViewer || hygiene.expiredUnarchived.length === 0) return;
+    if (!window.confirm(`Archive ${hygiene.expiredUnarchived.length} expired coupon(s) now?`)) return;
+    try {
+      await Promise.all(
+        hygiene.expiredUnarchived.map((c) =>
+          setDoc(
+            doc(db, "available_coupons", c.id),
+            {
+              isActive: false,
+              active: false,
+              archived: true,
+              hidden: true,
+              status: "expired",
+              updatedAt: Timestamp.now(),
+            },
+            { merge: true }
+          )
+        )
+      );
+      await logStaffActivity({
+        action: "coupons_auto_archived_expired",
+        portal: "b2b",
+        category: "settings",
+        details: `Auto-archived ${hygiene.expiredUnarchived.length} expired coupon(s)`,
+        metadata: { codes: hygiene.expiredUnarchived.map((c) => c.code) },
+      });
+      showToast("success", `Archived ${hygiene.expiredUnarchived.length} expired coupon(s).`);
+    } catch (err) {
+      showToast("error", "Failed to auto-archive expired coupons: " + err.message);
+    }
+  };
+
   // Key KPI stats
   const stats = useMemo(() => {
     const list = coupons || [];
+    const nowMs = Date.now();
     const total = list.length;
-    const active = list.filter((c) => c.isActive).length;
-    const inactive = total - active;
+    const active = list.filter((c) => getCouponLifecycle(c, nowMs) === "active").length;
+    const scheduled = list.filter((c) => getCouponLifecycle(c, nowMs) === "scheduled").length;
+    const expired = list.filter((c) => getCouponLifecycle(c, nowMs) === "expired").length;
+    const inactive = list.filter((c) => !c.isActive).length;
     const onHome = list.filter((c) => c.showOnHome && c.isActive).length;
     const totalDiscountGiven = couponOrders.reduce((sum, o) => sum + (o.couponDiscount || 0), 0);
-    return { total, active, inactive, onHome, totalDiscountGiven };
+    return { total, active, scheduled, expired, inactive, onHome, totalDiscountGiven };
   }, [coupons, couponOrders]);
 
   // Filtered orders list
@@ -576,10 +674,39 @@ export default function AdminCouponsOffers() {
           {/* TAB 1: COUPONS DIRECTORY */}
           {activeTab === "coupons" && (
             <div className="space-y-4">
+              {/* Hygiene Warning Banner */}
+              {(hygiene.placeholders.length > 0 || hygiene.expiredUnarchived.length > 0) && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs font-semibold text-amber-950">
+                  <div className="space-y-0.5">
+                    {hygiene.placeholders.length > 0 && (
+                      <p>
+                        Placeholder copy flagged on <strong>{hygiene.placeholders.length}</strong> coupon(s):{" "}
+                        {hygiene.placeholders.slice(0, 4).map((c) => c.code).join(", ")}
+                        {hygiene.placeholders.length > 4 ? "…" : ""}.
+                      </p>
+                    )}
+                    {hygiene.expiredUnarchived.length > 0 && (
+                      <p>
+                        <strong>{hygiene.expiredUnarchived.length}</strong> expired coupon(s) are still unarchived or active.
+                      </p>
+                    )}
+                  </div>
+                  {!isViewer && hygiene.expiredUnarchived.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleAutoArchiveExpired}
+                      className="rounded-xl bg-amber-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-800"
+                    >
+                      Auto-Archive Expired ({hygiene.expiredUnarchived.length})
+                    </button>
+                  )}
+                </div>
+              )}
+
               {/* Search & Filter Bar */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-white p-3.5 rounded-2xl border border-slate-200/70 shadow-sm">
                 {/* Status Filter Pills */}
-                <div className="inline-flex items-center gap-1 bg-slate-100 p-1 rounded-xl">
+                <div className="inline-flex flex-wrap items-center gap-1 bg-slate-100 p-1 rounded-xl">
                   <button
                     onClick={() => setStatusFilter("all")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
@@ -597,12 +724,20 @@ export default function AdminCouponsOffers() {
                     Active ({stats.active})
                   </button>
                   <button
-                    onClick={() => setStatusFilter("inactive")}
+                    onClick={() => setStatusFilter("scheduled")}
                     className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                      statusFilter === "inactive" ? "bg-amber-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
+                      statusFilter === "scheduled" ? "bg-blue-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
                     }`}
                   >
-                    Inactive ({stats.inactive})
+                    Scheduled ({stats.scheduled})
+                  </button>
+                  <button
+                    onClick={() => setStatusFilter("expired")}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                      statusFilter === "expired" ? "bg-amber-600 text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    Expired / Archived ({stats.expired})
                   </button>
                 </div>
 
@@ -1441,6 +1576,14 @@ function CouponEditorModal({ coupon, isOpen, onClose, onSuccess }) {
 
     if (!formData.title.trim()) {
       setError("Please provide a title for the coupon.");
+      return;
+    }
+
+    if (
+      formData.isActive &&
+      (hasPlaceholderCouponCopy(formData.title) || hasPlaceholderCouponCopy(formData.description))
+    ) {
+      setError('Cannot set coupon Active with placeholder text (e.g. "full text shown in UI", "lorem", "todo", "placeholder", "tbd").');
       return;
     }
 

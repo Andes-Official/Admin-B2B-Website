@@ -5,13 +5,26 @@ import { addDays, buildRows, cohorts, firstOrderMap, today } from "../../utils/a
 
 const t = today();
 const order = (i, over = {}) => ({
-  id: `o${i}`, type: "regular", status: "Delivered", date: addDays(t, -(i % 25)), amount: 100 + i, weight: 2,
-  channel: i % 2 ? "App" : "WhatsApp", service: "Wash & Fold", customerName: `Cust ${i % 7}`, customerNumber: `98000000${i % 7}`,
-  isPaid: i % 3 === 0, acquisitionSource: "WhatsApp", riderName: i % 2 ? "Maruti" : "", ...over,
+  id: `o${i}`,
+  type: "regular",
+  status: "Delivered",
+  date: addDays(t, -(i % 25)),
+  amount: 100 + i,
+  weight: 2,
+  channel: i % 2 ? "App" : "WhatsApp",
+  service: "Wash & Fold",
+  customerName: `Cust ${i % 7}`,
+  customerNumber: `98000000${i % 7}`,
+  isPaid: i % 3 === 0,
+  acquisitionSource: "WhatsApp",
+  riderName: i % 2 ? "Maruti" : "",
+  createdAt: `${addDays(t, -(i % 25))}T05:30:00Z`,
+  ...over,
 });
+
 const sample = [
   ...Array.from({ length: 40 }, (_, i) => order(i)),
-  order(100, { status: "Cancelled", cancellationReason: "Price" }),
+  order(100, { status: "Cancelled", cancellationReason: "Outside service area" }),
   order(101, { status: "Pending" }),
   order(102, { type: "student", property: "Tulsi", category: "STUDENT_LAUNDRY" }),
   order(103, { type: "issue" }),
@@ -19,18 +32,56 @@ const sample = [
   order(105, { isB2bRoomSync: true }),
 ];
 
-vi.mock("../../firebase", () => ({ db: {} }));
-vi.mock("firebase/firestore", () => ({ collection: () => ({}), getDocs: () => Promise.resolve({ docs: [] }) }));
+vi.mock("../../firebase", () => ({ db: {}, functions: {}, auth: {} }));
+vi.mock("firebase/functions", () => ({ httpsCallable: () => async () => ({ data: {} }) }));
+vi.mock("firebase/firestore", () => ({
+  collection: () => ({}),
+  doc: () => ({}),
+  getDocs: () => Promise.resolve({ docs: [] }),
+  getDoc: () => Promise.resolve({ exists: () => false, data: () => ({}) }),
+  onSnapshot: () => () => {},
+}));
+vi.mock("echarts", () => ({
+  init: () => ({
+    setOption: () => {},
+    resize: () => {},
+    dispose: () => {},
+    isDisposed: () => false,
+  }),
+}));
 vi.mock("../../context/HostelAuthContext", () => ({
-  useHostelOrders: () => ({ orders: sample, isDataLoaded: true }),
+  useHostelAuth: () => ({ client: { role: "admin", email: "ceo@andes.co.in" }, logout: () => {} }),
+  useHostelOrders: () => ({ orders: sample, isDataLoaded: true, permissions: { canExportData: true } }),
+}));
+vi.mock("../../context/ThemeContext", () => ({
+  useTheme: () => ({ theme: "light", isDark: false, toggleTheme: () => {}, setTheme: () => {} }),
+}));
+vi.mock("../../context/StoreContext", () => ({
+  useStore: () => ({
+    stores: [
+      { id: "kothrud-dark-store", name: "Kothrud · Dark Store HQ", shortName: "Kothrud HQ", type: "dark_store", status: "active" },
+      { id: "bhugaon-outlet", name: "Bhugaon · Retail Outlet", shortName: "Bhugaon Outlet", type: "outlet", status: "active" },
+    ],
+    activeStoreId: "all",
+    setActiveStoreId: () => {},
+    activeStore: null,
+    storeOptions: [
+      { id: "all", name: "All Stores", shortName: "All Stores", type: "all", status: "active" },
+      { id: "kothrud-dark-store", name: "Kothrud · Dark Store HQ", shortName: "Kothrud HQ", type: "dark_store", status: "active" },
+      { id: "bhugaon-outlet", name: "Bhugaon · Retail Outlet", shortName: "Bhugaon Outlet", type: "outlet", status: "active" },
+    ],
+    isAllStores: true,
+    getManagerPortalUrl: ({ tab = "overview", storeId = "kothrud-dark-store", orderId = "" } = {}) =>
+      `https://preview.manager.andes.co.in/?tab=${tab}&store=${storeId}${orderId ? `&orderId=${orderId}` : ""}`,
+  }),
 }));
 
-describe("analytics rows", () => {
+describe("legacy analyticsData compatibility", () => {
   it("counts real orders only", () => {
     const rows = buildRows(sample);
-    expect(rows.length).toBe(43); // 40 + cancelled + pending + b2b; issue, abandoned, room-sync dropped
+    expect(rows.length).toBe(43);
     expect(rows.filter((r) => r.b2b).length).toBe(1);
-    expect(rows.find((r) => r.id === "o100").reason).toBe("Price");
+    expect(rows.find((r) => r.id === "o100").reason).toBe("Outside service area");
   });
 
   it("builds cohorts without throwing", () => {
@@ -40,25 +91,49 @@ describe("analytics rows", () => {
   });
 });
 
-describe("AdminAnalytics page", () => {
-  it("renders every report", async () => {
+describe("AdminAnalytics 6-tab suite", () => {
+  it("renders all 6 tabs cleanly via AnalyticsView named export", async () => {
     const { AnalyticsView } = await import("../AdminAnalytics");
-    const { buildCatalog } = await import("../../utils/analyticsData");
-    const catalog = buildCatalog([{ serviceName: "Wash & Fold", category: "general", status: "active" }]);
-    const slugs = [
-      "executive-overview", "customer-acquisition-and-orders", "retention-and-cohorts", "order-intelligence",
-      "revenue-and-unit-economics", "service-intelligence", "dark-store-and-processing", "rider-and-logistics",
-      "location-intelligence", "subscription-analytics", "marketing-and-conversion", "customer-experience",
-      "forecasting-and-alerts", "order-records",
-    ];
-    for (const slug of slugs) {
+    const tabs = ["executive", "orders", "customers", "services", "riders", "ledger"];
+
+    for (const tab of tabs) {
       const html = renderToString(
-        <MemoryRouter initialEntries={[`/admin/analytics/${slug}`]}>
-          <Routes><Route path="/admin/analytics/:report" element={<AnalyticsView orders={sample} catalog={catalog} />} /></Routes>
-        </MemoryRouter>,
+        <MemoryRouter initialEntries={[`/admin/analytics?tab=${tab}`]}>
+          <Routes>
+            <Route path="/admin/analytics" element={<AnalyticsView orders={sample} catalog={[]} />} />
+          </Routes>
+        </MemoryRouter>
       );
       expect(html).toContain("Andes Analytics");
-      expect(html).toContain("Business intelligence");
+      expect(html).toContain("Executive &amp; Revenue");
+      expect(html).toContain("Orders &amp; Leakage");
+      expect(html).toContain("Customers &amp; Cohorts");
+      expect(html).toContain("Services &amp; Ops");
+      expect(html).toContain("Riders &amp; Zones");
+      expect(html).toContain("Order Ledger");
+    }
+  });
+
+  it("maps legacy report slugs onto the new 6-tab suite", async () => {
+    const { AnalyticsView } = await import("../AdminAnalytics");
+    const cases = [
+      ["retention-and-cohorts", "4-month retention cohort grid"],
+      ["order-intelligence", "Order leakage funnel"],
+      ["rider-and-logistics", "Rider performance"],
+      ["order-records", "Order Ledger"],
+      ["service-intelligence", "Service profitability"],
+      ["executive-overview", "Unit economics waterfall"],
+    ];
+
+    for (const [slug, expectedHeading] of cases) {
+      const html = renderToString(
+        <MemoryRouter initialEntries={[`/admin/analytics/${slug}`]}>
+          <Routes>
+            <Route path="/admin/analytics/:report" element={<AnalyticsView orders={sample} catalog={[]} />} />
+          </Routes>
+        </MemoryRouter>
+      );
+      expect(html).toContain(expectedHeading);
     }
   });
 });

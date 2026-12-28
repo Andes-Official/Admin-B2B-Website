@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import { useNavigate } from "react-router-dom";
 import CustomerAvatar from "../components/Shared/CustomerAvatar";
 import { httpsCallable } from "firebase/functions";
+import { EmailAuthProvider, reauthenticateWithCredential } from "firebase/auth";
 import {
   FiAlertCircle,
   FiAlertTriangle,
@@ -12,6 +13,8 @@ import {
   FiClock,
   FiCopy,
   FiDownload,
+  FiEye,
+  FiEyeOff,
   FiFilter,
   FiMenu,
   FiMinus,
@@ -26,8 +29,10 @@ import {
   FiX,
 } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet } from "react-icons/md";
-import { functions } from "../firebase";
+import { auth, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import { DangerZoneModal } from "../components/ui";
+import { isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";
 import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "../utils/walletExport";
@@ -2011,15 +2016,41 @@ function saveCachedWallets(wallets, sourcesLoaded = false) {
   }
 }
 
+export function maskEmail(email) {
+  const raw = String(email || "").trim();
+  if (!raw || !raw.includes("@")) return raw ? "•••" : "";
+  const [local, domain] = raw.split("@");
+  if (!local || !domain) return "•••";
+  const prefix = local.slice(0, Math.min(2, local.length));
+  return `${prefix}***@${domain}`;
+}
+
+export function maskPhone(phone) {
+  const raw = String(phone || "").trim();
+  if (!raw) return "—";
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length < 4) return "••••";
+  const last4 = digits.slice(-4);
+  if (raw.startsWith("+91") || (digits.length === 12 && digits.startsWith("91"))) {
+    return `+91 •••• ••${last4}`;
+  }
+  return `•••• ••${last4}`;
+}
+
 export default function AdminWallets() {
   const navigate = useNavigate();
-  const { client, logout, isViewer, permissions, canAccessTab } = useHostelAuth();
+  const { client, logout, isViewer, permissions, canAccessTab, hasAdminPermissions } = useHostelAuth();
   const canViewWallets = canAccessTab("wallets");
+  const isStrictAdmin = Boolean(isStrictAdminUser(client) || hasAdminPermissions);
   const canManageWallets = !isViewer && Boolean(permissions?.canManageWallets);
   const canExportWallets = Boolean(permissions?.canExportData);
   const canDeleteWallets = canManageWallets && Boolean(permissions?.canDelete);
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [revealedPii, setRevealedPii] = useState(() => new Set());
+  const [dangerZoneClear, setDangerZoneClear] = useState(null);
+  const [dangerBusy, setDangerBusy] = useState(false);
+  const [dangerError, setDangerError] = useState("");
 
   const initialCache = useMemo(() => readCachedWallets(), []);
   const [wallets, setWallets] = useState(() => initialCache?.wallets || null);
@@ -2282,8 +2313,95 @@ export default function AdminWallets() {
 
   const noAccess = !canViewWallets;
 
+  const toggleRevealPii = (uid) => {
+    if (!isStrictAdmin) return;
+    setRevealedPii((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  };
+
+  const executeProtectedBulkClear = async ({ reason, password }) => {
+    if (!isStrictAdmin || !dangerZoneClear) return;
+    const currentUser = auth.currentUser;
+    if (!currentUser || !currentUser.email) {
+      setDangerError("Signed-in admin email is unavailable for re-authentication.");
+      return;
+    }
+    const withMoney = (dangerZoneClear.targets || []).filter((w) => Number(w.balance) > 0);
+    if (!withMoney.length) {
+      setDangerError("No wallets with positive balance to clear.");
+      return;
+    }
+    setDangerBusy(true);
+    setDangerError("");
+    try {
+      const cred = EmailAuthProvider.credential(currentUser.email, password);
+      await reauthenticateWithCredential(currentUser, cred);
+    } catch (authErr) {
+      setDangerBusy(false);
+      setDangerError("Admin password verification failed. Please re-enter your exact login password.");
+      return;
+    }
+
+    const out = { cleared: [], skipped: [], failed: [] };
+    const byUid = new Map(withMoney.map((w) => [w.uid, w]));
+    try {
+      for (let i = 0; i < withMoney.length; i += 100) {
+        const chunk = withMoney.slice(i, i + 100).map((w) => w.uid);
+        const r = await call("adminWalletClear", { uids: chunk, note: reason });
+        out.cleared.push(...(r.cleared || []));
+        out.skipped.push(...(r.skipped || []));
+        out.failed.push(...(r.failed || []));
+      }
+      const reportRecords = [];
+      for (const c of out.cleared) {
+        const w = byUid.get(c.uid) || {};
+        reportRecords.push({
+          uid: c.uid,
+          name: w.name || "Unnamed",
+          mobile: w.mobile || "",
+          email: w.email || "",
+          previousBalance: Number(w.balance ?? c.amount ?? 0),
+          amountRemoved: Number(c.amount ?? w.balance ?? 0),
+          newBalance: 0,
+          status: "cleared",
+          note: reason,
+        });
+      }
+      const sumCleared = Math.round(out.cleared.reduce((s, c) => s + (Number(c.amount) || 0), 0) * 100) / 100;
+      const savedReport = reportRecords.length
+        ? await recordDeletionReport({
+            category: "wallet_clear",
+            actionLabel: `Cleared ${out.cleared.length} wallet${out.cleared.length === 1 ? "" : "s"} (${dangerZoneClear.label})`,
+            reason,
+            totalAmount: sumCleared,
+            skippedCount: out.skipped.length,
+            failedCount: out.failed.length,
+            records: reportRecords,
+          })
+        : null;
+      await logStaffActivity({
+        action: "wallet_bulk_clear_reauthenticated",
+        portal: "b2b",
+        category: "cancellations_deletions",
+        role: client?.role || "admin",
+        details: `Re-authenticated bulk wallet clear: ${out.cleared.length} cleared (${inr(sumCleared)}) · Reason: ${reason}`,
+        metadata: { count: out.cleared.length, totalAmount: sumCleared, label: dangerZoneClear.label },
+      });
+      setDangerZoneClear(null);
+      onCleared(out, savedReport);
+    } catch (err) {
+      setDangerError(err?.message || "Bulk wallet clear stopped unexpectedly. Reload to verify balances.");
+    } finally {
+      setDangerBusy(false);
+    }
+  };
+
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       {toast && (
         <div className={`fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-2xl px-5 py-3.5 text-sm font-semibold shadow-2xl ${toast.type === "error" ? "bg-red-600 text-white" : "bg-slate-900 text-white"}`}>
           {toast.type === "error" ? <FiAlertCircle size={18} /> : <FiCheckCircle size={18} className="text-emerald-400" />}
@@ -2625,26 +2743,6 @@ export default function AdminWallets() {
                         <FiDownload /> Export Report
                       </button>
                     )}
-                    {canDeleteWallets && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={selected.size === 0}
-                          onClick={() => setClearing({ targets: selectedWallets, label: `${selected.size} selected wallet${selected.size === 1 ? "" : "s"}` })}
-                          className={`${btn} border border-red-200 text-red-600 hover:bg-red-50`}
-                        >
-                          <FiTrash2 /> Clear selected ({selected.size})
-                        </button>
-                        <button
-                          type="button"
-                          disabled={stats.withMoney === 0}
-                          onClick={() => setClearing({ targets: wallets, label: "ALL wallets" })}
-                          className={`${btn} bg-red-600 text-white hover:bg-red-700`}
-                        >
-                          <FiTrash2 /> Clear ALL ({stats.withMoney})
-                        </button>
-                      </>
-                    )}
                   </div>
                 </div>
               </div>
@@ -2729,11 +2827,29 @@ export default function AdminWallets() {
                                 </span>
                               )}
                             </div>
-                            <div className="mt-0.5 text-[10px] text-slate-400">
-                              {[w.email, w.uid].filter(Boolean).join(" · ")}
+                            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                              <span>
+                                {[
+                                  w.email ? (isStrictAdmin && revealedPii.has(w.uid) ? w.email : maskEmail(w.email)) : "",
+                                  w.uid,
+                                ].filter(Boolean).join(" · ")}
+                              </span>
+                              {isStrictAdmin && (w.email || w.mobile) && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => { e.stopPropagation(); toggleRevealPii(w.uid); }}
+                                  aria-label={revealedPii.has(w.uid) ? "Mask contact info" : "Reveal contact info"}
+                                  title={revealedPii.has(w.uid) ? "Hide contact info" : "Reveal contact info (Admin)"}
+                                  className="inline-flex items-center gap-0.5 rounded px-1 py-0.5 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800"
+                                >
+                                  {revealedPii.has(w.uid) ? <FiEyeOff size={10} /> : <FiEye size={10} />}
+                                </button>
+                              )}
                             </div>
                           </td>
-                          <td className="whitespace-nowrap px-4 py-3 font-medium text-slate-700">{w.mobile || "—"}</td>
+                          <td className="tabular whitespace-nowrap px-4 py-3 font-medium text-slate-700">
+                            {w.mobile ? (isStrictAdmin && revealedPii.has(w.uid) ? w.mobile : maskPhone(w.mobile)) : "—"}
+                          </td>
                           <td className="whitespace-nowrap px-4 py-3 text-right">
                             <div className={`font-mono font-bold ${w.balance > 0 ? "text-emerald-600" : "text-slate-400"}`}>
                               {inr(w.balance)}
@@ -2794,10 +2910,71 @@ export default function AdminWallets() {
                   </div>
                 )}
               </div>
+
+              {/* Protected Danger Zone — strict Admins only, requires phrase + reason (>=15 chars) + password re-auth */}
+              {isStrictAdmin && canDeleteWallets && (
+                <section className="console-card mt-6 border-rose-200/80 p-4 dark:border-rose-500/30">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <h3 className="flex items-center gap-1.5 text-[12.5px] font-bold text-rose-700 dark:text-rose-400">
+                        <FiShield size={14} /> Protected Danger Zone (Admin Only)
+                      </h3>
+                      <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                        Bulk wallet clearing requires typed confirmation, a ≥15-character audit reason, and Firebase Admin password re-authentication.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={selectedWallets.filter((w) => Number(w.balance) > 0).length === 0}
+                        onClick={() => {
+                          setDangerError("");
+                          setDangerZoneClear({
+                            targets: selectedWallets.filter((w) => Number(w.balance) > 0),
+                            label: "selected wallets",
+                          });
+                        }}
+                        className="console-btn-secondary border-rose-300 text-rose-700 hover:bg-rose-50 dark:border-rose-500/40 dark:text-rose-400"
+                      >
+                        <FiTrash2 size={13} /> Clear selected ({selectedWallets.filter((w) => Number(w.balance) > 0).length})
+                      </button>
+                      <button
+                        type="button"
+                        disabled={stats.withMoney === 0}
+                        onClick={() => {
+                          setDangerError("");
+                          setDangerZoneClear({
+                            targets: (wallets || []).filter((w) => Number(w.balance) > 0),
+                            label: "ALL wallets",
+                          });
+                        }}
+                        className="console-btn-danger"
+                      >
+                        <FiTrash2 size={13} /> Clear ALL ({stats.withMoney})
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              )}
             </>
           )}
         </div>
       </main>
+
+      <DangerZoneModal
+        open={Boolean(dangerZoneClear)}
+        onClose={() => !dangerBusy && setDangerZoneClear(null)}
+        title={`Bulk Clear ${dangerZoneClear?.targets?.length || 0} Wallets`}
+        warning={`You are about to permanently zero out ${dangerZoneClear?.targets?.length || 0} customer wallet${(dangerZoneClear?.targets?.length || 0) === 1 ? "" : "s"} (${dangerZoneClear?.label || ""}). This action is logged to Deletion Reports and Activity Log.`}
+        confirmPhrase={`CLEAR ${dangerZoneClear?.targets?.length || 0} WALLETS`}
+        requireReason
+        minReasonLength={15}
+        requirePassword
+        confirmLabel={`Clear ${dangerZoneClear?.targets?.length || 0} Wallets`}
+        busy={dangerBusy}
+        error={dangerError}
+        onConfirm={executeProtectedBulkClear}
+      />
 
       {viewing && (
         <HistoryModal

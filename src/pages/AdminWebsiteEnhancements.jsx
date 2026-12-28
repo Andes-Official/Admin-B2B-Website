@@ -252,6 +252,24 @@ const ENV_META = {
   preview: { key: "preview", label: "Preview", domain: "preview.andes.co.in", url: "https://preview.andes.co.in", accessLabel: "Developer + Admin only", activeDot: "bg-sky-500" },
 };
 
+export function validateFestiveEndDate(enabled, endAtMs, nowMs = Date.now()) {
+  if (!enabled) return { ok: true };
+  const numericEnd = Number(endAtMs);
+  if (!Number.isFinite(numericEnd) || numericEnd <= 0) {
+    return {
+      ok: false,
+      error: "Set a mandatory Auto-End Date & Time before turning on a festive theme.",
+    };
+  }
+  if (numericEnd <= nowMs) {
+    return {
+      ok: false,
+      error: "Auto-End Date & Time must be in the future so festive themes do not stay stuck on.",
+    };
+  }
+  return { ok: true };
+}
+
 function parseBool(primary, fallback, defVal = true) {
   if (typeof primary === "boolean") return primary;
   if (typeof fallback === "boolean") return fallback;
@@ -306,6 +324,7 @@ function normalizeEnvConfig(node, fallbackNode = null) {
     ny_party_wear_filter: parseBool(src.ny_party_wear_filter, fb.ny_party_wear_filter, true),
     ny_festive_accents: parseBool(src.ny_festive_accents, fb.ny_festive_accents, true),
     ny_visitor_toggle: parseBool(src.ny_visitor_toggle, fb.ny_visitor_toggle, true),
+    end_at_ms: Number(src.end_at_ms ?? fb.end_at_ms ?? 0) || 0,
     updatedAt: src.updated_at_ms || src.updated_at || fb.updated_at_ms || fb.updated_at || null,
     updatedBy: String(src.updated_by_name || src.updated_by_email || fb.updated_by_name || fb.updated_by_email || "").trim(),
   };
@@ -351,6 +370,7 @@ function pickWritableFields(cfg) {
     ny_party_wear_filter: cfg.ny_party_wear_filter !== false,
     ny_festive_accents: cfg.ny_festive_accents !== false,
     ny_visitor_toggle: cfg.ny_visitor_toggle !== false,
+    end_at_ms: Number(cfg.end_at_ms || 0) || 0,
   };
 }
 
@@ -533,6 +553,20 @@ export default function AdminWebsiteEnhancements() {
     if (targetEnv === "production" && !canEditProduction) return;
     const prevSnapshot = configs[targetEnv];
     const clean = pickWritableFields(nextFields);
+    const turningOnTheme =
+      (prevSnapshot?.active_seasonal_theme === "none" || !prevSnapshot?.active_seasonal_theme) &&
+      clean.active_seasonal_theme !== "none";
+    const switchingBetweenThemes =
+      String(changeKey || "").startsWith("theme_") && clean.active_seasonal_theme !== "none";
+    if (turningOnTheme || switchingBetweenThemes) {
+      const effectiveEndMs = Number(clean.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0);
+      const check = validateFestiveEndDate(true, effectiveEndMs);
+      if (!check.ok) {
+        setErrorMsg(check.error);
+        return;
+      }
+      clean.end_at_ms = effectiveEndMs;
+    }
     const nowMs = Date.now();
     const payload = { ...clean, updated_at: serverTimestamp(), updated_at_ms: nowMs, updated_by_email: actorEmail, updated_by_name: actorName };
     const writeBody = targetEnv === "production"
@@ -622,6 +656,14 @@ export default function AdminWebsiteEnhancements() {
     if (!canEditProduction || savingKey) return;
     const nextOn = !allPlatformsOn;
     const nextTheme = nextOn ? "winter_christmas" : "none";
+    const effectiveEndMs = Number(configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0);
+    if (nextOn) {
+      const check = validateFestiveEndDate(true, effectiveEndMs);
+      if (!check.ok) {
+        setErrorMsg(check.error);
+        return;
+      }
+    }
     setSavingKey("all_switch");
     setErrorMsg("");
     try {
@@ -631,7 +673,7 @@ export default function AdminWebsiteEnhancements() {
             winter_christmas_enabled: nextTheme === "winter_christmas",
             new_year_enabled: false,
             active_seasonal_theme: nextTheme,
-            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextTheme === "winter_christmas", new_year_enabled: false, active_seasonal_theme: nextTheme, updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextTheme === "winter_christmas", new_year_enabled: false, active_seasonal_theme: nextTheme, ...(nextOn ? { end_at_ms: effectiveEndMs } : {}), updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
           },
         }, { merge: true }),
         setDoc(doc(db, "home_config", "layout"), {
@@ -679,6 +721,12 @@ export default function AdminWebsiteEnhancements() {
     }
     const preset = MOBILE_PRESETS[presetKey];
     if (!preset) return;
+    const effectiveEndMs = Number(configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0);
+    const check = validateFestiveEndDate(true, effectiveEndMs);
+    if (!check.ok) {
+      setErrorMsg(check.error);
+      return;
+    }
     setSavingKey(`preset_${presetKey}`);
     setErrorMsg("");
     const targetWebTheme = preset.websiteTheme || "winter_christmas";
@@ -690,7 +738,7 @@ export default function AdminWebsiteEnhancements() {
             winter_christmas_enabled: targetWebTheme === "winter_christmas",
             new_year_enabled: targetWebTheme === "new_year",
             active_seasonal_theme: targetWebTheme,
-            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: targetWebTheme === "winter_christmas", new_year_enabled: targetWebTheme === "new_year", active_seasonal_theme: targetWebTheme, updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: targetWebTheme === "winter_christmas", new_year_enabled: targetWebTheme === "new_year", active_seasonal_theme: targetWebTheme, end_at_ms: effectiveEndMs, updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
           },
         }, { merge: true })] : []),
       ]);
@@ -707,10 +755,18 @@ export default function AdminWebsiteEnhancements() {
   const saveSchedule = async (e) => {
     e?.preventDefault();
     if (!canEditProduction) return;
+    const endMs = istInputToMs(schedEndInput);
+    if (schedule.enabled) {
+      const check = validateFestiveEndDate(true, endMs);
+      if (!check.ok) {
+        setErrorMsg(check.error);
+        return;
+      }
+    }
     const payload = {
       enabled: Boolean(schedule.enabled),
       startAtMs: istInputToMs(schedStartInput),
-      endAtMs: istInputToMs(schedEndInput),
+      endAtMs: endMs,
       autoTurnOff: Boolean(schedule.autoTurnOff),
       syncWebsite: Boolean(schedule.syncWebsite),
       syncMobile: Boolean(schedule.syncMobile),
@@ -753,18 +809,24 @@ export default function AdminWebsiteEnhancements() {
   const inputCls = "w-full rounded-xl border border-[#d6e0d9] bg-white px-3 py-2 text-xs text-[#112d25] outline-none focus:border-[#112d25]";
   const labelCls = "mb-1 block text-[10.5px] font-bold uppercase tracking-wider text-[#557066]";
 
+  const prodEndMs = Number(configs.production.end_at_ms || schedule.endAtMs || 0);
+  const previewEndMs = Number(configs.preview.end_at_ms || schedule.endAtMs || 0);
+  const prodEndCheck = prodThemeOn ? validateFestiveEndDate(true, prodEndMs) : { ok: true };
+  const previewEndCheck = previewThemeOn ? validateFestiveEndDate(true, previewEndMs) : { ok: true };
+  const hasEndDateWarning = !prodEndCheck.ok || !previewEndCheck.ok;
+
   return (
-    <div className="min-h-screen bg-[#f3f6f2] text-[#112d25]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar activeTab="websiteEnhancements" user={client} onLogout={logout} isMobileOpen={isMobileOpen} setIsMobileOpen={setIsMobileOpen} />
 
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#dde6df] bg-[#f3f6f2]/95 px-4 py-3 backdrop-blur-md lg:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 py-3 backdrop-blur-md lg:hidden">
         <div className="flex min-w-0 items-center gap-3">
-          <button type="button" onClick={() => setIsMobileOpen(true)} aria-label="Open menu" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#d6e0d9] bg-white text-[#112d25]">
+          <button type="button" onClick={() => setIsMobileOpen(true)} aria-label="Open menu" className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)]">
             <FiMenu size={18} />
           </button>
           <h1 className="truncate text-[16px] font-bold tracking-tight">Themes &amp; Festive</h1>
         </div>
-        <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${allPlatformsOn ? "border-emerald-200 bg-white text-[#165134]" : "border-slate-200 bg-white text-slate-500"}`}>
+        <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-semibold ${allPlatformsOn ? "border-emerald-200 bg-[var(--bg-surface)] text-emerald-700" : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)]"}`}>
           <span className={`h-1.5 w-1.5 rounded-full ${allPlatformsOn ? "bg-emerald-500" : "bg-slate-400"}`} />
           {allPlatformsOn ? "All ON" : "Custom"}
         </span>
@@ -775,14 +837,37 @@ export default function AdminWebsiteEnhancements() {
           {/* Header */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-1">
-              <h1 className="hidden text-[26px] font-bold leading-tight tracking-tight lg:block">
+              <h1 className="hidden font-display text-[26px] font-bold leading-tight tracking-tight lg:block">
                 Website &amp; App Themes
               </h1>
-              <p className="text-sm text-[#546e64]">
+              <p className="text-sm text-[var(--text-muted)]">
                 Control Website snow, Mobile App festive overlays, banners, and auto-schedules from one place.
               </p>
             </div>
           </div>
+
+          {hasEndDateWarning && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[12.5px] font-semibold"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
+            >
+              <span className="flex items-center gap-2">
+                <FiAlertCircle size={15} className="shrink-0" />
+                <span>
+                  {!prodEndCheck.ok
+                    ? `Production theme active with invalid end date: ${prodEndCheck.error}`
+                    : `Preview theme active with invalid end date: ${previewEndCheck.error}`}
+                </span>
+              </span>
+              <span className="text-[11px] font-medium opacity-90">
+                Set a future Auto-End Date (IST) below.
+              </span>
+            </div>
+          )}
 
           {errorMsg && (
             <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-800">
@@ -821,6 +906,31 @@ export default function AdminWebsiteEnhancements() {
                 <span className="text-xs font-bold text-[#112d25]">{allPlatformsOn ? "All ON" : "Off / Mixed"}</span>
                 <ToggleSwitch checked={allPlatformsOn} disabled={loading || Boolean(savingKey) || !canEditProduction} onClick={handleOneSwitchAll} label="Toggle festive mode across all platforms" />
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-hairline)] pt-3">
+              <label className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                Mandatory Auto-End Date (IST)
+              </label>
+              <input
+                type="datetime-local"
+                value={schedEndInput}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSchedEndInput(val);
+                  const ms = istInputToMs(val);
+                  setConfigs((prev) => ({
+                    production: { ...prev.production, end_at_ms: ms },
+                    preview: { ...prev.preview, end_at_ms: ms },
+                  }));
+                }}
+                disabled={!canEditProduction && !canEditPreview}
+                className="console-input w-auto py-1.5 px-3 text-[12px]"
+                aria-label="Mandatory festive auto-end date and time"
+              />
+              <span className="text-[11px] text-[var(--text-muted)]">
+                Required before turning ON any festive theme or preset.
+              </span>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5 border-t border-[#edf2ee] pt-3">

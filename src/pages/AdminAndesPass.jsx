@@ -16,8 +16,9 @@ import {
   FiUsers,
   FiX,
 } from "react-icons/fi";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import { DangerZoneModal, SlidingTabs } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, functions } from "../firebase";
@@ -103,10 +104,12 @@ function fmtDate(ms) {
 }
 
 export default function AdminAndesPass() {
+  const navigate = useNavigate();
   const { client, logout } = useHostelAuth();
   const isViewer = client?.role === "admin_viewer" || client?.role === "finance";
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [section, setSection] = useUrlState("section", "config"); // config | holders | manual
+  const [resetModalOpen, setResetModalOpen] = useState(false);
 
   // Config state
   const [docExists, setDocExists] = useState(true);
@@ -357,7 +360,7 @@ export default function AdminAndesPass() {
   const labelCls = "mb-1 block text-[11px] font-bold uppercase tracking-wider text-[#557066]";
 
   return (
-    <div className="min-h-screen bg-[#f3f6f2] text-[#112d25]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar
         activeTab="andesPass"
         user={client}
@@ -386,24 +389,34 @@ export default function AdminAndesPass() {
 
       <main className="px-4 pb-24 pt-5 sm:px-6 lg:pl-[242px] lg:pr-8 lg:pb-14 lg:pt-9">
         <div className="mx-auto max-w-6xl space-y-5">
+          {/* Shared Cross-Link Nav */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SlidingTabs
+              tabs={[
+                { id: "subscriptions", label: "Subscriptions" },
+                { id: "andesPass", label: "Andes Pass" },
+              ]}
+              activeId="andesPass"
+              onChange={(id) => { if (id === "subscriptions") navigate("/admin/subscriptions"); }}
+              layoutId="plans-cross-nav"
+            />
+            <span className="text-[12px] text-[var(--text-muted)]">
+              Independent VIP Pass perks stacking cleanly with Subscriptions.
+            </span>
+          </div>
+
           {/* Header */}
           <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div className="space-y-1">
               <div className="hidden items-center gap-2 lg:flex">
-                <h1 className="flex items-center gap-2 text-[26px] font-bold leading-tight tracking-tight">
-                  <FiStar className="text-[#0a6fd8]" size={22} /> Andes Pass
+                <h1 className="flex items-center gap-2 font-display text-[26px] font-bold leading-tight tracking-tight text-[var(--text-primary)]">
+                  <FiStar className="text-[var(--accent)]" size={22} /> Andes Pass
                 </h1>
               </div>
-              <p className="text-sm text-[#546e64]">
+              <p className="text-sm text-[var(--text-muted)]">
                 Manage ₹49/₹99 VIP perk pricing, benefits, active Pass holders, and manual activations.
               </p>
             </div>
-            <Link
-              to="/admin/subscriptions"
-              className="hidden items-center gap-1.5 rounded-xl border border-[#d9e3dc] bg-white px-3.5 py-2 text-xs font-semibold text-[#112d25] hover:border-[#112d25] lg:inline-flex"
-            >
-              Manage Subscriptions →
-            </Link>
           </div>
 
           {!docExists && !loadingDoc && (
@@ -467,8 +480,8 @@ export default function AdminAndesPass() {
                       <button
                         type="button"
                         disabled={seeding}
-                        onClick={() => handleSeedOrReset(true)}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#d6e0d9] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#546e64] hover:border-[#112d25] hover:text-[#112d25]"
+                        onClick={() => setResetModalOpen(true)}
+                        className="console-btn-secondary py-1 px-2.5 text-[11px]"
                       >
                         <FiRotateCcw size={11} /> Reset to Dec 2026 PDF Spec
                       </button>
@@ -789,6 +802,22 @@ export default function AdminAndesPass() {
           )}
         </div>
       </main>
+
+      <DangerZoneModal
+        open={resetModalOpen}
+        onClose={() => !seeding && setResetModalOpen(false)}
+        title="Reset Andes Pass to Spec"
+        warning="This overwrites live Andes Pass pricing, promo tag, perks, and comparison table with Dec 2026 PDF defaults."
+        confirmPhrase="RESET"
+        requireReason={false}
+        requirePassword={false}
+        confirmLabel="Reset to Spec"
+        busy={seeding}
+        onConfirm={async () => {
+          await handleSeedOrReset(true);
+          setResetModalOpen(false);
+        }}
+      />
 
       {/* 2-step Revoke Modal */}
       {revokeTarget && (

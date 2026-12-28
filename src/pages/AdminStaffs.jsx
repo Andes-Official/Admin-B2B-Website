@@ -767,7 +767,7 @@ export default function AdminStaffs() {
   ];
 
   return (
-    <div className="min-h-screen bg-[#f3f6f2] text-slate-900">
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar
         activeTab="staffs"
         setActiveTab={onSidebar}
@@ -779,22 +779,22 @@ export default function AdminStaffs() {
 
       <main className={`min-h-screen pb-24 transition-all lg:pb-8 ${collapsed ? "lg:pl-16" : "lg:pl-[218px]"}`}>
         {/* Sticky Header */}
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3.5 backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-30 border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 py-3.5 backdrop-blur-md sm:px-6">
           <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <button
                 type="button"
                 onClick={() => setMobileOpen(true)}
-                className="rounded-xl border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 lg:hidden"
+                className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-2 text-[var(--text-primary)] hover:bg-[var(--bg-surface-2)] lg:hidden"
                 aria-label="Open menu"
               >
                 <FiMenu size={18} />
               </button>
               <div>
-                <h1 className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+                <h1 className="font-display text-lg font-bold tracking-tight text-[var(--text-primary)] sm:text-xl">
                   Staffs &amp; Employee Benefits
                 </h1>
-                <p className="text-xs font-medium text-slate-500">
+                <p className="text-xs font-medium text-[var(--text-muted)]">
                   Unified employee directory linking Portal, Dark Store &amp; Rider accounts with one-time ₹0 unlimited benefit coupons
                 </p>
               </div>

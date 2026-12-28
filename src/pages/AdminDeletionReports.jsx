@@ -1,23 +1,28 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import {
-  FiCheckCircle,
-  FiClock,
-  FiCloud,
-  FiDownload,
-  FiEye,
-  FiFileText,
-  FiHardDrive,
-  FiMenu,
-  FiRefreshCw,
-  FiSearch,
-  FiShield,
-  FiTrash2,
-  FiX,
-} from "react-icons/fi";
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Cloud,
+  Download,
+  Eye,
+  FileText,
+  HardDrive,
+  RefreshCw,
+  RotateCcw,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminTopBar from "../components/Layout/AdminTopBar";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
+import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
+import { isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { db } from "../firebase";
 import { useUrlState } from "../hooks/useUrlState";
 import {
   DELETION_CATEGORIES,
@@ -28,18 +33,58 @@ import {
   fmtIstDateTime,
   getCategoryMeta,
 } from "../utils/deletionReports";
+import { logStaffActivity } from "../utils/staffActivityLog";
 
-const btn =
-  "inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40";
+function dedupeReports(list = []) {
+  const seenIds = new Set();
+  const seenFingerprints = new Map();
+  const out = [];
+  const sorted = [...list].sort((a, b) => (Number(b.createdAtMs) || 0) - (Number(a.createdAtMs) || 0));
+
+  for (const r of sorted) {
+    if (!r) continue;
+    if (r.id && seenIds.has(r.id)) continue;
+    if (r.id) seenIds.add(r.id);
+
+    const targetId = r.targetId || r.docId || r.records?.[0]?.id || r.records?.[0]?.uid || "";
+    const minBucket = Math.floor((Number(r.createdAtMs) || 0) / 60000);
+    const fingerprint = targetId
+      ? `${r.category || ""}|${r.actionLabel || ""}|${targetId}|${minBucket}`
+      : r.id;
+
+    if (seenFingerprints.has(fingerprint)) {
+      const keeper = seenFingerprints.get(fingerprint);
+      keeper.duplicateCount = (keeper.duplicateCount || 1) + 1;
+      continue;
+    }
+    const entry = { ...r, duplicateCount: 1 };
+    seenFingerprints.set(fingerprint, entry);
+    out.push(entry);
+  }
+  return out;
+}
+
+function getRestoreTarget(report) {
+  if (!report || report.restoredAt) return null;
+  const payload = report.restorePayload;
+  if (!payload || typeof payload !== "object") return null;
+  const collectionName = String(
+    report.targetCollection || report.restoreCollection || report.collection || ""
+  ).trim();
+  const docId = String(
+    report.targetId || report.restoreDocId || report.docId || payload.id || report.records?.[0]?.id || report.records?.[0]?.uid || ""
+  ).trim();
+  if (!collectionName || !docId) return null;
+  return { collectionName, docId, payload };
+}
 
 export default function AdminDeletionReports() {
-  const { client, logout, permissions } = useHostelAuth();
+  const { client, logout, permissions, hasAdminPermissions } = useHostelAuth();
   const canExport = Boolean(permissions?.canExportData);
+  const canRestore = Boolean(isStrictAdminUser(client) || hasAdminPermissions);
   const navigate = useNavigate();
 
-  const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-
   const [reports, setReports] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -47,6 +92,7 @@ export default function AdminDeletionReports() {
   const [appFilter, setAppFilter] = useUrlState("app", "all");
   const [selectedReport, setSelectedReport] = useState(null);
   const [exporting, setExporting] = useState("");
+  const [restoringId, setRestoringId] = useState("");
   const [toast, setToast] = useState(null);
 
   const showToast = useCallback((type, message) => {
@@ -54,20 +100,26 @@ export default function AdminDeletionReports() {
     setTimeout(() => setToast(null), 4000);
   }, []);
 
-  const load = useCallback(async (force = false) => {
-    setLoading(true);
-    try {
-      const list = await fetchDeletionReports({ force });
-      setReports(list);
-    } catch (err) {
-      showToast("error", err?.message || "Could not load deletion reports.");
-    }
-    setLoading(false);
-  }, [showToast]);
+  const load = useCallback(
+    async (force = false) => {
+      setLoading(true);
+      try {
+        const list = await fetchDeletionReports({ force });
+        setReports(list);
+      } catch (err) {
+        showToast("error", err?.message || "Could not load deletion reports.");
+      }
+      setLoading(false);
+    },
+    [showToast]
+  );
 
   useEffect(() => {
     load(false);
   }, [load]);
+
+  const dedupedReports = useMemo(() => dedupeReports(reports), [reports]);
+  const collapsedDupes = Math.max(0, reports.length - dedupedReports.length);
 
   const onSidebar = (key) => {
     if (key === "deletionReports") return;
@@ -76,7 +128,7 @@ export default function AdminDeletionReports() {
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return reports.filter((r) => {
+    return dedupedReports.filter((r) => {
       if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
       if (appFilter !== "all" && (r.app || "b2b_portal") !== appFilter) return false;
       if (!q) return true;
@@ -87,30 +139,35 @@ export default function AdminDeletionReports() {
         r.category,
         r.deletedBy?.email,
         r.deletedBy?.name,
-        ...(r.records || []).slice(0, 50).map((rec) => `${rec.name || ""} ${rec.mobile || ""} ${rec.phone || ""} ${rec.uid || ""} ${rec.id || ""} ${rec.title || ""} ${rec.code || ""}`),
+        ...(r.records || [])
+          .slice(0, 50)
+          .map((rec) => `${rec.name || ""} ${rec.mobile || ""} ${rec.phone || ""} ${rec.uid || ""} ${rec.id || ""} ${rec.title || ""} ${rec.code || ""}`),
       ]
         .join(" ")
         .toLowerCase();
       return hay.includes(q);
     });
-  }, [reports, search, categoryFilter, appFilter]);
+  }, [dedupedReports, search, categoryFilter, appFilter]);
 
   const stats = useMemo(() => {
     let totalRecords = 0;
     let totalAmount = 0;
     let walletReports = 0;
+    let briefReasons = 0;
     for (const r of filtered) {
       totalRecords += Number(r.recordCount || 0);
       if (r.totalAmount !== null && r.totalAmount !== undefined && Number.isFinite(Number(r.totalAmount))) {
         totalAmount += Number(r.totalAmount);
       }
       if (r.category === "wallet_clear" || r.category === "wallet_deduct") walletReports += 1;
+      if (String(r.reason || "").trim().length < 15) briefReasons += 1;
     }
     return {
       count: filtered.length,
       totalRecords,
       totalAmount,
       walletReports,
+      briefReasons,
       latestMs: filtered[0]?.createdAtMs || null,
     };
   }, [filtered]);
@@ -137,18 +194,62 @@ export default function AdminDeletionReports() {
     }
   };
 
+  const handleRestore = async (e, report) => {
+    e.stopPropagation();
+    if (!canRestore || restoringId) return;
+    const target = getRestoreTarget(report);
+    if (!target) return;
+    if (!window.confirm(`Restore ${target.collectionName}/${target.docId} from this deletion report?`)) return;
+
+    setRestoringId(report.id);
+    try {
+      await setDoc(doc(db, target.collectionName, target.docId), target.payload, { merge: true });
+      const actorEmail = client?.email || "admin";
+      await setDoc(
+        doc(db, "b2b_admin_edits", "__deletion_reports", "entries", report.id),
+        {
+          restoredAt: serverTimestamp(),
+          restoredAtMs: Date.now(),
+          restoredBy: actorEmail,
+        },
+        { merge: true }
+      );
+      await logStaffActivity({
+        action: "deletion_report_restored",
+        portal: "b2b",
+        category: "cancellations_deletions",
+        role: client?.role || "admin",
+        details: `Restored ${target.collectionName}/${target.docId} from deletion report ${report.id}`,
+        metadata: { reportId: report.id, collection: target.collectionName, docId: target.docId },
+      });
+      setReports((prev) =>
+        prev.map((item) =>
+          item.id === report.id ? { ...item, restoredAt: Date.now(), restoredBy: actorEmail } : item
+        )
+      );
+      showToast("success", `Restored ${target.collectionName}/${target.docId}.`);
+    } catch (err) {
+      showToast("error", err?.message || "Could not restore snapshot.");
+    } finally {
+      setRestoringId("");
+    }
+  };
+
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       {toast && (
         <div
-          className={`fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-2xl px-5 py-3.5 text-sm font-semibold shadow-2xl ${
-            toast.type === "error" ? "bg-red-600 text-white" : "bg-slate-900 text-white"
-          }`}
+          className="fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-xl border px-4 py-3 text-[13px] font-semibold shadow-[var(--shadow-lg)]"
+          style={{
+            backgroundColor: toast.type === "error" ? "var(--sem-rose-bg)" : "var(--bg-surface)",
+            borderColor: toast.type === "error" ? "var(--sem-rose-bd)" : "var(--border-hairline)",
+            color: toast.type === "error" ? "var(--sem-rose-fg)" : "var(--text-primary)",
+          }}
         >
-          <FiCheckCircle size={18} className={toast.type === "error" ? "text-white" : "text-emerald-400"} />
+          <CheckCircle2 size={16} className={toast.type === "error" ? "" : "text-emerald-500"} />
           <span>{toast.message}</span>
-          <button type="button" onClick={() => setToast(null)} className="ml-2 text-white/70 hover:text-white">
-            <FiX size={16} />
+          <button type="button" onClick={() => setToast(null)} aria-label="Dismiss toast">
+            <X size={14} />
           </button>
         </div>
       )}
@@ -159,116 +260,118 @@ export default function AdminDeletionReports() {
         issuesCount={0}
         user={client}
         onLogout={logout}
-        isCollapsed={collapsed}
-        setIsCollapsed={setCollapsed}
         isMobileOpen={mobileOpen}
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className={`flex min-w-0 flex-1 flex-col transition-all duration-300 ${collapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"}`}>
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-slate-200/80 bg-white/95 px-6 py-4 backdrop-blur-md">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => setMobileOpen(true)}
-              className="rounded-xl p-2 text-slate-600 hover:bg-slate-100 lg:hidden"
-              aria-label="Open navigation menu"
-            >
-              <FiMenu size={22} />
-            </button>
-            <span className="rounded-xl bg-red-50 p-2 text-red-600">
-              <FiShield size={20} />
-            </span>
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">Deletion Reports</h1>
-              <p className="mt-0.5 text-xs text-slate-500">
-                Permanent audit trail of cleared wallets, deducted balances, and deleted records across B2B Portal &amp; Manager Dashboard.
-              </p>
+      <main className="ml-0 flex min-w-0 flex-1 flex-col lg:ml-[218px]">
+        <AdminTopBar
+          title="Deletion Reports"
+          hideDateFilter
+          onMenuClick={() => setMobileOpen(true)}
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
+              {canExport && (
+                <>
+                  <button
+                    type="button"
+                    disabled={!filtered.length || Boolean(exporting)}
+                    onClick={() => handleBulkExport("csv")}
+                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
+                  >
+                    <Download size={13} /> CSV
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!filtered.length || Boolean(exporting)}
+                    onClick={() => handleBulkExport("xlsx")}
+                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
+                  >
+                    <Download size={13} /> Excel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!filtered.length || Boolean(exporting)}
+                    onClick={() => handleBulkExport("pdf")}
+                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
+                  >
+                    <FileText size={13} /> PDF
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                disabled={loading}
+                onClick={() => load(true)}
+                className="console-btn-primary py-1.5 px-3 text-[12px]"
+              >
+                <RefreshCw className={loading ? "animate-spin" : ""} size={13} /> Refresh
+              </button>
             </div>
-          </div>
+          }
+        />
 
-          <div className="flex flex-wrap items-center gap-2">
-            {canExport && (
-              <>
-                <button
-                  type="button"
-                  disabled={!filtered.length || Boolean(exporting)}
-                  onClick={() => handleBulkExport("csv")}
-                  className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}
-                >
-                  <FiDownload size={13} /> CSV
-                </button>
-                <button
-                  type="button"
-                  disabled={!filtered.length || Boolean(exporting)}
-                  onClick={() => handleBulkExport("xlsx")}
-                  className={`${btn} border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}
-                >
-                  <FiDownload size={13} /> Excel
-                </button>
-                <button
-                  type="button"
-                  disabled={!filtered.length || Boolean(exporting)}
-                  onClick={() => handleBulkExport("pdf")}
-                  className={`${btn} border border-slate-200 bg-slate-900 text-white hover:bg-slate-800`}
-                >
-                  <FiFileText size={13} /> PDF
-                </button>
-              </>
+        <div className="space-y-4 p-4 sm:p-6 lg:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
+              Permanent audit trail of cleared wallets, deducted balances, and deleted records. Duplicate entries are automatically collapsed.
+            </p>
+            {collapsedDupes > 0 && (
+              <StatusPill tone="slate" label={`${collapsedDupes} duplicate${collapsedDupes === 1 ? "" : "s"} collapsed`} size="xs" />
             )}
-            <button
-              type="button"
-              disabled={loading}
-              onClick={() => load(true)}
-              className={`${btn} bg-emerald-700 text-white hover:bg-emerald-800`}
-            >
-              <FiRefreshCw className={loading ? "animate-spin" : ""} size={13} /> Refresh
-            </button>
           </div>
-        </header>
 
-        <div className="mx-auto w-full max-w-7xl space-y-5 p-6">
           {/* KPI Strip */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Saved Reports</div>
-              <div className="mt-1 text-2xl font-black text-slate-900">{stats.count.toLocaleString("en-IN")}</div>
-              <div className="mt-0.5 text-[11px] text-slate-500">{stats.walletReports} wallet actions</div>
+            <div className="console-card p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Saved Reports</div>
+              <div className="mt-1.5 font-display text-[26px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={stats.count} />
+              </div>
+              <div className="mt-1 text-[11.5px] text-[var(--text-muted)]">{stats.walletReports} wallet actions</div>
             </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Records Deleted</div>
-              <div className="mt-1 text-2xl font-black text-slate-900">{stats.totalRecords.toLocaleString("en-IN")}</div>
-              <div className="mt-0.5 text-[11px] text-slate-500">Total rows archived for reference</div>
+            <div className="console-card p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Records Deleted</div>
+              <div className="mt-1.5 font-display text-[26px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={stats.totalRecords} />
+              </div>
+              <div className="mt-1 text-[11.5px] text-[var(--text-muted)]">
+                {stats.briefReasons > 0 ? `${stats.briefReasons} with brief/legacy reason` : "All reasons ≥ 15 chars"}
+              </div>
             </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Total ₹ Impacted</div>
-              <div className="mt-1 text-2xl font-black text-red-600">{fmtInr(stats.totalAmount)}</div>
-              <div className="mt-0.5 text-[11px] text-slate-500">Across cleared &amp; deducted records</div>
+            <div className="console-card p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Total ₹ Impacted</div>
+              <div className="mt-1.5 font-display text-[26px] font-bold leading-none text-rose-600 dark:text-rose-400">
+                <RollingNumber value={stats.totalAmount} prefix="₹" formatINR />
+              </div>
+              <div className="mt-1 text-[11.5px] text-[var(--text-muted)]">Across cleared &amp; deducted records</div>
             </div>
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-5">
-              <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Latest Deletion</div>
-              <div className="mt-1 text-sm font-extrabold text-slate-900">{stats.latestMs ? fmtIstDateTime(stats.latestMs) : "None yet"}</div>
-              <div className="mt-0.5 text-[11px] text-slate-500">Synced to cloud + local browser</div>
+            <div className="console-card p-5">
+              <div className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Latest Deletion</div>
+              <div className="tabular mt-1.5 text-[14px] font-bold text-[var(--text-primary)]">
+                {stats.latestMs ? fmtIstDateTime(stats.latestMs) : "None yet"}
+              </div>
+              <div className="mt-1 text-[11.5px] text-[var(--text-muted)]">Synced to cloud + local browser</div>
             </div>
           </div>
 
           {/* Filter Bar */}
-          <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/80 bg-white p-4">
+          <div className="console-card flex flex-wrap items-center gap-3 p-4">
             <div className="relative min-w-[220px] flex-1">
-              <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+              <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search by customer name, phone, UID, order ID, reason, or admin…"
-                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600"
+                className="console-input pl-9"
               />
             </div>
 
             <select
               value={categoryFilter}
               onChange={(e) => setCategoryFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
+              className="console-input w-auto py-2 px-3 text-[12px]"
               aria-label="Filter by deletion category"
             >
               <option value="all">All categories</option>
@@ -280,7 +383,7 @@ export default function AdminDeletionReports() {
             <select
               value={appFilter}
               onChange={(e) => setAppFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
+              className="console-input w-auto py-2 px-3 text-[12px]"
               aria-label="Filter by source app"
             >
               <option value="all">All apps</option>
@@ -291,21 +394,22 @@ export default function AdminDeletionReports() {
 
           {/* Reports List */}
           {loading && reports.length === 0 ? (
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-12 text-center text-xs font-semibold text-slate-500">
-              Loading deletion reports…
-            </div>
+            <ConsoleSkeleton variant="table" rows={6} />
           ) : filtered.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-12 text-center">
-              <FiTrash2 className="mx-auto text-slate-300" size={32} />
-              <p className="mt-3 text-sm font-bold text-slate-700">No deletion reports found</p>
-              <p className="mt-1 text-xs text-slate-500">
-                Whenever wallets are cleared/deducted or records are deleted in B2B Portal or Manager Dashboard, a complete report is automatically saved here.
+            <div className="console-card border-dashed p-12 text-center">
+              <Trash2 className="mx-auto text-[var(--text-subtle)]" size={28} />
+              <p className="mt-3 text-[14px] font-bold text-[var(--text-primary)]">No deletion reports found</p>
+              <p className="mt-1 text-[12px] text-[var(--text-muted)]">
+                Whenever wallets are cleared/deducted or records are deleted in B2B Portal or Manager Dashboard, a complete report is saved here.
               </p>
             </div>
           ) : (
             <div className="space-y-3">
               {filtered.map((report) => {
                 const cat = getCategoryMeta(report.category);
+                const reasonText = String(report.reason || "").trim();
+                const isReasonValid = reasonText.length >= 15;
+                const restoreTarget = getRestoreTarget(report);
                 const previewNames = (report.records || [])
                   .slice(0, 4)
                   .map((r) => r.name || r.title || r.customerName || r.client || r.code || r.id)
@@ -313,39 +417,61 @@ export default function AdminDeletionReports() {
                 const extraCount = Math.max(0, Number(report.recordCount || 0) - previewNames.length);
 
                 return (
-                  <div
+                  <article
                     key={report.id}
                     onClick={() => setSelectedReport(report)}
-                    className="group cursor-pointer rounded-2xl border border-slate-200/80 bg-white p-4 transition hover:border-emerald-300 hover:shadow-md"
+                    className="console-card console-card-interactive cursor-pointer p-4"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${cat.color}`}>
-                            {cat.label}
+                          <StatusPill tone="rose" label={cat.label} size="xs" />
+                          <StatusPill
+                            tone="slate"
+                            label={report.app === "manager_dashboard" ? "Manager Dashboard" : "B2B Portal"}
+                            size="xs"
+                          />
+                          <span className="tabular inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                            <Clock size={11} /> {fmtIstDateTime(report.createdAtMs)}
                           </span>
-                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                            {report.app === "manager_dashboard" ? "Manager Dashboard" : "B2B Portal"}
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                            {report.synced ? <><Cloud size={11} /> Cloud</> : <><HardDrive size={11} /> Local</>}
                           </span>
-                          <span className="inline-flex items-center gap-1 text-[11px] text-slate-400">
-                            <FiClock size={11} /> {fmtIstDateTime(report.createdAtMs)}
-                          </span>
-                          <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-                            {report.synced ? <><FiCloud size={11} /> Cloud</> : <><FiHardDrive size={11} /> Local</>}
-                          </span>
+                          {report.duplicateCount > 1 && (
+                            <StatusPill tone="slate" label={`${report.duplicateCount - 1} dup collapsed`} size="xs" />
+                          )}
+                          {report.restoredAt && (
+                            <StatusPill tone="emerald" label={`Restored${report.restoredBy ? ` by ${report.restoredBy}` : ""}`} size="xs" />
+                          )}
                         </div>
 
-                        <h3 className="mt-1.5 text-sm font-extrabold text-slate-900 group-hover:text-emerald-800">
+                        <h3 className="mt-1.5 text-[14px] font-bold text-[var(--text-primary)]">
                           {report.actionLabel}
                         </h3>
 
-                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-[var(--text-secondary)]">
                           <span>
-                            By <b className="text-slate-800">{report.deletedBy?.email || report.deletedBy?.name || "Admin"}</b>
+                            By <strong className="text-[var(--text-primary)]">{report.deletedBy?.email || report.deletedBy?.name || "Admin"}</strong>
                           </span>
-                          {report.reason && (
-                            <span className="truncate max-w-md text-slate-500">
-                              Reason: <span className="italic text-slate-700">"{report.reason}"</span>
+                          {reasonText ? (
+                            <span className="inline-flex flex-wrap items-center gap-1.5">
+                              <span className="italic text-[var(--text-primary)]">"{reasonText}"</span>
+                              {isReasonValid ? (
+                                <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-emerald-600 dark:text-emerald-400">
+                                  <CheckCircle2 size={11} /> Audit OK
+                                </span>
+                              ) : (
+                                <span
+                                  className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-amber-600 dark:text-amber-400"
+                                  title="Legacy or brief reason (< 15 chars)"
+                                >
+                                  <AlertTriangle size={11} /> Vague reason (&lt;15 chars)
+                                </span>
+                              )}
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                              <AlertTriangle size={11} /> Missing audit reason
                             </span>
                           )}
                         </div>
@@ -353,12 +479,17 @@ export default function AdminDeletionReports() {
                         {previewNames.length > 0 && (
                           <div className="mt-2 flex flex-wrap items-center gap-1.5">
                             {previewNames.map((n, i) => (
-                              <span key={i} className="rounded-lg bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 ring-1 ring-slate-200/70">
+                              <span
+                                key={i}
+                                className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]"
+                              >
                                 {n}
                               </span>
                             ))}
                             {extraCount > 0 && (
-                              <span className="text-[11px] font-bold text-slate-400">+{extraCount} more</span>
+                              <span className="tabular text-[11px] font-semibold text-[var(--text-muted)]">
+                                +{extraCount} more
+                              </span>
                             )}
                           </div>
                         )}
@@ -367,47 +498,61 @@ export default function AdminDeletionReports() {
                       <div className="flex flex-col items-end gap-2">
                         <div className="flex items-center gap-3 text-right">
                           <div>
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Records</div>
-                            <div className="text-sm font-black text-slate-900">{Number(report.recordCount || 0).toLocaleString("en-IN")}</div>
+                            <div className="text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Records</div>
+                            <div className="tabular text-[14px] font-bold text-[var(--text-primary)]">
+                              {Number(report.recordCount || 0).toLocaleString("en-IN")}
+                            </div>
                           </div>
                           {report.totalAmount !== null && report.totalAmount !== undefined && (
-                            <div className="border-l border-slate-200 pl-3">
-                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Amount</div>
-                              <div className="text-sm font-black text-red-600">{fmtInr(report.totalAmount)}</div>
+                            <div className="border-l border-[var(--border-hairline)] pl-3">
+                              <div className="text-[10px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Amount</div>
+                              <div className="tabular text-[14px] font-bold text-rose-600 dark:text-rose-400">
+                                {fmtInr(report.totalAmount)}
+                              </div>
                             </div>
                           )}
                         </div>
 
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          {canRestore && restoreTarget && (
+                            <button
+                              type="button"
+                              disabled={restoringId === report.id}
+                              onClick={(e) => handleRestore(e, report)}
+                              className="console-btn-primary py-1 px-2.5 text-[11px]"
+                            >
+                              <RotateCcw size={11} /> {restoringId === report.id ? "Restoring…" : "Restore"}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={(e) => { e.stopPropagation(); setSelectedReport(report); }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                            className="console-btn-secondary py-1 px-2.5 text-[11px]"
                           >
-                            <FiEye size={12} /> Inspect
+                            <Eye size={12} /> Inspect
                           </button>
                           {canExport && (
                             <>
                               <button
                                 type="button"
                                 onClick={(e) => handleQuickExport(e, report, "xlsx")}
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                                className="console-btn-secondary py-1 px-2.5 text-[11px]"
                               >
-                                <FiDownload size={12} /> Excel
+                                <Download size={11} /> Excel
                               </button>
                               <button
                                 type="button"
                                 onClick={(e) => handleQuickExport(e, report, "pdf")}
-                                className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-slate-800"
+                                className="console-btn-secondary py-1 px-2.5 text-[11px]"
                               >
-                                <FiFileText size={12} /> PDF
+                                <FileText size={11} /> PDF
                               </button>
                             </>
                           )}
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </article>
                 );
               })}
             </div>

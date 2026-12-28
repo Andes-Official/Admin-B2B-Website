@@ -1,4 +1,4 @@
-import { FiActivity, FiAlertCircle, FiBriefcase, FiCheckSquare, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiGlobe, FiInbox, FiLayout, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiActivity, FiAlertCircle, FiBriefcase, FiCheckSquare, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiGlobe, FiInbox, FiLayout, FiMapPin, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -206,6 +206,16 @@ export const ADMIN_TAB_CONFIG = {
     showKpis: false,
     kpiColumnsClass: "",
   },
+  stores: {
+    key: "stores",
+    title: "Stores Registry",
+    navLabel: "Stores Registry",
+    navIcon: FiMapPin,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
   darkStore: {
     key: "darkStore",
     title: "Dark Store Ops",
@@ -322,19 +332,74 @@ export const ADMIN_TAB_CONFIG = {
 
 export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) => tab.showSidebar);
 
-// The menu, in the order and groups the admin sees it.
+// Deep-links into the Manager Operations Portal (rendered with active store query).
+export const MANAGER_DEEP_LINKS = [
+  { key: "floorRacks", label: "Floor & Racks", tab: "floor" },
+  { key: "liveMap", label: "Live Map", tab: "live-map" },
+  { key: "orderEditor", label: "Order Editor", tab: "order-editor" },
+  { key: "opsIssues", label: "Ops Issues", tab: "issues" },
+  { key: "dispatchBoard", label: "Dispatch Board", tab: "dispatch" },
+];
+
+// The menu, organized into the 6 focused Executive Command Console groups.
 export const ADMIN_NAV_GROUPS = [
-  { label: "Workspace", items: [["overview", "Overview"], ["checklist", "Checklist"], ["analytics", "Analytics"], ["kpis", "Advanced KPIs"]] },
-  { label: "Orders", items: [["b2b", "B2B Orders"], ["regular", "B2C Orders"], ["orderEditor", "Order Editor"]] },
-  { label: "Operations", items: [["darkStore", "Dark Store"], ["liveTracking", "Live Map"], ["serviceCoverage", "Service Coverage"], ["issues", "Issues"], ["botRequests", "Bot Requests"], ["riders", "Riders"], ["deletionReports", "Deletion Reports"], ["activityLog", "Activity Log"], ["staffs", "Staffs"], ["staff", "Staff Accounts"]] },
-  { label: "Finance", items: [["salaries", "Salaries"], ["investors", "Investor Relations"]] },
-  { label: "Commerce", items: [["services", "Services"], ["coupons", "Coupons & Offers"], ["subscriptions", "Subscriptions"], ["andesPass", "Andes Pass"], ["wallets", "Wallets"]] },
-  { label: "Website", items: [["websiteEnhancements", "Themes & Festive"], ["devTierTesting", "Tier Testing"]] },
+  {
+    label: "Executive",
+    items: [
+      ["overview", "Overview"],
+      ["checklist", "Checklist"],
+      ["analytics", "Analytics"],
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      ["stores", "Stores Registry"],
+      ["riders", "Riders Directory"],
+      ["serviceCoverage", "Service Coverage"],
+      ["botRequests", "Bot Requests"],
+      ["b2b", "B2B Orders"],
+    ],
+  },
+  {
+    label: "Commerce",
+    items: [
+      ["services", "Services"],
+      ["subscriptions", "Plans & Subs"],
+      ["andesPass", "Andes Pass"],
+      ["coupons", "Coupons & Offers"],
+      ["wallets", "Wallets"],
+    ],
+  },
+  {
+    label: "People",
+    items: [
+      ["staff", "Staff Accounts"],
+      ["staffs", "Staffs"],
+      ["salaries", "Salaries"],
+    ],
+  },
+  {
+    label: "Governance",
+    items: [
+      ["activityLog", "Activity Log"],
+      ["deletionReports", "Deletion Reports"],
+      ["investors", "Investor Relations"],
+    ],
+  },
+  {
+    label: "Website & Dev",
+    items: [
+      ["websiteEnhancements", "Website Enhancements"],
+      ["devTierTesting", "Tier Testing"],
+    ],
+  },
 ];
 
 // Pages with their own address. Everything else is a tab inside /admin.
 export const ADMIN_TAB_ROUTES = {
   checklist: "/admin/checklist",
+  stores: "/admin/stores",
   b2b: "/admin/b2b-orders",
   regular: "/admin/regular-orders",
   orderEditor: "/admin/order-editor",
@@ -365,35 +430,36 @@ export function getAdminTabConfig(tabKey) {
 
 const ROLE_ALLOWED_TABS = {
   admin: null, // all tabs
+  dashboardAdmin: null, // all tabs
   developer: new Set([
     "overview", "checklist", "analytics", "kpis",
-    "b2b", "regular", "orderEditor",
+    "stores", "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "activityLog", "staffs", "staff",
     "salaries", "investors",
     "services", "coupons", "subscriptions", "andesPass", "wallets",
     "websiteEnhancements",
   ]),
   finance: new Set([
-    "overview", "analytics", "kpis",
+    "overview", "analytics", "kpis", "stores",
     "b2b", "regular", "orderEditor",
     "deletionReports", "staffs",
     "salaries", "investors",
     "subscriptions", "andesPass", "wallets",
   ]),
   ops: new Set([
-    "overview",
+    "overview", "stores",
     "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions", "andesPass",
   ]),
   manager: new Set([
-    "overview",
+    "overview", "stores",
     "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions", "andesPass",
   ]),
   admin_viewer: new Set([
-    "overview", "analytics", "kpis",
+    "overview", "analytics", "kpis", "stores",
     "b2b", "regular", "orderEditor",
     "liveTracking", "issues", "riders", "deletionReports",
     "subscriptions", "andesPass",
@@ -415,6 +481,8 @@ export const STAFF_PERMISSION_GROUPS = [
       { key: "canManageBagQrs", label: "Create, Print & Paste Bag QRs" },
       { key: "canEditDarkStoreOrders", label: "Swap / Split / Override Bags & Orders" },
       { key: "canManageQueuePolicy", label: "Control Worker Cutoff & Customer Quiet Mode" },
+      { key: "canGlobalAutoAssign", label: "Run Global Auto-Assign Across Stores" },
+      { key: "canMassReassign", label: "Mass Reassign Orders & Riders" },
     ],
   },
   {
@@ -423,6 +491,7 @@ export const STAFF_PERMISSION_GROUPS = [
       { key: "canEditWorkerPolicies", label: "Edit Floor Workers, Roles & Breaks" },
       { key: "canResetWorkerPins", label: "Reset Worker 4-Digit PINs" },
       { key: "canManageRiders", label: "Manage Delivery Riders & Permissions" },
+      { key: "canViewRiderPasswords", label: "View Rider Passwords (Admin Only)" },
       { key: "canManageStaff", label: "Manage Staff Accounts" },
     ],
   },
@@ -434,9 +503,29 @@ export const STAFF_PERMISSION_GROUPS = [
       { key: "canDelete", label: "Delete Records (Logged)" },
     ],
   },
+  {
+    group: "Security & Developer",
+    items: [
+      { key: "canEditSecuritySettings", label: "Edit Security & Password Settings (Admin Only)" },
+      { key: "canEditApiKeys", label: "Edit Maps & API Keys (Developer Only)" },
+    ],
+  },
 ];
 
 export const ALL_PERMISSION_KEYS = STAFF_PERMISSION_GROUPS.flatMap((g) => g.items.map((it) => it.key));
+export const ALL_GRANULAR_PERMISSIONS = [...ALL_PERMISSION_KEYS];
+
+const MANAGER_DENIED_PERMISSIONS = new Set([
+  "canDelete",
+  "canResetWorkerPins",
+  "canGlobalAutoAssign",
+  "canMassReassign",
+  "canViewRiderPasswords",
+  "canEditSecuritySettings",
+  "canEditApiKeys",
+  "canManageWallets",
+  "canManageStaff",
+]);
 
 export const ROLE_DEFAULT_PERMISSIONS = {
   admin: {
@@ -452,6 +541,30 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canManageQueuePolicy: true,
     canManageRiders: true,
     canManageStaff: true,
+    canGlobalAutoAssign: true,
+    canMassReassign: true,
+    canViewRiderPasswords: true,
+    canEditSecuritySettings: true,
+    canEditApiKeys: false,
+  },
+  dashboardAdmin: {
+    canDelete: true,
+    canExportData: true,
+    canEditDarkStore: true,
+    canEditDarkStoreOrders: true,
+    canManageWallets: true,
+    canEditFloorLayout: true,
+    canManageBagQrs: true,
+    canEditWorkerPolicies: true,
+    canResetWorkerPins: true,
+    canManageQueuePolicy: true,
+    canManageRiders: true,
+    canManageStaff: true,
+    canGlobalAutoAssign: true,
+    canMassReassign: true,
+    canViewRiderPasswords: true,
+    canEditSecuritySettings: true,
+    canEditApiKeys: false,
   },
   developer: {
     canDelete: true,
@@ -466,6 +579,11 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canManageQueuePolicy: true,
     canManageRiders: true,
     canManageStaff: true,
+    canGlobalAutoAssign: true,
+    canMassReassign: true,
+    canViewRiderPasswords: true,
+    canEditSecuritySettings: true,
+    canEditApiKeys: true,
   },
   manager: {
     canDelete: false,
@@ -476,10 +594,15 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canEditFloorLayout: true,
     canManageBagQrs: true,
     canEditWorkerPolicies: true,
-    canResetWorkerPins: true,
+    canResetWorkerPins: false,
     canManageQueuePolicy: false,
     canManageRiders: true,
     canManageStaff: false,
+    canGlobalAutoAssign: false,
+    canMassReassign: false,
+    canViewRiderPasswords: false,
+    canEditSecuritySettings: false,
+    canEditApiKeys: false,
   },
   ops: {
     canDelete: false,
@@ -494,6 +617,11 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canManageQueuePolicy: false,
     canManageRiders: false,
     canManageStaff: false,
+    canGlobalAutoAssign: false,
+    canMassReassign: false,
+    canViewRiderPasswords: false,
+    canEditSecuritySettings: false,
+    canEditApiKeys: false,
   },
   finance: {
     canDelete: false,
@@ -508,6 +636,11 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canManageQueuePolicy: false,
     canManageRiders: false,
     canManageStaff: false,
+    canGlobalAutoAssign: false,
+    canMassReassign: false,
+    canViewRiderPasswords: false,
+    canEditSecuritySettings: false,
+    canEditApiKeys: false,
   },
   admin_viewer: {
     canDelete: false,
@@ -522,6 +655,11 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canManageQueuePolicy: false,
     canManageRiders: false,
     canManageStaff: false,
+    canGlobalAutoAssign: false,
+    canMassReassign: false,
+    canViewRiderPasswords: false,
+    canEditSecuritySettings: false,
+    canEditApiKeys: false,
   },
   client: {
     canDelete: false,
@@ -536,13 +674,18 @@ export const ROLE_DEFAULT_PERMISSIONS = {
     canManageQueuePolicy: false,
     canManageRiders: false,
     canManageStaff: false,
+    canGlobalAutoAssign: false,
+    canMassReassign: false,
+    canViewRiderPasswords: false,
+    canEditSecuritySettings: false,
+    canEditApiKeys: false,
   },
 };
 
 export function normalizePermissionsObject(role, rawPerms, adminPermissions = false) {
   const r = String(role || "client").trim();
-  const isFull = r === "admin" || r === "developer" || adminPermissions === true;
-  const base = { ...(ROLE_DEFAULT_PERMISSIONS[isFull ? "admin" : r] || ROLE_DEFAULT_PERMISSIONS.client) };
+  const isFull = r === "admin" || r === "dashboardAdmin" || r === "developer" || adminPermissions === true;
+  const base = { ...(ROLE_DEFAULT_PERMISSIONS[isFull ? (r === "developer" ? "developer" : "admin") : r] || ROLE_DEFAULT_PERMISSIONS.client) };
   const p = rawPerms && typeof rawPerms === "object" ? rawPerms : {};
   const dsBase = typeof p.canEditDarkStore === "boolean" ? p.canEditDarkStore : base.canEditDarkStore;
   const out = {};
@@ -554,6 +697,19 @@ export function normalizePermissionsObject(role, rawPerms, adminPermissions = fa
     } else {
       out[key] = Boolean(base[key]);
     }
+  }
+  // Hard-enforce manager restrictions so stale permission blobs never grant elevated powers.
+  if (r === "manager" && adminPermissions !== true) {
+    for (const deniedKey of MANAGER_DENIED_PERMISSIONS) {
+      out[deniedKey] = false;
+    }
+  }
+  // API key editing is strictly developer-only.
+  out.canEditApiKeys = r === "developer";
+  // Admin-only elevated permissions stay off for non-admin/non-developer roles unless explicitly granted by adminPermissions.
+  if (!isFull) {
+    out.canViewRiderPasswords = false;
+    out.canEditSecuritySettings = false;
   }
   return out;
 }
@@ -572,12 +728,12 @@ export function isSuperAdminEmail(user) {
 
 export function isFullAccessStaff(user) {
   const role = String(user?.role || "").trim();
-  return role === "admin" || role === "developer" || user?.adminPermissions === true;
+  return role === "admin" || role === "dashboardAdmin" || role === "developer" || user?.adminPermissions === true;
 }
 
 export function defaultTabsForRole(role) {
   const r = String(role || "ops").trim();
-  if (r === "admin" || r === "developer") return ALL_GRANULAR_TABS.map((t) => t.key);
+  if (r === "admin" || r === "dashboardAdmin" || r === "developer") return ALL_GRANULAR_TABS.map((t) => t.key);
   const set = ROLE_ALLOWED_TABS[r] || ROLE_ALLOWED_TABS.ops;
   return Array.from(set);
 }
@@ -626,6 +782,9 @@ export function getEffectiveAllowedTabs(user) {
   if ((isSuperAdminEmail(user) || roleGetsStaffsTab(role)) && !tabs.includes("staffs")) {
     tabs.push("staffs");
   }
+  if ((isSuperAdminEmail(user) || isFullAccessStaff(user) || tabs.includes("darkStore") || tabs.includes("riders")) && !tabs.includes("stores")) {
+    tabs.push("stores");
+  }
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("activityLog")) {
     tabs.push("activityLog");
   }
@@ -648,7 +807,7 @@ export function getEffectiveAllowedTabs(user) {
 }
 
 function roleGetsStaffsTab(role) {
-  if (role === "admin" || role === "developer") return true;
+  if (role === "admin" || role === "dashboardAdmin" || role === "developer") return true;
   const set = ROLE_ALLOWED_TABS[role];
   return Boolean(set && set.has("staffs"));
 }
@@ -656,7 +815,7 @@ function roleGetsStaffsTab(role) {
 export function isStrictAdminUser(user) {
   if (!user) return false;
   const role = String(user.role || "").trim();
-  return isSuperAdminEmail(user) || role === "admin" || user.adminPermissions === true;
+  return isSuperAdminEmail(user) || role === "admin" || role === "dashboardAdmin" || user.adminPermissions === true;
 }
 
 export function canAccessTab(user, tabKey) {
@@ -677,7 +836,10 @@ export function canAccessTab(user, tabKey) {
 export function getEffectivePermissions(user) {
   if (!user) return { ...ROLE_DEFAULT_PERMISSIONS.client };
   if (isSuperAdminEmail(user)) {
-    return { ...ROLE_DEFAULT_PERMISSIONS.admin };
+    return {
+      ...ROLE_DEFAULT_PERMISSIONS.admin,
+      canEditApiKeys: String(user.role || "").trim() === "developer",
+    };
   }
   return normalizePermissionsObject(
     user.role || "client",

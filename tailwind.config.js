@@ -33,6 +33,7 @@ const andesNeutral = {
 };
 
 export default {
+  darkMode: 'class',
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
@@ -44,6 +45,21 @@ export default {
         indigo: andesGreen,
         slate: andesNeutral,
         gray: andesNeutral,
+        accent: {
+          DEFAULT: '#1390f1',
+          sky: '#0ea5e9',
+          hover: '#0d7ad1',
+          soft: 'rgba(19, 144, 241, 0.10)',
+        },
+        console: {
+          canvas: 'var(--bg-canvas)',
+          surface: 'var(--bg-surface)',
+          surface2: 'var(--bg-surface-2)',
+          border: 'var(--border-hairline)',
+          ink: 'var(--text-primary)',
+          secondary: 'var(--text-secondary)',
+          muted: 'var(--text-muted)',
+        },
         brand: {
           DEFAULT: '#16654e',
           dark: '#0f4f3c',
@@ -60,6 +76,8 @@ export default {
         },
       },
       fontFamily: {
+        sans: ['Inter', 'Plus Jakarta Sans', 'DM Sans', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Plus Jakarta Sans', 'Inter', 'DM Sans', 'system-ui', 'sans-serif'],
         poppins: ['Poppins', 'sans-serif'],
       },
     },

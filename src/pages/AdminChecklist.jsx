@@ -107,31 +107,31 @@ function MiniStat({ label, value, sub, tone = "default", onClick }) {
         ? "text-amber-700"
         : tone === "good"
           ? "text-emerald-700"
-          : "text-[#172c28]";
-  const cls = `rounded-xl border border-[#dfe8e2] bg-[#f8faf8] px-3.5 py-3 text-left transition ${
+          : "text-[var(--text-primary)]";
+  const cls = `rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-3 text-left transition ${
     onClick ? "cursor-pointer hover:border-[#16654e] hover:bg-[#eff6f2] hover:shadow-sm active:scale-[0.99]" : ""
   }`;
   if (onClick) {
     return (
       <button type="button" onClick={onClick} className={`w-full ${cls}`}>
         <div className="flex items-center justify-between gap-2">
-          <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[#58706a]">{label}</p>
+          <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[var(--text-muted)]">{label}</p>
           <FiArrowRight size={12} className="shrink-0 text-[#16654e] opacity-70" />
         </div>
         <p className={`mt-1 text-[20px] font-extrabold leading-tight tracking-tight tabular-nums ${valCls}`}>
           {value}
         </p>
-        {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[#58706a]">{sub}</p>}
+        {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">{sub}</p>}
       </button>
     );
   }
   return (
     <div className={cls}>
-      <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[#58706a]">{label}</p>
+      <p className="text-[10.5px] font-bold uppercase tracking-[0.09em] text-[var(--text-muted)]">{label}</p>
       <p className={`mt-1 text-[20px] font-extrabold leading-tight tracking-tight tabular-nums ${valCls}`}>
         {value}
       </p>
-      {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[#58706a]">{sub}</p>}
+      {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">{sub}</p>}
     </div>
   );
 }
@@ -143,18 +143,18 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", on
       : valueTone === "bad"
         ? "text-rose-700"
         : valueTone === "muted"
-          ? "text-[#839690]"
-          : "text-[#172c28]";
+          ? "text-[var(--text-muted)]"
+          : "text-[var(--text-primary)]";
   const inner = (
     <>
       <div className="min-w-0 text-left">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={`text-[13px] ${strong ? "font-extrabold text-[#172c28]" : "font-medium text-[#2d433e]"}`}>
+          <span className={`text-[13px] ${strong ? "font-extrabold text-[var(--text-primary)]" : "font-medium text-[var(--text-secondary)]"}`}>
             {label}
           </span>
           {badge}
         </div>
-        {sub && <p className="mt-0.5 text-[11px] text-[#6d827c]">{sub}</p>}
+        {sub && <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">{sub}</p>}
       </div>
       <span className={`inline-flex shrink-0 items-center gap-1.5 text-[13.5px] font-bold tabular-nums ${valCls}`}>
         {value}
@@ -167,7 +167,7 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", on
       <button
         type="button"
         onClick={onClick}
-        className={`flex w-full items-start justify-between gap-3 rounded-lg border-b border-[#eaf0ec] px-2 py-2.5 transition last:border-b-0 hover:bg-[#eff6f2] ${
+        className={`flex w-full items-start justify-between gap-3 rounded-lg border-b border-[var(--border-hairline)] px-2 py-2.5 transition last:border-b-0 hover:bg-[#eff6f2] ${
           strong ? "font-extrabold" : ""
         }`}
       >
@@ -177,7 +177,7 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", on
   }
   return (
     <div
-      className={`flex items-start justify-between gap-3 border-b border-[#eaf0ec] py-2.5 last:border-b-0 ${
+      className={`flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] py-2.5 last:border-b-0 ${
         strong ? "font-extrabold" : ""
       }`}
     >
@@ -225,8 +225,8 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
         className="fixed inset-0 cursor-default"
         onClick={onClose}
       />
-      <div className="relative z-10 flex max-h-[88vh] w-full flex-col rounded-t-2xl bg-white shadow-2xl sm:max-h-screen sm:w-[460px] sm:rounded-none">
-        <div className="flex items-start justify-between gap-3 border-b border-[#dfe8e2] bg-[#112d25] px-5 py-4 text-white">
+      <div className="relative z-10 flex max-h-[88vh] w-full flex-col rounded-t-2xl bg-[var(--bg-surface)] shadow-2xl sm:max-h-screen sm:w-[460px] sm:rounded-none">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] bg-[#112d25] px-5 py-4 text-white">
           <div className="min-w-0">
             <h3 className="text-[17px] font-extrabold leading-snug">{drilldown.title}</h3>
             {drilldown.subtitle && (
@@ -247,28 +247,28 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
             type="button"
             onClick={onClose}
             aria-label="Close drawer"
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-white/20"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white hover:bg-[var(--bg-surface)]/20"
           >
             <FiX size={16} />
           </button>
         </div>
 
-        <div className="border-b border-[#eaf0ec] bg-[#f8faf8] px-4 py-3">
+        <div className="border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-4 py-3">
           <div className="relative">
-            <FiSearch size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#58706a]" />
+            <FiSearch size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               type="text"
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search #order, customer, phone..."
-              className="w-full rounded-xl border border-[#dfe8e2] bg-white py-2 pl-9 pr-3 text-[12.5px] font-medium text-[#172c28] outline-none focus:border-[#16654e]"
+              className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-2 pl-9 pr-3 text-[12.5px] font-medium text-[var(--text-primary)] outline-none focus:border-[#16654e]"
             />
           </div>
         </div>
 
         <div className="flex-1 space-y-2 overflow-y-auto p-4">
           {filtered.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#cfdcd5] bg-[#fbfcfb] px-4 py-10 text-center text-[13px] font-medium text-[#58706a]">
+            <div className="rounded-xl border border-dashed border-[#cfdcd5] bg-[var(--bg-surface-2)]/70 px-4 py-10 text-center text-[13px] font-medium text-[var(--text-muted)]">
               No matching records.
             </div>
           ) : (
@@ -279,15 +279,15 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
               return (
                 <div
                   key={`${item.id || idx}_${item.note || ""}`}
-                  className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-3"
+                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-3"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-[13px] font-extrabold text-[#172c28]">
+                        <span className="text-[13px] font-extrabold text-[var(--text-primary)]">
                           {item.orderNumber ? `#${String(item.orderNumber).replace(/^#/, "")}` : "Entry"}
                         </span>
-                        <span className="truncate text-[13px] font-bold text-[#2d433e]">
+                        <span className="truncate text-[13px] font-bold text-[var(--text-secondary)]">
                           {item.customerName || "Customer"}
                         </span>
                       </div>
@@ -298,29 +298,29 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
                           </span>
                         )}
                         {item.paymentLabel && (
-                          <span className="rounded-full border border-[#dfe8e2] bg-white px-2 py-0.5 font-semibold text-[#49615b]">
+                          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 font-semibold text-[var(--text-secondary)]">
                             {item.paymentLabel}
                           </span>
                         )}
                         {item.area && (
-                          <span className="font-semibold text-[#58706a]">{item.area}</span>
+                          <span className="font-semibold text-[var(--text-muted)]">{item.area}</span>
                         )}
                       </div>
                     </div>
                     {drilldown.showAmount !== false && Number(item.amount) > 0 && (
-                      <span className="shrink-0 text-[13.5px] font-extrabold text-[#172c28] tabular-nums">
+                      <span className="shrink-0 text-[13.5px] font-extrabold text-[var(--text-primary)] tabular-nums">
                         {inr(item.amount)}
                       </span>
                     )}
                   </div>
                   {(item.note || item.reason) && (
-                    <p className="mt-1.5 text-[11.5px] text-[#58706a]">{item.note || item.reason}</p>
+                    <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">{item.note || item.reason}</p>
                   )}
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[#eaf0ec] pt-2">
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-2">
                     {phone && (
                       <a
                         href={`tel:${phone}`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#dfe8e2] bg-white px-2.5 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
+                        className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
                       >
                         <FiPhone size={11} /> {phone}
                       </a>
@@ -349,21 +349,21 @@ function PillarShell({ index, id, title, subtitle, statusTone, badge, children }
   return (
     <section
       id={id}
-      className="scroll-mt-24 rounded-2xl border border-[#dfe8e2] bg-white p-4 shadow-[0_1px_2px_rgba(17,45,37,0.03)] lg:p-6"
+      className="scroll-mt-24 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 shadow-[0_1px_2px_rgba(17,45,37,0.03)] lg:p-6"
     >
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[#eaf0ec] pb-4">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#112d25] text-[12px] font-extrabold text-[#bceb90] tabular-nums">
             {String(index).padStart(2, "0")}
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-[19px] font-extrabold tracking-tight text-[#172c28] lg:text-[21px]">
+              <h2 className="text-[19px] font-extrabold tracking-tight text-[var(--text-primary)] lg:text-[21px]">
                 {title}
               </h2>
               <StatusDot tone={statusTone} />
             </div>
-            {subtitle && <p className="mt-0.5 text-[12.5px] text-[#58706a]">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 text-[12.5px] text-[var(--text-muted)]">{subtitle}</p>}
           </div>
         </div>
         {badge}
@@ -376,15 +376,15 @@ function PillarShell({ index, id, title, subtitle, statusTone, badge, children }
 function ChartTooltip({ active, payload, label, formatter }) {
   if (!active || !payload || !payload.length) return null;
   return (
-    <div className="rounded-xl border border-[#dfe8e2] bg-white px-3 py-2 text-[12px] shadow-lg">
-      <p className="mb-1 font-extrabold text-[#172c28]">{label}</p>
+    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[12px] shadow-lg">
+      <p className="mb-1 font-extrabold text-[var(--text-primary)]">{label}</p>
       {payload.map((entry) => (
         <div key={entry.dataKey || entry.name} className="flex items-center justify-between gap-4 py-0.5">
-          <span className="flex items-center gap-1.5 text-[#49615b]">
+          <span className="flex items-center gap-1.5 text-[var(--text-secondary)]">
             <span className="h-2 w-2 rounded-full" style={{ backgroundColor: entry.color }} />
             {entry.name}
           </span>
-          <span className="font-bold text-[#172c28] tabular-nums">
+          <span className="font-bold text-[var(--text-primary)] tabular-nums">
             {formatter ? formatter(entry.value, entry.name) : entry.value}
           </span>
         </div>
@@ -702,7 +702,7 @@ export default function AdminChecklist() {
     metrics.darkStoreWork.sla48h.slaRatePct !== null ? metrics.darkStoreWork.sla48h.slaRatePct : 0;
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar
         activeTab="checklist"
         user={client}
@@ -723,7 +723,7 @@ export default function AdminChecklist() {
                 type="button"
                 onClick={() => setRefreshTick((t) => t + 1)}
                 disabled={loadingSecondary}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] transition hover:bg-[#e7f3ec] disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)] transition hover:bg-[#e7f3ec] disabled:opacity-50"
               >
                 <FiRefreshCw size={13} className={loadingSecondary ? "animate-spin" : ""} />
                 Refresh
@@ -742,14 +742,14 @@ export default function AdminChecklist() {
 
         <div className="space-y-5 px-4 pt-3 lg:px-10">
           {/* Date Controls & Status Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#dfe8e2] bg-white p-3.5 shadow-[0_1px_2px_rgba(17,45,37,0.03)]">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 shadow-[0_1px_2px_rgba(17,45,37,0.03)]">
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center rounded-xl border border-[#dfe8e2] bg-[#f8faf8] p-0.5">
+              <div className="flex items-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5">
                 <button
                   type="button"
                   aria-label="Previous day"
                   onClick={() => setSelectedDate((d) => shiftIstDay(d, -1))}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#172c28] hover:bg-white"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-surface)]"
                 >
                   <FiChevronLeft size={16} />
                 </button>
@@ -759,7 +759,7 @@ export default function AdminChecklist() {
                     type="date"
                     value={selectedDate}
                     onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
-                    className="bg-transparent text-[13px] font-bold text-[#172c28] outline-none"
+                    className="bg-transparent text-[13px] font-bold text-[var(--text-primary)] outline-none"
                   />
                 </div>
                 <button
@@ -767,7 +767,7 @@ export default function AdminChecklist() {
                   aria-label="Next day"
                   disabled={selectedDate >= todayStr}
                   onClick={() => setSelectedDate((d) => shiftIstDay(d, 1))}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#172c28] hover:bg-white disabled:opacity-30"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-primary)] hover:bg-[var(--bg-surface)] disabled:opacity-30"
                 >
                   <FiChevronRight size={16} />
                 </button>
@@ -778,7 +778,7 @@ export default function AdminChecklist() {
                 className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                   selectedDate === todayStr
                     ? "bg-[#112d25] text-[#bceb90]"
-                    : "border border-[#dfe8e2] bg-white text-[#49615b] hover:bg-[#f3f6f2]"
+                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
                 }`}
               >
                 Today
@@ -789,7 +789,7 @@ export default function AdminChecklist() {
                 className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
                   selectedDate === yesterdayStr
                     ? "bg-[#112d25] text-[#bceb90]"
-                    : "border border-[#dfe8e2] bg-white text-[#49615b] hover:bg-[#f3f6f2]"
+                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-surface-2)]"
                 }`}
               >
                 Yesterday
@@ -801,7 +801,7 @@ export default function AdminChecklist() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-[#58706a]">
+            <div className="flex flex-wrap items-center gap-2 text-[11.5px] font-medium text-[var(--text-muted)]">
               {sourceWarnings.length > 0 && (
                 <span
                   title={`Could not load: ${sourceWarnings.join(", ")}`}
@@ -877,13 +877,13 @@ export default function AdminChecklist() {
                   className={`rounded-2xl border p-3.5 text-left transition active:scale-[0.99] ${
                     selected
                       ? "border-[#112d25] bg-[#112d25] text-white shadow-md"
-                      : "border-[#dfe8e2] bg-white text-[#172c28] hover:border-[#9eb9ae]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[#9eb9ae]"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`text-[10px] font-extrabold uppercase tracking-[0.12em] ${
-                        selected ? "text-[#bceb90]" : "text-[#58706a]"
+                        selected ? "text-[#bceb90]" : "text-[var(--text-muted)]"
                       }`}
                     >
                       {card.num} · {card.title}
@@ -893,7 +893,7 @@ export default function AdminChecklist() {
                   <p className="mt-2 text-[22px] font-extrabold leading-none tracking-tight tabular-nums">
                     {card.value}
                   </p>
-                  <p className={`mt-1.5 truncate text-[11px] ${selected ? "text-white/75" : "text-[#58706a]"}`}>
+                  <p className={`mt-1.5 truncate text-[11px] ${selected ? "text-white/75" : "text-[var(--text-muted)]"}`}>
                     {card.sub}
                   </p>
                 </button>
@@ -902,7 +902,7 @@ export default function AdminChecklist() {
           </div>
 
           {/* Sticky Filter Strip */}
-          <div className="sticky top-[57px] z-20 -mx-4 flex items-center gap-1.5 overflow-x-auto bg-[#f3f6f2]/95 px-4 py-2 backdrop-blur-sm lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:py-0">
+          <div className="sticky top-[57px] z-20 -mx-4 flex items-center gap-1.5 overflow-x-auto bg-[var(--bg-canvas)]/95 px-4 py-2 backdrop-blur-sm lg:static lg:mx-0 lg:bg-transparent lg:px-0 lg:py-0">
             {PILLAR_TABS.map((t) => (
               <button
                 key={t.key}
@@ -911,7 +911,7 @@ export default function AdminChecklist() {
                 className={`shrink-0 rounded-full px-3.5 py-1.5 text-[12px] font-bold transition ${
                   activePillar === t.key
                     ? "bg-[#16654e] text-white"
-                    : "border border-[#dfe8e2] bg-white text-[#49615b] hover:bg-[#e7f3ec]"
+                    : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[#e7f3ec]"
                 }`}
               >
                 {t.label}
@@ -920,7 +920,7 @@ export default function AdminChecklist() {
           </div>
 
           {pageLoading ? (
-            <div className="rounded-2xl border border-[#dfe8e2] bg-white p-10 text-center text-sm font-semibold text-[#58706a]">
+            <div className="rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-10 text-center text-sm font-semibold text-[var(--text-muted)]">
               Syncing live orders, dark store bags, payroll, and complaints...
             </div>
           ) : (
@@ -943,7 +943,7 @@ export default function AdminChecklist() {
                           metrics.orders.counts.bookedItems
                         )
                       }
-                      className="inline-flex items-center gap-1 rounded-full border border-[#dfe8e2] bg-[#f3f6f2] px-3 py-1 text-[11px] font-bold text-[#16654e] transition hover:bg-[#e1efe7]"
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[#16654e] transition hover:bg-[#e1efe7]"
                     >
                       {metrics.orders.counts.individualBookedToday} booked on {formatDayShort(selectedDate)}
                       <FiChevronRight size={12} />
@@ -1027,19 +1027,19 @@ export default function AdminChecklist() {
 
                   <div className="mt-5 grid gap-5 lg:grid-cols-[1.15fr_1fr]">
                     {/* Dark Store Live Stage Pipeline */}
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                       <div className="mb-3 flex items-center justify-between">
-                        <h3 className="text-[13.5px] font-extrabold text-[#172c28]">
+                        <h3 className="text-[13.5px] font-extrabold text-[var(--text-primary)]">
                           Dark store racks &amp; live stage flow
                         </h3>
-                        <span className="text-[11px] font-semibold text-[#58706a]">
+                        <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                           {metrics.orders.darkStore.inProcess.total} in process
                         </span>
                       </div>
                       <div className="space-y-2.5">
                         {stagePipeline.map((stage) => (
                           <div key={stage.label} className="grid grid-cols-[128px_1fr_32px] items-center gap-2.5">
-                            <span className="truncate text-[12px] font-semibold text-[#3d5450]">{stage.label}</span>
+                            <span className="truncate text-[12px] font-semibold text-[var(--text-secondary)]">{stage.label}</span>
                             <div className="h-2.5 overflow-hidden rounded-full bg-[#e6eeea]">
                               <div
                                 className="h-full rounded-full transition-all duration-500"
@@ -1049,14 +1049,14 @@ export default function AdminChecklist() {
                                 }}
                               />
                             </div>
-                            <span className="text-right text-[12.5px] font-extrabold text-[#172c28] tabular-nums">
+                            <span className="text-right text-[12.5px] font-extrabold text-[var(--text-primary)] tabular-nums">
                               {stage.count}
                             </span>
                           </div>
                         ))}
                       </div>
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[#e6eeea] pt-3">
-                        <span className="text-[12px] font-semibold text-[#3d5450]">
+                        <span className="text-[12px] font-semibold text-[var(--text-secondary)]">
                           Stuck more than 24 hours:{" "}
                           <b className={metrics.orders.darkStore.stuckOver24h.count > 0 ? "text-rose-700" : "text-emerald-700"}>
                             {metrics.orders.darkStore.stuckOver24h.count}
@@ -1083,9 +1083,9 @@ export default function AdminChecklist() {
                               className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-rose-200 bg-rose-50/70 px-3 py-2 text-left text-[12px] transition hover:bg-rose-100/70"
                             >
                               <div>
-                                <span className="font-extrabold text-[#172c28]">#{item.orderNumber}</span>{" "}
-                                <span className="text-[#49615b]">{item.customerName}</span>
-                                <span className="ml-2 text-[11px] font-semibold text-[#58706a]">
+                                <span className="font-extrabold text-[var(--text-primary)]">#{item.orderNumber}</span>{" "}
+                                <span className="text-[var(--text-secondary)]">{item.customerName}</span>
+                                <span className="ml-2 text-[11px] font-semibold text-[var(--text-muted)]">
                                   Bag {item.bagCode} · Slot {item.slotId}
                                 </span>
                               </div>
@@ -1099,8 +1099,8 @@ export default function AdminChecklist() {
                     </div>
 
                     {/* 7-Day Orders Chart */}
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[#172c28]">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[var(--text-primary)]">
                         7-day pickups, deliveries &amp; cancellations
                       </h3>
                       <div className="h-[230px] w-full min-w-0">
@@ -1121,16 +1121,16 @@ export default function AdminChecklist() {
                   </div>
 
                   {/* Cancelled Orders & Reasons */}
-                  <div className="mt-4 rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
+                  <div className="mt-4 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="text-[13.5px] font-extrabold text-[#172c28]">
+                        <h3 className="text-[13.5px] font-extrabold text-[var(--text-primary)]">
                           Cancelled orders &amp; reasons ({metrics.orders.counts.cancelledToday})
                         </h3>
                         {metrics.orders.counts.cancelReasonSummary.slice(0, 4).map((rs) => (
                           <span
                             key={rs.reason}
-                            className="rounded-full border border-[#dfe8e2] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#49615b]"
+                            className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)]"
                           >
                             {rs.reason}: {rs.count}
                           </span>
@@ -1148,13 +1148,13 @@ export default function AdminChecklist() {
                       )}
                     </div>
                     {metrics.orders.counts.cancelledOrders.length === 0 ? (
-                      <p className="mt-2 text-[12.5px] text-[#58706a]">No cancellations recorded on this day.</p>
+                      <p className="mt-2 text-[12.5px] text-[var(--text-muted)]">No cancellations recorded on this day.</p>
                     ) : (
                       showCancelledList && (
                         <div className="mt-3 overflow-x-auto">
                           <table className="w-full min-w-[480px] text-left text-[12.5px]">
                             <thead>
-                              <tr className="border-b border-[#dfe8e2] text-[10.5px] uppercase tracking-wider text-[#58706a]">
+                              <tr className="border-b border-[var(--border-hairline)] text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
                                 <th className="py-2 pr-3 font-bold">Order</th>
                                 <th className="py-2 pr-3 font-bold">Customer</th>
                                 <th className="py-2 pr-3 font-bold">Reason</th>
@@ -1169,9 +1169,9 @@ export default function AdminChecklist() {
                                   className="cursor-pointer transition hover:bg-[#eff6f2]"
                                 >
                                   <td className="py-2 pr-3 font-bold text-[#16654e] underline-offset-2 hover:underline">#{co.orderNumber}</td>
-                                  <td className="py-2 pr-3 text-[#3d5450]">{co.customerName}</td>
-                                  <td className="py-2 pr-3 text-[#58706a]">{co.reason}</td>
-                                  <td className="py-2 text-right font-bold tabular-nums text-[#172c28]">
+                                  <td className="py-2 pr-3 text-[var(--text-secondary)]">{co.customerName}</td>
+                                  <td className="py-2 pr-3 text-[var(--text-muted)]">{co.reason}</td>
+                                  <td className="py-2 text-right font-bold tabular-nums text-[var(--text-primary)]">
                                     {inr(co.amount)}
                                   </td>
                                 </tr>
@@ -1194,7 +1194,7 @@ export default function AdminChecklist() {
                   subtitle="Inflow by payment channel, unpaid deliveries, daily expenses, payroll accrual, and net balance."
                   statusTone={tones.money}
                   badge={
-                    <span className="rounded-full border border-[#dfe8e2] bg-[#f3f6f2] px-3 py-1 text-[11px] font-bold text-[#172c28] tabular-nums">
+                    <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[var(--text-primary)] tabular-nums">
                       Booked value: {inr(metrics.money.inflow.bookedValueToday)}
                     </span>
                   }
@@ -1245,8 +1245,8 @@ export default function AdminChecklist() {
 
                   {/* Inflow & Expense Split Ledgers */}
                   <div className="grid gap-4 lg:grid-cols-2">
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                      <h3 className="mb-2 text-[13.5px] font-extrabold text-[#172c28]">Money received breakdown</h3>
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                      <h3 className="mb-2 text-[13.5px] font-extrabold text-[var(--text-primary)]">Money received breakdown</h3>
                       <LedgerRow
                         label="Order value booked today"
                         value={inr(metrics.money.inflow.bookedValueToday)}
@@ -1350,8 +1350,8 @@ export default function AdminChecklist() {
                       />
                     </div>
 
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                      <h3 className="mb-2 text-[13.5px] font-extrabold text-[#172c28]">Daily expense &amp; team cost</h3>
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                      <h3 className="mb-2 text-[13.5px] font-extrabold text-[var(--text-primary)]">Daily expense &amp; team cost</h3>
                       <LedgerRow
                         label="Rider daily wage cost"
                         value={inr(metrics.money.expenses.riderPayouts.total)}
@@ -1401,8 +1401,8 @@ export default function AdminChecklist() {
 
                   {/* 7-Day Cashflow Chart + Unpaid Deliveries */}
                   <div className="mt-5 grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[#172c28]">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[var(--text-primary)]">
                         7-day received vs spent (INR)
                       </h3>
                       <div className="h-[230px] w-full min-w-0">
@@ -1420,9 +1420,9 @@ export default function AdminChecklist() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h3 className="text-[13.5px] font-extrabold text-[#172c28]">Unpaid customer deliveries</h3>
+                        <h3 className="text-[13.5px] font-extrabold text-[var(--text-primary)]">Unpaid customer deliveries</h3>
                         <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 tabular-nums">
                           {metrics.money.pendingPayments.unpaidDeliveriesOpen.count} open (30d)
                         </span>
@@ -1455,7 +1455,7 @@ export default function AdminChecklist() {
                           }
                         />
                       </div>
-                      <p className="mt-3 text-[11.5px] leading-relaxed text-[#58706a]">
+                      <p className="mt-3 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
                         Target flow: collect payment via auto-filled UPI QR before releasing the delivery OTP so unpaid handovers drop to zero.
                       </p>
                       {metrics.money.pendingPayments.unpaidDeliveriesOpen.items.length > 0 && (
@@ -1475,12 +1475,12 @@ export default function AdminChecklist() {
                                   type="button"
                                   key={u.id}
                                   onClick={() => openOrderEditor(u.id)}
-                                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#dfe8e2] bg-white px-3 py-2 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
+                                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
                                 >
                                   <div className="min-w-0 truncate">
                                     <span className="font-bold text-[#16654e]">#{u.orderNumber}</span>{" "}
-                                    <span className="text-[#49615b]">{u.customerName}</span>
-                                    <span className="ml-1.5 text-[10.5px] text-[#6d827c]">{u.deliveredDay}</span>
+                                    <span className="text-[var(--text-secondary)]">{u.customerName}</span>
+                                    <span className="ml-1.5 text-[10.5px] text-[var(--text-muted)]">{u.deliveredDay}</span>
                                   </div>
                                   <span className="shrink-0 font-extrabold text-amber-700 tabular-nums">
                                     {inr(u.amount)}
@@ -1505,7 +1505,7 @@ export default function AdminChecklist() {
                   subtitle="Daily throughput, pending rollover work, dry-clean vendor queue, 48-hour SLA, and garment quality."
                   statusTone={tones.darkstore}
                   badge={
-                    <span className="rounded-full border border-[#dfe8e2] bg-[#f3f6f2] px-3 py-1 text-[11px] font-bold text-[#172c28]">
+                    <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[var(--text-primary)]">
                       {metrics.darkStoreWork.workload.bagsHandledToday} bags scanned today
                     </span>
                   }
@@ -1537,9 +1537,9 @@ export default function AdminChecklist() {
                   {/* 48h SLA Attainment + Lane Breakdown Chart */}
                   <div className="mt-5 grid gap-4 lg:grid-cols-[1fr_1.2fr]">
                     <div className="space-y-4">
-                      <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[13.5px] font-extrabold text-[#172c28]">48-hour delivery time</h3>
+                          <h3 className="text-[13.5px] font-extrabold text-[var(--text-primary)]">48-hour delivery time</h3>
                           <span className="text-[18px] font-extrabold tabular-nums text-[#16654e]">
                             {metrics.darkStoreWork.sla48h.slaRatePct !== null
                               ? `${metrics.darkStoreWork.sla48h.slaRatePct}%`
@@ -1604,8 +1604,8 @@ export default function AdminChecklist() {
                         </div>
                       </div>
 
-                      <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                        <h3 className="mb-3 text-[13.5px] font-extrabold text-[#172c28]">Quality check</h3>
+                      <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                        <h3 className="mb-3 text-[13.5px] font-extrabold text-[var(--text-primary)]">Quality check</h3>
                         <div className="grid grid-cols-2 gap-2.5">
                           <MiniStat
                             label="Rewash / re-iron"
@@ -1625,10 +1625,10 @@ export default function AdminChecklist() {
                             {metrics.darkStoreWork.quality.incidents.map((inc) => (
                               <div
                                 key={inc.id}
-                                className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-2 text-[11.5px]"
+                                className="rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[11.5px]"
                               >
                                 <div className="flex items-center justify-between gap-2">
-                                  <span className="font-bold text-[#172c28]">{inc.type}</span>
+                                  <span className="font-bold text-[var(--text-primary)]">{inc.type}</span>
                                   <span
                                     className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                       inc.resolved
@@ -1639,7 +1639,7 @@ export default function AdminChecklist() {
                                     {inc.resolved ? "Resolved" : "Open"}
                                   </span>
                                 </div>
-                                <p className="mt-0.5 line-clamp-2 text-[#58706a]">
+                                <p className="mt-0.5 line-clamp-2 text-[var(--text-muted)]">
                                   {inc.customerName}: {inc.description || inc.orderRef}
                                 </p>
                               </div>
@@ -1649,8 +1649,8 @@ export default function AdminChecklist() {
                       </div>
                     </div>
 
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[#172c28]">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[var(--text-primary)]">
                         Workload by service lane
                       </h3>
                       <div className="h-[270px] w-full min-w-0">
@@ -1685,7 +1685,7 @@ export default function AdminChecklist() {
                   badge={
                     <Link
                       to="/admin/riders"
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[#dfe8e2] bg-[#f3f6f2] px-3 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e1efe7]"
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e1efe7]"
                     >
                       <FiTruck size={12} /> Open Riders
                     </Link>
@@ -1739,7 +1739,7 @@ export default function AdminChecklist() {
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {metrics.riders.attendance.presentRiders.length === 0 ? (
-                          <span className="text-[12px] text-[#58706a]">No rider check-ins yet.</span>
+                          <span className="text-[12px] text-[var(--text-muted)]">No rider check-ins yet.</span>
                         ) : (
                           metrics.riders.attendance.presentRiders.map((name) => (
                             <span
@@ -1752,8 +1752,8 @@ export default function AdminChecklist() {
                         )}
                       </div>
                     </div>
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#f8faf8] p-3.5">
-                      <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-[#49615b]">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5">
+                      <p className="mb-2 text-[11px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
                         Absent / No shift ({metrics.riders.attendance.absentCount})
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -1763,7 +1763,7 @@ export default function AdminChecklist() {
                           metrics.riders.attendance.absentRiders.map((name) => (
                             <span
                               key={name}
-                              className="rounded-full border border-[#dfe8e2] bg-white px-2.5 py-0.5 text-[11.5px] font-semibold text-[#58706a]"
+                              className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[11.5px] font-semibold text-[var(--text-muted)]"
                             >
                               {name}
                             </span>
@@ -1801,7 +1801,7 @@ export default function AdminChecklist() {
                             >
                               <div className="min-w-0 truncate">
                                 <span className="font-bold text-[#16654e]">#{u.orderNumber}</span>{" "}
-                                <span className="text-[#49615b]">{u.customerName}</span>
+                                <span className="text-[var(--text-secondary)]">{u.customerName}</span>
                               </div>
                               <span className="shrink-0 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold uppercase text-rose-800">
                                 {u.leg}
@@ -1815,12 +1815,12 @@ export default function AdminChecklist() {
 
                   {/* Per-Rider BarChart + EV Cost Meter */}
                   <div className="mt-5 grid gap-4 lg:grid-cols-[1.35fr_0.9fr]">
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[#172c28]">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[var(--text-primary)]">
                         Daily work per rider
                       </h3>
                       {metrics.riders.perRider.length === 0 ? (
-                        <p className="py-10 text-center text-[13px] text-[#58706a]">No rider records loaded.</p>
+                        <p className="py-10 text-center text-[13px] text-[var(--text-muted)]">No rider records loaded.</p>
                       ) : (
                         <div className="h-[230px] w-full min-w-0">
                           <ResponsiveContainer width="100%" height="100%">
@@ -1843,7 +1843,7 @@ export default function AdminChecklist() {
                     </div>
 
                     {/* EV Power Meter / Cost per Order */}
-                    <div className="flex flex-col justify-between rounded-xl border border-[#dfe8e2] bg-[#112d25] p-4 text-white">
+                    <div className="flex flex-col justify-between rounded-xl border border-[var(--border-hairline)] bg-[#112d25] p-4 text-white">
                       <div>
                         <div className="flex items-center gap-2 text-[#bceb90]">
                           <FiZap size={16} />
@@ -1889,9 +1889,9 @@ export default function AdminChecklist() {
                   {/* Rider Scorecard: Desktop Table + Mobile Cards */}
                   {metrics.riders.perRider.length > 0 && (
                     <div className="mt-4">
-                      <div className="hidden overflow-x-auto rounded-xl border border-[#dfe8e2] md:block">
+                      <div className="hidden overflow-x-auto rounded-xl border border-[var(--border-hairline)] md:block">
                         <table className="w-full text-left text-[12.5px]">
-                          <thead className="bg-[#f3f6f2] text-[10.5px] uppercase tracking-wider text-[#58706a]">
+                          <thead className="bg-[var(--bg-surface-2)] text-[10.5px] uppercase tracking-wider text-[var(--text-muted)]">
                             <tr>
                               <th className="px-4 py-2.5 font-bold">Rider</th>
                               <th className="px-4 py-2.5 font-bold">Status</th>
@@ -1926,12 +1926,12 @@ export default function AdminChecklist() {
                                     {r.present ? "Present" : "Absent"}
                                   </span>
                                 </td>
-                                <td className="px-4 py-2.5 text-right font-bold tabular-nums text-[#172c28]">{r.pickupsDone}</td>
-                                <td className="px-4 py-2.5 text-right font-bold tabular-nums text-[#172c28]">{r.deliveriesDone}</td>
-                                <td className="px-4 py-2.5 text-right tabular-nums text-[#58706a]">{r.activePending}</td>
+                                <td className="px-4 py-2.5 text-right font-bold tabular-nums text-[var(--text-primary)]">{r.pickupsDone}</td>
+                                <td className="px-4 py-2.5 text-right font-bold tabular-nums text-[var(--text-primary)]">{r.deliveriesDone}</td>
+                                <td className="px-4 py-2.5 text-right tabular-nums text-[var(--text-muted)]">{r.activePending}</td>
                                 <td
                                   className={`px-4 py-2.5 text-right font-bold tabular-nums ${
-                                    r.lateOrMissedSlots > 0 ? "text-rose-700" : "text-[#58706a]"
+                                    r.lateOrMissedSlots > 0 ? "text-rose-700" : "text-[var(--text-muted)]"
                                   }`}
                                 >
                                   {r.lateOrMissedSlots}
@@ -1954,10 +1954,10 @@ export default function AdminChecklist() {
                                 r.orders
                               )
                             }
-                            className="w-full rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-3 text-left transition active:scale-[0.99] hover:border-[#16654e]"
+                            className="w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-3 text-left transition active:scale-[0.99] hover:border-[#16654e]"
                           >
                             <div className="flex items-center justify-between gap-2">
-                              <span className="text-[13.5px] font-extrabold text-[#172c28]">{r.name}</span>
+                              <span className="text-[13.5px] font-extrabold text-[var(--text-primary)]">{r.name}</span>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
                                   r.present ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"
@@ -1967,23 +1967,23 @@ export default function AdminChecklist() {
                               </span>
                             </div>
                             <div className="mt-2 grid grid-cols-4 gap-1 text-center text-[11px]">
-                              <div className="rounded-lg bg-white py-1.5">
-                                <p className="font-extrabold tabular-nums text-[#172c28]">{r.pickupsDone}</p>
-                                <p className="text-[9.5px] text-[#58706a]">Pickups</p>
+                              <div className="rounded-lg bg-[var(--bg-surface)] py-1.5">
+                                <p className="font-extrabold tabular-nums text-[var(--text-primary)]">{r.pickupsDone}</p>
+                                <p className="text-[9.5px] text-[var(--text-muted)]">Pickups</p>
                               </div>
-                              <div className="rounded-lg bg-white py-1.5">
-                                <p className="font-extrabold tabular-nums text-[#172c28]">{r.deliveriesDone}</p>
-                                <p className="text-[9.5px] text-[#58706a]">Drops</p>
+                              <div className="rounded-lg bg-[var(--bg-surface)] py-1.5">
+                                <p className="font-extrabold tabular-nums text-[var(--text-primary)]">{r.deliveriesDone}</p>
+                                <p className="text-[9.5px] text-[var(--text-muted)]">Drops</p>
                               </div>
-                              <div className="rounded-lg bg-white py-1.5">
-                                <p className="font-extrabold tabular-nums text-[#58706a]">{r.activePending}</p>
-                                <p className="text-[9.5px] text-[#58706a]">Open</p>
+                              <div className="rounded-lg bg-[var(--bg-surface)] py-1.5">
+                                <p className="font-extrabold tabular-nums text-[var(--text-muted)]">{r.activePending}</p>
+                                <p className="text-[9.5px] text-[var(--text-muted)]">Open</p>
                               </div>
-                              <div className="rounded-lg bg-white py-1.5">
-                                <p className={`font-extrabold tabular-nums ${r.lateOrMissedSlots > 0 ? "text-rose-700" : "text-[#58706a]"}`}>
+                              <div className="rounded-lg bg-[var(--bg-surface)] py-1.5">
+                                <p className={`font-extrabold tabular-nums ${r.lateOrMissedSlots > 0 ? "text-rose-700" : "text-[var(--text-muted)]"}`}>
                                   {r.lateOrMissedSlots}
                                 </p>
-                                <p className="text-[9.5px] text-[#58706a]">Late</p>
+                                <p className="text-[9.5px] text-[var(--text-muted)]">Late</p>
                               </div>
                             </div>
                           </button>
@@ -2006,7 +2006,7 @@ export default function AdminChecklist() {
                     <button
                       type="button"
                       onClick={() => navigate("/admin", { state: { initialTab: "issues" } })}
-                      className="rounded-full border border-[#dfe8e2] bg-[#f3f6f2] px-3 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e1efe7]"
+                      className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[#16654e] hover:bg-[#e1efe7]"
                     >
                       Open Issue Tracker
                     </button>
@@ -2050,8 +2050,8 @@ export default function AdminChecklist() {
 
                   <div className="mt-5 grid gap-4 lg:grid-cols-[1.05fr_1.15fr]">
                     {/* Main Problem Areas Chart */}
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
-                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[#172c28]">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
+                      <h3 className="mb-3 text-[13.5px] font-extrabold text-[var(--text-primary)]">
                         Main problem areas
                       </h3>
                       <div className="h-[230px] w-full min-w-0">
@@ -2081,7 +2081,7 @@ export default function AdminChecklist() {
 
                       {metrics.customerIssues.refundsAndCreditsToday.items.length > 0 && (
                         <div className="mt-4 border-t border-[#e6eeea] pt-3">
-                          <p className="mb-2 text-[11.5px] font-extrabold uppercase tracking-wider text-[#49615b]">
+                          <p className="mb-2 text-[11.5px] font-extrabold uppercase tracking-wider text-[var(--text-secondary)]">
                             Refunds &amp; wallet credits today
                           </p>
                           <div className="space-y-1.5">
@@ -2090,11 +2090,11 @@ export default function AdminChecklist() {
                                 type="button"
                                 key={rf.id}
                                 onClick={() => openOrderEditor(rf.id)}
-                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
+                                className="flex w-full items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-1.5 text-left text-[12px] transition hover:border-[#16654e] hover:bg-[#eff6f2]"
                               >
-                                <span className="truncate text-[#2d433e]">
+                                <span className="truncate text-[var(--text-secondary)]">
                                   <b className="text-[#16654e]">#{rf.orderNumber}</b> · {rf.customerName}{" "}
-                                  <span className="text-[11px] text-[#6d827c]">({rf.channel})</span>
+                                  <span className="text-[11px] text-[var(--text-muted)]">({rf.channel})</span>
                                 </span>
                                 <span className="shrink-0 font-extrabold text-rose-700 tabular-nums">
                                   {inr(rf.amount)}
@@ -2107,18 +2107,18 @@ export default function AdminChecklist() {
                     </div>
 
                     {/* Callback Queue */}
-                    <div className="rounded-xl border border-[#dfe8e2] bg-[#fbfcfb] p-4">
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                       <div className="mb-3 flex items-center justify-between gap-2">
-                        <h3 className="text-[13.5px] font-extrabold text-[#172c28]">
+                        <h3 className="text-[13.5px] font-extrabold text-[var(--text-primary)]">
                           Unhappy customers &amp; callbacks ({metrics.customerIssues.callbackQueue.length})
                         </h3>
-                        <span className="text-[11px] font-semibold text-[#58706a]">
+                        <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                           Reviews ≤3★ &amp; urgent complaints
                         </span>
                       </div>
 
                       {metrics.customerIssues.callbackQueue.length === 0 ? (
-                        <div className="flex items-center gap-2 rounded-xl border border-dashed border-[#cfdcd5] bg-white px-4 py-8 text-[13px] font-medium text-[#58706a]">
+                        <div className="flex items-center gap-2 rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-8 text-[13px] font-medium text-[var(--text-muted)]">
                           <FiCheckCircle className="shrink-0 text-emerald-600" size={18} />
                           <span>No low ratings or urgent complaints waiting for a callback.</span>
                         </div>
@@ -2127,15 +2127,15 @@ export default function AdminChecklist() {
                           {metrics.customerIssues.callbackQueue.map((cb) => (
                             <div
                               key={cb.id}
-                              className="rounded-xl border border-[#dfe8e2] bg-white p-3"
+                              className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3"
                             >
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className="text-[13px] font-extrabold text-[#172c28]">
+                                    <span className="text-[13px] font-extrabold text-[var(--text-primary)]">
                                       {cb.customerName}
                                     </span>
-                                    <span className="text-[11px] font-semibold text-[#58706a]">
+                                    <span className="text-[11px] font-semibold text-[var(--text-muted)]">
                                       #{cb.orderNumber}
                                     </span>
                                     {cb.isPassHolder && (
@@ -2153,15 +2153,15 @@ export default function AdminChecklist() {
                                       </span>
                                     )}
                                   </div>
-                                  <p className="mt-1 line-clamp-2 text-[12px] text-[#49615b]">{cb.comment}</p>
-                                  <p className="mt-0.5 text-[10.5px] text-[#6d827c]">{cb.date}</p>
+                                  <p className="mt-1 line-clamp-2 text-[12px] text-[var(--text-secondary)]">{cb.comment}</p>
+                                  <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">{cb.date}</p>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1.5">
                                   {cb.source === "review" && String(cb.id).startsWith("rev_") && (
                                     <button
                                       type="button"
                                       onClick={() => openOrderEditor(String(cb.id).slice(4))}
-                                      className="inline-flex items-center gap-1 rounded-lg border border-[#dfe8e2] bg-white px-2 py-1.5 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2 py-1.5 text-[11px] font-bold text-[#16654e] hover:bg-[#e7f3ec]"
                                     >
                                       Order <FiArrowRight size={11} />
                                     </button>

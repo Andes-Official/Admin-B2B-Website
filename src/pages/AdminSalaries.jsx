@@ -1,33 +1,21 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
-  FiUsers,
-  FiDollarSign,
-  FiCalendar,
-  FiPlus,
-  FiSearch,
-  FiFilter,
-  FiCheckCircle,
-  FiClock,
-  FiTrendingUp,
   FiCreditCard,
-  FiEye,
   FiEdit2,
-  FiRefreshCw,
-  FiMenu,
-  FiAlertCircle,
+  FiEye,
+  FiFilter,
+  FiSearch,
 } from "react-icons/fi";
-import { FaIndianRupeeSign } from "react-icons/fa6";
 import AdminSidebar from "../components/Layout/AdminSidebar";
-import AdminPageHeader from "../components/Layout/AdminPageHeader";
-import LoadingSpinner from "../components/Shared/LoadingSpinner";
+import AdminTopBar from "../components/Layout/AdminTopBar";
+import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { useSalaryData } from "../hooks/useSalaryData";
 import {
   calculateDashboardMetrics,
   formatCurrency,
-  isThursday,
   getPeriodKey,
   getPeriodOptions,
 } from "../utils/salaryEngine";
@@ -40,45 +28,44 @@ import {
 import AttendanceSheetModal from "../components/Salaries/AttendanceSheetModal";
 import WorkerDetailModal from "../components/Salaries/WorkerDetailModal";
 
+export function isZeroOrTestSalaryRow(summary) {
+  if (!summary) return true;
+  const monthly = Number(summary.currentMonthlySalary) || 0;
+  const accrued = Number(summary.totalAccrued) || 0;
+  const paid = Number(summary.totalPaid) || 0;
+  const pending = Number(summary.remainingAmount) || 0;
+  const name = String(summary.workerName || "").trim();
+  const isZeroRow = monthly <= 0 && accrued <= 0 && paid <= 0 && pending <= 0;
+  const isNamedTest = /\b(test|dummy|demo|sample)\b/i.test(name) && accrued <= 0 && paid <= 0;
+  return isZeroRow || isNamedTest;
+}
+
 export default function AdminSalaries() {
   const navigate = useNavigate();
   const { client, logout, isViewer } = useHostelAuth();
-
-  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Responsive sidebar
-  useEffect(() => {
-    const handleResize = () => {
-      const isMobile = window.innerWidth < 1024;
-      setIsSidebarCollapsed(isMobile);
-      if (!isMobile) setIsMobileMenuOpen(false);
-    };
-    handleResize();
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
+  const handleSidebarTabChange = useCallback(
+    (tab) => {
+      setIsMobileMenuOpen(false);
+      if (tab === "salaries") return;
+      if (tab === "b2b") { navigate("/admin/b2b-orders"); return; }
+      if (tab === "regular") { navigate("/admin/regular-orders"); return; }
+      if (tab === "investors") { navigate("/admin/investors"); return; }
+      if (tab === "expenses") { navigate("/admin/expenses"); return; }
+      if (tab === "calculator") { navigate("/admin/calculator"); return; }
+      if (tab === "metaleads") { navigate("/admin/meta-leads"); return; }
+      if (tab === "dailyReport") { navigate("/admin/daily-report"); return; }
+      if (tab === "services") { navigate("/admin/services"); return; }
+      if (tab === "wallets") { navigate("/admin/wallets"); return; }
+      if (tab === "dataExport") { navigate("/admin/data-export"); return; }
+      navigate("/admin", { state: { initialTab: tab } });
+    },
+    [navigate]
+  );
 
-  const handleSidebarTabChange = useCallback((tab) => {
-    setIsMobileMenuOpen(false);
-    if (tab === "salaries") return;
-    if (tab === "b2b") { navigate("/admin/b2b-orders"); return; }
-    if (tab === "regular") { navigate("/admin/regular-orders"); return; }
-    if (tab === "investors") { navigate("/admin/investors"); return; }
-    if (tab === "expenses") { navigate("/admin/expenses"); return; }
-    if (tab === "calculator") { navigate("/admin/calculator"); return; }
-    if (tab === "metaleads") { navigate("/admin/meta-leads"); return; }
-    if (tab === "dailyReport") { navigate("/admin/daily-report"); return; }
-    if (tab === "services") { navigate("/admin/services"); return; }
-    if (tab === "wallets") { navigate("/admin/wallets"); return; }
-    if (tab === "dataExport") { navigate("/admin/data-export"); return; }
-    navigate("/admin", { state: { initialTab: tab } });
-  }, [navigate]);
-
-  // Salary data hook
   const {
     workers,
-    attendance,
     attendanceMap,
     adjustments,
     payments,
@@ -91,23 +78,20 @@ export default function AdminSalaries() {
     seedInitialData,
   } = useSalaryData();
 
-  // Period / Month Selector: Defaults to current month ("YYYY-MM")
   const [selectedMonth, setSelectedMonth] = useUrlState("month", () => {
     const istToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
     return getPeriodKey(istToday);
   });
 
-  // Ensure background sync/seed runs once without blocking the UI
   useEffect(() => {
     if (!isViewer) seedInitialData();
   }, [seedInitialData, isViewer]);
 
-  // Filters & Search
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState("All");
   const [paymentFilter, setPaymentFilter] = useState("All");
+  const [hideZeroRows, setHideZeroRows] = useState(true);
 
-  // Modals state
   const [showAddWorkerModal, setShowAddWorkerModal] = useState(false);
   const [editingWorker, setEditingWorker] = useState(null);
   const [showChangeSalaryModal, setShowChangeSalaryModal] = useState(false);
@@ -120,54 +104,49 @@ export default function AdminSalaries() {
   const [detailWorker, setDetailWorker] = useState(null);
   const [showDetailModal, setShowDetailModal] = useState(false);
 
-  // Month options for dropdown
   const monthOptions = useMemo(() => getPeriodOptions(8), []);
 
-  // Compute metrics across all active workers
-  const metrics = useMemo(() => {
-    return calculateDashboardMetrics(
-      workers,
-      selectedMonth,
-      attendanceMap,
-      adjustments,
-      payments
-    );
-  }, [workers, selectedMonth, attendanceMap, adjustments, payments]);
+  const metrics = useMemo(
+    () => calculateDashboardMetrics(workers, selectedMonth, attendanceMap, adjustments, payments),
+    [workers, selectedMonth, attendanceMap, adjustments, payments]
+  );
 
-  // Unique roles for filter dropdown
   const uniqueRoles = useMemo(() => {
     const roles = new Set(workers.map((w) => w.role).filter(Boolean));
     return ["All", ...Array.from(roles)];
   }, [workers]);
 
-  // Filtered workers list for main table
-  const filteredSummaries = useMemo(() => {
-    return metrics.workerSummaries.filter((w) => {
-      // Search by name
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchesName = w.workerName.toLowerCase().includes(q);
-        const matchesRole = (w.role || "").toLowerCase().includes(q);
-        if (!matchesName && !matchesRole) return false;
-      }
+  const hiddenZeroCount = useMemo(
+    () => metrics.workerSummaries.filter((w) => isZeroOrTestSalaryRow(w)).length,
+    [metrics.workerSummaries]
+  );
 
-      // Filter by Role
-      if (roleFilter !== "All" && w.role !== roleFilter) {
-        return false;
-      }
+  const filteredSummaries = useMemo(
+    () =>
+      metrics.workerSummaries.filter((w) => {
+        if (hideZeroRows && isZeroOrTestSalaryRow(w)) return false;
 
-      // Filter by Payment Status
-      if (paymentFilter === "Paid") {
-        if (w.remainingAmount > 0 || w.totalAccrued === 0) return false;
-      } else if (paymentFilter === "Pending") {
-        if (w.remainingAmount === 0) return false;
-      } else if (paymentFilter === "Partially Paid") {
-        if (w.totalPaid === 0 || w.remainingAmount === 0) return false;
-      }
+        if (searchQuery.trim()) {
+          const q = searchQuery.toLowerCase().trim();
+          const matchesName = w.workerName.toLowerCase().includes(q);
+          const matchesRole = (w.role || "").toLowerCase().includes(q);
+          if (!matchesName && !matchesRole) return false;
+        }
 
-      return true;
-    });
-  }, [metrics.workerSummaries, searchQuery, roleFilter, paymentFilter]);
+        if (roleFilter !== "All" && w.role !== roleFilter) return false;
+
+        if (paymentFilter === "Paid") {
+          if (w.remainingAmount > 0 || w.totalAccrued === 0) return false;
+        } else if (paymentFilter === "Pending") {
+          if (w.remainingAmount === 0) return false;
+        } else if (paymentFilter === "Partially Paid") {
+          if (w.totalPaid === 0 || w.remainingAmount === 0) return false;
+        }
+
+        return true;
+      }),
+    [metrics.workerSummaries, hideZeroRows, searchQuery, roleFilter, paymentFilter]
+  );
 
   const handleOpenDetail = (workerSummary) => {
     const fullWorker = workers.find((w) => w.id === workerSummary.workerId);
@@ -192,42 +171,28 @@ export default function AdminSalaries() {
     setShowPaymentModal(true);
   };
 
-  const isTodayThursday = useMemo(() => {
-    const todayStr = new Date().toISOString().slice(0, 10);
-    return isThursday(todayStr);
-  }, []);
-
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
-      {/* Sidebar */}
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar
         activeTab="salaries"
         setActiveTab={handleSidebarTabChange}
         user={client}
         onLogout={logout}
-        isCollapsed={isSidebarCollapsed}
-        setIsCollapsed={setIsSidebarCollapsed}
         isMobileOpen={isMobileMenuOpen}
         setIsMobileOpen={setIsMobileMenuOpen}
       />
 
-      {/* Main Content Area */}
-      <main
-        className={`flex min-h-screen flex-1 flex-col transition-all duration-300 ${
-          isSidebarCollapsed ? "lg:ml-[80px]" : "lg:ml-[218px]"
-        } ml-0`}
-      >
-        {/* Sticky Header */}
-        <AdminPageHeader
+      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[218px]">
+        <AdminTopBar
           title="Salaries"
-          subtitle={`Review payroll for ${monthOptions.find((o) => o.val === selectedMonth)?.label || "the selected period"}.`}
+          hideDateFilter
           onMenuClick={() => setIsMobileMenuOpen(true)}
-          actions={(
-            <>
+          actions={
+            <div className="flex flex-wrap items-center gap-2">
               <select
                 value={selectedMonth}
                 onChange={(e) => setSelectedMonth(e.target.value)}
-                className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] focus:outline-none"
+                className="console-input w-auto py-1.5 px-3 text-[12px]"
               >
                 {monthOptions.map((opt) => (
                   <option key={opt.val} value={opt.val}>{opt.label}</option>
@@ -235,297 +200,284 @@ export default function AdminSalaries() {
               </select>
               {!isViewer && (
                 <>
-                  <button type="button" onClick={() => setShowAttendanceModal(true)}
-                    className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
+                  <button type="button" onClick={() => setShowAttendanceModal(true)} className="console-btn-secondary py-1.5 px-3 text-[12px]">
                     Attendance
                   </button>
-                  <button type="button" onClick={() => handleOpenAdjustment()}
-                    className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
+                  <button type="button" onClick={() => handleOpenAdjustment()} className="console-btn-secondary py-1.5 px-3 text-[12px]">
                     Overtime
                   </button>
-                  <button type="button" onClick={() => handleOpenPayment()}
-                    className="rounded-lg bg-[#1e5a4c] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#174a3e]">
-                    Record payment
+                  <button type="button" onClick={() => handleOpenPayment()} className="console-btn-primary py-1.5 px-3 text-[12px]">
+                    Record Payment
                   </button>
-                  <button type="button" onClick={() => { setEditingWorker(null); setShowAddWorkerModal(true); }}
-                    className="rounded-lg border border-[#dfe8e2] bg-white px-3 py-1.5 text-xs font-semibold text-[#172c28] hover:bg-[#d9f1e3]">
-                    Add worker
+                  <button
+                    type="button"
+                    onClick={() => { setEditingWorker(null); setShowAddWorkerModal(true); }}
+                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
+                  >
+                    Add Worker
                   </button>
                 </>
               )}
-            </>
-          )}
+            </div>
+          }
         />
 
-        {/* Page Body Container */}
-        <div className="flex-1 px-4 pb-10 pt-6 lg:px-10 space-y-6 w-full">
-          {/* Payroll summary */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-xl border border-[#1e5a4c] bg-[#1e5a4c] p-5 text-white">
-              <p className="text-[15px] font-medium">Earned</p>
-              <p className="mt-2 text-[30px] font-extrabold leading-none tracking-tight">{formatCurrency(metrics.currentMonthAccrued)}</p>
-              <p className="mt-2 text-[12.5px] text-white/80">{metrics.totalWorkers} workers</p>
+        <div className="flex-1 space-y-5 p-4 sm:p-6 lg:p-8">
+          <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
+            Payroll ledger for {monthOptions.find((o) => o.val === selectedMonth)?.label || "the selected period"}. Separate from Staff Accounts &amp; Staffs.
+          </p>
+
+          {/* Payroll Summary */}
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <div className="console-card p-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Earned</p>
+              <p className="mt-2 font-display text-[28px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={metrics.currentMonthAccrued} prefix="₹" formatINR />
+              </p>
+              <p className="tabular mt-2 text-[12px] text-[var(--text-muted)]">
+                {metrics.totalWorkers} workers ({hiddenZeroCount} ₹0/test)
+              </p>
             </div>
-            <div className="rounded-xl border border-[#dfe8e2] bg-white p-5 text-[#172c28]">
-              <p className="text-[15px] font-medium">Paid</p>
-              <p className="mt-2 text-[30px] font-extrabold leading-none tracking-tight">{formatCurrency(metrics.totalPaid)}</p>
-              <p className="mt-2 text-[12.5px] text-[#58706a]">This period</p>
+            <div className="console-card p-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Paid</p>
+              <p className="mt-2 font-display text-[28px] font-bold leading-none text-emerald-600 dark:text-emerald-400">
+                <RollingNumber value={metrics.totalPaid} prefix="₹" formatINR />
+              </p>
+              <p className="mt-2 text-[12px] text-[var(--text-muted)]">This period</p>
             </div>
-            <div className="rounded-xl border border-[#dfe8e2] bg-white p-5 text-[#172c28]">
-              <p className="text-[15px] font-medium">Outstanding</p>
-              <p className="mt-2 text-[30px] font-extrabold leading-none tracking-tight">{formatCurrency(metrics.totalRemaining)}</p>
-              <p className="mt-2 text-[12.5px] text-[#58706a]">Still to pay</p>
+            <div className="console-card p-5">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Outstanding</p>
+              <p className="mt-2 font-display text-[28px] font-bold leading-none text-rose-600 dark:text-rose-400">
+                <RollingNumber value={metrics.totalRemaining} prefix="₹" formatINR />
+              </p>
+              <p className="mt-2 text-[12px] text-[var(--text-muted)]">Still to pay</p>
             </div>
           </div>
 
-          {/* Search, Filter Bar & Table Controls */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-3">
-            <div className="flex items-center gap-3 w-full sm:w-auto flex-1">
-              <div className="relative flex-1 sm:max-w-xs">
-                <FiSearch className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
+          {/* Search & Filter Bar */}
+          <div className="console-card flex flex-wrap items-center justify-between gap-3 p-4">
+            <div className="flex flex-1 flex-wrap items-center gap-2.5">
+              <div className="relative min-w-[200px] flex-1 sm:max-w-xs">
+                <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search worker by name or role..."
-                  className="w-full pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 text-xs lg:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                  placeholder="Search worker or role…"
+                  className="console-input pl-9"
                 />
               </div>
 
-              {/* Role Filter */}
               <div className="flex items-center gap-1.5">
-                <FiFilter size={14} className="text-slate-400 hidden sm:block" />
+                <FiFilter size={13} className="hidden text-[var(--text-subtle)] sm:block" />
                 <select
                   value={roleFilter}
                   onChange={(e) => setRoleFilter(e.target.value)}
-                  className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                  className="console-input w-auto py-2 px-3 text-[12px]"
                 >
                   {uniqueRoles.map((r) => (
-                    <option key={r} value={r}>
-                      {r === "All" ? "All Roles" : r}
-                    </option>
+                    <option key={r} value={r}>{r === "All" ? "All Roles" : r}</option>
                   ))}
                 </select>
               </div>
 
-              {/* Payment Filter */}
               <select
                 value={paymentFilter}
                 onChange={(e) => setPaymentFilter(e.target.value)}
-                className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+                className="console-input w-auto py-2 px-3 text-[12px]"
               >
                 <option value="All">All Payment Status</option>
                 <option value="Pending">Pending Payment</option>
                 <option value="Partially Paid">Partially Paid</option>
                 <option value="Paid">Fully Settled</option>
               </select>
+
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2 text-[12px] font-semibold text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={hideZeroRows}
+                  onChange={(e) => setHideZeroRows(e.target.checked)}
+                />
+                <span>Hide ₹0 / Test Rows</span>
+                {hiddenZeroCount > 0 && (
+                  <span className="tabular rounded bg-[var(--bg-surface)] px-1.5 py-0.5 text-[10.5px] font-bold text-[var(--text-muted)]">
+                    {hiddenZeroCount}
+                  </span>
+                )}
+              </label>
             </div>
 
-            <div className="text-xs text-slate-500 self-end sm:self-center font-medium">
-              Showing <strong className="text-slate-900">{filteredSummaries.length}</strong> of{" "}
-              <strong className="text-slate-900">{metrics.totalWorkers}</strong> workers
+            <div className="tabular text-[12px] font-medium text-[var(--text-muted)]">
+              Showing <strong className="text-[var(--text-primary)]">{filteredSummaries.length}</strong> of{" "}
+              <strong className="text-[var(--text-primary)]">{metrics.totalWorkers}</strong> workers
             </div>
           </div>
 
-          {/* Main Workers Table (Section 15) */}
-          <div className="bg-white rounded-2xl border border-slate-200/80 overflow-hidden shadow-sm">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs lg:text-sm">
-                <thead className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-bold uppercase text-slate-500 tracking-wider">
-                  <tr>
-                    <th className="py-3.5 px-4">Worker</th>
-                    <th className="py-3.5 px-3">Role</th>
-                    <th className="py-3.5 px-3 text-right">Monthly</th>
-                    <th className="py-3.5 px-3 text-right">Daily (÷26)</th>
-                    <th className="py-3.5 px-3 text-center">Worked</th>
-                    <th className="py-3.5 px-3 text-right">Today's Cost</th>
-                    <th className="py-3.5 px-3 text-right">Accrued</th>
-                    <th className="py-3.5 px-3 text-right">Overtime</th>
-                    <th className="py-3.5 px-3 text-right">Paid</th>
-                    <th className="py-3.5 px-3 text-right">Pending</th>
-                    <th className="py-3.5 px-4 text-center">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 font-medium">
-                  {filteredSummaries.length === 0 ? (
+          {salaryLoading && workers.length === 0 ? (
+            <ConsoleSkeleton variant="table" rows={6} />
+          ) : (
+            <div className="console-card overflow-hidden">
+              <div className="console-table-wrap">
+                <table className="console-table">
+                  <thead>
                     <tr>
-                      <td colSpan="11" className="py-12 text-center text-slate-400">
-                        No workers found matching your search and filter criteria.
-                      </td>
+                      <th>Worker</th>
+                      <th>Role</th>
+                      <th className="text-right">Monthly</th>
+                      <th className="text-right">Daily (÷26)</th>
+                      <th className="text-center">Worked</th>
+                      <th className="text-right">Today</th>
+                      <th className="text-right">Accrued</th>
+                      <th className="text-right">Overtime</th>
+                      <th className="text-right">Paid</th>
+                      <th className="text-right">Pending</th>
+                      <th className="text-center">Actions</th>
                     </tr>
-                  ) : (
-                    filteredSummaries.map((summary) => {
-                      const fullWorker = workers.find((w) => w.id === summary.workerId);
-
-                      return (
-                        <tr
-                          key={summary.workerId}
-                          onClick={() => handleOpenDetail(summary)}
-                          className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
-                        >
-                          {/* Worker Name & Avatar */}
-                          <td className="py-3.5 px-4">
-                            <div className="flex items-center gap-3">
-                              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white font-black text-xs flex items-center justify-center flex-shrink-0 shadow-sm group-hover:scale-105 transition-transform">
-                                {summary.workerName.charAt(0)}
-                              </div>
-                              <div>
-                                <span className="font-bold text-slate-900 block group-hover:text-blue-600 transition-colors">
-                                  {summary.workerName}
-                                </span>
-                                <span className="text-[11px] text-slate-400 font-normal">
-                                  Joined {summary.joiningDate || "N/A"}
-                                </span>
-                              </div>
-                            </div>
-                          </td>
-
-                          {/* Role */}
-                          <td className="py-3.5 px-3">
-                            <span className="px-2.5 py-1 rounded-md bg-slate-100 text-slate-700 font-bold text-[11px]">
-                              {summary.role}
-                            </span>
-                          </td>
-
-                          {/* Monthly Salary */}
-                          <td className="py-3.5 px-3 text-right font-black text-slate-800">
-                            {formatCurrency(summary.currentMonthlySalary)}
-                          </td>
-
-                          {/* Daily Wage */}
-                          <td className="py-3.5 px-3 text-right font-semibold text-slate-600">
-                            {formatCurrency(summary.currentDailyWage)}
-                          </td>
-
-                          {/* Days Worked */}
-                          <td className="py-3.5 px-3 text-center">
-                            <span className="font-extrabold text-slate-900">{summary.daysWorked}</span>
-                            {summary.thursdaysWorked > 0 && (
-                              <span
-                                className="block text-[10px] text-purple-600 font-bold"
-                                title="Thursdays worked"
-                              >
-                                +{summary.thursdaysWorked} Thu
-                              </span>
-                            )}
-                          </td>
-
-                          {/* Today's Cost & Status */}
-                          <td className="py-3.5 px-3 text-right">
-                            <span
-                              className={`font-black ${
-                                summary.todayCost > 0 ? "text-emerald-600 font-extrabold" : "text-slate-400"
-                              }`}
+                  </thead>
+                  <tbody>
+                    {filteredSummaries.length === 0 ? (
+                      <tr>
+                        <td colSpan="11" className="py-12 text-center text-[var(--text-muted)]">
+                          No workers found matching your current filters.
+                          {hideZeroRows && hiddenZeroCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setHideZeroRows(false)}
+                              className="ml-2 font-semibold text-[var(--accent)] underline"
                             >
-                              {formatCurrency(summary.todayCost)}
-                            </span>
-                            <span className="block text-[10px] text-slate-500">
-                              {summary.todayStatus === "present" && "Present"}
-                              {summary.todayStatus === "thursday_worked" && "Thu Worked"}
-                              {summary.todayStatus === "thursday_off" && "Weekly Off"}
-                              {summary.todayStatus === "absent" && "Absent"}
-                              {summary.todayStatus === "half_day" && "Half Day"}
-                            </span>
-                          </td>
-
-                          {/* Total Accrued */}
-                          <td className="py-3.5 px-3 text-right font-black text-blue-700">
-                            {formatCurrency(summary.totalAccrued)}
-                          </td>
-
-                          {/* Overtime / Extras */}
-                          <td className="py-3.5 px-3 text-right font-semibold text-purple-700">
-                            {summary.overtime + summary.additionalPayments > 0
-                              ? formatCurrency(summary.overtime + summary.additionalPayments)
-                              : "—"}
-                          </td>
-
-                          {/* Paid Amount */}
-                          <td className="py-3.5 px-3 text-right font-bold text-emerald-700">
-                            {summary.totalPaid > 0 ? formatCurrency(summary.totalPaid) : "—"}
-                          </td>
-
-                          {/* Pending Amount */}
-                          <td className="py-3.5 px-3 text-right font-black text-rose-600">
-                            {summary.remainingAmount > 0 ? formatCurrency(summary.remainingAmount) : "₹0"}
-                          </td>
-
-                          {/* Action Buttons */}
-                          <td
-                            className="py-3.5 px-4 text-center"
-                            onClick={(e) => e.stopPropagation()}
+                              Show {hiddenZeroCount} hidden row{hiddenZeroCount === 1 ? "" : "s"}
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredSummaries.map((summary) => {
+                        const fullWorker = workers.find((w) => w.id === summary.workerId);
+                        return (
+                          <tr
+                            key={summary.workerId}
+                            onClick={() => handleOpenDetail(summary)}
+                            className="cursor-pointer"
                           >
-                            <div className="flex items-center justify-center gap-1">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenDetail(summary)}
-                                className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors"
-                                title="View detailed salary ledger"
-                              >
-                                <FiEye size={15} />
-                              </button>
-                              {!isViewer && (
-                                <>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenPayment(summary.workerId)}
-                                    className="p-1.5 rounded-lg text-slate-500 hover:text-emerald-600 hover:bg-emerald-50 transition-colors"
-                                    title="Record salary payment"
-                                  >
-                                    <FiCreditCard size={15} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (fullWorker) {
-                                        setEditingWorker(fullWorker);
-                                        setShowAddWorkerModal(true);
-                                      }
-                                    }}
-                                    className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition-colors"
-                                    title="Edit worker configuration"
-                                  >
-                                    <FiEdit2 size={15} />
-                                  </button>
-                                </>
+                            <td>
+                              <div className="flex items-center gap-2.5">
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[12px] font-bold text-[var(--text-primary)]">
+                                  {summary.workerName.charAt(0)}
+                                </div>
+                                <div>
+                                  <span className="block font-semibold text-[var(--text-primary)]">
+                                    {summary.workerName}
+                                  </span>
+                                  <span className="tabular block text-[11px] text-[var(--text-muted)]">
+                                    Joined {summary.joiningDate || "N/A"}
+                                  </span>
+                                </div>
+                              </div>
+                            </td>
+                            <td>
+                              <StatusPill tone="slate" label={summary.role || "Worker"} size="xs" />
+                            </td>
+                            <td className="tabular text-right font-semibold text-[var(--text-primary)]">
+                              {formatCurrency(summary.currentMonthlySalary)}
+                            </td>
+                            <td className="tabular text-right text-[var(--text-secondary)]">
+                              {formatCurrency(summary.currentDailyWage)}
+                            </td>
+                            <td className="tabular text-center">
+                              <span className="font-bold text-[var(--text-primary)]">{summary.daysWorked}</span>
+                              {summary.thursdaysWorked > 0 && (
+                                <span className="block text-[10.5px] font-semibold text-violet-600 dark:text-violet-400">
+                                  +{summary.thursdaysWorked} Thu
+                                </span>
                               )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
+                            </td>
+                            <td className="tabular text-right">
+                              <span className={`font-semibold ${summary.todayCost > 0 ? "text-emerald-600 dark:text-emerald-400" : "text-[var(--text-subtle)]"}`}>
+                                {formatCurrency(summary.todayCost)}
+                              </span>
+                              <span className="block text-[10.5px] text-[var(--text-muted)]">
+                                {summary.todayStatus === "present" && "Present"}
+                                {summary.todayStatus === "thursday_worked" && "Thu Worked"}
+                                {summary.todayStatus === "thursday_off" && "Weekly Off"}
+                                {summary.todayStatus === "absent" && "Absent"}
+                                {summary.todayStatus === "half_day" && "Half Day"}
+                              </span>
+                            </td>
+                            <td className="tabular text-right font-bold text-[var(--accent-ink)]">
+                              {formatCurrency(summary.totalAccrued)}
+                            </td>
+                            <td className="tabular text-right font-semibold text-violet-600 dark:text-violet-400">
+                              {summary.overtime + summary.additionalPayments > 0
+                                ? formatCurrency(summary.overtime + summary.additionalPayments)
+                                : "—"}
+                            </td>
+                            <td className="tabular text-right font-semibold text-emerald-600 dark:text-emerald-400">
+                              {summary.totalPaid > 0 ? formatCurrency(summary.totalPaid) : "—"}
+                            </td>
+                            <td className="tabular text-right font-bold text-rose-600 dark:text-rose-400">
+                              {summary.remainingAmount > 0 ? formatCurrency(summary.remainingAmount) : "₹0"}
+                            </td>
+                            <td className="text-center" onClick={(e) => e.stopPropagation()}>
+                              <div className="flex items-center justify-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenDetail(summary)}
+                                  className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--accent)]"
+                                  title="View detailed salary ledger"
+                                >
+                                  <FiEye size={14} />
+                                </button>
+                                {!isViewer && (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenPayment(summary.workerId)}
+                                      className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-emerald-600"
+                                      title="Record salary payment"
+                                    >
+                                      <FiCreditCard size={14} />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (fullWorker) {
+                                          setEditingWorker(fullWorker);
+                                          setShowAddWorkerModal(true);
+                                        }
+                                      }}
+                                      className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+                                      title="Edit worker configuration"
+                                    >
+                                      <FiEdit2 size={14} />
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </main>
 
-      {/* MODALS */}
-      {/* 1. Add / Edit Worker Modal */}
       <AddEditWorkerModal
         isOpen={showAddWorkerModal}
-        onClose={() => {
-          setShowAddWorkerModal(false);
-          setEditingWorker(null);
-        }}
+        onClose={() => { setShowAddWorkerModal(false); setEditingWorker(null); }}
         onSave={saveWorker}
         worker={editingWorker}
       />
-
-      {/* 2. Change Salary Rate Modal */}
       <ChangeSalaryModal
         isOpen={showChangeSalaryModal}
-        onClose={() => {
-          setShowChangeSalaryModal(false);
-          setSelectedWorkerForSalary(null);
-        }}
+        onClose={() => { setShowChangeSalaryModal(false); setSelectedWorkerForSalary(null); }}
         onSave={changeSalaryRate}
         worker={selectedWorkerForSalary}
       />
-
-      {/* 3. Daily Attendance Sheet Modal */}
       <AttendanceSheetModal
         isOpen={showAttendanceModal}
         onClose={() => setShowAttendanceModal(false)}
@@ -533,39 +485,24 @@ export default function AdminSalaries() {
         attendanceMap={attendanceMap}
         onSaveAttendance={markAttendance}
       />
-
-      {/* 4. Overtime & Extra Modal */}
       <AddAdjustmentModal
         isOpen={showAdjustmentModal}
-        onClose={() => {
-          setShowAdjustmentModal(false);
-          setDefaultWorkerForAdj("");
-        }}
+        onClose={() => { setShowAdjustmentModal(false); setDefaultWorkerForAdj(""); }}
         onSave={addAdjustment}
         workers={workers}
         defaultWorkerId={defaultWorkerForAdj}
       />
-
-      {/* 5. Record Payment Modal */}
       <RecordPaymentModal
         isOpen={showPaymentModal}
-        onClose={() => {
-          setShowPaymentModal(false);
-          setDefaultWorkerForPay("");
-        }}
+        onClose={() => { setShowPaymentModal(false); setDefaultWorkerForPay(""); }}
         onSave={recordPayment}
         workers={workers}
         defaultWorkerId={defaultWorkerForPay}
         selectedMonth={selectedMonth}
       />
-
-      {/* 6. Worker Detail & Daily Breakdown Modal */}
       <WorkerDetailModal
         isOpen={showDetailModal}
-        onClose={() => {
-          setShowDetailModal(false);
-          setDetailWorker(null);
-        }}
+        onClose={() => { setShowDetailModal(false); setDetailWorker(null); }}
         worker={detailWorker}
         selectedMonth={selectedMonth}
         attendanceMap={attendanceMap}

@@ -9,7 +9,7 @@ import {
 import { computeDailyChecklistMetrics } from "../checklistMetrics";
 
 function workspaceItemsFor(user) {
-  const grp = getNavGroupsForUser(user).find((g) => g.label === "Workspace");
+  const grp = getNavGroupsForUser(user).find((g) => g.label === "Executive");
   return grp ? grp.items.map(([k]) => k) : [];
 }
 

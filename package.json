@@ -11,7 +11,9 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "echarts": "^6.1.0",
     "firebase": "^12.10.0",
+    "framer-motion": "^15.0.3",
     "jspdf": "^4.2.0",
     "jspdf-autotable": "^5.0.7",
     "jszip": "^3.10.1",

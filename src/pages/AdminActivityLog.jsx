@@ -9,7 +9,6 @@ import {
   FiDownload,
   FiFilter,
   FiLayers,
-  FiMenu,
   FiRefreshCw,
   FiSearch,
   FiShield,
@@ -17,29 +16,60 @@ import {
   FiX,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import AdminTopBar from "../components/Layout/AdminTopBar";
+import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { fetchUnifiedActivityFeed } from "../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../utils/walletExport";
 
+export function classifyLogPortal(entry) {
+  const portal = String(entry?.portal || "").trim().toLowerCase();
+  const source = String(entry?.sourceCollection || "").trim().toLowerCase();
+  if (portal === "b2b" || portal === "admin" || portal === "admin_portal" || portal === "b2b_portal") {
+    return "b2b";
+  }
+  if (portal === "manager" || portal === "manager_dashboard") {
+    return "manager";
+  }
+  if (portal === "store_app" || portal === "store") {
+    return "store_app";
+  }
+  if (portal === "admin_functions" || portal === "system" || portal === "functions" || portal === "cloud_function" || portal === "floor_bags" || portal === "rider_app") {
+    return "system";
+  }
+  if (source.includes("store_app")) return "store_app";
+  if (source.includes("manager")) return "manager";
+  if (source.startsWith("b2b") || source.includes("staff_admin")) return "b2b";
+  return "system";
+}
+
+const PORTAL_BUCKET_META = {
+  b2b: { label: "Admin Portal", tone: "emerald" },
+  manager: { label: "Manager Dashboard", tone: "blue" },
+  store_app: { label: "Store App", tone: "amber" },
+  system: { label: "System / Functions", tone: "violet" },
+};
+
 const PORTAL_META = {
-  b2b: { label: "Admin Portal", pill: "bg-emerald-50 text-emerald-800 border-emerald-200" },
-  manager: { label: "Manager Dashboard", pill: "bg-indigo-50 text-indigo-800 border-indigo-200" },
-  store_app: { label: "Store App", pill: "bg-amber-50 text-amber-800 border-amber-200" },
-  admin_functions: { label: "System / Functions", pill: "bg-violet-50 text-violet-800 border-violet-200" },
-  floor_bags: { label: "Floor & Bags", pill: "bg-cyan-50 text-cyan-800 border-cyan-200" },
-  rider_app: { label: "Rider App", pill: "bg-sky-50 text-sky-800 border-sky-200" },
+  b2b: { label: "Admin Portal", tone: "emerald" },
+  manager: { label: "Manager Dashboard", tone: "blue" },
+  store_app: { label: "Store App", tone: "amber" },
+  admin_functions: { label: "System / Functions", tone: "violet" },
+  floor_bags: { label: "Floor & Bags", tone: "blue" },
+  rider_app: { label: "Rider App", tone: "slate" },
+  system: { label: "System / Functions", tone: "violet" },
 };
 
 const CATEGORY_META = {
-  orders: { label: "Orders & Status", badge: "bg-blue-50 text-blue-700 border-blue-200" },
-  cancellations_deletions: { label: "Cancellations & Deletions", badge: "bg-red-50 text-red-700 border-red-200" },
-  riders: { label: "Riders & Dispatch", badge: "bg-indigo-50 text-indigo-700 border-indigo-200" },
-  dark_store_bags: { label: "Dark Store & Bags", badge: "bg-teal-50 text-teal-800 border-teal-200" },
-  staff_auth: { label: "Staff & Auth", badge: "bg-violet-50 text-violet-700 border-violet-200" },
-  money_subs: { label: "Money / Wallets / Subs", badge: "bg-amber-50 text-amber-800 border-amber-200" },
-  settings: { label: "Services & Settings", badge: "bg-slate-100 text-slate-700 border-slate-200" },
-  security: { label: "Security Alerts", badge: "bg-rose-100 text-rose-800 border-rose-300" },
+  orders: { label: "Orders & Status", tone: "blue" },
+  cancellations_deletions: { label: "Cancellations & Deletions", tone: "rose" },
+  riders: { label: "Riders & Dispatch", tone: "blue" },
+  dark_store_bags: { label: "Dark Store & Bags", tone: "emerald" },
+  staff_auth: { label: "Staff & Auth", tone: "violet" },
+  money_subs: { label: "Money / Wallets / Subs", tone: "amber" },
+  settings: { label: "Services & Settings", tone: "slate" },
+  security: { label: "Security Alerts", tone: "rose" },
 };
 
 function fmtActionLabel(action) {
@@ -70,9 +100,6 @@ function todayIstStartMs() {
   const d = nowIst.getUTCDate();
   return Date.UTC(y, m, d) - 5.5 * 3600_000;
 }
-
-const btn =
-  "inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-40";
 
 function safePrettyJson(obj) {
   try {
@@ -127,7 +154,7 @@ export default function AdminActivityLog() {
         setLoading(false);
       }
     },
-    [includeFloorAndBags, canReadStaffAudit],
+    [includeFloorAndBags, canReadStaffAudit]
   );
 
   useEffect(() => {
@@ -160,7 +187,13 @@ export default function AdminActivityLog() {
     }
 
     return entries.filter((e) => {
-      if (portalFilter !== "all" && e.portal !== portalFilter) return false;
+      if (portalFilter !== "all") {
+        if (portalFilter === "floor_bags" || portalFilter === "rider_app") {
+          if (e.portal !== portalFilter) return false;
+        } else if (classifyLogPortal(e) !== portalFilter) {
+          return false;
+        }
+      }
       if (categoryFilter !== "all" && e.category !== categoryFilter) return false;
       if (roleFilter !== "all") {
         const er = String(e.byRole || "").toLowerCase();
@@ -183,6 +216,7 @@ export default function AdminActivityLog() {
         fmtActionLabel(e.action),
         e.details,
         e.portal,
+        classifyLogPortal(e),
         e.device,
         e.sourceCollection,
         metaText,
@@ -193,32 +227,34 @@ export default function AdminActivityLog() {
     });
   }, [entries, search, portalFilter, categoryFilter, roleFilter, actorFilter, datePreset, dateFrom, dateTo]);
 
-  const kpis = useMemo(() => {
-    const todayStart = todayIstStartMs();
-    let todayCount = 0;
-    let adminDevCount = 0;
-    let managerStoreCount = 0;
-    let alertCount = 0;
+  // Strictly mutually exclusive portal counters that ALWAYS sum to exact totalCount.
+  const portalCounts = useMemo(() => {
+    let adminCount = 0;
+    let managerCount = 0;
+    let storeAppCount = 0;
+    let systemCount = 0;
     for (const e of entries) {
-      if ((e.atMs || 0) >= todayStart) todayCount += 1;
-      const r = String(e.byRole || "").toLowerCase();
-      if (r === "admin" || r === "developer" || e.portal === "admin_functions") adminDevCount += 1;
-      if (e.portal === "manager" || e.portal === "store_app") managerStoreCount += 1;
-      if (e.category === "cancellations_deletions" || e.category === "security") alertCount += 1;
+      const bucket = classifyLogPortal(e);
+      if (bucket === "b2b") adminCount += 1;
+      else if (bucket === "manager") managerCount += 1;
+      else if (bucket === "store_app") storeAppCount += 1;
+      else systemCount += 1;
     }
-    return { todayCount, adminDevCount, managerStoreCount, alertCount };
+    const totalCount = adminCount + managerCount + storeAppCount + systemCount;
+    return { adminCount, managerCount, storeAppCount, systemCount, totalCount };
   }, [entries]);
 
   const shown = filtered.slice(0, visibleCount);
   const failedSources = Object.entries(sources).filter(([, ok]) => ok === false).map(([k]) => k);
 
   const exportRows = () => {
-    const headers = ["Time (IST)", "Actor", "Name", "Role", "Portal", "Category", "Action", "Details", "Source", "Device"];
+    const headers = ["Time (IST)", "Actor", "Name", "Role", "Portal Bucket", "Raw Portal", "Category", "Action", "Details", "Source", "Device"];
     const rows = filtered.map((e) => [
       fmtIst(e.atMs),
       e.by,
       e.byName,
       e.byRole,
+      PORTAL_BUCKET_META[classifyLogPortal(e)]?.label || "System / Functions",
       PORTAL_META[e.portal]?.label || e.portal,
       CATEGORY_META[e.category]?.label || e.category,
       fmtActionLabel(e.action),
@@ -253,7 +289,7 @@ export default function AdminActivityLog() {
   };
 
   return (
-    <div className="min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <AdminSidebar
         activeTab="activityLog"
         setActiveTab={(key) => navigate("/admin", { state: { initialTab: key } })}
@@ -263,43 +299,17 @@ export default function AdminActivityLog() {
         setIsMobileOpen={setMobileOpen}
       />
 
-      <main className="min-w-0 pb-24 lg:pb-10 lg:pl-[218px]">
-        <div className="mx-auto max-w-[1440px] space-y-4 px-4 py-4 sm:px-6 sm:py-6">
-          {/* Header */}
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="flex items-start gap-3">
-              <button
-                type="button"
-                onClick={() => setMobileOpen(true)}
-                className="mt-0.5 grid h-9 w-9 place-items-center rounded-xl border border-slate-200 bg-white text-[#112d25] lg:hidden"
-                aria-label="Open menu"
-              >
-                <FiMenu size={18} />
-              </button>
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="text-xl font-extrabold tracking-tight text-[#112d25] sm:text-2xl">
-                    Activity &amp; Audit Log
-                  </h1>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-[#112d25] px-2.5 py-0.5 text-[11px] font-bold text-[#bceb90]">
-                    <FiActivity size={11} /> {filtered.length} events
-                  </span>
-                </div>
-                <p className="mt-0.5 text-xs font-medium text-slate-500">
-                  Unified trail of admin, developer, manager, Store App, cancellation, deletion, and system actions.
-                </p>
-              </div>
-            </div>
-
+      <main className="ml-0 flex min-h-screen flex-1 flex-col lg:ml-[218px]">
+        <AdminTopBar
+          title="Activity & Audit Log"
+          hideDateFilter
+          onMenuClick={() => setMobileOpen(true)}
+          actions={
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => setIncludeFloorAndBags((v) => !v)}
-                className={`${btn} border ${
-                  includeFloorAndBags
-                    ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
-                    : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-                }`}
+                className={includeFloorAndBags ? "console-btn-primary py-1.5 px-3 text-[12px]" : "console-btn-secondary py-1.5 px-3 text-[12px]"}
               >
                 <FiLayers size={13} />
                 {includeFloorAndBags ? "Floor & Bags: ON" : "Include Floor & Bags"}
@@ -310,7 +320,7 @@ export default function AdminActivityLog() {
                     type="button"
                     disabled={!filtered.length}
                     onClick={handleExportCsv}
-                    className={`${btn} border border-slate-200 bg-white text-slate-700 hover:bg-slate-50`}
+                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
                   >
                     <FiDownload size={13} /> CSV
                   </button>
@@ -318,7 +328,7 @@ export default function AdminActivityLog() {
                     type="button"
                     disabled={!filtered.length}
                     onClick={handleExportXlsx}
-                    className={`${btn} border border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100`}
+                    className="console-btn-secondary py-1.5 px-3 text-[12px]"
                   >
                     <FiDownload size={13} /> Excel
                   </button>
@@ -328,49 +338,110 @@ export default function AdminActivityLog() {
                 type="button"
                 disabled={loading}
                 onClick={() => loadFeed(true)}
-                className={`${btn} bg-[#112d25] text-[#bceb90] hover:bg-[#1a3e34]`}
+                className="console-btn-primary py-1.5 px-3 text-[12px]"
               >
                 <FiRefreshCw className={loading ? "animate-spin" : ""} size={13} /> Refresh
               </button>
             </div>
+          }
+        />
+
+        <div className="space-y-4 p-4 sm:p-6 lg:p-8">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[12.5px] font-medium text-[var(--text-muted)]">
+              Complete unified audit trail across all portals. Every event belongs to exactly one portal bucket so counters sum strictly to total.
+            </p>
+            <StatusPill
+              tone="blue"
+              label={`${filtered.length} shown · ${portalCounts.totalCount} total`}
+              size="xs"
+            />
           </div>
 
           {failedSources.length > 0 && (
-            <div className="flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900">
-              <FiAlertTriangle size={15} className="shrink-0 text-amber-600" />
+            <div
+              className="flex items-center gap-2 rounded-xl border px-4 py-2.5 text-[12px] font-semibold"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
+            >
+              <FiAlertTriangle size={15} className="shrink-0" />
               <span>Some audit streams could not be loaded: {failedSources.join(", ")}. Showing available entries.</span>
             </div>
           )}
 
-          {/* KPI Strip */}
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200/80 bg-white p-4">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-slate-400">Events Today (IST)</p>
-              <p className="mt-1 text-2xl font-extrabold text-[#112d25]">{kpis.todayCount}</p>
-              <p className="text-[11px] font-medium text-slate-500">{entries.length} total loaded</p>
+          {/* Mutually Exclusive Portal Counters (sum strictly to Total) */}
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="console-card p-4">
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
+                Total Events
+              </p>
+              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={portalCounts.totalCount} />
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">Exact sum of 4 buckets</p>
             </div>
-            <div className="rounded-2xl border border-emerald-200/80 bg-white p-4">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-700">Admin &amp; Dev Actions</p>
-              <p className="mt-1 text-2xl font-extrabold text-emerald-900">{kpis.adminDevCount}</p>
-              <p className="text-[11px] font-medium text-slate-500">Portal + Cloud Functions</p>
-            </div>
-            <div className="rounded-2xl border border-indigo-200/80 bg-white p-4">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-indigo-700">Manager &amp; Store App</p>
-              <p className="mt-1 text-2xl font-extrabold text-indigo-900">{kpis.managerStoreCount}</p>
-              <p className="text-[11px] font-medium text-slate-500">Ops web + Android Store</p>
-            </div>
-            <div className="rounded-2xl border border-red-200/80 bg-white p-4">
-              <p className="text-[10.5px] font-bold uppercase tracking-wider text-red-700">Cancels / Deletes / Alerts</p>
-              <p className="mt-1 text-2xl font-extrabold text-red-700">{kpis.alertCount}</p>
-              <p className="text-[11px] font-medium text-slate-500">High-impact actions</p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setPortalFilter(portalFilter === "b2b" ? "all" : "b2b")}
+              className={`console-card p-4 text-left transition-colors ${portalFilter === "b2b" ? "border-[var(--accent)]" : ""}`}
+            >
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-emerald-600 dark:text-emerald-400">
+                Admin Portal
+              </p>
+              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={portalCounts.adminCount} />
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">b2b bucket</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPortalFilter(portalFilter === "manager" ? "all" : "manager")}
+              className={`console-card p-4 text-left transition-colors ${portalFilter === "manager" ? "border-[var(--accent)]" : ""}`}
+            >
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--accent-ink)]">
+                Manager Dashboard
+              </p>
+              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={portalCounts.managerCount} />
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">manager bucket</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPortalFilter(portalFilter === "store_app" ? "all" : "store_app")}
+              className={`console-card p-4 text-left transition-colors ${portalFilter === "store_app" ? "border-[var(--accent)]" : ""}`}
+            >
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-amber-600 dark:text-amber-400">
+                Store App
+              </p>
+              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={portalCounts.storeAppCount} />
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">store_app bucket</p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setPortalFilter(portalFilter === "system" ? "all" : "system")}
+              className={`console-card p-4 text-left transition-colors ${portalFilter === "system" ? "border-[var(--accent)]" : ""}`}
+            >
+              <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-violet-600 dark:text-violet-400">
+                System / Functions
+              </p>
+              <p className="mt-1.5 font-display text-[24px] font-bold leading-none text-[var(--text-primary)]">
+                <RollingNumber value={portalCounts.systemCount} />
+              </p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">system bucket</p>
+            </button>
           </div>
 
           {/* Filter Card */}
-          <div className="space-y-3 rounded-2xl border border-slate-200/80 bg-white p-4">
+          <div className="console-card space-y-3 p-4">
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative min-w-[220px] flex-1">
-                <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+                <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
                 <input
                   type="text"
                   value={search}
@@ -378,14 +449,14 @@ export default function AdminActivityLog() {
                     setSearch(e.target.value);
                     setVisibleCount(100);
                   }}
-                  placeholder="Search email, name, order #, bag code, reason, action, or details..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50/50 py-2 pl-9 pr-3 text-xs font-medium text-slate-800 outline-none focus:border-[#112d25] focus:bg-white"
+                  placeholder="Search email, name, order #, bag code, reason, action, or details…"
+                  className="console-input pl-9"
                 />
               </div>
               <select
                 value={categoryFilter}
                 onChange={(e) => setCategoryFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                className="console-input w-auto py-2 px-3 text-[12px]"
               >
                 <option value="all">All Categories</option>
                 {Object.entries(CATEGORY_META).map(([k, v]) => (
@@ -395,7 +466,7 @@ export default function AdminActivityLog() {
               <select
                 value={roleFilter}
                 onChange={(e) => setRoleFilter(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                className="console-input w-auto py-2 px-3 text-[12px]"
               >
                 <option value="all">All Roles</option>
                 <option value="admin">Admin</option>
@@ -408,7 +479,7 @@ export default function AdminActivityLog() {
               <select
                 value={actorFilter}
                 onChange={(e) => setActorFilter(e.target.value)}
-                className="max-w-[210px] rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                className="console-input w-auto max-w-[210px] py-2 px-3 text-[12px]"
               >
                 <option value="all">All Actors ({actors.length})</option>
                 {actors.map((a) => (
@@ -418,7 +489,7 @@ export default function AdminActivityLog() {
               <select
                 value={datePreset}
                 onChange={(e) => setDatePreset(e.target.value)}
-                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700"
+                className="console-input w-auto py-2 px-3 text-[12px]"
               >
                 <option value="all">All Dates</option>
                 <option value="today">Today</option>
@@ -427,49 +498,45 @@ export default function AdminActivityLog() {
                 <option value="custom">Custom range</option>
               </select>
               {(search || portalFilter !== "all" || categoryFilter !== "all" || roleFilter !== "all" || actorFilter !== "all" || datePreset !== "all") && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className={`${btn} border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100`}
-                >
+                <button type="button" onClick={clearFilters} className="console-btn-secondary py-2 px-3 text-[12px]">
                   <FiX size={12} /> Clear
                 </button>
               )}
             </div>
 
             {datePreset === "custom" && (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <label className="flex items-center gap-1.5 font-bold text-slate-600">
+              <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                <label className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
                   From
-                  <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs" />
+                  <input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="console-input w-auto py-1 px-2 text-[12px]" />
                 </label>
-                <label className="flex items-center gap-1.5 font-bold text-slate-600">
+                <label className="flex items-center gap-1.5 font-semibold text-[var(--text-secondary)]">
                   To
-                  <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="rounded-lg border border-slate-200 px-2 py-1 text-xs" />
+                  <input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="console-input w-auto py-1 px-2 text-[12px]" />
                 </label>
               </div>
             )}
 
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 inline-flex items-center gap-1 text-[10.5px] font-bold uppercase tracking-wider text-slate-400">
+              <span className="mr-1 inline-flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">
                 <FiFilter size={11} /> Portal
               </span>
               {[
-                ["all", "All Portals"],
-                ["b2b", "Admin Portal"],
-                ["manager", "Manager Dashboard"],
-                ["store_app", "Store App"],
-                ["admin_functions", "System / Functions"],
+                ["all", `All (${portalCounts.totalCount})`],
+                ["b2b", `Admin Portal (${portalCounts.adminCount})`],
+                ["manager", `Manager (${portalCounts.managerCount})`],
+                ["store_app", `Store App (${portalCounts.storeAppCount})`],
+                ["system", `System (${portalCounts.systemCount})`],
                 ...(includeFloorAndBags ? [["floor_bags", "Floor & Bags"], ["rider_app", "Rider App"]] : []),
               ].map(([key, label]) => (
                 <button
                   key={key}
                   type="button"
                   onClick={() => setPortalFilter(key)}
-                  className={`rounded-full border px-3 py-1 text-[11px] font-bold transition ${
+                  className={`tabular rounded-full border px-3 py-1 text-[11.5px] font-semibold transition-colors ${
                     portalFilter === key
-                      ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
-                      : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                   }`}
                 >
                   {label}
@@ -478,173 +545,163 @@ export default function AdminActivityLog() {
             </div>
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden overflow-hidden rounded-2xl border border-slate-200/80 bg-white lg:block">
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Time (IST)</th>
-                    <th className="px-4 py-3">Actor &amp; Role</th>
-                    <th className="px-4 py-3">Portal</th>
-                    <th className="px-4 py-3">Action</th>
-                    <th className="px-4 py-3">Details</th>
-                    <th className="w-10 px-3 py-3 text-right" />
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {loading && entries.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center font-medium text-slate-500">
-                        Loading unified activity log...
-                      </td>
-                    </tr>
-                  ) : shown.length === 0 ? (
-                    <tr>
-                      <td colSpan={6} className="px-4 py-12 text-center font-medium text-slate-500">
-                        No matching activity entries found.
-                      </td>
-                    </tr>
-                  ) : (
-                    shown.map((e) => {
-                      const pMeta = PORTAL_META[e.portal] || { label: e.portal, pill: "bg-slate-100 text-slate-700 border-slate-200" };
-                      const cMeta = CATEGORY_META[e.category] || CATEGORY_META.settings;
-                      const isOpen = expandedId === e.id;
-                      const hasMeta = e.metadata && Object.keys(e.metadata).length > 0;
-                      return (
-                        <Fragment key={e.id}>
-                          <tr
-                            onClick={() => setExpandedId(isOpen ? null : e.id)}
-                            className={`cursor-pointer transition hover:bg-slate-50/80 ${isOpen ? "bg-slate-50" : ""}`}
-                          >
-                            <td className="whitespace-nowrap px-4 py-3 text-slate-500">
-                              <span className="inline-flex items-center gap-1">
-                                <FiClock size={11} /> {fmtIst(e.atMs)}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3">
-                              <div className="flex items-center gap-1.5 font-bold text-slate-900">
-                                <FiUser size={11} className="text-slate-400" />
-                                <span>{e.byName || e.by}</span>
-                              </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-slate-500">
-                                {e.byName && e.byName !== e.by && <span>{e.by}</span>}
-                                {e.byRole && (
-                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 font-bold uppercase text-slate-700">
-                                    {e.byRole}
+          {loading && entries.length === 0 ? (
+            <ConsoleSkeleton variant="table" rows={8} />
+          ) : (
+            <>
+              {/* Desktop Table */}
+              <div className="console-card hidden overflow-hidden lg:block">
+                <div className="console-table-wrap">
+                  <table className="console-table">
+                    <thead>
+                      <tr>
+                        <th>Time (IST)</th>
+                        <th>Actor &amp; Role</th>
+                        <th>Portal Bucket</th>
+                        <th>Action</th>
+                        <th>Details</th>
+                        <th className="w-10 text-right" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="py-12 text-center text-[var(--text-muted)]">
+                            No matching activity entries found.
+                          </td>
+                        </tr>
+                      ) : (
+                        shown.map((e) => {
+                          const bucket = classifyLogPortal(e);
+                          const pMeta = PORTAL_BUCKET_META[bucket] || PORTAL_BUCKET_META.system;
+                          const cMeta = CATEGORY_META[e.category] || CATEGORY_META.settings;
+                          const isOpen = expandedId === e.id;
+                          const hasMeta = e.metadata && Object.keys(e.metadata).length > 0;
+                          return (
+                            <Fragment key={e.id}>
+                              <tr
+                                onClick={() => setExpandedId(isOpen ? null : e.id)}
+                                className="cursor-pointer"
+                              >
+                                <td className="tabular whitespace-nowrap text-[var(--text-muted)]">
+                                  <span className="inline-flex items-center gap-1">
+                                    <FiClock size={11} /> {fmtIst(e.atMs)}
                                   </span>
-                                )}
-                              </div>
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3">
-                              <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${pMeta.pill}`}>
-                                {pMeta.label}
-                              </span>
-                            </td>
-                            <td className="whitespace-nowrap px-4 py-3">
-                              <span className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${cMeta.badge}`}>
-                                {fmtActionLabel(e.action)}
-                              </span>
-                            </td>
-                            <td className="max-w-[440px] px-4 py-3 text-slate-700">
-                              <p className="line-clamp-2">{e.details}</p>
-                            </td>
-                            <td className="px-3 py-3 text-right text-slate-400">
-                              {hasMeta || e.device ? (isOpen ? <FiChevronUp size={15} /> : <FiChevronDown size={15} />) : null}
-                            </td>
-                          </tr>
-                          {isOpen && (
-                            <tr className="bg-slate-50/90">
-                              <td colSpan={6} className="px-5 py-3">
-                                <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-3 text-[11px]">
-                                  <div className="flex flex-wrap items-center gap-3 text-slate-600">
-                                    <span><b>Category:</b> {cMeta.label}</span>
-                                    <span><b>Source:</b> {e.sourceCollection}</span>
-                                    {e.device && <span><b>Device:</b> {e.device}</span>}
-                                    <span><b>Event ID:</b> {e.id}</span>
+                                </td>
+                                <td>
+                                  <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                                    <FiUser size={11} className="text-[var(--text-subtle)]" />
+                                    <span>{e.byName || e.by}</span>
                                   </div>
-                                  <div className="text-slate-800"><b>Full Details:</b> {e.details}</div>
-                                  {hasMeta && (
-                                    <pre className="max-h-56 overflow-auto rounded-lg bg-slate-900 p-3 text-[10.5px] leading-relaxed text-slate-100">
-                                      {safePrettyJson(e.metadata)}
-                                    </pre>
-                                  )}
-                                </div>
-                              </td>
-                            </tr>
-                          )}
-                        </Fragment>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                                    {e.byName && e.byName !== e.by && <span>{e.by}</span>}
+                                    {e.byRole && (
+                                      <span className="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[var(--text-secondary)]">
+                                        {e.byRole}
+                                      </span>
+                                    )}
+                                  </div>
+                                </td>
+                                <td className="whitespace-nowrap">
+                                  <StatusPill tone={pMeta.tone} label={pMeta.label} size="xs" />
+                                </td>
+                                <td className="whitespace-nowrap">
+                                  <StatusPill tone={cMeta.tone} label={fmtActionLabel(e.action)} size="xs" />
+                                </td>
+                                <td className="max-w-[440px] text-[var(--text-secondary)]">
+                                  <p className="line-clamp-2">{e.details}</p>
+                                </td>
+                                <td className="text-right text-[var(--text-subtle)]">
+                                  {hasMeta || e.device ? (isOpen ? <FiChevronUp size={15} /> : <FiChevronDown size={15} />) : null}
+                                </td>
+                              </tr>
+                              {isOpen && (
+                                <tr>
+                                  <td colSpan={6} className="bg-[var(--bg-surface-2)] px-5 py-3">
+                                    <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-[11.5px]">
+                                      <div className="flex flex-wrap items-center gap-3 text-[var(--text-secondary)]">
+                                        <span><strong>Category:</strong> {cMeta.label}</span>
+                                        <span><strong>Raw Portal:</strong> {PORTAL_META[e.portal]?.label || e.portal || "system"}</span>
+                                        <span><strong>Source:</strong> {e.sourceCollection}</span>
+                                        {e.device && <span><strong>Device:</strong> {e.device}</span>}
+                                        <span className="tabular font-mono"><strong>ID:</strong> {e.id}</span>
+                                      </div>
+                                      <div className="text-[var(--text-primary)]"><strong>Full Details:</strong> {e.details}</div>
+                                      {hasMeta && (
+                                        <pre className="console-scroll max-h-56 overflow-auto rounded-lg bg-[#0b1220] p-3 text-[10.5px] leading-relaxed text-slate-100">
+                                          {safePrettyJson(e.metadata)}
+                                        </pre>
+                                      )}
+                                    </div>
+                                  </td>
+                                </tr>
+                              )}
+                            </Fragment>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-          {/* Mobile Card Feed */}
-          <div className="space-y-2.5 lg:hidden">
-            {loading && entries.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-xs font-medium text-slate-500">
-                Loading activity log...
-              </div>
-            ) : shown.length === 0 ? (
-              <div className="rounded-2xl border border-slate-200 bg-white px-4 py-10 text-center text-xs font-medium text-slate-500">
-                No matching activity entries.
-              </div>
-            ) : (
-              shown.map((e) => {
-                const pMeta = PORTAL_META[e.portal] || { label: e.portal, pill: "bg-slate-100 text-slate-700 border-slate-200" };
-                const cMeta = CATEGORY_META[e.category] || CATEGORY_META.settings;
-                const isOpen = expandedId === e.id;
-                return (
-                  <button
-                    key={e.id}
-                    type="button"
-                    onClick={() => setExpandedId(isOpen ? null : e.id)}
-                    className="block w-full rounded-2xl border border-slate-200/90 bg-white p-3.5 text-left transition active:scale-[0.99]"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${cMeta.badge}`}>
-                        {fmtActionLabel(e.action)}
-                      </span>
-                      <span className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${pMeta.pill}`}>
-                        {pMeta.label}
-                      </span>
-                    </div>
-                    <p className="mt-2 text-xs font-semibold leading-snug text-slate-800">{e.details}</p>
-                    <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[10.5px] text-slate-500">
-                      <span className="inline-flex items-center gap-1 font-bold text-slate-700">
-                        <FiShield size={10} /> {e.byName || e.by}
-                        {e.byRole ? ` · ${e.byRole.toUpperCase()}` : ""}
-                      </span>
-                      <span>{fmtIst(e.atMs)}</span>
-                    </div>
-                    {isOpen && (
-                      <div className="mt-2.5 space-y-1.5 border-t border-slate-100 pt-2 text-[10.5px] text-slate-600">
-                        <div><b>Email / ID:</b> {e.by}</div>
-                        <div><b>Source:</b> {e.sourceCollection}{e.device ? ` · ${e.device}` : ""}</div>
-                        {e.metadata && (
-                          <pre className="max-h-44 overflow-auto rounded-lg bg-slate-900 p-2.5 text-[10px] text-slate-100">
-                            {safePrettyJson(e.metadata)}
-                          </pre>
+              {/* Mobile Cards */}
+              <div className="space-y-2.5 lg:hidden">
+                {shown.length === 0 ? (
+                  <div className="console-card p-10 text-center text-[12.5px] text-[var(--text-muted)]">
+                    No matching activity entries.
+                  </div>
+                ) : (
+                  shown.map((e) => {
+                    const pMeta = PORTAL_BUCKET_META[classifyLogPortal(e)] || PORTAL_BUCKET_META.system;
+                    const cMeta = CATEGORY_META[e.category] || CATEGORY_META.settings;
+                    const isOpen = expandedId === e.id;
+                    return (
+                      <button
+                        key={e.id}
+                        type="button"
+                        onClick={() => setExpandedId(isOpen ? null : e.id)}
+                        className="console-card block w-full p-3.5 text-left"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <StatusPill tone={cMeta.tone} label={fmtActionLabel(e.action)} size="xs" />
+                          <StatusPill tone={pMeta.tone} label={pMeta.label} size="xs" />
+                        </div>
+                        <p className="mt-2 text-[12.5px] font-medium leading-snug text-[var(--text-primary)]">{e.details}</p>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--text-muted)]">
+                          <span className="inline-flex items-center gap-1 font-semibold text-[var(--text-secondary)]">
+                            <FiShield size={10} /> {e.byName || e.by}
+                            {e.byRole ? ` · ${e.byRole.toUpperCase()}` : ""}
+                          </span>
+                          <span className="tabular">{fmtIst(e.atMs)}</span>
+                        </div>
+                        {isOpen && (
+                          <div className="mt-2.5 space-y-1.5 border-t border-[var(--border-hairline)] pt-2 text-[11px] text-[var(--text-secondary)]">
+                            <div><strong>Email / ID:</strong> {e.by}</div>
+                            <div><strong>Source:</strong> {e.sourceCollection}{e.device ? ` · ${e.device}` : ""}</div>
+                            {e.metadata && (
+                              <pre className="console-scroll max-h-44 overflow-auto rounded-lg bg-[#0b1220] p-2.5 text-[10px] text-slate-100">
+                                {safePrettyJson(e.metadata)}
+                              </pre>
+                            )}
+                          </div>
                         )}
-                      </div>
-                    )}
-                  </button>
-                );
-              })
-            )}
-          </div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
 
           {filtered.length > shown.length && (
             <div className="flex justify-center pt-1">
               <button
                 type="button"
                 onClick={() => setVisibleCount((c) => c + 100)}
-                className={`${btn} border border-slate-300 bg-white px-5 text-slate-800 hover:bg-slate-50`}
+                className="console-btn-secondary px-5"
               >
-                Show more ({filtered.length - shown.length} remaining)
+                <FiActivity size={13} /> Show more ({filtered.length - shown.length} remaining)
               </button>
             </div>
           )}

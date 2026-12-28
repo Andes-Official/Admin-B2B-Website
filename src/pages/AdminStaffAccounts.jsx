@@ -28,6 +28,7 @@ import {
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import { SlidingTabs } from "../components/ui";
 import {
   ALL_GRANULAR_TABS,
   defaultPermissionsForRole,
@@ -36,6 +37,7 @@ import {
   STAFF_PERMISSION_GROUPS,
 } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useStore } from "../context/StoreContext";
 import { functions } from "../firebase";
 import { fetchStaffActivityLog } from "../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../utils/walletExport";
@@ -53,6 +55,23 @@ const ROLES = [
 ];
 
 const DEV_ALLOWED_ROLES = new Set(["developer", "manager", "ops", "finance", "admin_viewer", "client"]);
+
+const ADMIN_LEVEL_PERM_KEYS = new Set([
+  "canDelete",
+  "canResetWorkerPins",
+  "canGlobalAutoAssign",
+  "canMassReassign",
+  "canViewRiderPasswords",
+  "canEditSecuritySettings",
+  "canEditApiKeys",
+  "canManageWallets",
+  "canManageStaff",
+]);
+
+function hasManagerElevatedPerms(role, perms = {}) {
+  if (role !== "manager") return [];
+  return Array.from(ADMIN_LEVEL_PERM_KEYS).filter((k) => Boolean(perms?.[k]));
+}
 
 const roleMeta = (r) => ROLES.find((x) => x.value === r) || { value: r, label: r || "Staff", color: "bg-slate-100 text-slate-700 border-slate-200" };
 
@@ -137,6 +156,7 @@ function summarizeAuditEntry(e) {
 
 export default function AdminStaffAccounts() {
   const { client, logout, isDeveloper, hasAdminPermissions, permissions } = useHostelAuth();
+  const { stores } = useStore();
   const navigate = useNavigate();
 
   const canManageStaff = Boolean(permissions?.canManageStaff || hasAdminPermissions);
@@ -178,6 +198,7 @@ export default function AdminStaffAccounts() {
   const [cPortals, setCPortals] = useState(["b2b", "manager", "store_app"]);
   const [cAllowedTabs, setCAllowedTabs] = useState(() => defaultTabsForRole("developer"));
   const [cPerms, setCPerms] = useState(() => defaultPermissionsForRole("developer"));
+  const [cStoreId, setCStoreId] = useState("kothrud-dark-store");
   const [cBusy, setCBusy] = useState(false);
   const [cErr, setCErr] = useState("");
 
@@ -189,6 +210,7 @@ export default function AdminStaffAccounts() {
   const [ePortals, setEPortals] = useState(["manager"]);
   const [eAllowedTabs, setEAllowedTabs] = useState(() => defaultTabsForRole("manager"));
   const [ePerms, setEPerms] = useState(() => defaultPermissionsForRole("manager"));
+  const [eStoreId, setEStoreId] = useState("kothrud-dark-store");
   const [eNewPw, setENewPw] = useState("");
   const [eBusy, setEBusy] = useState(false);
   const [eErr, setEErr] = useState("");
@@ -259,14 +281,38 @@ export default function AdminStaffAccounts() {
     navigate("/admin", { state: { initialTab: key } });
   };
 
+  const isClientAccount = (s) => String(s?.role || "").toLowerCase() === "client";
+  const isInvestorAccount = (s) => {
+    const r = String(s?.role || "").toLowerCase();
+    return r === "admin_viewer" || r === "investor";
+  };
+
+  const tabBuckets = useMemo(() => {
+    const staffOnly = [];
+    const b2bClients = [];
+    const investors = [];
+    for (const s of staff) {
+      if (isClientAccount(s)) b2bClients.push(s);
+      else if (isInvestorAccount(s)) investors.push(s);
+      else staffOnly.push(s);
+    }
+    return { staffOnly, b2bClients, investors };
+  }, [staff]);
+
   const filteredStaff = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return staff.filter((s) => {
+    const base =
+      activeTab === "clients"
+        ? tabBuckets.b2bClients
+        : activeTab === "investors"
+          ? tabBuckets.investors
+          : tabBuckets.staffOnly;
+    return base.filter((s) => {
       if (roleFilter !== "all" && s.role !== roleFilter) return false;
       if (!q) return true;
-      return [s.name, s.email, s.role, s.uid, ...(s.portals || [])].join(" ").toLowerCase().includes(q);
+      return [s.name, s.email, s.role, s.uid, s.storeId, ...(s.portals || [])].join(" ").toLowerCase().includes(q);
     });
-  }, [staff, search, roleFilter]);
+  }, [tabBuckets, activeTab, search, roleFilter]);
 
   const filteredAudit = useMemo(() => {
     const q = auditSearch.trim().toLowerCase();
@@ -334,6 +380,7 @@ export default function AdminStaffAccounts() {
     }
     setCBusy(true);
     try {
+      const selectedStore = stores.find((st) => st.id === cStoreId) || stores[0];
       await call("adminCreateStaff", {
         name: cName.trim(),
         email: cEmail.trim().toLowerCase(),
@@ -343,6 +390,8 @@ export default function AdminStaffAccounts() {
         portals: cPortals,
         allowedTabs: cRole === "client" ? [] : cAllowedTabs,
         permissions: cPerms,
+        storeId: selectedStore?.id || cStoreId || "kothrud-dark-store",
+        storeType: selectedStore?.type || "dark_store",
       });
       showToast("success", `Created ${cRole} account for ${cName.trim()} (${cEmail.trim().toLowerCase()}).`);
       setCreateOpen(false);
@@ -368,6 +417,7 @@ export default function AdminStaffAccounts() {
     setEPortals(Array.isArray(s.portals) && s.portals.length ? s.portals : defaultPortals);
     setEAllowedTabs(Array.isArray(s.allowedTabs) && s.allowedTabs.length ? s.allowedTabs : defaultTabsForRole(r));
     setEPerms(normalizePermissionsObject(r, s.permissions, Boolean(s.adminPermissions)));
+    setEStoreId(s.storeId || "kothrud-dark-store");
     setENewPw("");
     setEErr("");
     setConfirmPwResetOpen(false);
@@ -378,6 +428,7 @@ export default function AdminStaffAccounts() {
     setEErr("");
     setEBusy(true);
     try {
+      const selectedStore = stores.find((st) => st.id === eStoreId) || stores[0];
       await call("adminUpdateStaff", {
         uid: editing.uid,
         name: eName.trim(),
@@ -386,6 +437,8 @@ export default function AdminStaffAccounts() {
         portals: ePortals,
         allowedTabs: eRole === "client" ? [] : eAllowedTabs,
         permissions: ePerms,
+        storeId: selectedStore?.id || eStoreId || "kothrud-dark-store",
+        storeType: selectedStore?.type || "dark_store",
         ...(eNewPw ? { newPassword: eNewPw } : {}),
       });
       if (eNewPw && editing.uid === client?.uid) {
@@ -467,7 +520,7 @@ export default function AdminStaffAccounts() {
   };
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       {toast && (
         <div
           className={`fixed bottom-6 right-6 z-[60] flex items-center gap-3 rounded-2xl px-5 py-3.5 text-sm font-semibold shadow-2xl ${
@@ -518,28 +571,17 @@ export default function AdminStaffAccounts() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {canViewAuditTab && (
-              <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-1">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("directory")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    activeTab === "directory" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  <FiUsers className="mr-1 inline" size={13} /> Directory ({staff.length})
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("audit")}
-                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                    activeTab === "audit" ? "bg-[#112d25] text-white shadow-sm" : "text-slate-500 hover:text-slate-800"
-                  }`}
-                >
-                  <FiActivity className="mr-1 inline" size={13} /> Activity &amp; Audit Log
-                </button>
-              </div>
-            )}
+            <SlidingTabs
+              tabs={[
+                { id: "directory", label: "Staff & RBAC", count: tabBuckets.staffOnly.length },
+                { id: "clients", label: "B2B Client Logins", count: tabBuckets.b2bClients.length },
+                { id: "investors", label: "Investor Viewers", count: tabBuckets.investors.length },
+                ...(canViewAuditTab ? [{ id: "audit", label: "Audit Log" }] : []),
+              ]}
+              activeId={activeTab}
+              onChange={setActiveTab}
+              layoutId="staff-accounts-tabs"
+            />
 
             {canManageStaff && (
               <button
@@ -566,7 +608,7 @@ export default function AdminStaffAccounts() {
         <div className="mx-auto w-full max-w-7xl space-y-5 p-6">
           {error && <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-semibold text-red-700">{error}</div>}
 
-          {activeTab === "directory" ? (
+          {activeTab !== "audit" ? (
             <>
               {isDeveloper && !hasAdminPermissions && (
                 <div className="flex items-center gap-2 rounded-xl border border-violet-200 bg-violet-50 px-4 py-2.5 text-xs text-violet-900">
@@ -886,6 +928,24 @@ export default function AdminStaffAccounts() {
               </select>
             </div>
 
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Assigned Store</label>
+              <select className={field} value={cStoreId} onChange={(e) => setCStoreId(e.target.value)}>
+                {stores.map((st) => (
+                  <option key={st.id} value={st.id}>{st.name} ({st.type === "dark_store" ? "Dark Store" : "Outlet"})</option>
+                ))}
+              </select>
+            </div>
+
+            {hasManagerElevatedPerms(cRole, cPerms).length > 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-950">
+                <FiAlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={14} />
+                <span>
+                  Admin-level capability selected on a <strong>manager</strong> role ({hasManagerElevatedPerms(cRole, cPerms).join(", ")}). Normalization automatically locks these OFF for managers.
+                </span>
+              </div>
+            )}
+
             {cRole === "developer" && hasAdminPermissions && (
               <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-violet-200 bg-violet-50/70 p-3 text-xs text-violet-900">
                 <input type="checkbox" className="mt-0.5" checked={cAdminPerm} onChange={(e) => setCAdminPerm(e.target.checked)} />
@@ -1004,6 +1064,24 @@ export default function AdminStaffAccounts() {
                 {assignableRoles.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
               </select>
             </div>
+
+            <div>
+              <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">Assigned Store</label>
+              <select className={field} value={eStoreId} onChange={(e) => setEStoreId(e.target.value)}>
+                {stores.map((st) => (
+                  <option key={st.id} value={st.id}>{st.name} ({st.type === "dark_store" ? "Dark Store" : "Outlet"})</option>
+                ))}
+              </select>
+            </div>
+
+            {hasManagerElevatedPerms(eRole, ePerms).length > 0 && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-[11.5px] font-semibold text-amber-950">
+                <FiAlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={14} />
+                <span>
+                  Admin-level capability selected on a <strong>manager</strong> role ({hasManagerElevatedPerms(eRole, ePerms).join(", ")}). Normalization automatically locks these OFF for managers.
+                </span>
+              </div>
+            )}
 
             {eRole === "developer" && hasAdminPermissions && (
               <label className="flex cursor-pointer items-start gap-2 rounded-xl border border-violet-200 bg-violet-50/70 p-3 text-xs text-violet-900">
