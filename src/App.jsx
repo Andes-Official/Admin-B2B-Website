@@ -3,11 +3,14 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { HostelAuthProvider, useHostelAuth } from "./context/HostelAuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { StoreProvider, useStore } from "./context/StoreContext";
+import { ConsolePreferencesProvider } from "./context/ConsolePreferencesContext";
+import { ScreenLockProvider } from "./context/ScreenLockContext";
 import AdminRoute from "./components/Auth/AdminRoute";
 import ClientProtectedRoute from "./components/Auth/ClientProtectedRoute";
 import Login from "./pages/Login";
 import DeployUpdateBanner from "./components/Shared/DeployUpdateBanner";
 import PreviewEnvBadge from "./components/Shared/PreviewEnvBadge";
+import ScreenLockOverlay from "./components/Shared/ScreenLockOverlay";
 import { CommandPalette, ConsoleSkeleton } from "./components/ui";
 import { lazyWithRetry } from "./utils/lazyWithRetry";
 
@@ -112,8 +115,10 @@ export default function App() {
     <ThemeProvider>
       <BrowserRouter>
         <HostelAuthProvider>
-          <StoreProvider>
-            <Suspense fallback={<RouteFallback />}>
+          <ConsolePreferencesProvider>
+            <ScreenLockProvider>
+              <StoreProvider>
+                <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {/* Public */}
                 <Route path="/" element={<Navigate to="/login" replace />} />
@@ -166,10 +171,13 @@ export default function App() {
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>
-            <GlobalCommandPalette />
-            <DeployUpdateBanner />
-            <PreviewEnvBadge />
-          </StoreProvider>
+                <GlobalCommandPalette />
+                <ScreenLockOverlay />
+                <DeployUpdateBanner />
+                <PreviewEnvBadge />
+              </StoreProvider>
+            </ScreenLockProvider>
+          </ConsolePreferencesProvider>
         </HostelAuthProvider>
       </BrowserRouter>
     </ThemeProvider>

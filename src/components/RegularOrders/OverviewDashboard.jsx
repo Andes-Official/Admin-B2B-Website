@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import UserOrderCards from "./UserOrderCards";
 import GraphsTrends from "./GraphsTrends";
-import { RollingNumber } from "../ui";
+import { RollingNumber, MetricFormulaEye } from "../ui";
 
 function deltaPct(curr, prev) {
   const c = Number(curr) || 0;
@@ -16,53 +16,105 @@ export default function OverviewDashboard({ analytics, registeredUserIds }) {
     const revDelta = deltaPct(analytics.currentRevenue, analytics.previousRevenue);
     const ordDelta = deltaPct(analytics.totalOrdersCount, analytics.previousOrdersCount);
     const kgDelta = deltaPct(analytics.currentKg, analytics.previousKg);
+    const currRev = Number(analytics.currentRevenue) || 0;
+    const prevRev = Number(analytics.previousRevenue) || 0;
+    const totalOrd = Number(analytics.totalOrdersCount) || 0;
+    const compOrd = Number(analytics.completedOrdersCount) || 0;
+    const compRate = totalOrd > 0 ? (compOrd / totalOrd) * 100 : 0;
+    const currKg = Number(analytics.currentKg) || 0;
+    const aovVal = Number(analytics.aov) || 0;
+    const arpuVal = Number(analytics.arpu) || 0;
+    const revPerKgVal = Number(analytics.revenuePerKg) || 0;
+    const activeUsers = Number(analytics.activeUsersCount) || 0;
+    const newUsers = Number(analytics.newUsersCount) || 0;
+    const returningUsers = Number(analytics.returningUsersCount) || 0;
+    const retainedUsers = Number(analytics.retentionUsersCount) || 0;
+    const retentionVal = Number(analytics.retentionRate) || 0;
+    const repeatVal = Number(analytics.repeatPurchaseRate) || 0;
+    const inrFmt = (n) => `₹${Math.round(n).toLocaleString("en-IN")}`;
 
     return [
       {
         label: "Period Revenue",
-        value: Number(analytics.currentRevenue) || 0,
+        value: currRev,
         prefix: "₹",
         formatINR: true,
         decimals: 0,
         delta: revDelta,
         hint: "Gross B2C billings",
         accent: true,
+        formula: {
+          title: "B2C Period Revenue",
+          formula: "Σ amount for non-cancelled regular orders in window",
+          calculation: `${inrFmt(currRev)} across ${totalOrd.toLocaleString("en-IN")} orders${prevRev > 0 ? ` (prior: ${inrFmt(prevRev)})` : ""}`,
+          source: "Source: Regular Orders analytics (excludes cancelled & abandoned).",
+        },
       },
       {
         label: "Orders",
-        value: Number(analytics.totalOrdersCount) || 0,
+        value: totalOrd,
         decimals: 0,
         delta: ordDelta,
-        hint: `${Number(analytics.completedOrdersCount) || 0} completed`,
+        hint: `${compOrd} completed · ${compRate.toFixed(0)}%`,
+        formula: {
+          title: "Orders & Completion Rate",
+          formula: "Completion % = (Delivered + Pickup Done) ÷ Total Active Orders × 100",
+          calculation: `${compOrd.toLocaleString("en-IN")} ÷ ${totalOrd.toLocaleString("en-IN")} = ${compRate.toFixed(1)}% completed`,
+          source: "Source: Non-cancelled B2C orders placed in selected date range.",
+        },
       },
       {
         label: "Avg Order Value",
-        value: Number(analytics.aov) || 0,
+        value: aovVal,
         prefix: "₹",
         formatINR: true,
         decimals: 0,
-        hint: `₹${Math.round(Number(analytics.arpu) || 0).toLocaleString("en-IN")} ARPU`,
+        hint: `${inrFmt(arpuVal)} ARPU`,
+        formula: {
+          title: "Average Order Value (AOV)",
+          formula: "AOV = Period Revenue ÷ Orders  |  ARPU = Revenue ÷ Active Customers",
+          calculation: `${inrFmt(currRev)} ÷ ${totalOrd.toLocaleString("en-IN")} = ${inrFmt(aovVal)}  |  ARPU: ${inrFmt(arpuVal)}`,
+          source: "Source: Active B2C orders in selected date range.",
+        },
       },
       {
         label: "Volume (KG)",
-        value: Number(analytics.currentKg) || 0,
+        value: currKg,
         suffix: " kg",
         decimals: 1,
         delta: kgDelta,
-        hint: `₹${Math.round(Number(analytics.revenuePerKg) || 0).toLocaleString("en-IN")}/kg`,
+        hint: `${inrFmt(revPerKgVal)}/kg`,
+        formula: {
+          title: "Volume & Revenue per kg",
+          formula: "Rev/kg = Period Revenue ÷ Total Weight (kg)",
+          calculation: `${inrFmt(currRev)} ÷ ${currKg.toFixed(1)} kg = ${inrFmt(revPerKgVal)}/kg`,
+          source: "Source: Order weights recorded on non-cancelled B2C orders.",
+        },
       },
       {
         label: "Active Customers",
-        value: Number(analytics.activeUsersCount) || 0,
+        value: activeUsers,
         decimals: 0,
-        hint: `${Number(analytics.newUsersCount) || 0} new`,
+        hint: `${newUsers} new · ${returningUsers} returning`,
+        formula: {
+          title: "Active B2C Customers",
+          formula: "Distinct customers with ≥ 1 non-cancelled order in window",
+          calculation: `${activeUsers.toLocaleString("en-IN")} total (${newUsers.toLocaleString("en-IN")} new + ${returningUsers.toLocaleString("en-IN")} returning)`,
+          source: "Deduplicated by customer phone / user ID.",
+        },
       },
       {
         label: "Retention Rate",
-        value: Number(analytics.retentionRate) || 0,
+        value: retentionVal,
         suffix: "%",
         decimals: 1,
-        hint: `${(Number(analytics.repeatPurchaseRate) || 0).toFixed(1)}% repeat`,
+        hint: `${repeatVal.toFixed(1)}% repeat`,
+        formula: {
+          title: "Retention & Repeat Rate",
+          formula: "Retention % = Retained Prior Users ÷ Prior Users × 100 | Repeat % = Returning ÷ Active × 100",
+          calculation: `${retainedUsers.toLocaleString("en-IN")} prior-period users returned (${retentionVal.toFixed(1)}%) · ${returningUsers}/${activeUsers} repeat (${repeatVal.toFixed(1)}%)`,
+          source: "Compares selected window against the immediately preceding window of equal length.",
+        },
       },
     ];
   }, [analytics]);
@@ -71,36 +123,29 @@ export default function OverviewDashboard({ analytics, registeredUserIds }) {
 
   return (
     <div className="animate-fade-in space-y-5 console-font">
-      {/* Hairline KPI Strip (Revolut-style editorial band) */}
-      <div
-        className="console-hero-aura console-surface-sheen grid grid-cols-2 overflow-hidden rounded-xl border sm:grid-cols-3 lg:grid-cols-6"
-        style={{ borderColor: "var(--border-hairline)" }}
-      >
-        {kpis.map((item, idx) => {
+      {/* Sculpted Bento KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {kpis.map((item) => {
           const hasDelta = typeof item.delta === "number" && Number.isFinite(item.delta);
           const up = hasDelta && item.delta >= 0;
           return (
             <div
               key={item.label}
-              className={`flex flex-col justify-between px-4 py-3.5 ${
-                idx > 0 ? "lg:border-l" : ""
-              } ${idx % 2 === 1 ? "border-l sm:border-l-0" : ""} ${
-                idx >= 2 ? "border-t sm:border-t-0" : ""
-              } ${idx % 3 !== 0 ? "sm:border-l" : ""} ${
-                idx >= 3 ? "sm:border-t lg:border-t-0" : ""
-              }`}
-              style={{ borderColor: "var(--border-hairline)" }}
+              className="console-bento console-hero-aura flex min-w-0 flex-col justify-between p-4"
             >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className="text-[11px] font-medium tracking-[0.01em]"
-                  style={{ color: "var(--text-muted)" }}
-                >
-                  {item.label}
-                </span>
+              <div className="flex items-start justify-between gap-1.5">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span
+                    className="truncate text-[11px] font-medium tracking-[0.01em]"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    {item.label}
+                  </span>
+                  {item.formula && <MetricFormulaEye {...item.formula} />}
+                </div>
                 {hasDelta && (
                   <span
-                    className="tabular rounded-full px-1.5 py-[1px] text-[10px] font-semibold"
+                    className="tabular shrink-0 rounded-full px-1.5 py-[1px] text-[10px] font-semibold"
                     style={
                       up
                         ? { backgroundColor: "var(--sem-emerald-bg)", color: "var(--sem-emerald-fg)" }
@@ -113,7 +158,7 @@ export default function OverviewDashboard({ analytics, registeredUserIds }) {
               </div>
 
               <div
-                className="font-display mt-1.5 text-[20px] font-bold leading-none tracking-[-0.025em] sm:text-[21px]"
+                className="font-display mt-2 text-[20px] font-bold leading-none tracking-[-0.025em] sm:text-[21px]"
                 style={{ color: item.accent ? "var(--accent-ink)" : "var(--text-primary)" }}
               >
                 <RollingNumber

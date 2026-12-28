@@ -41,22 +41,22 @@ function applyThemeToOption(option, isDark) {
   if (!option || typeof option !== "object") return null;
   const themeColors = isDark
     ? {
-        text: "#e2e8f0",
-        muted: "#94a3b8",
-        border: "rgba(148,163,184,0.18)",
-        gridLine: "rgba(148,163,184,0.10)",
-        tooltipBg: "#0f172a",
-        tooltipBorder: "rgba(148,163,184,0.22)",
-        tooltipText: "#f1f5f9",
+        text: "#ffffff",
+        muted: "#a1a1aa",
+        border: "rgba(255,255,255,0.12)",
+        gridLine: "rgba(255,255,255,0.06)",
+        tooltipBg: "#121214",
+        tooltipBorder: "rgba(255,255,255,0.14)",
+        tooltipText: "#ffffff",
       }
     : {
-        text: "#0f172a",
-        muted: "#64748b",
-        border: "#e2e8f0",
-        gridLine: "#f1f5f9",
+        text: "#09090b",
+        muted: "#71717a",
+        border: "rgba(9,9,11,0.10)",
+        gridLine: "rgba(9,9,11,0.05)",
         tooltipBg: "#ffffff",
-        tooltipBorder: "#e2e8f0",
-        tooltipText: "#0f172a",
+        tooltipBorder: "rgba(9,9,11,0.10)",
+        tooltipText: "#09090b",
       };
 
   const merged = {

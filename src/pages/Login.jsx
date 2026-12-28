@@ -74,15 +74,15 @@ export default function Login() {
 
   return (
     <div className="console-font flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Left Split Hero — Obsidian Cobalt */}
+      {/* Left Split Hero — Pure Pitch-Black Revolut Carbon */}
       <aside
         className="relative hidden w-1/2 flex-col justify-between overflow-hidden border-r p-12 lg:flex xl:p-14"
         style={{
-          backgroundColor: "#070a12",
-          borderColor: "rgba(148, 163, 184, 0.12)",
+          backgroundColor: "#050506",
+          borderColor: "rgba(255, 255, 255, 0.08)",
           backgroundImage: [
-            "radial-gradient(64% 62% at 22% 14%, rgba(19, 144, 241, 0.24), rgba(56, 189, 248, 0.06) 46%, transparent 72%)",
-            "radial-gradient(48% 52% at 86% 88%, rgba(14, 165, 233, 0.14), transparent 70%)",
+            "radial-gradient(64% 62% at 24% 8%, rgba(255, 255, 255, 0.06), transparent 62%)",
+            "radial-gradient(48% 52% at 88% 92%, rgba(255, 255, 255, 0.03), transparent 70%)",
           ].join(", "),
         }}
       >

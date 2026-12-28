@@ -1,19 +1,23 @@
 import { useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  FiAlertCircle,
   FiCalendar,
+  FiCheckCircle,
   FiClock,
   FiCreditCard,
+  FiDollarSign,
   FiEdit2,
   FiEye,
   FiFilter,
   FiPlus,
   FiSearch,
+  FiTrendingUp,
   FiUserPlus,
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
-import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
+import { ConsoleSkeleton, MetricFormulaEye, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { useSalaryData } from "../hooks/useSalaryData";
@@ -113,6 +117,19 @@ export default function AdminSalaries() {
   const metrics = useMemo(
     () => calculateDashboardMetrics(workers, selectedMonth, attendanceMap, adjustments, payments),
     [workers, selectedMonth, attendanceMap, adjustments, payments]
+  );
+
+  const totalMonthlyPayable = useMemo(
+    () => metrics.workerSummaries.reduce((sum, w) => sum + (Number(w.currentMonthlySalary) || 0), 0),
+    [metrics.workerSummaries]
+  );
+  const totalRegularAccrued = useMemo(
+    () => metrics.workerSummaries.reduce((sum, w) => sum + (Number(w.regularSalary) || 0), 0),
+    [metrics.workerSummaries]
+  );
+  const avgDailyWage = useMemo(
+    () => (metrics.totalWorkers > 0 ? totalMonthlyPayable / 26 / metrics.totalWorkers : 0),
+    [totalMonthlyPayable, metrics.totalWorkers]
   );
 
   const uniqueRoles = useMemo(() => {
@@ -230,15 +247,35 @@ export default function AdminSalaries() {
           }
         />
 
-        {/* Hairline Payroll KPI Band */}
-        <section className="console-band console-hero-aura hairline-t">
-          <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-            <div className="px-4 py-4 lg:px-6 lg:py-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Earned Accrued
-              </p>
-              <p className="mt-1.5 font-display text-[clamp(24px,2.8vw,32px)] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={metrics.currentMonthAccrued} prefix="₹" formatINR />
+        {/* Sculpted Bento Payroll KPI Band */}
+        <section className="px-4 pt-4 lg:px-6 lg:pt-5">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <p className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Total Monthly Payable
+                  </p>
+                  <MetricFormulaEye
+                    title="Total Monthly Payable"
+                    formula="Σ Current Monthly Salary across active workers"
+                    calculation={`${formatCurrency(totalMonthlyPayable)} across ${metrics.totalWorkers} active workers (avg ${formatCurrency(avgDailyWage)}/day)`}
+                    source="Contracted monthly base before attendance, Thursday rules, OT, or deductions."
+                  />
+                </div>
+                <span
+                  className="console-medallion"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
+                  <FiDollarSign size={14} />
+                </span>
+              </div>
+              <p className="mt-3 font-display text-[clamp(24px,2.4vw,30px)] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                <RollingNumber value={totalMonthlyPayable} prefix="₹" formatINR />
               </p>
               <p className="tabular mt-2 text-[12px] text-[var(--text-muted)]">
                 {metrics.totalWorkers} workers tracked
@@ -246,12 +283,64 @@ export default function AdminSalaries() {
               </p>
             </div>
 
-            <div className="px-4 py-4 lg:px-6 lg:py-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Total Paid
+            <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <p className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Accrued / Earned
+                  </p>
+                  <MetricFormulaEye
+                    title="Accrued / Earned"
+                    formula="Regular Wages + Overtime + Additional − Deductions"
+                    calculation={`${formatCurrency(totalRegularAccrued)} + ${formatCurrency(metrics.totalOvertime)} OT + ${formatCurrency(metrics.totalAdditionalPayments)} extra − ${formatCurrency(metrics.totalDeductions)} ded = ${formatCurrency(metrics.currentMonthAccrued)}`}
+                    source="Daily Wage = Monthly Salary ÷ 26. Thursday is weekly off (₹0 unless worked)."
+                  />
+                </div>
+                <span
+                  className="console-medallion"
+                  style={{
+                    backgroundColor: "var(--sem-violet-bg)",
+                    borderColor: "var(--sem-violet-bd)",
+                    color: "var(--sem-violet-fg)",
+                  }}
+                >
+                  <FiTrendingUp size={14} />
+                </span>
+              </div>
+              <p className="mt-3 font-display text-[clamp(24px,2.4vw,30px)] font-semibold leading-none tracking-[-0.03em] text-[var(--accent-ink)]">
+                <RollingNumber value={metrics.currentMonthAccrued} prefix="₹" formatINR />
               </p>
+              <p className="tabular mt-2 text-[12px] text-[var(--text-muted)]">
+                Earned through today · {formatCurrency(metrics.todaySalaryExpense)} today
+              </p>
+            </div>
+
+            <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <p className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Total Paid / Advances
+                  </p>
+                  <MetricFormulaEye
+                    title="Total Paid & Advances"
+                    formula="Σ recorded salary payments & advances for selected month"
+                    calculation={`${formatCurrency(metrics.totalPaid)} disbursed in ${activePeriodLabel}`}
+                    source="Includes advance payouts and partial/full settlements tagged to this payroll period."
+                  />
+                </div>
+                <span
+                  className="console-medallion"
+                  style={{
+                    backgroundColor: "var(--sem-emerald-bg)",
+                    borderColor: "var(--sem-emerald-bd)",
+                    color: "var(--sem-emerald-fg)",
+                  }}
+                >
+                  <FiCheckCircle size={14} />
+                </span>
+              </div>
               <p
-                className="mt-1.5 font-display text-[clamp(24px,2.8vw,32px)] font-semibold leading-none tracking-[-0.03em]"
+                className="mt-3 font-display text-[clamp(24px,2.4vw,30px)] font-semibold leading-none tracking-[-0.03em]"
                 style={{ color: "var(--sem-emerald-fg)" }}
               >
                 <RollingNumber value={metrics.totalPaid} prefix="₹" formatINR />
@@ -261,25 +350,45 @@ export default function AdminSalaries() {
               </p>
             </div>
 
-            <div className="px-4 py-4 lg:px-6 lg:py-5">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Outstanding Balance
-              </p>
+            <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <p className="truncate text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Remaining Balance
+                  </p>
+                  <MetricFormulaEye
+                    title="Remaining Balance"
+                    formula="Σ max(0, Worker Accrued − Worker Paid / Advances)"
+                    calculation={`${formatCurrency(metrics.currentMonthAccrued)} accrued − ${formatCurrency(metrics.totalPaid)} paid → ${formatCurrency(metrics.totalRemaining)} pending`}
+                    note="Floored at ₹0 per worker so an advance paid to one worker does not mask another worker's due balance."
+                  />
+                </div>
+                <span
+                  className="console-medallion"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
+                  <FiAlertCircle size={14} />
+                </span>
+              </div>
               <p
-                className="mt-1.5 font-display text-[clamp(24px,2.8vw,32px)] font-semibold leading-none tracking-[-0.03em]"
+                className="mt-3 font-display text-[clamp(24px,2.4vw,30px)] font-semibold leading-none tracking-[-0.03em]"
                 style={{ color: "var(--sem-rose-fg)" }}
               >
                 <RollingNumber value={metrics.totalRemaining} prefix="₹" formatINR />
               </p>
               <p className="mt-2 text-[12px] text-[var(--text-muted)]">
-                Remaining payable balance
+                Net unpaid payroll balance
               </p>
             </div>
           </div>
         </section>
 
         {/* Action & Filter Bar */}
-        <section className="console-band px-4 py-3 lg:px-6">
+        <section className="mx-4 mt-4 console-card px-4 py-3 lg:mx-6">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex flex-1 flex-wrap items-center gap-2">
               <div className="relative min-w-[200px] flex-1 sm:max-w-[260px]">
@@ -387,7 +496,18 @@ export default function AdminSalaries() {
                       <th>Worker</th>
                       <th>Role</th>
                       <th className="text-right">Monthly</th>
-                      <th className="text-right">Daily (÷26)</th>
+                      <th className="text-right">
+                        <span className="inline-flex items-center justify-end gap-1">
+                          Daily (÷26)
+                          <MetricFormulaEye
+                            title="Daily Wage Rate"
+                            formula="Daily Wage = Monthly Salary ÷ 26 Working Days"
+                            calculation={`Avg active rate: ${formatCurrency(avgDailyWage)}/day across ${metrics.totalWorkers} workers`}
+                            source="Thursday weekly-off rule: ₹0 by default unless marked Thursday Worked. Half-day = Daily Wage ÷ 2."
+                            note="Historical dates strictly use the salary rate effective on that date."
+                          />
+                        </span>
+                      </th>
                       <th className="text-center">Worked</th>
                       <th className="text-right">Today</th>
                       <th className="text-right">Accrued</th>

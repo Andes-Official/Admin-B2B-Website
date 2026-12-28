@@ -6,3 +6,4 @@ export { default as StatusPill } from "./StatusPill";
 export { default as ConsoleSkeleton } from "./ConsoleSkeleton";
 export { default as DangerZoneModal } from "./DangerZoneModal";
 export { default as CommandPalette } from "./CommandPalette";
+export { default as MetricFormulaEye } from "./MetricFormulaEye";

@@ -14,11 +14,16 @@ import {
   FiMap,
   FiRotateCcw,
   FiSettings,
+  FiShield,
   FiSliders,
+  FiTrash2,
   FiX,
 } from "react-icons/fi";
 import { isSuperAdminEmail } from "../../config/adminTabs";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
+import { useScreenLock } from "../../context/ScreenLockContext";
+import { LOCK_TIMEOUT_OPTIONS, isValidPin, listAllSavedBrowserLocks } from "../../utils/screenLock";
 import { auth, db, functions } from "../../firebase";
 import {
   computeQrLabelMetrics,
@@ -39,6 +44,17 @@ const MODAL_EASE = [0.22, 0.8, 0.2, 1];
 
 export default function AdminSettingsModal({ open, onClose }) {
   const { client, hasAdminPermissions, clearAuthAckForUid, forceSignOutWithNotice } = useHostelAuth();
+  const { showMetricFormulas, setShowMetricFormulas } = useConsolePreferences();
+  const {
+    lockConfig,
+    isEnabled: isLockEnabled,
+    isDeveloper,
+    lockNow,
+    setPin,
+    updateTimeout,
+    disableLock,
+    clearAnyBrowserLock,
+  } = useScreenLock();
   const navigate = useNavigate();
   const uid = client?.uid || auth.currentUser?.uid || null;
   const profileEmail = client?.email || auth.currentUser?.email || "";
@@ -84,6 +100,16 @@ export default function AdminSettingsModal({ open, onClose }) {
   const [pwBusy, setPwBusy] = useState(false);
   const [pwError, setPwError] = useState("");
 
+  // Screen Lock tab state
+  const [pinInput, setPinInput] = useState("");
+  const [pinConfirm, setPinConfirm] = useState("");
+  const [pinDisableInput, setPinDisableInput] = useState("");
+  const [pinTimeout, setPinTimeout] = useState(lockConfig?.timeoutSeconds || 120);
+  const [pinBusy, setPinBusy] = useState(false);
+  const [pinNotice, setPinNotice] = useState("");
+  const [pinError, setPinError] = useState("");
+  const [savedLocks, setSavedLocks] = useState([]);
+
   useEffect(() => {
     if (!open) return undefined;
     let alive = true;
@@ -99,6 +125,16 @@ export default function AdminSettingsModal({ open, onClose }) {
     setShowNewPw(false);
     setPwBusy(false);
     setPwError("");
+    setPinInput("");
+    setPinConfirm("");
+    setPinDisableInput("");
+    setPinTimeout(lockConfig?.timeoutSeconds || 120);
+    setPinBusy(false);
+    setPinNotice("");
+    setPinError("");
+    if (isDeveloper) {
+      setSavedLocks(listAllSavedBrowserLocks());
+    }
 
     const cached = readCachedQrPrintDims(uid);
     setWidthMm(cached.widthMm);
@@ -257,7 +293,45 @@ export default function AdminSettingsModal({ open, onClose }) {
     }
   };
 
+  const handleSavePin = async (e) => {
+    e.preventDefault();
+    setPinError("");
+    setPinNotice("");
+    if (!isValidPin(pinInput)) return setPinError("PIN must be exactly 4 digits.");
+    if (pinInput !== pinConfirm) return setPinError("PIN and confirmation do not match.");
+    setPinBusy(true);
+    const res = await setPin(pinInput, pinTimeout);
+    setPinBusy(false);
+    if (!res.ok) return setPinError(res.error || "Could not save PIN.");
+    setPinInput("");
+    setPinConfirm("");
+    setPinNotice(`Screen lock enabled (${Math.round(Number(pinTimeout) / 60)} min inactivity auto-lock).`);
+    if (isDeveloper) setSavedLocks(listAllSavedBrowserLocks());
+  };
+
+  const handleDisablePin = async () => {
+    setPinError("");
+    setPinNotice("");
+    setPinBusy(true);
+    const res = await disableLock(pinDisableInput, { bypassPin: isDeveloper });
+    setPinBusy(false);
+    if (!res.ok) return setPinError(res.error || "Could not disable screen lock.");
+    setPinDisableInput("");
+    setPinNotice("Screen lock disabled for this browser.");
+    if (isDeveloper) setSavedLocks(listAllSavedBrowserLocks());
+  };
+
+  const handleDevClearOtherLock = (targetUid, targetEmail) => {
+    const res = clearAnyBrowserLock(targetUid, targetEmail);
+    if (res.ok) {
+      setSavedLocks(listAllSavedBrowserLocks());
+      setPinNotice(`Override cleared lock for ${targetEmail || targetUid}.`);
+    }
+  };
+
   const tabs = [
+    { id: "preferences", label: "Preferences", icon: FiEye },
+    { id: "lock", label: "Screen Lock", icon: FiLock },
     { id: "print", label: "Thermal Printer", icon: FiSliders },
     ...(canEditSecurity ? [{ id: "password", label: "Security & Password", icon: FiKey }] : []),
     ...(canEditApiKeys ? [{ id: "maps", label: "Maps API Key", icon: FiMap }] : []),
@@ -369,6 +443,242 @@ export default function AdminSettingsModal({ open, onClose }) {
                 );
               })}
             </div>
+
+            {/* Preferences Tab (Per-Browser-Session Formula Eyes) */}
+            {activeTab === "preferences" && (
+              <div className="space-y-4 p-5 text-[12.5px]">
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+                          <FiEye size={11} />
+                        </span>
+                        <h4 className="font-semibold text-[var(--text-primary)]">
+                          Calculation Formula Eyes
+                        </h4>
+                      </div>
+                      <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                        Show subtle eye buttons beside calculated metrics. Hover or tap any eye to inspect the exact formula, live numbers, and source filters.
+                      </p>
+                      <p className="mt-1.5 text-[11px] font-medium text-[var(--text-muted)]">
+                        Saved for this browser session only. You can also toggle it anytime from the top bar.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={showMetricFormulas}
+                      aria-label="Show calculation formula eyes for this browser session"
+                      onClick={() => setShowMetricFormulas(!showMetricFormulas)}
+                      className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors"
+                      style={{
+                        backgroundColor: showMetricFormulas ? "var(--accent)" : "var(--text-subtle)",
+                      }}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                          showMetricFormulas ? "translate-x-[24px]" : "translate-x-[4px]"
+                        }`}
+                      />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex justify-end border-t border-[var(--border-hairline)] pt-3.5">
+                  <button type="button" onClick={() => onClose?.()} className="console-btn-secondary">
+                    Done
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Screen Lock Tab (4-Digit PIN + Inactivity Auto-Lock + Developer Override) */}
+            {activeTab === "lock" && (
+              <div className="max-h-[70vh] space-y-4 overflow-y-auto p-5 text-[12.5px] console-scroll">
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-3">
+                  <div>
+                    <p className="font-semibold text-[var(--text-primary)]">4-Digit Browser Screen Lock</p>
+                    <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                      Locks this console after inactivity and requires your PIN (or Developer Override) to unlock.
+                    </p>
+                  </div>
+                  <StatusPill
+                    tone={isLockEnabled ? "emerald" : "slate"}
+                    label={
+                      isLockEnabled
+                        ? `On · ${Math.round((lockConfig?.timeoutSeconds || 120) / 60)}m`
+                        : "Off"
+                    }
+                    size="xs"
+                  />
+                </div>
+
+                <form onSubmit={handleSavePin} className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className={labelCls}>{isLockEnabled ? "New 4-Digit PIN" : "4-Digit PIN"}</label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        pattern="\d{4}"
+                        value={pinInput}
+                        onChange={(e) => setPinInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                        placeholder="••••"
+                        className="console-input tabular text-center font-mono text-[15px] tracking-[0.35em]"
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className={labelCls}>Confirm PIN</label>
+                      <input
+                        type="password"
+                        inputMode="numeric"
+                        maxLength={4}
+                        pattern="\d{4}"
+                        value={pinConfirm}
+                        onChange={(e) => setPinConfirm(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                        placeholder="••••"
+                        className="console-input tabular text-center font-mono text-[15px] tracking-[0.35em]"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className={labelCls}>Auto-Lock After Inactivity</label>
+                    <select
+                      value={pinTimeout}
+                      onChange={(e) => {
+                        const secs = Number(e.target.value);
+                        setPinTimeout(secs);
+                        if (isLockEnabled) updateTimeout(secs);
+                      }}
+                      className="console-input"
+                    >
+                      {LOCK_TIMEOUT_OPTIONS.map((opt) => (
+                        <option key={opt.seconds} value={opt.seconds}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {isLockEnabled ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose?.();
+                          lockNow("manual");
+                        }}
+                        className="console-btn-secondary"
+                      >
+                        <FiLock size={13} /> Lock Screen Now
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-[var(--text-muted)]">
+                        Shortcut: <kbd className="rounded border border-[var(--border-hairline)] px-1 py-0.5 font-mono text-[10px]">⌘⇧L</kbd>
+                      </span>
+                    )}
+                    <button type="submit" disabled={pinBusy} className="console-btn-primary">
+                      {pinBusy ? "Saving…" : isLockEnabled ? "Update PIN" : "Enable Screen Lock"}
+                    </button>
+                  </div>
+                </form>
+
+                {isLockEnabled && (
+                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5 space-y-2.5">
+                    <p className="text-[11.5px] font-semibold text-[var(--text-primary)]">
+                      Disable Screen Lock
+                    </p>
+                    <div className="flex items-center gap-2">
+                      {!isDeveloper && (
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          maxLength={4}
+                          value={pinDisableInput}
+                          onChange={(e) => setPinDisableInput(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                          placeholder="Current PIN"
+                          className="console-input tabular !w-32 text-center font-mono tracking-[0.25em]"
+                        />
+                      )}
+                      <button
+                        type="button"
+                        disabled={pinBusy}
+                        onClick={handleDisablePin}
+                        className="console-btn-secondary"
+                      >
+                        {isDeveloper ? "Disable (Developer Bypass)" : "Disable Lock"}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {isDeveloper && (
+                  <div className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-3.5 space-y-2.5">
+                    <div className="flex items-center gap-2 text-[12px] font-semibold text-[var(--accent-ink)]">
+                      <FiShield size={14} /> Developer Override (All Accounts in This Browser)
+                    </div>
+                    {savedLocks.length === 0 ? (
+                      <p className="text-[11.5px] text-[var(--text-secondary)]">
+                        No accounts currently have a screen lock saved in this browser.
+                      </p>
+                    ) : (
+                      <div className="divide-y divide-[var(--border-hairline)] rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]">
+                        {savedLocks.map((item) => (
+                          <div key={item.uid} className="flex items-center justify-between gap-2 px-3 py-2">
+                            <div className="min-w-0">
+                              <p className="truncate text-[12px] font-medium text-[var(--text-primary)]">
+                                {item.email}
+                              </p>
+                              <p className="tabular text-[10.5px] text-[var(--text-muted)]">
+                                {Math.round((item.timeoutSeconds || 120) / 60)}m timeout
+                                {item.lockedInSession ? " · Currently locked" : ""}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDevClearOtherLock(item.uid, item.email)}
+                              className="console-btn-secondary shrink-0 !px-2.5 !py-1 !text-[11px]"
+                            >
+                              <FiTrash2 size={11} /> Override &amp; Clear
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {pinNotice && (
+                  <div
+                    className="flex items-center gap-2 rounded-lg border px-3 py-2 text-[12px] font-medium"
+                    style={{
+                      backgroundColor: "var(--sem-emerald-bg)",
+                      borderColor: "var(--sem-emerald-bd)",
+                      color: "var(--sem-emerald-fg)",
+                    }}
+                  >
+                    <FiCheckCircle size={14} /> {pinNotice}
+                  </div>
+                )}
+                {pinError && (
+                  <div
+                    className="rounded-lg border px-3 py-2 text-[12px] font-medium"
+                    style={{
+                      backgroundColor: "var(--sem-rose-bg)",
+                      borderColor: "var(--sem-rose-bd)",
+                      color: "var(--sem-rose-fg)",
+                    }}
+                  >
+                    {pinError}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Print Tab (Available to all signed-in staff) */}
             {activeTab === "print" && (

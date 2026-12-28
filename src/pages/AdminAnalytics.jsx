@@ -20,6 +20,7 @@ import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import {
   ConsoleSkeleton,
   EChartCard,
+  MetricFormulaEye,
   RollingNumber,
   SlidingTabs,
   StatusPill,
@@ -70,28 +71,31 @@ const inr = (n) =>
 
 function chartPalette(isDark) {
   return {
-    accent: isDark ? "#38bdf8" : "#1390f1",
-    accentFillTop: isDark ? "rgba(56,189,248,0.26)" : "rgba(19,144,241,0.18)",
-    accentFillBottom: isDark ? "rgba(56,189,248,0.01)" : "rgba(19,144,241,0.00)",
+    accent: isDark ? "#2ea0ff" : "#1390f1",
+    accentFillTop: isDark ? "rgba(46,160,255,0.24)" : "rgba(19,144,241,0.18)",
+    accentFillBottom: isDark ? "rgba(46,160,255,0.01)" : "rgba(19,144,241,0.00)",
     emerald: isDark ? "#34d399" : "#10b981",
     amber: isDark ? "#fbbf24" : "#f59e0b",
     rose: isDark ? "#fb7185" : "#e11d48",
     violet: isDark ? "#a78bfa" : "#7c3aed",
-    slate: isDark ? "#94a3b8" : "#64748b",
-    text: isDark ? "#e2e8f0" : "#0f172a",
-    muted: isDark ? "#94a3b8" : "#64748b",
-    surface: isDark ? "#0c1526" : "#ffffff",
-    border: isDark ? "rgba(148,163,184,0.16)" : "#e2e8f0",
-    heatLow: isDark ? "#111d33" : "#f1f5f9",
-    heatMid: isDark ? "#0369a1" : "#7dd3fc",
-    heatHigh: isDark ? "#38bdf8" : "#0369a1",
+    slate: isDark ? "#a1a1aa" : "#71717a",
+    text: isDark ? "#ffffff" : "#09090b",
+    muted: isDark ? "#a1a1aa" : "#71717a",
+    surface: isDark ? "#121214" : "#ffffff",
+    border: isDark ? "rgba(255,255,255,0.10)" : "rgba(9,9,11,0.10)",
+    heatLow: isDark ? "#18181b" : "#f4f4f5",
+    heatMid: isDark ? "#0d7ad1" : "#7cc4ff",
+    heatHigh: isDark ? "#2ea0ff" : "#0b6cb8",
   };
 }
 
-function KpiTile({ label, value, prefix = "", suffix = "", decimals = 0, formatINR = false, sub = null, className = "" }) {
+function KpiTile({ label, value, prefix = "", suffix = "", decimals = 0, formatINR = false, sub = null, formula = null, className = "" }) {
   return (
-    <div className={`flex min-w-0 flex-col justify-between p-4 sm:p-5 ${className}`}>
-      <p className="text-[11.5px] font-medium text-[var(--text-muted)]">{label}</p>
+    <div className={`console-bento console-hero-aura flex min-w-0 flex-col justify-between p-4 sm:p-5 ${className}`}>
+      <div className="flex items-start justify-between gap-1.5">
+        <p className="text-[11.5px] font-medium text-[var(--text-muted)]">{label}</p>
+        {formula && <MetricFormulaEye {...formula} />}
+      </div>
       <div className="mt-2.5 font-display text-[clamp(24px,2.4vw,30px)] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
         <RollingNumber value={value} prefix={prefix} suffix={suffix} decimals={decimals} formatINR={formatINR} />
       </div>
@@ -150,7 +154,7 @@ function ExecutiveRevenueTab({ data, isDark }) {
           lineStyle: {
             width: 2.25,
             color: pal.accent,
-            ...(isDark ? { shadowColor: "rgba(56,189,248,0.34)", shadowBlur: 10 } : {}),
+            ...(isDark ? { shadowColor: "rgba(46,160,255,0.34)", shadowBlur: 10 } : {}),
           },
           itemStyle: { color: pal.accent },
           areaStyle: {
@@ -260,16 +264,24 @@ function ExecutiveRevenueTab({ data, isDark }) {
     };
   }, [kpis.b2cRevenue, kpis.b2bRevenue, pal]);
 
+  const estCostTotal = Math.max(0, kpis.netRevenue - waterfall.netMargin);
+  const paidDeliveredCount = Math.round((kpis.paidSharePct / 100) * kpis.ordersDelivered);
+
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
         <KpiTile
           label="Net revenue"
           value={kpis.netRevenue}
           prefix="₹"
           formatINR
           sub={<DeltaText pct={kpis.prevPeriodDeltaPct} />}
-          className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0"
+          formula={{
+            title: "Net Revenue",
+            formula: "Gross Revenue − Discounts (Delivered Orders)",
+            calculation: `${inr(kpis.grossRevenue)} − ${inr(kpis.discounts)} = ${inr(kpis.netRevenue)}${kpis.prevNetRevenue > 0 ? ` (prior: ${inr(kpis.prevNetRevenue)})` : ""}`,
+            source: "Reconciled delivered orders in selected IST window.",
+          }}
         />
         <KpiTile
           label="Revenue per kg"
@@ -277,14 +289,24 @@ function ExecutiveRevenueTab({ data, isDark }) {
           prefix="₹"
           formatINR
           sub={<span className="tabular">{kpis.deliveredWeightKg.toLocaleString("en-IN")} kg delivered</span>}
-          className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0"
+          formula={{
+            title: "Revenue per kg",
+            formula: "Net Revenue ÷ Delivered Weight (kg)",
+            calculation: `${inr(kpis.netRevenue)} ÷ ${kpis.deliveredWeightKg.toFixed(1)} kg = ${inr(kpis.revPerKg)}/kg`,
+            source: "Single canonical realization formula used across all tabs.",
+          }}
         />
         <KpiTile
           label="Orders delivered"
           value={kpis.ordersDelivered}
           formatINR
           sub={<span className="tabular">{kpis.deliveryRatePct}% of {kpis.ordersPlaced.toLocaleString("en-IN")} placed</span>}
-          className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r"
+          formula={{
+            title: "Orders Delivered & Delivery Rate",
+            formula: "Delivery Rate % = Delivered ÷ Placed × 100",
+            calculation: `${kpis.ordersDelivered.toLocaleString("en-IN")} ÷ ${kpis.ordersPlaced.toLocaleString("en-IN")} = ${kpis.deliveryRatePct}%`,
+            source: "Includes orders marked delivered/completed in selected IST window.",
+          }}
         />
         <KpiTile
           label="Average order value"
@@ -292,6 +314,56 @@ function ExecutiveRevenueTab({ data, isDark }) {
           prefix="₹"
           formatINR
           sub={<span className="tabular">B2C AOV {inr(kpis.aovB2C)} · {kpis.paidSharePct}% paid</span>}
+          formula={{
+            title: "Average Order Value (AOV)",
+            formula: "Net Revenue ÷ Orders Delivered",
+            calculation: `${inr(kpis.netRevenue)} ÷ ${kpis.ordersDelivered.toLocaleString("en-IN")} = ${inr(kpis.aovOverall)} (B2C: ${inr(kpis.aovB2C)})`,
+            source: "Overall delivered net value including B2B + B2C segments.",
+          }}
+        />
+      </div>
+
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <KpiTile
+          label="Paid share"
+          value={kpis.paidSharePct}
+          suffix="%"
+          decimals={1}
+          sub={<span className="tabular">{paidDeliveredCount.toLocaleString("en-IN")} of {kpis.ordersDelivered.toLocaleString("en-IN")} delivered paid</span>}
+          formula={{
+            title: "Paid Share %",
+            formula: "Paid Delivered Orders ÷ Total Delivered Orders × 100",
+            calculation: `${paidDeliveredCount.toLocaleString("en-IN")} ÷ ${kpis.ordersDelivered.toLocaleString("en-IN")} = ${kpis.paidSharePct}%`,
+            source: "Counts PhonePe, UPI, Wallet, Cash, Card & settled payments.",
+          }}
+        />
+        <KpiTile
+          label="Unpaid delivered"
+          value={kpis.unpaidDeliveredAmount}
+          prefix="₹"
+          formatINR
+          sub={<span className="tabular">{kpis.unpaidDeliveredCount.toLocaleString("en-IN")} delivered order{kpis.unpaidDeliveredCount === 1 ? "" : "s"} awaiting collection</span>}
+          formula={{
+            title: "Unpaid Delivered",
+            formula: "Σ Net Revenue where Delivered = true & Paid = false",
+            calculation: `${inr(kpis.unpaidDeliveredAmount)} across ${kpis.unpaidDeliveredCount.toLocaleString("en-IN")} delivered order(s)`,
+            source: "Collection reconciliation queue; excludes cancelled & open orders.",
+          }}
+        />
+        <KpiTile
+          label={waterfall.hasEstimatedCosts ? "Est. net margin" : "Net margin"}
+          value={waterfall.marginPct}
+          suffix="%"
+          decimals={1}
+          sub={<span className="tabular">{inr(waterfall.netMargin)} profit · {inr(estCostTotal)} cost</span>}
+          formula={{
+            title: "Margin % Waterfall",
+            formula: "(Net Revenue − Processing & Rider Cost) ÷ Net Revenue × 100",
+            calculation: `(${inr(kpis.netRevenue)} − ${inr(estCostTotal)}) ÷ ${inr(kpis.netRevenue)} = ${waterfall.marginPct}%`,
+            source: waterfall.hasEstimatedCosts
+              ? "Uses catalog estCostInr where set; missing items use estimated defaults."
+              : "Derived strictly from catalog estCostInr.",
+          }}
         />
       </div>
 
@@ -313,6 +385,14 @@ function ExecutiveRevenueTab({ data, isDark }) {
               waterfall.hasEstimatedCosts
                 ? `Est. margin ${waterfall.marginPct}% (catalog defaults marked estimated)`
                 : `Margin ${waterfall.marginPct}% from catalog estCostInr`
+            }
+            actions={
+              <MetricFormulaEye
+                title="Waterfall Unit Economics"
+                formula="Gross Revenue − Discounts − Est. Cost = Net Margin"
+                calculation={`${inr(kpis.grossRevenue)} − ${inr(kpis.discounts)} − ${inr(estCostTotal)} = ${inr(waterfall.netMargin)} (${waterfall.marginPct}%)`}
+                source={waterfall.hasEstimatedCosts ? "Catalog defaults are labeled Est." : "Derived from catalog estCostInr."}
+              />
             }
             option={waterfallOption}
             height={290}
@@ -516,13 +596,60 @@ function OrdersLeakageTab({ data, isDark }) {
     };
   }, [cancellations, pal]);
 
+  const forecastTotalOrders = forecast7d.reduce((s, f) => s + (Number(f.predictedOrders) || 0), 0);
+  const forecastTotalRev = forecast7d.reduce((s, f) => s + (Number(f.predictedRevenue) || 0), 0);
+
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Orders placed" value={kpis.ordersPlaced} formatINR sub={<DeltaText pct={kpis.ordersDeltaPct} />} className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
-        <KpiTile label="Delivered" value={kpis.ordersDelivered} formatINR sub={<span className="tabular">{kpis.deliveryRatePct}% conversion</span>} className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
-        <KpiTile label="Cancelled" value={kpis.ordersCancelled} formatINR sub={<span className="tabular">{kpis.cancelRatePct}% cancel rate</span>} className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
-        <KpiTile label="Open in-flight" value={kpis.ordersOpen} formatINR sub={<span className="tabular">{kpis.ordersOverdue} overdue</span>} />
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile
+          label="Orders placed"
+          value={kpis.ordersPlaced}
+          formatINR
+          sub={<DeltaText pct={kpis.ordersDeltaPct} />}
+          formula={{
+            title: "Orders Placed",
+            formula: "All non-test orders created in selected IST window",
+            calculation: `${kpis.ordersPlaced.toLocaleString("en-IN")} placed${kpis.prevOrdersPlaced > 0 ? ` vs ${kpis.prevOrdersPlaced.toLocaleString("en-IN")} prior` : ""}`,
+            source: "Excludes abandoned carts, issues & B2B room sync duplicates.",
+          }}
+        />
+        <KpiTile
+          label="Delivered"
+          value={kpis.ordersDelivered}
+          formatINR
+          sub={<span className="tabular">{kpis.deliveryRatePct}% delivery rate</span>}
+          formula={{
+            title: "Delivery Rate %",
+            formula: "Orders Delivered ÷ Orders Placed × 100",
+            calculation: `${kpis.ordersDelivered.toLocaleString("en-IN")} ÷ ${kpis.ordersPlaced.toLocaleString("en-IN")} = ${kpis.deliveryRatePct}%`,
+            source: "Statuses: delivered, delivered_at_next_door, completed, or deliveredAt timestamp.",
+          }}
+        />
+        <KpiTile
+          label="Cancelled"
+          value={kpis.ordersCancelled}
+          formatINR
+          sub={<span className="tabular">{kpis.cancelRatePct}% cancel rate</span>}
+          formula={{
+            title: "Cancel Rate %",
+            formula: "Orders Cancelled ÷ Orders Placed × 100",
+            calculation: `${kpis.ordersCancelled.toLocaleString("en-IN")} ÷ ${kpis.ordersPlaced.toLocaleString("en-IN")} = ${kpis.cancelRatePct}%`,
+            source: "Normalized into 6 root-cause buckets (refunded/rejected/cancelled).",
+          }}
+        />
+        <KpiTile
+          label="Open in-flight"
+          value={kpis.ordersOpen}
+          formatINR
+          sub={<span className="tabular">{kpis.ordersOverdue} overdue</span>}
+          formula={{
+            title: "Open & Overdue Orders",
+            formula: "Open = Placed − Delivered − Cancelled",
+            calculation: `${kpis.ordersOpen.toLocaleString("en-IN")} open (${kpis.ordersOverdue.toLocaleString("en-IN")} past promised date or ≥ 3 days old)`,
+            source: "Real-time snapshot of unfulfilled orders from the selected window.",
+          }}
+        />
       </div>
 
       <EChartCard
@@ -531,6 +658,13 @@ function OrdersLeakageTab({ data, isDark }) {
           sankey.conserved
             ? "Conserved end-to-end flow from placed orders to delivered, in-process, or cancelled bucket"
             : "Flow breakdown across lifecycle stages"
+        }
+        actions={
+          <MetricFormulaEye
+            title="Flow Conservation"
+            formula="Placed = Awaiting Pickup + Cancelled + Picked Up (Delivered + In Processing)"
+            calculation={`${kpis.ordersPlaced} placed → ${kpis.ordersDelivered} delivered, ${kpis.ordersOpen} open, ${kpis.ordersCancelled} cancelled`}
+          />
         }
         option={sankeyOption}
         height={320}
@@ -543,6 +677,14 @@ function OrdersLeakageTab({ data, isDark }) {
           <EChartCard
             title="Order volume & 7-day trailing forecast"
             subtitle="14-day moving average with weekend demand adjustment"
+            actions={
+              <MetricFormulaEye
+                title="7-Day Forecast"
+                formula="Daily Avg(last 14d) × Weekend Multiplier (clamped 0.7×–1.5×)"
+                calculation={`Next 7 days projected: ~${forecastTotalOrders} orders · ~${inr(forecastTotalRev)}`}
+                source="Trailing 14-day IST series; weekend multiplier applies to Sat/Sun when ≥ 2 weekend & ≥ 3 weekday samples exist."
+              />
+            }
             option={trendForecastOption}
             height={280}
             empty={!dailySeries.length}
@@ -615,19 +757,71 @@ function CustomersCohortsTab({ data, isDark }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Active B2C customers" value={kpis.activeCustomers} formatINR sub="Distinct delivered customers" className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
-        <KpiTile label="New customers" value={kpis.newCustomers} formatINR sub="First delivered order in window" className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
-        <KpiTile label="Repeat customers" value={kpis.repeatCustomers} formatINR sub="First order prior to window" className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
-        <KpiTile label="Repeat share" value={kpis.repeatSharePct} suffix="%" decimals={1} sub="Share of active B2C base" />
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile
+          label="Active B2C customers"
+          value={kpis.activeCustomers}
+          formatINR
+          sub="Distinct delivered customers"
+          formula={{
+            title: "Active B2C Customers",
+            formula: "Distinct non-B2B customers with ≥ 1 delivered order in window",
+            calculation: `${kpis.activeCustomers.toLocaleString("en-IN")} active (${kpis.newCustomers.toLocaleString("en-IN")} new + ${kpis.repeatCustomers.toLocaleString("en-IN")} repeat)`,
+            source: "Keyed by normalized 10-digit mobile number (fallback: lowercase name).",
+          }}
+        />
+        <KpiTile
+          label="New customers"
+          value={kpis.newCustomers}
+          formatINR
+          sub="First delivered order in window"
+          formula={{
+            title: "New Customers",
+            formula: "Customers whose first-ever delivered B2C order falls inside window",
+            calculation: `${kpis.newCustomers.toLocaleString("en-IN")} of ${kpis.activeCustomers.toLocaleString("en-IN")} active`,
+            source: "Scanned across full available order history.",
+          }}
+        />
+        <KpiTile
+          label="Repeat customers"
+          value={kpis.repeatCustomers}
+          formatINR
+          sub="First order prior to window"
+          formula={{
+            title: "Repeat Customers",
+            formula: "Active customers whose first delivered B2C order predates window start",
+            calculation: `${kpis.repeatCustomers.toLocaleString("en-IN")} returning customers`,
+            source: "Computed across full historical order timeline.",
+          }}
+        />
+        <KpiTile
+          label="Repeat share"
+          value={kpis.repeatSharePct}
+          suffix="%"
+          decimals={1}
+          sub="Share of active B2C base"
+          formula={{
+            title: "Repeat Share %",
+            formula: "Repeat Customers ÷ Active B2C Customers × 100",
+            calculation: `${kpis.repeatCustomers.toLocaleString("en-IN")} ÷ ${kpis.activeCustomers.toLocaleString("en-IN")} = ${kpis.repeatSharePct}%`,
+          }}
+        />
       </div>
 
       <section className="console-card overflow-hidden">
-        <div className="border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
-          <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">4-month retention cohort grid</h3>
-          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-            Share of each monthly B2C cohort returning for a delivered order in subsequent IST months
-          </p>
+        <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
+          <div>
+            <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">4-month retention cohort grid</h3>
+            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+              Share of each monthly B2C cohort returning for a delivered order in subsequent IST months
+            </p>
+          </div>
+          <MetricFormulaEye
+            title="Cohort Retention %"
+            formula="Cohort Customers Active in Month +N ÷ Cohort Size (Month 0) × 100"
+            calculation={`${cohorts.length} cohorts tracked across Months 0 to +3`}
+            source="Grouped by month of first-ever delivered B2C order (IST). Future months show '—'."
+          />
         </div>
         <div className="console-table-wrap">
           <table className="console-table">
@@ -658,7 +852,11 @@ function CustomersCohortsTab({ data, isDark }) {
                           <span
                             className="tabular inline-flex min-w-[68px] items-center justify-center rounded-md px-2 py-1 text-[12px] font-semibold"
                             style={{
-                              backgroundColor: alpha > 0 ? `rgba(14, 165, 233, ${alpha})` : "var(--bg-surface-2)",
+                              backgroundColor: alpha > 0
+                                ? isDark
+                                  ? `rgba(46, 160, 255, ${alpha})`
+                                  : `rgba(19, 144, 241, ${alpha})`
+                                : "var(--bg-surface-2)",
                               color: highContrast ? "#ffffff" : "var(--text-primary)",
                             }}
                           >
@@ -796,11 +994,54 @@ function ServicesOpsTab({ data, isDark }) {
 
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Delivered weight" value={kpis.deliveredWeightKg} suffix=" kg" decimals={1} sub="Completed order weight" className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
-        <KpiTile label="Revenue per kg" value={kpis.revPerKg} prefix="₹" formatINR sub="Single reconciled formula" className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
-        <KpiTile label="Issues logged" value={cx.totalIssues} formatINR sub={<span className="tabular">{cx.issueRatePct}% of delivered · {cx.openIssues} open</span>} className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
-        <KpiTile label="Rewash orders" value={cx.rewashCount} formatINR sub={<span className="tabular">{cx.rewashRatePct}% rewash rate</span>} />
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile
+          label="Delivered weight"
+          value={kpis.deliveredWeightKg}
+          suffix=" kg"
+          decimals={1}
+          sub="Completed order weight"
+          formula={{
+            title: "Delivered Weight (kg)",
+            formula: "Σ weight across delivered orders in selected window",
+            calculation: `${kpis.deliveredWeightKg.toFixed(1)} kg across ${kpis.ordersDelivered.toLocaleString("en-IN")} delivered orders`,
+          }}
+        />
+        <KpiTile
+          label="Revenue per kg"
+          value={kpis.revPerKg}
+          prefix="₹"
+          formatINR
+          sub="Single reconciled formula"
+          formula={{
+            title: "Revenue per kg",
+            formula: "Net Revenue ÷ Delivered Weight (kg)",
+            calculation: `${inr(kpis.netRevenue)} ÷ ${kpis.deliveredWeightKg.toFixed(1)} kg = ${inr(kpis.revPerKg)}/kg`,
+          }}
+        />
+        <KpiTile
+          label="Issues logged"
+          value={cx.totalIssues}
+          formatINR
+          sub={<span className="tabular">{cx.issueRatePct}% of delivered · {cx.openIssues} open</span>}
+          formula={{
+            title: "Issue Rate %",
+            formula: "Logged Complaints / Issues ÷ Delivered Orders × 100",
+            calculation: `${cx.totalIssues} ÷ ${kpis.ordersDelivered.toLocaleString("en-IN")} = ${cx.issueRatePct}% (${cx.openIssues} open)`,
+            source: "Deduplicated across embedded issue docs, complaints & issues collections.",
+          }}
+        />
+        <KpiTile
+          label="Rewash orders"
+          value={cx.rewashCount}
+          formatINR
+          sub={<span className="tabular">{cx.rewashRatePct}% rewash rate</span>}
+          formula={{
+            title: "Rewash Rate %",
+            formula: "Rewash Orders ÷ Delivered Orders × 100",
+            calculation: `${cx.rewashCount} ÷ ${kpis.ordersDelivered.toLocaleString("en-IN")} = ${cx.rewashRatePct}%`,
+          }}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -827,11 +1068,19 @@ function ServicesOpsTab({ data, isDark }) {
       </div>
 
       <section className="console-card overflow-hidden">
-        <div className="border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
-          <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Service profitability</h3>
-          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-            Costs without catalog <code className="font-mono text-[11px]">estCostInr</code> are transparently labeled <span className="font-semibold">Est.</span>
-          </p>
+        <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
+          <div>
+            <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Service profitability</h3>
+            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+              Costs without catalog <code className="font-mono text-[11px]">estCostInr</code> are transparently labeled <span className="font-semibold">Est.</span>
+            </p>
+          </div>
+          <MetricFormulaEye
+            title="Service Margin %"
+            formula="(Service Revenue − Cost Basis) ÷ Service Revenue × 100"
+            calculation={`${services.length} service families across ${inr(kpis.netRevenue)} delivered revenue`}
+            source="Cost uses catalog estCostInr where configured; otherwise labeled Est."
+          />
         </div>
         {services.length === 0 ? (
           <div className="px-5 py-10 text-center text-[12.5px] text-[var(--text-muted)]">No service records found.</div>
@@ -917,13 +1166,60 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
     };
   }, [zones, pal]);
 
+  const totalSlaSamples = riders.reduce((s, r) => s + (Number(r.slaSampleSize) || 0), 0);
+  const totalSlaOnTime = riders.reduce((s, r) => s + (Number(r.onTimeCount) || 0), 0);
+  const overallOnTimePct = totalSlaSamples > 0 ? (totalSlaOnTime / totalSlaSamples) * 100 : null;
+
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-1 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-2 xl:grid-cols-4">
-        <KpiTile label="Active riders" value={riders.length} formatINR sub={data.meta.testRidersExcludedCount > 0 ? `${data.meta.testRidersExcludedCount} test rider rows hidden` : "Deduplicated roster"} className="border-b border-[var(--border-hairline)] sm:border-r xl:border-b-0" />
-        <KpiTile label="Deliveries completed" value={kpis.ordersDelivered} formatINR sub={`${kpis.ordersOpen} open in-flight`} className="border-b border-[var(--border-hairline)] xl:border-r xl:border-b-0" />
-        <KpiTile label="Weight handled" value={kpis.deliveredWeightKg} suffix=" kg" decimals={1} sub="Completed deliveries" className="border-b border-[var(--border-hairline)] sm:border-b-0 sm:border-r" />
-        <KpiTile label="Pune zones active" value={zones.length} formatINR sub="Resolved by GPS / address" />
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile
+          label="Active riders"
+          value={riders.length}
+          formatINR
+          sub={data.meta.testRidersExcludedCount > 0 ? `${data.meta.testRidersExcludedCount} test rider rows hidden` : "Deduplicated roster"}
+          formula={{
+            title: "Active Riders",
+            formula: "Unique canonical rider names with ≥ 1 assigned order in window",
+            calculation: `${riders.length} rider(s)${overallOnTimePct !== null ? ` · Overall SLA ${overallOnTimePct.toFixed(1)}% (${totalSlaOnTime}/${totalSlaSamples})` : " · No SLA timestamps"}`,
+            source: "Merges aliases (e.g. Maruti / Maruti1) and hides test riders when toggle is active.",
+          }}
+        />
+        <KpiTile
+          label="Deliveries completed"
+          value={kpis.ordersDelivered}
+          formatINR
+          sub={`${kpis.ordersOpen} open in-flight`}
+          formula={{
+            title: "Deliveries Completed",
+            formula: "Delivered orders assigned across active stores & riders",
+            calculation: `${kpis.ordersDelivered.toLocaleString("en-IN")} delivered · ${kpis.ordersOpen.toLocaleString("en-IN")} open`,
+          }}
+        />
+        <KpiTile
+          label="Weight handled"
+          value={kpis.deliveredWeightKg}
+          suffix=" kg"
+          decimals={1}
+          sub="Completed deliveries"
+          formula={{
+            title: "Weight Handled",
+            formula: "Σ delivered order weight (kg) across riders",
+            calculation: `${kpis.deliveredWeightKg.toFixed(1)} kg completed`,
+          }}
+        />
+        <KpiTile
+          label="Pune zones active"
+          value={zones.length}
+          formatINR
+          sub="Resolved by GPS / address"
+          formula={{
+            title: "Active Pune Zones",
+            formula: "Distinct mapped area keys / PIN codes with orders in window",
+            calculation: `${zones.length} active zone(s) tracked`,
+            source: "Resolved from explicit zone, GPS coordinates, or address PIN.",
+          }}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -1000,11 +1296,23 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
       />
 
       <section className="console-card overflow-hidden">
-        <div className="border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
-          <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Rider performance</h3>
-          <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-            Duplicate names merged (e.g. Maruti / Maruti1). SLA is computed strictly from real promised and delivered timestamps.
-          </p>
+        <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
+          <div>
+            <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Rider performance</h3>
+            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
+              Duplicate names merged (e.g. Maruti / Maruti1). SLA is computed strictly from real promised and delivered timestamps.
+            </p>
+          </div>
+          <MetricFormulaEye
+            title="Rider On-Time SLA %"
+            formula="Delivered ≤ Promised Timestamp ÷ SLA-Eligible Deliveries × 100"
+            calculation={
+              overallOnTimePct !== null
+                ? `${totalSlaOnTime} ÷ ${totalSlaSamples} on-time = ${overallOnTimePct.toFixed(1)}%`
+                : "0 orders have both promised & delivered timestamps in this window"
+            }
+            source="Never estimated — riders without real SLA timestamps display 'No SLA timestamp'."
+          />
         </div>
         {riders.length === 0 ? (
           <div className="px-5 py-10 text-center text-[12.5px] text-[var(--text-muted)]">
@@ -1151,6 +1459,13 @@ function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
               {f.label}
             </button>
           ))}
+          <MetricFormulaEye
+            className="ml-1"
+            title="Order Ledger Net Value"
+            formula="Net Value = max(0, Gross Amount − Discount)"
+            calculation={`${filtered.length.toLocaleString("en-IN")} matching orders · ${inr(filtered.reduce((s, r) => s + (Number(r.net) || 0), 0))} total net`}
+            source="Overdue = open & past promised drop date (or ≥ 3d old). Unpaid = not cancelled & paid flag false."
+          />
         </div>
       </div>
 
@@ -1336,7 +1651,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
   };
 
   return (
-    <div className="min-w-0 space-y-5 bg-[var(--bg-surface)] dark:bg-[var(--bg-canvas)] p-4 pb-24 sm:p-6 lg:pb-12 console-font">
+    <div className="min-w-0 space-y-5 bg-[var(--bg-canvas)] p-4 pb-24 sm:p-6 lg:pb-12 console-font">
       {/* Page Heading + Export */}
       <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
         <div>

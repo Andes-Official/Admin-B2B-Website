@@ -23,10 +23,14 @@ import {
   FiChevronRight,
   FiChevronUp,
   FiClock,
+  FiDollarSign,
   FiDownload,
+  FiLayers,
+  FiMessageSquare,
   FiPhone,
   FiRefreshCw,
   FiSearch,
+  FiShoppingBag,
   FiStar,
   FiTruck,
   FiX,
@@ -35,6 +39,7 @@ import {
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
+import { MetricFormulaEye } from "../components/ui";
 import { useTheme } from "../context/ThemeContext";
 import { useHostelOrders } from "../context/HostelAuthContext";
 import { db, functions } from "../firebase";
@@ -47,7 +52,7 @@ import { todayIstDay } from "../utils/delayClassification";
 import { downloadCsvFile } from "../utils/walletExport";
 
 const ACCENT_BLUE = "#1390f1";
-const ACCENT_SKY = "#38bdf8";
+const ACCENT_SKY = "#2ea0ff";
 const EMERALD = "#10b981";
 const AMBER = "#f59e0b";
 const ROSE = "#f43f5e";
@@ -105,7 +110,7 @@ function PendingTag({ label }) {
   );
 }
 
-function MiniStat({ label, value, sub, tone = "default", onClick }) {
+function MiniStat({ label, value, sub, tone = "default", formulaEye = null, onClick }) {
   const valStyle =
     tone === "bad"
       ? { color: "var(--sem-rose-fg)" }
@@ -114,26 +119,43 @@ function MiniStat({ label, value, sub, tone = "default", onClick }) {
         : tone === "good"
           ? { color: "var(--sem-emerald-fg)" }
           : { color: "var(--text-primary)" };
-  const cls = `rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-3 text-left transition-colors ${
-    onClick ? "cursor-pointer hover:border-[var(--accent-border)] hover:bg-[var(--accent-soft)]/50 active:scale-[0.99]" : ""
+  const cls = `console-card rounded-2xl !bg-[var(--bg-surface-2)]/85 px-3.5 py-3 text-left transition-colors ${
+    onClick ? "cursor-pointer hover:!border-[var(--accent-border)] hover:!bg-[var(--accent-soft)]/35 active:scale-[0.99]" : ""
   }`;
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={`w-full ${cls}`}>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-[11px] font-medium text-[var(--text-muted)]">{label}</p>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onClick}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onClick();
+          }
+        }}
+        className={`w-full ${cls}`}
+      >
+        <div className="flex items-center justify-between gap-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <p className="truncate text-[11px] font-medium text-[var(--text-muted)]">{label}</p>
+            {formulaEye}
+          </div>
           <FiArrowRight size={12} className="shrink-0 opacity-75" style={{ color: "var(--accent-ink)" }} />
         </div>
         <p className="mt-1.5 font-display text-[20px] font-bold leading-tight tracking-[-0.025em] tabular" style={valStyle}>
           {value}
         </p>
         {sub && <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">{sub}</p>}
-      </button>
+      </div>
     );
   }
   return (
     <div className={cls}>
-      <p className="text-[11px] font-medium text-[var(--text-muted)]">{label}</p>
+      <div className="flex items-center justify-between gap-1.5">
+        <p className="truncate text-[11px] font-medium text-[var(--text-muted)]">{label}</p>
+        {formulaEye}
+      </div>
       <p className="mt-1.5 font-display text-[20px] font-bold leading-tight tracking-[-0.025em] tabular" style={valStyle}>
         {value}
       </p>
@@ -142,7 +164,7 @@ function MiniStat({ label, value, sub, tone = "default", onClick }) {
   );
 }
 
-function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", onClick }) {
+function LedgerRow({ label, value, sub, badge, strong, formulaEye = null, valueTone = "default", onClick }) {
   const valStyle =
     valueTone === "good"
       ? { color: "var(--sem-emerald-fg)" }
@@ -154,10 +176,11 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", on
   const inner = (
     <>
       <div className="min-w-0 text-left">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
           <span className={`text-[13px] ${strong ? "font-semibold text-[var(--text-primary)]" : "font-medium text-[var(--text-secondary)]"}`}>
             {label}
           </span>
+          {formulaEye}
           {badge}
         </div>
         {sub && <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">{sub}</p>}
@@ -170,15 +193,22 @@ function LedgerRow({ label, value, sub, badge, strong, valueTone = "default", on
   );
   if (onClick) {
     return (
-      <button
-        type="button"
+      <div
+        role="button"
+        tabIndex={0}
         onClick={onClick}
-        className={`flex w-full items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-2 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--bg-surface-hover)] ${
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onClick();
+          }
+        }}
+        className={`flex w-full cursor-pointer items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-2 py-2.5 transition-colors last:border-b-0 hover:bg-[var(--bg-surface-hover)] ${
           strong ? "font-semibold" : ""
         }`}
       >
         {inner}
-      </button>
+      </div>
     );
   }
   return (
@@ -375,26 +405,35 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
   );
 }
 
-function PillarShell({ index, id, title, subtitle, statusTone, badge, children }) {
+function PillarShell({ index, id, title, subtitle, statusTone, badge, icon: Icon = null, children }) {
+  const tonePalette =
+    statusTone === "bad"
+      ? { bg: "var(--sem-rose-bg)", fg: "var(--sem-rose-fg)", bd: "var(--sem-rose-bd)" }
+      : statusTone === "warn"
+        ? { bg: "var(--sem-amber-bg)", fg: "var(--sem-amber-fg)", bd: "var(--sem-amber-bd)" }
+        : { bg: "var(--accent-soft)", fg: "var(--accent-ink)", bd: "var(--accent-border)" };
   return (
     <section
       id={id}
-      className="scroll-mt-24 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-4 console-surface-sheen lg:p-6"
+      className="console-bento scroll-mt-24 overflow-hidden p-4 lg:p-6"
     >
       <div className="mb-5 flex flex-wrap items-start justify-between gap-3 border-b border-[var(--border-hairline)] pb-4">
         <div className="flex items-start gap-3">
           <span
-            className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border text-[11.5px] font-bold tabular"
+            className="console-medallion mt-0.5 !h-9 !w-9 !rounded-xl text-[11.5px] font-bold tabular"
             style={{
-              borderColor: "var(--accent-border)",
-              backgroundColor: "var(--accent-soft)",
-              color: "var(--accent-ink)",
+              borderColor: tonePalette.bd,
+              backgroundColor: tonePalette.bg,
+              color: tonePalette.fg,
             }}
           >
-            {String(index).padStart(2, "0")}
+            {Icon ? <Icon size={16} /> : String(index).padStart(2, "0")}
           </span>
           <div>
             <div className="flex flex-wrap items-center gap-2">
+              <span className="tabular rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-bold text-[var(--text-muted)]">
+                {String(index).padStart(2, "0")}
+              </span>
               <h2 className="font-display text-[17px] font-semibold tracking-[-0.02em] text-[var(--text-primary)] lg:text-[19px]">
                 {title}
               </h2>
@@ -414,8 +453,8 @@ function ChartTooltip({ active, payload, label, formatter }) {
   if (!active || !payload || !payload.length) return null;
   return (
     <div
-      className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 py-2 text-[12px]"
-      style={{ boxShadow: "var(--shadow-sm)" }}
+      className="rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-[12px]"
+      style={{ boxShadow: "var(--shadow-lg)" }}
     >
       <p className="mb-1 font-semibold text-[var(--text-primary)]">{label}</p>
       {payload.map((entry) => (
@@ -447,9 +486,9 @@ export default function AdminChecklist() {
   const { client, orders, logout, isDataLoaded, isIssuesLoaded } = useHostelOrders();
   const { isDark } = useTheme();
   const chartPrimary = isDark ? ACCENT_SKY : ACCENT_BLUE;
-  const chartGridColor = isDark ? "rgba(148,163,184,0.12)" : "#e6e5e0";
-  const chartTickColor = isDark ? "#78849a" : "#767982";
-  const chartTickPrimary = isDark ? "#cbd5e1" : "#3b3e47";
+  const chartGridColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(9,9,11,0.06)";
+  const chartTickColor = isDark ? "#a1a1aa" : "#71717a";
+  const chartTickPrimary = isDark ? "#e4e4e7" : "#27272a";
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState(() => todayIstDay());
@@ -785,9 +824,9 @@ export default function AdminChecklist() {
         />
 
         <StoreScopeGate>
-          <div className="space-y-5 px-4 pt-3 lg:px-6">
+          <div className="space-y-4 px-4 pt-4 lg:px-6">
             {/* Date Controls & Status Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 console-surface-sheen">
+            <div className="console-card flex flex-wrap items-center justify-between gap-3 p-3">
               <div className="flex flex-wrap items-center gap-2">
                 <div className="flex items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5">
                   <button
@@ -884,7 +923,7 @@ export default function AdminChecklist() {
             </div>
 
             {/* 5-Pillar Pulse Strip */}
-            <div className="grid grid-cols-2 gap-0 overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen sm:grid-cols-3 lg:grid-cols-5">
+            <div className="console-bento grid grid-cols-2 gap-0 overflow-hidden sm:grid-cols-3 lg:grid-cols-5">
               {[
                 {
                   key: "orders",
@@ -996,22 +1035,32 @@ export default function AdminChecklist() {
                   title="Orders"
                   subtitle="Individual customer orders only. Business / B2B plan orders are excluded."
                   statusTone={tones.orders}
+                  icon={FiShoppingBag}
                   badge={
-                    <button
-                      type="button"
-                      onClick={() =>
-                        openDrilldown(
-                          `Booked on ${formatDayShort(selectedDate)}`,
-                          "Individual B2C orders created on this date (click to open Order Editor)",
-                          metrics.orders.counts.bookedItems
-                        )
-                      }
-                      className="console-btn-secondary inline-flex items-center gap-1 rounded-full !px-3 !py-1 !text-[11px]"
-                      style={{ color: "var(--accent-ink)" }}
-                    >
-                      {metrics.orders.counts.individualBookedToday} booked on {formatDayShort(selectedDate)}
-                      <FiChevronRight size={12} />
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <MetricFormulaEye
+                        title="Individual orders (excl. B2B)"
+                        formula="Count of non-test B2C orders (B2B / hostel plans excluded)"
+                        calculation={`Booked: ${metrics.orders.counts.individualBookedToday} · Pickups on time: ${metrics.orders.pickups.completedOnTime}/${metrics.orders.pickups.planned} · Delivered: ${metrics.orders.deliveries.deliveredTotal} · Cancelled: ${metrics.orders.counts.cancelledToday}`}
+                        source={`IST day: ${selectedDate}`}
+                        note="Historical manual cleanups are excluded from delivery count."
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openDrilldown(
+                            `Booked on ${formatDayShort(selectedDate)}`,
+                            "Individual B2C orders created on this date (click to open Order Editor)",
+                            metrics.orders.counts.bookedItems
+                          )
+                        }
+                        className="console-btn-secondary inline-flex items-center gap-1 rounded-full !px-3 !py-1 !text-[11px]"
+                        style={{ color: "var(--accent-ink)" }}
+                      >
+                        {metrics.orders.counts.individualBookedToday} booked on {formatDayShort(selectedDate)}
+                        <FiChevronRight size={12} />
+                      </button>
+                    </div>
                   }
                 >
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -1269,19 +1318,29 @@ export default function AdminChecklist() {
                   title="Money & daily expense"
                   subtitle="Inflow by payment channel, unpaid deliveries, daily expenses, payroll accrual, and net balance."
                   statusTone={tones.money}
+                  icon={FiDollarSign}
                   badge={
                     <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[var(--text-primary)] tabular-nums">
                       Booked value: {inr(metrics.money.inflow.bookedValueToday)}
                     </span>
                   }
                 >
-                  {/* Luminous Hero Daily Balance Band */}
-                  <div className="console-hero-aura mb-5 grid overflow-hidden rounded-xl border border-[var(--border-hairline)] sm:grid-cols-3 console-surface-sheen">
+                  {/* Sculpted Hero Daily Balance Bento */}
+                  <div className="console-bento console-hero-aura mb-5 grid overflow-hidden sm:grid-cols-3">
                     <div className="p-5">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
-                        Money received today
-                      </p>
-                      <p className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
+                          Money received today
+                        </p>
+                        <MetricFormulaEye
+                          title="Money inflow total"
+                          formula="PhonePe + Direct UPI + Other online + Zoho + Cash + Subs + Andes Pass"
+                          calculation={`${inr(metrics.money.inflow.phonePeToday.amount)} + ${inr(metrics.money.inflow.directUpiToday.amount)} + ${inr(metrics.money.inflow.otherOnlineToday?.amount || 0)} + ${inr(metrics.money.inflow.zohoToday.amount)} + ${inr(metrics.money.inflow.walletAndCashToday.cashAmount)} + ${inr(metrics.money.inflow.subscriptionsToday.amount)} + ${inr(metrics.money.inflow.andesPassToday.amount)} = ${inr(metrics.money.inflow.totalReceivedToday)}`}
+                          source={`IST settlement date: ${selectedDate}`}
+                          note={`Wallet balance applied (${inr(metrics.money.inflow.walletAndCashToday.walletAmount)}) is shown as reference and not double-counted.`}
+                        />
+                      </div>
+                      <p className="mt-2 font-display text-[30px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular">
                         {inr(metrics.money.inflow.totalReceivedToday)}
                       </p>
                       <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
@@ -1289,10 +1348,19 @@ export default function AdminChecklist() {
                       </p>
                     </div>
                     <div className="border-t border-[var(--border-hairline)] p-5 sm:border-l sm:border-t-0">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-amber-fg)" }}>
-                        Spent &amp; daily payroll
-                      </p>
-                      <p className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular">
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-amber-fg)" }}>
+                          Spent &amp; daily payroll
+                        </p>
+                        <MetricFormulaEye
+                          title="Daily wage accrual vs cash paid"
+                          formula="Total spent = Rider cost + Worker cost + Logged expenses"
+                          calculation={`Accrual: Riders ${inr(metrics.money.expenses.riderPayouts.accruedToday)} + Workers ${inr(metrics.money.expenses.workerCostToday.accruedToday)} · Logged exp: ${inr(metrics.money.expenses.detergentChemicalPackaging.amount + metrics.money.expenses.smallExpenseAndRepairs.amount + (metrics.money.expenses.otherLoggedExpenses?.amount || 0))} · Total ${inr(metrics.money.expenses.totalSpentToday)}`}
+                          source="Cash payouts (reference only)"
+                          note={`Cash paid today: Riders ${inr(metrics.money.expenses.riderPayouts.paidToday)}, Workers ${inr(metrics.money.expenses.workerCostToday.paidToday)}. ${metrics.money.balance.holidayPolicyNote}.`}
+                        />
+                      </div>
+                      <p className="mt-2 font-display text-[30px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular">
                         {inr(metrics.money.expenses.totalSpentToday)}
                       </p>
                       <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
@@ -1300,11 +1368,20 @@ export default function AdminChecklist() {
                       </p>
                     </div>
                     <div className="border-t border-[var(--border-hairline)] p-5 sm:border-l sm:border-t-0">
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                        Daily net balance
-                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                          Daily net balance
+                        </p>
+                        <MetricFormulaEye
+                          title="Daily balance net"
+                          formula="Money received today − Spent & daily payroll"
+                          calculation={`${inr(metrics.money.inflow.totalReceivedToday)} − ${inr(metrics.money.expenses.totalSpentToday)} = ${metrics.money.balance.netToday >= 0 ? "+" : ""}${inr(metrics.money.balance.netToday)}`}
+                          source={`IST date: ${selectedDate}`}
+                          note={`${metrics.money.balance.holidayPolicyNote}${metrics.money.balance.isThursdayOff ? " (Thursday weekly off reduces base accrual)." : "."}`}
+                        />
+                      </div>
                       <p
-                        className="mt-1.5 font-display text-[28px] font-bold leading-none tracking-[-0.03em] tabular"
+                        className="mt-2 font-display text-[30px] font-bold leading-none tracking-[-0.03em] tabular"
                         style={{
                           color: metrics.money.balance.netToday >= 0 ? "var(--sem-emerald-fg)" : "var(--sem-rose-fg)",
                         }}
@@ -1341,6 +1418,14 @@ export default function AdminChecklist() {
                         label="PhonePe payment gateway"
                         value={inr(metrics.money.inflow.phonePeToday.amount)}
                         sub={`${metrics.money.inflow.phonePeToday.count} verified PhonePe payment${metrics.money.inflow.phonePeToday.count === 1 ? "" : "s"}`}
+                        formulaEye={
+                          <MetricFormulaEye
+                            title="PhonePe gateway inflow"
+                            formula="Σ verified PhonePe order payments settled on IST date"
+                            calculation={`${metrics.money.inflow.phonePeToday.count} order(s) = ${inr(metrics.money.inflow.phonePeToday.amount)}`}
+                            source="PhonePe payment gateway timestamp"
+                          />
+                        }
                         onClick={() =>
                           openDrilldown(
                             `PhonePe Gateway (${formatDayShort(selectedDate)})`,
@@ -1354,6 +1439,15 @@ export default function AdminChecklist() {
                         badge={<PendingTag label="Auto-feed soon" />}
                         value={inr(metrics.money.inflow.directUpiToday.amount)}
                         sub={`${metrics.money.inflow.directUpiToday.count} rider QR / pay-online-on-delivery collections`}
+                        formulaEye={
+                          <MetricFormulaEye
+                            title="Direct UPI / doorstep online"
+                            formula="Σ rider QR + pay-online-on-delivery (excl. PhonePe)"
+                            calculation={`${metrics.money.inflow.directUpiToday.count} collection(s) = ${inr(metrics.money.inflow.directUpiToday.amount)}`}
+                            source="Recorded delivery payment channel"
+                            note="Separated from verified PhonePe gateway settlements."
+                          />
+                        }
                         onClick={() =>
                           openDrilldown(
                             `Direct UPI / Doorstep Online (${formatDayShort(selectedDate)})`,
@@ -1433,11 +1527,29 @@ export default function AdminChecklist() {
                         label="Rider daily wage cost"
                         value={inr(metrics.money.expenses.riderPayouts.total)}
                         sub={`Daily wage accrual: ${inr(metrics.money.expenses.riderPayouts.accruedToday)} · Cash paid ref: ${inr(metrics.money.expenses.riderPayouts.paidToday)}`}
+                        formulaEye={
+                          <MetricFormulaEye
+                            title="Rider daily wage accrual vs paid"
+                            formula="Total used in balance = Accrued daily wage + rider logged expenses"
+                            calculation={`Accrued: ${inr(metrics.money.expenses.riderPayouts.accruedToday)} · Cash paid (ref only): ${inr(metrics.money.expenses.riderPayouts.paidToday)}`}
+                            source="salary_workers & salary_attendance"
+                            note="Thursday is weekly off (4 holidays/month)."
+                          />
+                        }
                       />
                       <LedgerRow
                         label="Store worker daily wage cost"
                         value={inr(metrics.money.expenses.workerCostToday.total)}
                         sub={`Daily wage accrual: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} worked) · Cash paid ref: ${inr(metrics.money.expenses.workerCostToday.paidToday)}`}
+                        formulaEye={
+                          <MetricFormulaEye
+                            title="Store worker daily wage accrual vs paid"
+                            formula="Total used in balance = Accrued daily wage + worker logged expenses"
+                            calculation={`Accrued: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} worked) · Cash paid (ref only): ${inr(metrics.money.expenses.workerCostToday.paidToday)}`}
+                            source="salary_workers & salary_attendance"
+                            note="Thursday is weekly off (4 holidays/month); overtime counted if worked."
+                          />
+                        }
                       />
                       <LedgerRow
                         label="Detergent, chemical & packaging"
@@ -1599,6 +1711,7 @@ export default function AdminChecklist() {
                   title="Dark store work & quality"
                   subtitle="Daily throughput, pending rollover work, dry-clean vendor queue, 48-hour SLA, and garment quality."
                   statusTone={tones.darkstore}
+                  icon={FiLayers}
                   badge={
                     <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[var(--text-primary)]">
                       {metrics.darkStoreWork.workload.bagsHandledToday} bags scanned today
@@ -1634,7 +1747,20 @@ export default function AdminChecklist() {
                     <div className="space-y-4">
                       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                         <div className="flex items-center justify-between gap-2">
-                          <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">48-hour delivery time</h3>
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">48-hour delivery time</h3>
+                            <MetricFormulaEye
+                              title="48h SLA rate"
+                              formula="Within 48h ÷ (Within 48h + Late delivered) × 100"
+                              calculation={`${metrics.darkStoreWork.sla48h.finishedWithin48h} ÷ ${slaTotalDelivered} = ${
+                                metrics.darkStoreWork.sla48h.slaRatePct !== null
+                                  ? `${metrics.darkStoreWork.sla48h.slaRatePct}%`
+                                  : "—"
+                              }`}
+                              source={`IST delivered orders on ${selectedDate}`}
+                              note={`Currently open >48h: ${metrics.darkStoreWork.sla48h.crossed48hOpen} active order(s).`}
+                            />
+                          </div>
                           <span className="text-[18px] font-bold tabular" style={{ color: "var(--accent-ink)" }}>
                             {metrics.darkStoreWork.sla48h.slaRatePct !== null
                               ? `${metrics.darkStoreWork.sla48h.slaRatePct}%`
@@ -1790,6 +1916,7 @@ export default function AdminChecklist() {
                   title="Riders & delivery team"
                   subtitle="Attendance, unassigned orders, per-rider completions, late slots, and average delivery cost per order."
                   statusTone={tones.riders}
+                  icon={FiTruck}
                   badge={
                     <Link
                       to="/admin/riders"
@@ -1836,6 +1963,18 @@ export default function AdminChecklist() {
                         metrics.riders.deliveryCost.riderDailyWageTotal > 0
                           ? `Pool: ${inr(metrics.riders.deliveryCost.riderDailyWageTotal)}/day`
                           : "No rider wage data today"
+                      }
+                      formulaEye={
+                        <MetricFormulaEye
+                          title="Rider cost per stop"
+                          formula="Rider daily wage accrual pool ÷ Completed stops (pickups + deliveries)"
+                          calculation={`${inr(metrics.riders.deliveryCost.riderDailyWageTotal)} ÷ ${metrics.riders.deliveryCost.totalCompletedLegsToday} leg(s) = ${
+                            metrics.riders.deliveryCost.riderCostPerOrder !== null
+                              ? inrExact(metrics.riders.deliveryCost.riderCostPerOrder)
+                              : "—"
+                          }`}
+                          source="Daily attendance accrual & completed rider legs"
+                        />
                       }
                     />
                   </div>
@@ -2005,7 +2144,17 @@ export default function AdminChecklist() {
                       </div>
                       <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-[12px] text-[var(--text-secondary)]">Combined cost / stop</span>
+                          <span className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-secondary)]">
+                            Combined cost / stop
+                            <MetricFormulaEye
+                              title="Combined cost per stop"
+                              formula="(Rider daily wage pool + EV charging bill) ÷ Completed legs"
+                              calculation={`(${inr(metrics.riders.deliveryCost.riderDailyWageTotal)} + ${inr(hasEvAmount ? evAmount : 0)}) ÷ ${metrics.riders.deliveryCost.totalCompletedLegsToday} = ${
+                                combinedCostPerStop !== null ? inrExact(combinedCostPerStop) : "—"
+                              }`}
+                              source="Live EV calculator + daily rider accrual"
+                            />
+                          </span>
                           <span className="font-display text-[24px] font-bold tabular" style={{ color: "var(--accent-ink)" }}>
                             {combinedCostPerStop !== null ? inrExact(combinedCostPerStop) : "—"}
                           </span>
@@ -2141,6 +2290,7 @@ export default function AdminChecklist() {
                   title="Customer issues & feedback"
                   subtitle="Complaints, 120-minute Andes Pass SLA, root problem areas, refunds, and unhappy customer callbacks."
                   statusTone={tones.issues}
+                  icon={FiMessageSquare}
                   badge={
                     <button
                       type="button"
@@ -2179,6 +2329,15 @@ export default function AdminChecklist() {
                         metrics.customerIssues.totals.passSla.openPassIssues > 0
                           ? "bad"
                           : "good"
+                      }
+                      formulaEye={
+                        <MetricFormulaEye
+                          title="Andes Pass 120-min SLA"
+                          formula="Pass holder tickets solved ≤ 120 min vs breached (>120 min) & open"
+                          calculation={`${metrics.customerIssues.totals.passSla.solvedWithin120m} on time · ${metrics.customerIssues.totals.passSla.breached120m} breached · ${metrics.customerIssues.totals.passSla.openPassIssues} open`}
+                          source="Andes Pass priority complaint queue"
+                          note="Resolution window measures ticket created → resolved timestamp."
+                        />
                       }
                     />
                     <MiniStat

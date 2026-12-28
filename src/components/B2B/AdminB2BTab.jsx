@@ -8,7 +8,7 @@ import {
 import { FaIndianRupeeSign, FaWeightHanging } from "react-icons/fa6";
 import LoadingSpinner from "../Shared/LoadingSpinner";
 import EmptyState from "../Shared/EmptyState";
-import { RollingNumber, StatusPill } from "../ui";
+import { MetricFormulaEye, RollingNumber, StatusPill } from "../ui";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useUrlState } from "../../hooks/useUrlState";
 import { recordDeletionReport } from "../../utils/deletionReports";
@@ -238,7 +238,10 @@ export default function AdminB2BTab() {
     return {
       totalBatches: filteredEntries.length,
       totalRevenue: Math.round(totalRevenue),
+      nonH99Revenue: Math.round(nonH99Revenue),
       hostel99Revenue: Math.round(h99Dates.size > 0 ? hostel99Revenue : 0),
+      h99DaysCount: h99Dates.size,
+      isFullMonth: Boolean(isFullMonth),
       totalKg: Math.round(totalKg * 100) / 100,
       totalClothes,
       totalStudents,
@@ -299,22 +302,34 @@ export default function AdminB2BTab() {
 
   return (
     <div className="space-y-5 pb-12 console-font">
-      {/* 1. Hairline KPI Band */}
-      <div
-        className="console-hero-aura console-surface-sheen grid grid-cols-2 overflow-hidden rounded-xl border lg:grid-cols-5"
-        style={{ borderColor: "var(--border-hairline)" }}
-      >
-        <div
-          className="col-span-2 lg:col-span-1 flex flex-col justify-between border-b px-4 py-4 lg:border-b-0 lg:border-r"
-          style={{ borderColor: "var(--border-hairline)" }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-              B2B Revenue
+      {/* 1. Sculpted Bento KPI Band */}
+      <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
+        <div className="console-bento console-hero-aura col-span-2 lg:col-span-1 flex flex-col justify-between p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                B2B Revenue
+              </span>
+              <MetricFormulaEye
+                title="Total B2B Revenue"
+                formula="Σ ONE8/ZOLO/Standard Rate-Card Batches + Hostel 99 Fixed Monthly Share"
+                calculation={`₹${kpis.nonH99Revenue.toLocaleString("en-IN")} item/kg + ₹${kpis.hostel99Revenue.toLocaleString("en-IN")} Hostel 99${kpis.h99DaysCount > 0 ? (kpis.isFullMonth ? " (full month ₹28k)" : ` (${kpis.h99DaysCount}d pro-rated)`) : ""} = ₹${kpis.totalRevenue.toLocaleString("en-IN")}`}
+                source="Hostel 99: ₹28,000/mo (pro-rated ₹28,000 ÷ days in month for partial ranges, split across same-day batches)."
+                note="ONE8 & ZOLO use per-item rate cards in orderRateCard.js."
+              />
+            </div>
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
+              <FaIndianRupeeSign size={12.5} />
             </span>
-            <FaIndianRupeeSign size={13} style={{ color: "var(--sem-emerald-fg)" }} />
           </div>
-          <div className="font-display mt-2 text-[24px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--accent-ink)" }}>
+          <div className="font-display mt-3 text-[24px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--accent-ink)" }}>
             <RollingNumber value={Math.round(kpis.totalRevenue)} prefix="₹" formatINR decimals={0} />
           </div>
           <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
@@ -324,17 +339,31 @@ export default function AdminB2BTab() {
           </div>
         </div>
 
-        <div
-          className="flex flex-col justify-between border-r border-b px-4 py-4 lg:border-b-0"
-          style={{ borderColor: "var(--border-hairline)" }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-              Total Batches
+        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                Total Batches
+              </span>
+              <MetricFormulaEye
+                title="Total Batches"
+                formula="Count of managerB2bEntries matching active filters"
+                calculation={`${kpis.totalBatches} total (${kpis.verifiedBatches} verified, ${Math.max(0, kpis.totalBatches - kpis.verifiedBatches)} pending/other)`}
+                source="Live synced from Firestore managerB2bEntries."
+              />
+            </div>
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent-border)",
+                color: "var(--accent-ink)",
+              }}
+            >
+              <FiBriefcase size={13} />
             </span>
-            <FiBriefcase size={13} style={{ color: "var(--accent)" }} />
           </div>
-          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+          <div className="font-display mt-3 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
             <RollingNumber value={kpis.totalBatches} decimals={0} />
           </div>
           <div className="tabular mt-1.5 text-[11px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
@@ -342,17 +371,31 @@ export default function AdminB2BTab() {
           </div>
         </div>
 
-        <div
-          className="flex flex-col justify-between border-b px-4 py-4 lg:border-b-0 lg:border-r"
-          style={{ borderColor: "var(--border-hairline)" }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-              Total Weight
+        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <span className="truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                Total Weight
+              </span>
+              <MetricFormulaEye
+                title="Total Weight (kg)"
+                formula="Σ (recorded kg, else item qty × rate-card unit weight)"
+                calculation={`${kpis.totalKg.toFixed(1)} kg across ${kpis.totalBatches} batches`}
+                source="Falls back to calculateB2bWeight() for ONE8, ZOLO & Hostel 99 linen items."
+              />
+            </div>
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--sem-violet-bg)",
+                borderColor: "var(--sem-violet-bd)",
+                color: "var(--sem-violet-fg)",
+              }}
+            >
+              <FaWeightHanging size={12} />
             </span>
-            <FaWeightHanging size={13} style={{ color: "var(--sem-violet-fg)" }} />
           </div>
-          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+          <div className="font-display mt-3 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
             <RollingNumber value={kpis.totalKg} suffix=" kg" decimals={1} />
           </div>
           <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
@@ -360,17 +403,23 @@ export default function AdminB2BTab() {
           </div>
         </div>
 
-        <div
-          className="flex flex-col justify-between border-r px-4 py-4"
-          style={{ borderColor: "var(--border-hairline)" }}
-        >
-          <div className="flex items-center justify-between gap-2">
+        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
             <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
               Total Clothes
             </span>
-            <FiLayers size={13} style={{ color: "var(--sem-violet-fg)" }} />
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--sem-slate-bg)",
+                borderColor: "var(--sem-slate-bd)",
+                color: "var(--sem-slate-fg)",
+              }}
+            >
+              <FiLayers size={13} />
+            </span>
           </div>
-          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+          <div className="font-display mt-3 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
             <RollingNumber value={kpis.totalClothes} suffix=" pcs" formatINR decimals={0} />
           </div>
           <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
@@ -378,14 +427,23 @@ export default function AdminB2BTab() {
           </div>
         </div>
 
-        <div className="flex flex-col justify-between px-4 py-4">
-          <div className="flex items-center justify-between gap-2">
+        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-2">
             <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
               Students Handled
             </span>
-            <FiUsers size={13} style={{ color: "var(--sem-amber-fg)" }} />
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
+            >
+              <FiUsers size={13} />
+            </span>
           </div>
-          <div className="font-display mt-2 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
+          <div className="font-display mt-3 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
             {kpis.totalStudents ? <RollingNumber value={kpis.totalStudents} formatINR decimals={0} /> : "—"}
           </div>
           <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
@@ -559,7 +617,18 @@ export default function AdminB2BTab() {
                   <th>Weight &amp; Clothes</th>
                   <th>Item Breakdown</th>
                   <th className="!text-center">Students</th>
-                  <th className="!text-right">Revenue</th>
+                  <th className="!text-right">
+                    <span className="inline-flex items-center justify-end gap-1">
+                      Revenue
+                      <MetricFormulaEye
+                        title="B2B Rate Card Pricing"
+                        formula="ONE8: Σ(qty × ONE8 rate) · ZOLO: Σ(qty × ZOLO rate) · Hostel 99: ₹28,000/mo ÷ days"
+                        calculation={`Period total ₹${kpis.totalRevenue.toLocaleString("en-IN")} (${kpis.totalBatches} batches)`}
+                        source="ONE8 examples: Wiping Cloth ₹9, Chef Coat ₹13, Cap ₹5, Blazer ₹200. ZOLO: Single Sheet ₹13, Double ₹15, Towel ₹12, Pillow ₹10, Duvet ₹30–35."
+                        note="Hostel 99 daily share divides evenly across multiple active batches on the same date."
+                      />
+                    </span>
+                  </th>
                   <th className="!text-center">Proof</th>
                   <th className="!text-center">Status</th>
                   <th className="!text-center">Actions</th>

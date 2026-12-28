@@ -1,6 +1,8 @@
-import { FiMenu, FiMoon, FiSearch, FiSun } from "react-icons/fi";
+import { FiEye, FiEyeOff, FiLock, FiMenu, FiMoon, FiSearch, FiSun } from "react-icons/fi";
 import { useTheme } from "../../context/ThemeContext";
 import { useStore } from "../../context/StoreContext";
+import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
+import { useScreenLock } from "../../context/ScreenLockContext";
 import { openCommandPalette } from "./AdminTopBar";
 
 // Shared architectural hairline top bar across Admin pages.
@@ -15,6 +17,8 @@ export default function AdminPageHeader({
 }) {
   const { isDark, toggleTheme } = useTheme();
   const { storeOptions, activeStoreId, setActiveStoreId } = useStore();
+  const { showMetricFormulas, toggleMetricFormulas } = useConsolePreferences();
+  const { isEnabled: isLockEnabled, lockNow } = useScreenLock();
 
   const optionLabel = (opt) => opt.shortLabel || opt.shortName || opt.label || opt.name || opt.id;
 
@@ -64,9 +68,9 @@ export default function AdminPageHeader({
                     role="tab"
                     aria-selected={active}
                     onClick={() => setActiveStoreId(opt.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-md px-2 py-[3px] text-[11.5px] font-medium transition-colors whitespace-nowrap ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3.5px] text-[11.5px] font-medium transition-all whitespace-nowrap ${
                       active
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)] dark:bg-[var(--bg-elevated)] dark:ring-[var(--border-strong)]"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)] dark:bg-[#222226] dark:ring-white/15"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -105,6 +109,33 @@ export default function AdminPageHeader({
               ⌘K
             </kbd>
           </button>
+
+          <button
+            type="button"
+            onClick={toggleMetricFormulas}
+            aria-label={showMetricFormulas ? "Hide calculation formulas for this session" : "Show calculation formulas for this session"}
+            title={showMetricFormulas ? "Hide formula eyes (this session)" : "Show formula eyes (this session)"}
+            aria-pressed={showMetricFormulas}
+            className={`inline-flex h-8 w-8 items-center justify-center rounded-lg border transition-colors ${
+              showMetricFormulas
+                ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            {showMetricFormulas ? <FiEye size={13.5} /> : <FiEyeOff size={13.5} />}
+          </button>
+
+          {isLockEnabled && (
+            <button
+              type="button"
+              onClick={() => lockNow("manual")}
+              aria-label="Lock screen now"
+              title="Lock screen (⌘⇧L)"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            >
+              <FiLock size={13.5} />
+            </button>
+          )}
 
           <button
             type="button"

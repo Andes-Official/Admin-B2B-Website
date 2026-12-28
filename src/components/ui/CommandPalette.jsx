@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
-import { ArrowUpRight, Building2, CornerDownLeft, Moon, Search, Sun } from "lucide-react";
+import { ArrowUpRight, Building2, CornerDownLeft, Eye, EyeOff, Lock, Moon, Search, Sun } from "lucide-react";
 import {
   ADMIN_TAB_CONFIG,
   ADMIN_TAB_ROUTES,
@@ -10,6 +10,8 @@ import {
 } from "../../config/adminTabs";
 import { getManagerPortalUrl } from "../../context/StoreContext";
 import { useTheme } from "../../context/ThemeContext";
+import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
+import { useScreenLock } from "../../context/ScreenLockContext";
 
 const PALETTE_EASE = [0.22, 0.8, 0.2, 1];
 
@@ -23,6 +25,8 @@ export default function CommandPalette({
 }) {
   const navigate = useNavigate();
   const { isDark, toggleTheme } = useTheme();
+  const { showMetricFormulas, toggleMetricFormulas } = useConsolePreferences();
+  const { isEnabled: isLockEnabled, lockNow } = useScreenLock();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef(null);
@@ -136,12 +140,12 @@ export default function CommandPalette({
       });
     });
 
-    // 4. Theme toggle action
+    // 4. Theme, Formula Eyes & Screen Lock actions
     out.push({
       id: "action:theme",
       section: "Preferences",
       label: isDark ? "Switch to Light Mode" : "Switch to Dark Mode",
-      meta: isDark ? "Obsidian → Crisp Light" : "Crisp Light → Obsidian",
+      meta: isDark ? "Pitch Black → Crisp Light" : "Crisp Light → Pitch Black",
       keywords: "theme dark light mode appearance toggle".toLowerCase(),
       icon: isDark ? Sun : Moon,
       onSelect: () => {
@@ -150,8 +154,36 @@ export default function CommandPalette({
       },
     });
 
+    out.push({
+      id: "action:formulas",
+      section: "Preferences",
+      label: showMetricFormulas ? "Hide Calculation Formula Eyes" : "Show Calculation Formula Eyes",
+      meta: "This browser session",
+      keywords: "formula calculation eye tooltip explain metrics toggle".toLowerCase(),
+      icon: showMetricFormulas ? EyeOff : Eye,
+      onSelect: () => {
+        toggleMetricFormulas();
+        onClose?.();
+      },
+    });
+
+    if (isLockEnabled) {
+      out.push({
+        id: "action:lock",
+        section: "Preferences",
+        label: "Lock Screen Now",
+        meta: "⌘⇧L",
+        keywords: "lock screen pin security inactivity".toLowerCase(),
+        icon: Lock,
+        onSelect: () => {
+          onClose?.();
+          lockNow("manual");
+        },
+      });
+    }
+
     return out;
-  }, [user, stores, activeStoreId, isDark, toggleTheme, navigate, onClose, onSelectStore]);
+  }, [user, stores, activeStoreId, isDark, toggleTheme, showMetricFormulas, toggleMetricFormulas, isLockEnabled, lockNow, navigate, onClose, onSelectStore]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

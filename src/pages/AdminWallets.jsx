@@ -12,11 +12,15 @@ import {
   FiCheckCircle,
   FiClock,
   FiCopy,
+  FiCreditCard,
   FiDownload,
   FiEye,
   FiEyeOff,
   FiFilter,
+  FiGift,
+  FiLayers,
   FiMinus,
+  FiPercent,
   FiPieChart,
   FiPlus,
   FiRefreshCw,
@@ -24,13 +28,14 @@ import {
   FiSearch,
   FiShield,
   FiSliders,
+  FiTag,
   FiTrash2,
   FiX,
 } from "react-icons/fi";
 import { auth, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
-import { DangerZoneModal, RollingNumber, SlideOverDrawer, SlidingTabs, StatusPill } from "../components/ui";
+import { DangerZoneModal, MetricFormulaEye, RollingNumber, SlideOverDrawer, SlidingTabs, StatusPill } from "../components/ui";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";
@@ -1156,17 +1161,25 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
 
         {/* Money Source Breakdown Strip */}
         {data && (
-          <div className="grid grid-cols-2 divide-y divide-[var(--border-hairline)] overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             {[
-              { label: "Own Money", val: breakdown.ownMoney, color: "var(--sem-emerald-fg)" },
-              { label: "5% Cashback", val: breakdown.cashback, color: "var(--sem-amber-fg)" },
-              { label: "Schemes / Offers", val: breakdown.schemes, color: "var(--sem-violet-fg)" },
-              { label: "Referrals", val: breakdown.referral, color: "var(--accent-ink)" },
-              { label: "Refunds", val: breakdown.refund, color: "var(--sem-emerald-fg)" },
-              { label: "Admin Credits", val: breakdown.adminCredit, color: "var(--text-primary)" },
+              { label: "Own Money", val: breakdown.ownMoney, color: "var(--sem-emerald-fg)", formula: "Σ non-reversed credit entries where source = topup (PhonePe/Zoho)" },
+              { label: "5% Cashback", val: breakdown.cashback, color: "var(--sem-amber-fg)", formula: "Σ non-reversed credit entries where source = cashback" },
+              { label: "Schemes / Offers", val: breakdown.schemes, color: "var(--sem-violet-fg)", formula: "Σ non-reversed credits tagged campaign/bonus/promo/society" },
+              { label: "Referrals", val: breakdown.referral, color: "var(--accent-ink)", formula: "Σ non-reversed credit entries tagged referral or coupon" },
+              { label: "Refunds", val: breakdown.refund, color: "var(--sem-emerald-fg)", formula: "Σ non-reversed credit entries where source = refund" },
+              { label: "Admin Credits", val: breakdown.adminCredit, color: "var(--text-primary)", formula: "Σ non-reversed credit entries tagged admin_credit or adjustment" },
             ].map((item) => (
-              <div key={item.label} className="p-2.5">
-                <div className="text-[9.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">{item.label}</div>
+              <div key={item.label} className="console-card p-2.5">
+                <div className="flex items-center justify-between gap-1">
+                  <div className="truncate text-[9.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">{item.label}</div>
+                  <MetricFormulaEye
+                    title={item.label}
+                    formula={item.formula}
+                    calculation={`${inr(item.val)} credited`}
+                    source="Derived from wallet ledger; reversed entries (reversed = true) omitted."
+                  />
+                </div>
                 <div className="tabular mt-0.5 text-[14px] font-bold" style={{ color: item.color }}>{inr(item.val)}</div>
               </div>
             ))}
@@ -2537,31 +2550,92 @@ export default function AdminWallets() {
           }
         />
 
-        {/* Hairline Wallet Liability & Source-Breakdown Band */}
+        {/* Sculpted Bento Wallet Liability & Source-Breakdown Band */}
         {!noAccess && wallets && (
-          <section className="console-band console-hero-aura mt-1">
-            <div className="grid grid-cols-1 divide-y divide-[var(--border-hairline)] sm:grid-cols-3 sm:divide-x sm:divide-y-0">
-              <div className="px-4 py-4 lg:px-6">
-                <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Wallets</div>
-                <div className="mt-1 font-display text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
+          <section className="space-y-3.5 px-4 pt-4 lg:px-6 lg:pt-5">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+              <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Wallets</span>
+                    <MetricFormulaEye
+                      title="Total Wallets"
+                      formula="Count of loaded customer wallet documents"
+                      calculation={`${stats.count.toLocaleString("en-IN")} total (${stats.withMoney.toLocaleString("en-IN")} active > ₹0, ${(stats.count - stats.withMoney).toLocaleString("en-IN")} empty ₹0)`}
+                      source="Loaded in 1,000-wallet pages via adminListWallets and cached in session."
+                    />
+                  </div>
+                  <span
+                    className="console-medallion"
+                    style={{
+                      backgroundColor: "var(--sem-slate-bg)",
+                      borderColor: "var(--sem-slate-bd)",
+                      color: "var(--sem-slate-fg)",
+                    }}
+                  >
+                    <FiLayers size={13.5} />
+                  </span>
+                </div>
+                <div className="mt-2 font-display text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
                   <RollingNumber value={stats.count} formatINR />
                 </div>
                 <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
                   {(stats.count - stats.withMoney).toLocaleString("en-IN")} empty (₹0)
                 </div>
               </div>
-              <div className="px-4 py-4 lg:px-6">
-                <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">With Money (&gt; ₹0)</div>
-                <div className="mt-1 font-display text-[26px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
+
+              <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">With Money (&gt; ₹0)</span>
+                    <MetricFormulaEye
+                      title="Active Funded Wallets"
+                      formula="Count of wallets with active balance > ₹0"
+                      calculation={`${stats.withMoney.toLocaleString("en-IN")} ÷ ${stats.count.toLocaleString("en-IN")} = ${stats.count ? Math.round((stats.withMoney / stats.count) * 100) : 0}% funded`}
+                    />
+                  </div>
+                  <span
+                    className="console-medallion"
+                    style={{
+                      backgroundColor: "var(--sem-emerald-bg)",
+                      borderColor: "var(--sem-emerald-bd)",
+                      color: "var(--sem-emerald-fg)",
+                    }}
+                  >
+                    <FiCheckCircle size={13.5} />
+                  </span>
+                </div>
+                <div className="mt-2 font-display text-[26px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
                   <RollingNumber value={stats.withMoney} formatINR />
                 </div>
                 <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
                   {stats.count ? `${Math.round((stats.withMoney / stats.count) * 100)}% of all wallets` : "—"}
                 </div>
               </div>
-              <div className="px-4 py-4 lg:px-6">
-                <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Wallet Liability</div>
-                <div className="mt-1 font-display text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
+
+              <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="truncate text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Wallet Liability</span>
+                    <MetricFormulaEye
+                      title="Total Wallet Liability"
+                      formula="Σ active wallet balance (₹) where balance > 0"
+                      calculation={`${inr(stats.total)} total (${inr(stats.totalHeld)} held · ${inr(Math.max(0, stats.total - stats.totalHeld))} spendable)`}
+                      source="Derived from current customer wallet balances; reversed ledger entries are omitted in source breakdowns."
+                    />
+                  </div>
+                  <span
+                    className="console-medallion"
+                    style={{
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent-border)",
+                      color: "var(--accent-ink)",
+                    }}
+                  >
+                    <FiCreditCard size={13.5} />
+                  </span>
+                </div>
+                <div className="mt-2 font-display text-[26px] font-semibold tracking-tight text-[var(--text-primary)]">
                   <RollingNumber value={Math.round(stats.total)} prefix="₹" formatINR />
                 </div>
                 {stats.totalHeld > 0 ? (
@@ -2575,29 +2649,99 @@ export default function AdminWallets() {
             </div>
 
             {sourcesLoaded && (
-              <div className="grid grid-cols-2 divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)] sm:grid-cols-3 lg:grid-cols-6 lg:divide-x lg:divide-y-0">
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                 {[
-                  { key: "own", label: "Own Money (Top-ups)", val: stats.ownMoney, color: "var(--sem-emerald-fg)" },
-                  { key: "cashback", label: "5% Cashback", val: stats.cashback, color: "var(--sem-amber-fg)" },
-                  { key: "schemes", label: "Schemes / Offers", val: stats.schemes, color: "var(--sem-violet-fg)" },
-                  { key: "referral", label: "Referrals / Coupons", val: stats.referral, color: "var(--accent-ink)" },
-                  { key: "refund", label: "Order Refunds", val: stats.refund, color: "var(--sem-emerald-fg)" },
-                  { key: "admin", label: "Admin Credits", val: stats.adminCredit, color: "var(--text-primary)" },
+                  {
+                    key: "own",
+                    label: "Own Money (Top-ups)",
+                    val: stats.ownMoney,
+                    color: "var(--sem-emerald-fg)",
+                    icon: FiCreditCard,
+                    formula: "Σ non-reversed ledger credits where source = topup",
+                    source: "Includes PhonePe & Zoho wallet top-ups. Reversed entries omitted.",
+                  },
+                  {
+                    key: "cashback",
+                    label: "5% Cashback",
+                    val: stats.cashback,
+                    color: "var(--sem-amber-fg)",
+                    icon: FiPercent,
+                    formula: "Σ non-reversed ledger credits tagged cashback",
+                    source: "Earned 5% cashback credits from active orders. Reversed entries omitted.",
+                  },
+                  {
+                    key: "schemes",
+                    label: "Schemes / Offers",
+                    val: stats.schemes,
+                    color: "var(--sem-violet-fg)",
+                    icon: FiGift,
+                    formula: "Σ non-reversed ledger credits tagged campaign, bonus, promo or society offer",
+                    source: "Promotional/scheme credits only. Reversed entries omitted.",
+                  },
+                  {
+                    key: "referral",
+                    label: "Referrals / Coupons",
+                    val: stats.referral,
+                    color: "var(--accent-ink)",
+                    icon: FiTag,
+                    formula: "Σ non-reversed ledger credits tagged referral or coupon",
+                    source: "Derived from wallet ledger credit entries. Reversed entries omitted.",
+                  },
+                  {
+                    key: "refund",
+                    label: "Order Refunds",
+                    val: stats.refund,
+                    color: "var(--sem-emerald-fg)",
+                    icon: FiRotateCcw,
+                    formula: "Σ non-reversed ledger credits where source = refund",
+                    source: "Order cancellation/adjustment refunds credited to wallet. Reversed entries omitted.",
+                  },
+                  {
+                    key: "admin",
+                    label: "Admin Adjustments",
+                    val: stats.adminCredit,
+                    color: "var(--text-primary)",
+                    icon: FiSliders,
+                    formula: "Σ non-reversed ledger credits tagged admin_credit or adjustment",
+                    source: "Manual admin goodwill credits & adjustments. Reversed entries omitted.",
+                  },
                 ].map((tile) => {
                   const active = sourceFilter === tile.key;
+                  const Icon = tile.icon;
                   return (
-                    <button
+                    <div
                       key={tile.key}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => { setSourceFilter((cur) => (cur === tile.key ? "all" : tile.key)); setShown(PAGE); }}
-                      className={`px-4 py-3 text-left transition-colors lg:px-5 ${
-                        active ? "bg-[var(--accent-soft)] ring-1 ring-inset ring-[var(--accent-border)]" : "hover:bg-[var(--bg-surface-hover)]"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSourceFilter((cur) => (cur === tile.key ? "all" : tile.key));
+                          setShown(PAGE);
+                        }
+                      }}
+                      className={`console-card cursor-pointer px-4 py-3 text-left transition-colors ${
+                        active ? "ring-1 ring-inset ring-[var(--accent-border)]" : "hover:border-[var(--border-strong)]"
                       }`}
+                      style={active ? { backgroundColor: "var(--accent-soft)" } : undefined}
                       title="Click to filter by this money source"
                     >
-                      <div className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">{tile.label}</div>
-                      <div className="tabular mt-0.5 text-[15px] font-bold" style={{ color: tile.color }}>{inr(tile.val)}</div>
-                    </button>
+                      <div className="flex items-start justify-between gap-1.5">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <Icon size={12} className="shrink-0" style={{ color: tile.color }} />
+                          <span className="truncate text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">{tile.label}</span>
+                        </div>
+                        <MetricFormulaEye
+                          title={tile.label}
+                          formula={tile.formula}
+                          calculation={`${inr(tile.val)} across analyzed active wallets`}
+                          source={tile.source}
+                          note="Note: gross credits by source before order spend debits."
+                        />
+                      </div>
+                      <div className="tabular mt-1.5 text-[16px] font-bold" style={{ color: tile.color }}>{inr(tile.val)}</div>
+                    </div>
                   );
                 })}
               </div>

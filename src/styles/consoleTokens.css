@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Andes Admin Console — Revolut × Rezonna × Linear Hybrid Design System
-   Light Editorial Alabaster Default (#fcfcfb) + Luminous Obsidian Dark (#06080e)
-   Theme-matched rail, hairline rules, zero floating-card grey soup.
+   Andes Admin Console — Revolut Metal Pitch-Black Dark + Sculpted Gallery Light
+   Zero muddy navy hue: pure pitch black #000000, carbon #121214, zinc #18181b.
+   Crisp figure-ground separation with subtle specular sheen & Andes Blue pop.
    ========================================================================== */
 
 :root,
@@ -11,72 +11,73 @@
   /* Rail geometry (persisted via html[data-rail]) */
   --admin-rail-w: 212px;
 
-  /* Core surfaces — warm editorial alabaster + theme-matched rail */
-  --bg-canvas: #fcfcfb;
-  --bg-rail: #f4f4f1;
+  /* Sculpted Gallery Light (Apple × Revolut light) */
+  --bg-canvas: #f5f5f7;
+  --bg-rail: #ffffff;
   --bg-surface: #ffffff;
-  --bg-surface-2: #f5f5f3;
+  --bg-surface-2: #f0f0f3;
   --bg-elevated: #ffffff;
-  --bg-surface-hover: rgba(15, 17, 21, 0.032);
-  --bg-hover: rgba(15, 17, 21, 0.035);
-  --bg-sidebar: #f4f4f1;
-  --bg-sidebar-elevated: #ffffff;
-  --bg-topbar: rgba(252, 252, 251, 0.88);
-  --bg-overlay: rgba(15, 17, 21, 0.36);
+  --bg-surface-hover: rgba(9, 9, 11, 0.032);
+  --bg-hover: rgba(9, 9, 11, 0.042);
+  --bg-sidebar: #ffffff;
+  --bg-sidebar-elevated: #f2f2f5;
+  --bg-topbar: rgba(245, 245, 247, 0.84);
+  --bg-overlay: rgba(9, 9, 11, 0.42);
 
-  /* Hairline borders */
-  --border-hairline: #e6e5e0;
-  --border-strong: #d4d3cc;
-  --border-sidebar: #e6e5e0;
+  /* Crisp neutral hairlines */
+  --border-hairline: rgba(9, 9, 11, 0.08);
+  --border-strong: rgba(9, 9, 11, 0.16);
+  --border-sidebar: rgba(9, 9, 11, 0.075);
   --surface-sheen: none;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.03), 0 8px 24px -14px rgba(0, 0, 0, 0.08);
 
   /* Typography */
-  --text-primary: #0f1115;
-  --text-secondary: #52555e;
-  --text-muted: #767982;
-  --text-subtle: #9a9da6;
-  --text-sidebar: #262930;
-  --text-sidebar-muted: #8a8d96;
-  --text-sidebar-active: #0f1115;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
+  --text-subtle: #a1a1aa;
+  --text-sidebar: #27272a;
+  --text-sidebar-muted: #71717a;
+  --text-sidebar-active: #09090b;
 
-  /* Accent — crisp Andes Blue (5% rule) */
+  /* Accent — vivid Andes Blue (focal pop) */
   --accent: #1390f1;
-  --accent-sky: #0ea5e9;
+  --accent-sky: #2ea0ff;
   --accent-hover: #0d7ad1;
   --accent-soft: rgba(19, 144, 241, 0.1);
   --accent-border: rgba(19, 144, 241, 0.28);
   --accent-ink: #0b6cb8;
-  --accent-glow: 0 2px 12px rgba(19, 144, 241, 0.16);
+  --accent-glow: 0 4px 16px -4px rgba(19, 144, 241, 0.34);
 
-  /* Semantic tokens (subtle pills & dots only) */
-  --sem-emerald-bg: #eef7f3;
-  --sem-emerald-fg: #0b6b4c;
-  --sem-emerald-bd: #cbe7da;
-  --sem-amber-bg: #fdf6e9;
-  --sem-amber-fg: #9a5b08;
-  --sem-amber-bd: #f2dfb7;
-  --sem-rose-bg: #fdf0f2;
-  --sem-rose-fg: #b42343;
-  --sem-rose-bd: #f5cdd5;
+  /* Semantic tokens */
+  --sem-emerald-bg: #ecfdf5;
+  --sem-emerald-fg: #047857;
+  --sem-emerald-bd: #a7f3d0;
+  --sem-amber-bg: #fffbeb;
+  --sem-amber-fg: #b45309;
+  --sem-amber-bd: #fde68a;
+  --sem-rose-bg: #fff1f2;
+  --sem-rose-fg: #be123c;
+  --sem-rose-bd: #fecdd3;
   --sem-violet-bg: #f5f3ff;
   --sem-violet-fg: #6d28d9;
   --sem-violet-bd: #ddd6fe;
-  --sem-slate-bg: #f1f1ee;
-  --sem-slate-fg: #3b3e47;
-  --sem-slate-bd: #dfded9;
+  --sem-slate-bg: #f4f4f5;
+  --sem-slate-fg: #3f3f46;
+  --sem-slate-bd: #e4e4e7;
 
-  /* Shadows (minimal — elevation via hairlines) */
-  --shadow-xs: 0 1px 2px rgba(15, 17, 21, 0.04);
-  --shadow-sm: 0 4px 12px rgba(15, 17, 21, 0.06);
-  --shadow-lg: 0 20px 50px rgba(15, 17, 21, 0.16);
+  /* Shadows */
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.05);
+  --shadow-sm: 0 6px 18px -6px rgba(0, 0, 0, 0.1);
+  --shadow-lg: 0 24px 60px -12px rgba(0, 0, 0, 0.22);
 
   /* Skeleton shimmer */
-  --skel-base: #efefe9;
-  --skel-highlight: #f7f7f3;
+  --skel-base: #ececef;
+  --skel-highlight: #f7f7f9;
 
   /* Scrollbars */
-  --scroll-thumb: rgba(15, 17, 21, 0.16);
-  --scroll-thumb-hover: rgba(15, 17, 21, 0.3);
+  --scroll-thumb: rgba(9, 9, 11, 0.16);
+  --scroll-thumb-hover: rgba(9, 9, 11, 0.3);
 
   /* Easing */
   --ease-console: cubic-bezier(0.22, 0.8, 0.2, 1);
@@ -90,65 +91,66 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  /* Luminous Obsidian-Cobalt layered surfaces */
-  --bg-canvas: #06080e;
-  --bg-rail: #0a0d16;
-  --bg-surface: #0e1320;
-  --bg-surface-2: #141b2d;
-  --bg-elevated: #192238;
-  --bg-surface-hover: rgba(148, 163, 184, 0.065);
-  --bg-hover: rgba(148, 163, 184, 0.075);
-  --bg-sidebar: #0a0d16;
-  --bg-sidebar-elevated: rgba(56, 189, 248, 0.11);
-  --bg-topbar: rgba(6, 8, 14, 0.84);
-  --bg-overlay: rgba(2, 6, 23, 0.76);
+  /* True Pitch-Black Revolut Metal (ZERO blue/navy hue!) */
+  --bg-canvas: #000000;
+  --bg-rail: #09090b;
+  --bg-surface: #121214;
+  --bg-surface-2: #18181b;
+  --bg-elevated: #222226;
+  --bg-surface-hover: rgba(255, 255, 255, 0.045);
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-sidebar: #09090b;
+  --bg-sidebar-elevated: #18181b;
+  --bg-topbar: rgba(0, 0, 0, 0.82);
+  --bg-overlay: rgba(0, 0, 0, 0.78);
 
-  --border-hairline: rgba(148, 163, 184, 0.13);
-  --border-strong: rgba(148, 163, 184, 0.24);
-  --border-sidebar: rgba(148, 163, 184, 0.1);
-  --surface-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --border-hairline: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.17);
+  --border-sidebar: rgba(255, 255, 255, 0.07);
+  --surface-sheen: inset 0 1px 0 rgba(255, 255, 255, 0.065);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.065), 0 14px 36px -18px rgba(0, 0, 0, 0.9);
 
-  --text-primary: #f8fafc;
-  --text-secondary: #a8b3c4;
-  --text-muted: #78849a;
-  --text-subtle: #556178;
-  --text-sidebar: #cbd5e1;
-  --text-sidebar-muted: #64748b;
+  --text-primary: #ffffff;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --text-subtle: #52525b;
+  --text-sidebar: #d4d4d8;
+  --text-sidebar-muted: #71717a;
   --text-sidebar-active: #ffffff;
 
   --accent: #1390f1;
-  --accent-sky: #38bdf8;
-  --accent-hover: #38bdf8;
+  --accent-sky: #2ea0ff;
+  --accent-hover: #2ea0ff;
   --accent-soft: rgba(19, 144, 241, 0.16);
-  --accent-border: rgba(56, 189, 248, 0.36);
-  --accent-ink: #7dd3fc;
-  --accent-glow: 0 0 24px rgba(19, 144, 241, 0.22);
+  --accent-border: rgba(46, 160, 255, 0.34);
+  --accent-ink: #60b8ff;
+  --accent-glow: 0 4px 20px -4px rgba(19, 144, 241, 0.42);
 
   --sem-emerald-bg: rgba(16, 185, 129, 0.14);
-  --sem-emerald-fg: #6ee7b7;
-  --sem-emerald-bd: rgba(16, 185, 129, 0.3);
+  --sem-emerald-fg: #34d399;
+  --sem-emerald-bd: rgba(16, 185, 129, 0.28);
   --sem-amber-bg: rgba(245, 158, 11, 0.14);
-  --sem-amber-fg: #fcd34d;
-  --sem-amber-bd: rgba(245, 158, 11, 0.3);
+  --sem-amber-fg: #fbbf24;
+  --sem-amber-bd: rgba(245, 158, 11, 0.28);
   --sem-rose-bg: rgba(244, 63, 94, 0.14);
-  --sem-rose-fg: #fda4af;
-  --sem-rose-bd: rgba(244, 63, 94, 0.3);
-  --sem-violet-bg: rgba(139, 92, 246, 0.16);
-  --sem-violet-fg: #c4b5fd;
-  --sem-violet-bd: rgba(139, 92, 246, 0.32);
-  --sem-slate-bg: rgba(148, 163, 184, 0.12);
-  --sem-slate-fg: #cbd5e1;
-  --sem-slate-bd: rgba(148, 163, 184, 0.22);
+  --sem-rose-fg: #fb7185;
+  --sem-rose-bd: rgba(244, 63, 94, 0.28);
+  --sem-violet-bg: rgba(139, 92, 246, 0.15);
+  --sem-violet-fg: #a78bfa;
+  --sem-violet-bd: rgba(139, 92, 246, 0.3);
+  --sem-slate-bg: rgba(255, 255, 255, 0.06);
+  --sem-slate-fg: #d4d4d8;
+  --sem-slate-bd: rgba(255, 255, 255, 0.12);
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.38);
-  --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.44);
-  --shadow-lg: 0 24px 64px rgba(0, 0, 0, 0.65);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-sm: 0 8px 24px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 28px 72px rgba(0, 0, 0, 0.85);
 
-  --skel-base: #121827;
-  --skel-highlight: #1a2338;
+  --skel-base: #18181b;
+  --skel-highlight: #242429;
 
-  --scroll-thumb: rgba(148, 163, 184, 0.22);
-  --scroll-thumb-hover: rgba(148, 163, 184, 0.42);
+  --scroll-thumb: rgba(255, 255, 255, 0.16);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.3);
 }
 
 html[data-rail="collapsed"] {
@@ -156,7 +158,7 @@ html[data-rail="collapsed"] {
 }
 
 /* ==========================================================================
-   Hairline Architectural & Atmospheric Utilities
+   Sculpted Bento, Hairline & Metal Sheen Utilities
    ========================================================================== */
 
 .tabular {
@@ -187,15 +189,16 @@ html[data-rail="collapsed"] {
   background: linear-gradient(to bottom, transparent, var(--bg-sidebar) 88%);
 }
 
+/* Pure Revolut Metal carbon sheen (ZERO blue fog!) */
 .console-hero-aura {
-  background: linear-gradient(180deg, #ffffff 0%, #fcfcfb 100%);
+  background: linear-gradient(180deg, #ffffff 0%, #fafafc 100%);
 }
 
 .dark .console-hero-aura,
 [data-theme="dark"] .console-hero-aura {
   background:
-    radial-gradient(62% 88% at 16% 0%, rgba(19, 144, 241, 0.14), rgba(56, 189, 248, 0.04) 48%, transparent 76%),
-    linear-gradient(180deg, #0d1220 0%, #06080e 100%);
+    radial-gradient(85% 110% at 50% 0%, rgba(255, 255, 255, 0.045), transparent 62%),
+    #121214;
 }
 
 .console-surface-sheen {
@@ -213,26 +216,48 @@ html[data-rail="collapsed"] {
   background-color: var(--bg-canvas);
 }
 
-/* Surfaces kept flat and hairline-ruled (zero drop-shadow soup) */
+/* Sculpted Bento Surfaces */
+.console-bento {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  color: var(--text-primary);
+  box-shadow: var(--shadow-card);
+  transition: border-color 180ms var(--ease-console), transform 180ms var(--ease-console), background-color 180ms var(--ease-console);
+}
+
 .console-card {
   background-color: var(--bg-surface);
   border: 1px solid var(--border-hairline);
-  border-radius: 12px;
+  border-radius: 16px;
   color: var(--text-primary);
-  box-shadow: var(--surface-sheen);
-  transition: border-color 160ms var(--ease-console), background-color 160ms var(--ease-console);
+  box-shadow: var(--shadow-card);
+  transition: border-color 160ms var(--ease-console), transform 160ms var(--ease-console), background-color 160ms var(--ease-console);
 }
 
-.console-card-interactive:hover {
+.console-card-interactive:hover,
+.console-bento-interactive:hover {
   border-color: var(--border-strong);
+  transform: translateY(-1px);
+}
+
+.console-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  border: 1px solid var(--border-hairline);
 }
 
 .console-input {
   width: 100%;
   background-color: var(--bg-surface-2);
   border: 1px solid var(--border-hairline);
-  border-radius: 8px;
-  padding: 0.475rem 0.7rem;
+  border-radius: 10px;
+  padding: 0.48rem 0.72rem;
   font-family: var(--font-console);
   font-size: 0.8125rem;
   font-weight: 500;
@@ -261,8 +286,8 @@ html[data-rail="collapsed"] {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  border-radius: 8px;
-  padding: 0.45rem 0.85rem;
+  border-radius: 10px;
+  padding: 0.46rem 0.88rem;
   font-family: var(--font-console);
   font-size: 0.78125rem;
   font-weight: 600;
@@ -294,8 +319,8 @@ html[data-rail="collapsed"] {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  border-radius: 8px;
-  padding: 0.45rem 0.8rem;
+  border-radius: 10px;
+  padding: 0.46rem 0.82rem;
   font-family: var(--font-console);
   font-size: 0.78125rem;
   font-weight: 500;
@@ -327,8 +352,8 @@ html[data-rail="collapsed"] {
   align-items: center;
   justify-content: center;
   gap: 0.4rem;
-  border-radius: 8px;
-  padding: 0.45rem 0.85rem;
+  border-radius: 10px;
+  padding: 0.46rem 0.88rem;
   font-family: var(--font-console);
   font-size: 0.78125rem;
   font-weight: 600;
@@ -371,7 +396,7 @@ html[data-rail="collapsed"] {
 
 .console-table thead th {
   text-align: left;
-  padding: 0.6rem 0.9rem;
+  padding: 0.62rem 0.92rem;
   font-size: 0.6875rem;
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -383,7 +408,7 @@ html[data-rail="collapsed"] {
 }
 
 .console-table tbody td {
-  padding: 0.68rem 0.9rem;
+  padding: 0.7rem 0.92rem;
   border-bottom: 1px solid var(--border-hairline);
   vertical-align: middle;
 }

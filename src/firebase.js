@@ -5,7 +5,7 @@ import { getStorage } from "firebase/storage";
 import { getFunctions } from "firebase/functions";
 
 
-const firebaseConfig = {
+export const firebaseConfig = {
     apiKey: import.meta.env.VITE_FIREBASE_API_KEY || "AIzaSyAMfx_4IkggT1x6wd0OF6qZ06DAqsUtgtU",
     authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || "andesuser-792d4.firebaseapp.com",
     projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || "andesuser-792d4",

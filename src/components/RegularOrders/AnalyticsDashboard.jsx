@@ -1,5 +1,5 @@
 import { BiRupee } from "react-icons/bi";
-import { RollingNumber } from "../ui";
+import { MetricFormulaEye, RollingNumber } from "../ui";
 
 export default function AnalyticsDashboard({ analytics }) {
   const { channelData = [] } = analytics || {};
@@ -12,12 +12,23 @@ export default function AnalyticsDashboard({ analytics }) {
     .filter((c) => c.orders > 0)
     .sort((a, b) => b.revenue - a.revenue);
   const maxChannelRevenue = activeChannels.reduce((m, c) => Math.max(m, Number(c.revenue) || 0), 0) || 1;
+  const totalChannelRevenue = activeChannels.reduce((s, c) => s + (Number(c.revenue) || 0), 0);
+  const currRev = Number(analytics.currentRevenue) || 0;
+  const totalOrd = Number(analytics.totalOrdersCount) || 0;
+  const compOrd = Number(analytics.completedOrdersCount) || 0;
+  const activeUsers = Number(analytics.activeUsersCount) || 0;
+  const returningUsers = Number(analytics.returningUsersCount) || 0;
+  const retainedUsers = Number(analytics.retentionUsersCount) || 0;
+  const totalUsersAll = Number(analytics.totalUsersCount) || 0;
+  const currKg = Number(analytics.currentKg) || 0;
+  const compPct = totalOrd > 0 ? (compOrd / totalOrd) * 100 : 0;
+  const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
 
   return (
     <div className="space-y-5 console-font">
       {/* Revenue & Order Stats */}
       <div className="grid gap-5 lg:grid-cols-2">
-        <div className="console-card p-5">
+        <div className="console-bento console-hero-aura p-5">
           <h3
             className="font-display mb-4 text-[14.5px] font-semibold tracking-[-0.015em]"
             style={{ color: "var(--text-primary)" }}
@@ -32,12 +43,20 @@ export default function AnalyticsDashboard({ analytics }) {
                 borderColor: "var(--sem-emerald-bd)",
               }}
             >
-              <span
-                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
-                style={{ color: "var(--sem-emerald-fg)" }}
-              >
-                Total Revenue
-              </span>
+              <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                <span
+                  className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                  style={{ color: "var(--sem-emerald-fg)" }}
+                >
+                  Total Revenue
+                </span>
+                <MetricFormulaEye
+                  title="Total Revenue"
+                  formula="Σ amount for non-cancelled B2C orders in period"
+                  calculation={`${inr(currRev)} from ${totalOrd.toLocaleString("en-IN")} orders`}
+                  source="Excludes cancelled & abandoned orders."
+                />
+              </div>
               <div
                 className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
                 style={{ color: "var(--sem-emerald-fg)" }}
@@ -53,12 +72,20 @@ export default function AnalyticsDashboard({ analytics }) {
                 borderColor: "var(--border-hairline)",
               }}
             >
-              <span
-                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                Average Order Value
-              </span>
+              <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                <span
+                  className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  Average Order Value
+                </span>
+                <MetricFormulaEye
+                  title="Average Order Value (AOV)"
+                  formula="Total Revenue ÷ Total Orders"
+                  calculation={`${inr(currRev)} ÷ ${totalOrd.toLocaleString("en-IN")} = ₹${(Number(analytics.aov) || 0).toFixed(2)}`}
+                  source="Computed over non-cancelled orders in selected period."
+                />
+              </div>
               <div
                 className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
                 style={{ color: "var(--text-primary)" }}
@@ -74,12 +101,20 @@ export default function AnalyticsDashboard({ analytics }) {
                 borderColor: "var(--border-hairline)",
               }}
             >
-              <span
-                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                Avg Revenue Per User
-              </span>
+              <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                <span
+                  className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  Avg Revenue Per User
+                </span>
+                <MetricFormulaEye
+                  title="Avg Revenue Per User (ARPU)"
+                  formula="Total Revenue ÷ Active Customers"
+                  calculation={`${inr(currRev)} ÷ ${activeUsers.toLocaleString("en-IN")} = ${inr(analytics.arpu)}`}
+                  source="Distinct customers with ≥ 1 order in selected period."
+                />
+              </div>
               <div
                 className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
                 style={{ color: "var(--text-primary)" }}
@@ -95,12 +130,20 @@ export default function AnalyticsDashboard({ analytics }) {
                 borderColor: "var(--border-hairline)",
               }}
             >
-              <span
-                className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em]"
-                style={{ color: "var(--text-muted)" }}
-              >
-                Revenue Per KG
-              </span>
+              <div className="mb-1.5 flex items-center justify-between gap-1.5">
+                <span
+                  className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+                  style={{ color: "var(--text-muted)" }}
+                >
+                  Revenue Per KG
+                </span>
+                <MetricFormulaEye
+                  title="Revenue Per KG"
+                  formula="Total Revenue ÷ Total Weight (kg)"
+                  calculation={`${inr(currRev)} ÷ ${currKg.toFixed(1)} kg = ${inr(analytics.revenuePerKg)}/kg`}
+                  source="Summed weight across non-cancelled B2C orders."
+                />
+              </div>
               <div
                 className="font-display flex items-center text-[20px] font-bold tracking-[-0.02em]"
                 style={{ color: "var(--text-primary)" }}
@@ -111,7 +154,7 @@ export default function AnalyticsDashboard({ analytics }) {
           </div>
         </div>
 
-        <div className="console-card p-5">
+        <div className="console-bento console-hero-aura p-5">
           <h3
             className="font-display mb-4 text-[14.5px] font-semibold tracking-[-0.015em]"
             style={{ color: "var(--text-primary)" }}
@@ -147,12 +190,19 @@ export default function AnalyticsDashboard({ analytics }) {
                 borderColor: "var(--sem-emerald-bd)",
               }}
             >
-              <span
-                className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]"
-                style={{ color: "var(--sem-emerald-fg)" }}
-              >
-                Completed
-              </span>
+              <div className="mb-1 flex items-center justify-between gap-1">
+                <span
+                  className="text-[10px] font-semibold uppercase tracking-[0.05em]"
+                  style={{ color: "var(--sem-emerald-fg)" }}
+                >
+                  Completed
+                </span>
+                <MetricFormulaEye
+                  title="Completion Rate"
+                  formula="(Delivered + Pickup Done) ÷ Total Orders × 100"
+                  calculation={`${compOrd.toLocaleString("en-IN")} ÷ ${totalOrd.toLocaleString("en-IN")} = ${compPct.toFixed(1)}%`}
+                />
+              </div>
               <span
                 className="font-display tabular text-[20px] font-bold"
                 style={{ color: "var(--sem-emerald-fg)" }}
@@ -245,71 +295,91 @@ export default function AnalyticsDashboard({ analytics }) {
       </div>
 
       {/* Retention Dashboard */}
-      <div className="console-card overflow-hidden">
-        <div className="border-b px-5 py-3.5" style={{ borderColor: "var(--border-hairline)" }}>
-          <h3
-            className="font-display text-[14.5px] font-semibold tracking-[-0.015em]"
-            style={{ color: "var(--text-primary)" }}
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+        <div className="console-bento console-hero-aura flex flex-col items-center justify-center px-5 py-6 text-center">
+          <span
+            className="font-display tabular text-[30px] font-bold tracking-[-0.03em]"
+            style={{ color: "var(--accent-ink)" }}
           >
-            Customer Retention
-          </h3>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x" style={{ borderColor: "var(--border-hairline)" }}>
-          <div className="flex flex-col items-center justify-center px-5 py-6 text-center" style={{ borderColor: "var(--border-hairline)" }}>
+            {analytics.retentionRate.toFixed(1)}%
+          </span>
+          <div className="mt-1.5 flex items-center justify-center gap-1.5">
             <span
-              className="font-display tabular text-[30px] font-bold tracking-[-0.03em]"
-              style={{ color: "var(--accent-ink)" }}
-            >
-              {analytics.retentionRate.toFixed(1)}%
-            </span>
-            <span
-              className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+              className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
               style={{ color: "var(--text-muted)" }}
             >
               Retention Rate
             </span>
+            <MetricFormulaEye
+              title="Retention Rate"
+              formula="Retained Prior-Period Customers ÷ Prior-Period Customers × 100"
+              calculation={`${retainedUsers.toLocaleString("en-IN")} customers retained → ${analytics.retentionRate.toFixed(1)}%`}
+              source="Customers active in the prior equal-length window who ordered again in this window."
+            />
           </div>
-          <div className="flex flex-col items-center justify-center px-5 py-6 text-center" style={{ borderColor: "var(--border-hairline)" }}>
+        </div>
+        <div className="console-bento console-hero-aura flex flex-col items-center justify-center px-5 py-6 text-center">
+          <span
+            className="font-display tabular text-[30px] font-bold tracking-[-0.03em]"
+            style={{ color: "var(--sem-violet-fg)" }}
+          >
+            {analytics.repeatPurchaseRate.toFixed(1)}%
+          </span>
+          <div className="mt-1.5 flex items-center justify-center gap-1.5">
             <span
-              className="font-display tabular text-[30px] font-bold tracking-[-0.03em]"
-              style={{ color: "var(--sem-violet-fg)" }}
-            >
-              {analytics.repeatPurchaseRate.toFixed(1)}%
-            </span>
-            <span
-              className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+              className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
               style={{ color: "var(--text-muted)" }}
             >
               Repeat Purchase %
             </span>
+            <MetricFormulaEye
+              title="Repeat Purchase %"
+              formula="Returning Customers ÷ Active Customers × 100"
+              calculation={`${returningUsers.toLocaleString("en-IN")} ÷ ${activeUsers.toLocaleString("en-IN")} = ${analytics.repeatPurchaseRate.toFixed(1)}%`}
+              source="Share of active customers in this window with prior order history."
+            />
           </div>
-          <div className="flex flex-col items-center justify-center px-5 py-6 text-center" style={{ borderColor: "var(--border-hairline)" }}>
-            <div
-              className="font-display tabular flex items-center text-[30px] font-bold tracking-[-0.03em]"
-              style={{ color: "var(--sem-emerald-fg)" }}
-            >
-              <BiRupee size={24} />
-              {analytics.clv.toFixed(0)}
-            </div>
+        </div>
+        <div className="console-bento console-hero-aura flex flex-col items-center justify-center px-5 py-6 text-center">
+          <div
+            className="font-display tabular flex items-center text-[30px] font-bold tracking-[-0.03em]"
+            style={{ color: "var(--sem-emerald-fg)" }}
+          >
+            <BiRupee size={24} />
+            {analytics.clv.toFixed(0)}
+          </div>
+          <div className="mt-1.5 flex items-center justify-center gap-1.5">
             <span
-              className="mt-1 text-[10.5px] font-semibold uppercase tracking-[0.05em]"
+              className="text-[10.5px] font-semibold uppercase tracking-[0.05em]"
               style={{ color: "var(--text-muted)" }}
             >
               Customer LTV
             </span>
+            <MetricFormulaEye
+              title="Customer Lifetime Value (LTV)"
+              formula="All-Time B2C Revenue ÷ Total Unique Customers"
+              calculation={`Across ${totalUsersAll.toLocaleString("en-IN")} total customers → ${inr(analytics.clv)} avg LTV`}
+              source="Historical cumulative spend per distinct B2C customer."
+            />
           </div>
         </div>
       </div>
 
       {/* Channel-Wise Analytics */}
-      <div className="console-card overflow-hidden">
-        <div className="border-b px-5 py-3.5" style={{ borderColor: "var(--border-hairline)" }}>
+      <div className="console-bento overflow-hidden">
+        <div className="flex items-center justify-between gap-2 border-b px-5 py-3.5" style={{ borderColor: "var(--border-hairline)" }}>
           <h3
             className="font-display text-[14.5px] font-semibold tracking-[-0.015em]"
             style={{ color: "var(--text-primary)" }}
           >
             Channel-Wise Performance
           </h3>
+          <MetricFormulaEye
+            title="Channel Revenue Share"
+            formula="Channel Share % = Channel Revenue ÷ Total B2C Revenue × 100"
+            calculation={`${activeChannels.length} active channels · ${inr(totalChannelRevenue)} total`}
+            source="Bars scale relative to the highest-revenue channel. Channel AOV = Channel Revenue ÷ Channel Orders."
+          />
         </div>
         <div className="console-table-wrap">
           <table className="console-table min-w-[740px]">
@@ -334,17 +404,23 @@ export default function AnalyticsDashboard({ analytics }) {
               ) : (
                 activeChannels.map((c) => {
                   const pct = Math.max(2, Math.round(((Number(c.revenue) || 0) / maxChannelRevenue) * 100));
+                  const sharePct = totalChannelRevenue > 0 ? ((Number(c.revenue) || 0) / totalChannelRevenue) * 100 : 0;
                   return (
                     <tr key={c.channel}>
                       <td className="font-semibold" style={{ color: "var(--text-primary)" }}>
                         {c.channel}
                       </td>
                       <td className="w-[180px]">
-                        <div className="h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-surface-2)" }}>
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{ width: `${pct}%`, backgroundColor: "var(--accent)" }}
-                          />
+                        <div className="flex items-center gap-2">
+                          <div className="h-1.5 flex-1 overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-surface-2)" }}>
+                            <div
+                              className="h-full rounded-full transition-all duration-300"
+                              style={{ width: `${pct}%`, backgroundColor: "var(--accent)" }}
+                            />
+                          </div>
+                          <span className="tabular w-9 text-right text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                            {sharePct.toFixed(0)}%
+                          </span>
                         </div>
                       </td>
                       <td className="tabular text-right font-medium" style={{ color: "var(--text-secondary)" }}>
