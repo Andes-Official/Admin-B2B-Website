@@ -19,6 +19,12 @@ import {
 } from "react-icons/fi";
 import { FaSnowflake } from "react-icons/fa6";
 import AdminSidebar from "../components/Layout/AdminSidebar";
+import ParticleCalibrationPanel, {
+  NY_CALIBRATION_PRESETS,
+  SNOW_CALIBRATION_PRESETS,
+  normalizeNyCalibration,
+  normalizeSnowCalibration,
+} from "../components/ParticleCalibrationPanel";
 import { isDeveloperWithAdminAccess, isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
@@ -30,6 +36,7 @@ const DEFAULT_ENV_CONFIG = {
   active_seasonal_theme: "winter_christmas",
   snowfall: true,
   snow_intensity: "normal",
+  snow_calibration: { ...SNOW_CALIBRATION_PRESETS.normal },
   fairy_lights: true,
   santa_hat_logo: true,
   footer_scene: true,
@@ -39,6 +46,7 @@ const DEFAULT_ENV_CONFIG = {
   visitor_toggle: true,
   ny_confetti_sparkles: true,
   ny_intensity: "normal",
+  ny_calibration: { ...NY_CALIBRATION_PRESETS.normal },
   ny_gala_lights: true,
   ny_logo_crown: true,
   ny_footer_scene: true,
@@ -66,7 +74,7 @@ const EFFECT_OPTIONS = [
 const NEW_YEAR_EFFECT_OPTIONS = [
   { key: "ny_confetti_sparkles", label: "Champagne Confetti & Sparkles", description: "Rising effervescent bubbles, metallic gold/ivory confetti ribbons, and star glints." },
   { key: "ny_gala_lights", label: "Champagne Gala String Lights", description: "Warm ivory, champagne gold, and amber globe lights draped below the navbar." },
-  { key: "ny_logo_crown", label: "2027 Party-Hat Logo & Fireworks", description: "Midnight-navy and gold striped hat with starburst topper plus 10-click sky fireworks." },
+  { key: "ny_logo_crown", label: "2027 Party-Hat Logo & 3D Globe", description: "Midnight-navy and gold hat plus 10-click 3D New Year globe with wish & fireworks explosion." },
   { key: "ny_footer_scene", label: "Midnight Skyline & 2027 Footer", description: "Layered city skyline, lit windows, interactive 2027 crest, and fireworks flutes." },
   { key: "ny_mascot", label: "2027 Champagne Toast Mascot", description: "Animated clinking flutes mascot on Contact Us and the Shreya chat welcome card." },
   { key: "ny_party_wear_filter", label: "Party & Gala Wear Filter", description: "Seasonal gold category pill for blazers, sarees, lehengas, suits, and shoes on Services." },
@@ -236,13 +244,16 @@ function normalizeEnvConfig(node, fallbackNode = null) {
     activeTheme = fb.winter_christmas_enabled ? "winter_christmas" : "none";
   }
   const rawIntensity = String(src.snow_intensity ?? fb.snow_intensity ?? "normal").toLowerCase().trim();
+  const snowIntensity = VALID_INTENSITIES.includes(rawIntensity) ? rawIntensity : "normal";
   const rawNyIntensity = String(src.ny_intensity ?? fb.ny_intensity ?? "normal").toLowerCase().trim();
+  const nyIntensity = VALID_NY_INTENSITIES.includes(rawNyIntensity) ? rawNyIntensity : "normal";
   return {
     winter_christmas_enabled: activeTheme === "winter_christmas",
     new_year_enabled: activeTheme === "new_year",
     active_seasonal_theme: activeTheme,
     snowfall: parseBool(src.snowfall, fb.snowfall, true),
-    snow_intensity: VALID_INTENSITIES.includes(rawIntensity) ? rawIntensity : "normal",
+    snow_intensity: snowIntensity,
+    snow_calibration: normalizeSnowCalibration(src.snow_calibration, fb.snow_calibration, snowIntensity),
     fairy_lights: parseBool(src.fairy_lights, fb.fairy_lights, true),
     santa_hat_logo: parseBool(src.santa_hat_logo, fb.santa_hat_logo, true),
     footer_scene: parseBool(src.footer_scene, fb.footer_scene, true),
@@ -251,7 +262,8 @@ function normalizeEnvConfig(node, fallbackNode = null) {
     festive_accents: parseBool(src.festive_accents, fb.festive_accents, true),
     visitor_toggle: parseBool(src.visitor_toggle, fb.visitor_toggle, true),
     ny_confetti_sparkles: parseBool(src.ny_confetti_sparkles, fb.ny_confetti_sparkles, true),
-    ny_intensity: VALID_NY_INTENSITIES.includes(rawNyIntensity) ? rawNyIntensity : "normal",
+    ny_intensity: nyIntensity,
+    ny_calibration: normalizeNyCalibration(src.ny_calibration, fb.ny_calibration, nyIntensity),
     ny_gala_lights: parseBool(src.ny_gala_lights, fb.ny_gala_lights, true),
     ny_logo_crown: parseBool(src.ny_logo_crown, fb.ny_logo_crown, true),
     ny_footer_scene: parseBool(src.ny_footer_scene, fb.ny_footer_scene, true),
@@ -273,12 +285,15 @@ function pickWritableFields(cfg) {
     : cfg?.winter_christmas_enabled
     ? "winter_christmas"
     : "none";
+  const snowIntensity = VALID_INTENSITIES.includes(cfg?.snow_intensity) ? cfg.snow_intensity : "normal";
+  const nyIntensity = VALID_NY_INTENSITIES.includes(cfg?.ny_intensity) ? cfg.ny_intensity : "normal";
   return {
     winter_christmas_enabled: activeTheme === "winter_christmas",
     new_year_enabled: activeTheme === "new_year",
     active_seasonal_theme: activeTheme,
     snowfall: Boolean(cfg.snowfall),
-    snow_intensity: VALID_INTENSITIES.includes(cfg.snow_intensity) ? cfg.snow_intensity : "normal",
+    snow_intensity: snowIntensity,
+    snow_calibration: normalizeSnowCalibration(cfg.snow_calibration, null, snowIntensity),
     fairy_lights: Boolean(cfg.fairy_lights),
     santa_hat_logo: Boolean(cfg.santa_hat_logo),
     footer_scene: Boolean(cfg.footer_scene),
@@ -287,7 +302,8 @@ function pickWritableFields(cfg) {
     festive_accents: Boolean(cfg.festive_accents),
     visitor_toggle: Boolean(cfg.visitor_toggle),
     ny_confetti_sparkles: cfg.ny_confetti_sparkles !== false,
-    ny_intensity: VALID_NY_INTENSITIES.includes(cfg.ny_intensity) ? cfg.ny_intensity : "normal",
+    ny_intensity: nyIntensity,
+    ny_calibration: normalizeNyCalibration(cfg.ny_calibration, null, nyIntensity),
     ny_gala_lights: cfg.ny_gala_lights !== false,
     ny_logo_crown: cfg.ny_logo_crown !== false,
     ny_footer_scene: cfg.ny_footer_scene !== false,
@@ -298,10 +314,22 @@ function pickWritableFields(cfg) {
   };
 }
 
+function areObjectsEqual(a, b) {
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return a === b;
+  const keysA = Object.keys(a);
+  if (keysA.length !== Object.keys(b).length) return false;
+  return keysA.every((k) => a[k] === b[k]);
+}
+
 function areConfigsEqual(a, b) {
   const x = pickWritableFields(a || DEFAULT_ENV_CONFIG);
   const y = pickWritableFields(b || DEFAULT_ENV_CONFIG);
-  return Object.keys(x).every((k) => x[k] === y[k]);
+  return Object.keys(x).every((k) => {
+    if (k === "snow_calibration" || k === "ny_calibration") {
+      return areObjectsEqual(x[k], y[k]);
+    }
+    return x[k] === y[k];
+  });
 }
 
 function formatIst(value) {
@@ -939,7 +967,23 @@ export default function AdminWebsiteEnhancements() {
                         {isIntensityRow && checked && (
                           <div className="inline-flex rounded-lg border border-[#dfe8e2] bg-[#f6f9f6] p-0.5">
                             {intensityLevels.map((level) => (
-                              <button key={level} type="button" disabled={loading || Boolean(savingKey) || !canEditActiveEnv} onClick={() => saveEnvState(activeEnv, { ...activeConfig, [intensityField]: level }, { changeKey: intensityField, summary: `Set ${opt.key === "ny_confetti_sparkles" ? "New Year sparkle" : "snow"} intensity to ${level} on ${activeMeta.domain}` })} className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize ${activeConfig[intensityField] === level ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]" : "text-[#5f786e]"}`}>
+                              <button
+                                key={level}
+                                type="button"
+                                disabled={loading || Boolean(savingKey) || !canEditActiveEnv}
+                                onClick={() => {
+                                  const calField = opt.key === "ny_confetti_sparkles" ? "ny_calibration" : "snow_calibration";
+                                  const presetCal = opt.key === "ny_confetti_sparkles"
+                                    ? { ...NY_CALIBRATION_PRESETS[level] }
+                                    : { ...SNOW_CALIBRATION_PRESETS[level] };
+                                  saveEnvState(
+                                    activeEnv,
+                                    { ...activeConfig, [intensityField]: level, [calField]: presetCal },
+                                    { changeKey: intensityField, summary: `Set ${opt.key === "ny_confetti_sparkles" ? "New Year sparkle" : "snow"} intensity to ${level} on ${activeMeta.domain}` }
+                                  );
+                                }}
+                                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold capitalize ${activeConfig[intensityField] === level ? "bg-white text-[#112d25] shadow-2xs ring-1 ring-[#d8e3db]" : "text-[#5f786e]"}`}
+                              >
                                 {level}
                               </button>
                             ))}
@@ -962,6 +1006,33 @@ export default function AdminWebsiteEnhancements() {
                   </div>
                 )}
               </section>
+
+              <ParticleCalibrationPanel
+                activeTheme={activeTheme}
+                domain={activeMeta.domain}
+                savedSnow={activeConfig.snow_calibration}
+                savedNy={activeConfig.ny_calibration}
+                canEdit={canEditActiveEnv}
+                saving={Boolean(savingKey)}
+                onSave={(modeKey, nextCal, matchedPreset) => {
+                  const isSnowCal = modeKey === "snow";
+                  const calField = isSnowCal ? "snow_calibration" : "ny_calibration";
+                  const intField = isSnowCal ? "snow_intensity" : "ny_intensity";
+                  const patch = {
+                    ...activeConfig,
+                    [calField]: nextCal,
+                    ...(matchedPreset ? { [intField]: matchedPreset } : {}),
+                  };
+                  const detail = isSnowCal
+                    ? `Calibrated snowflakes (${nextCal.count} desktop / ${nextCal.mobile_count} mobile, ${nextCal.speed}x speed) on ${activeMeta.domain}`
+                    : `Calibrated confetti (${nextCal.confetti_count} desktop / ${nextCal.mobile_confetti_count} mobile / ${nextCal.bubbles_count} bubbles) on ${activeMeta.domain}`;
+                  saveEnvState(activeEnv, patch, {
+                    changeKey: calField,
+                    actionName: "website_particle_calibration_update",
+                    summary: detail,
+                  });
+                }}
+              />
             </div>
           )}
 
