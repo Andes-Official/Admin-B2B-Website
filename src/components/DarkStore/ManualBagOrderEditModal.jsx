@@ -2044,7 +2044,7 @@ export default function ManualBagOrderEditModal({
 
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
-            <span className="rounded-xl bg-[#112d25] p-2 text-[#bceb90]">
+            <span className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2 text-[var(--accent-ink)]">
               <FiPackage size={18} />
             </span>
             <div>
@@ -2197,7 +2197,7 @@ export default function ManualBagOrderEditModal({
                     onClick={() => handlePlaceInCrate(cid)}
                     className={`rounded-lg border px-2.5 py-1 font-mono text-[11px] font-black ${
                       form.slot_id === cid
-                        ? "border-[#112d25] bg-[#112d25] text-white"
+                        ? "border-[#1390f1] bg-[#1390f1] text-white"
                         : "border-amber-400 bg-white text-amber-950 hover:bg-amber-100"
                     }`}
                   >
@@ -2228,7 +2228,7 @@ export default function ManualBagOrderEditModal({
                   <button
                     type="button"
                     onClick={() => onCreateOrderForBag(activeBag)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-[#bceb90] hover:bg-[#193d33]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#1390f1] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0d7ad1]"
                   >
                     <FiPlus size={11} /> Create &amp; Link Order
                   </button>
@@ -2345,8 +2345,8 @@ export default function ManualBagOrderEditModal({
                           onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: savedOrderId })}
                           className={`inline-flex items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10.5px] font-bold ${
                             lb.id === activeBag.id
-                              ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
-                              : "border-slate-200 bg-white text-slate-800 hover:border-emerald-400"
+                              ? "border-[#1390f1] bg-[#1390f1] text-white"
+                              : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                           }`}
                         >
                           {lb.displayCode}
@@ -2428,7 +2428,7 @@ export default function ManualBagOrderEditModal({
                   {resolvedCandidateBag && (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-300 bg-emerald-50/70 px-3 py-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-lg bg-[#112d25] px-2 py-0.5 font-mono text-xs font-black text-[#bceb90]">
+                        <span className="rounded-lg bg-[#1390f1] px-2 py-0.5 font-mono text-xs font-black text-white">
                           {bagDisplayCode(resolvedCandidateBag)}
                         </span>
                         <span className="font-bold text-emerald-950">Free bag ready</span>
@@ -2505,8 +2505,8 @@ export default function ManualBagOrderEditModal({
                             onClick={() => setFreeBagTypeFilter(fTab.id)}
                             className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
                               freeBagTypeFilter === fTab.id
-                                ? "bg-[#112d25] text-white"
-                                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-100"
+                                ? "bg-[#1390f1] text-white"
+                                : "bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hairline)] hover:bg-[var(--bg-hover)]"
                             }`}
                           >
                             {fTab.label}
@@ -2535,8 +2535,8 @@ export default function ManualBagOrderEditModal({
                               title={`${code}${fb.id !== code ? ` (${fb.id})` : ""} · ${fb.pasted_confirmed_at ? "4-Char Pasted" : fb.pending_short_code ? `Pending ${fb.pending_short_code}` : "Legacy"}`}
                               className={`flex flex-col items-start rounded-lg border px-2 py-1.5 text-left transition ${
                                 isSelected
-                                  ? "border-[#112d25] bg-[#112d25] text-[#bceb90] shadow-sm"
-                                  : "border-slate-200 bg-white text-slate-800 hover:border-emerald-400 hover:bg-emerald-50/40"
+                                  ? "border-[#1390f1] bg-[#1390f1] text-white shadow-sm"
+                                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--accent-soft)]"
                               }`}
                             >
                               <span className="font-mono text-xs font-black leading-tight">{code}</span>
@@ -2682,7 +2682,7 @@ export default function ManualBagOrderEditModal({
                         type="button"
                         disabled={saving || !resolvedCandidateBag}
                         onClick={bagOpMode === "swap" ? handleExecuteSwapBag : handleExecuteAddSplitBag}
-                        className="rounded-xl bg-[#112d25] px-4 py-1.5 text-xs font-bold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-40"
+                        className="rounded-xl bg-[#1390f1] px-4 py-1.5 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-40"
                       >
                         {saving
                           ? "Working..."
@@ -2801,7 +2801,7 @@ export default function ManualBagOrderEditModal({
                     Process &amp; Rack Placement
                   </span>
                   {placementRec?.deliveryRack && (
-                    <span className="rounded-full bg-[#112d25] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#bceb90]">
+                    <span className="rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10.5px] font-extrabold text-[var(--accent-ink)]">
                       {placementRec.deliveryAreaMatched || "Delivery Area"} &rarr; Rack {placementRec.deliveryRack}
                     </span>
                   )}
@@ -2812,7 +2812,7 @@ export default function ManualBagOrderEditModal({
                       key={lbl}
                       className={`rounded-lg border py-1 text-center text-[10px] font-extrabold ${
                         idx === activeStep
-                          ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
+                          ? "border-[#1390f1] bg-[#1390f1] text-white"
                           : idx < activeStep
                             ? "border-slate-300 bg-slate-200 text-slate-800"
                             : "border-slate-200 bg-white text-slate-400"
@@ -2845,7 +2845,7 @@ export default function ManualBagOrderEditModal({
                           type="button"
                           disabled={saving}
                           onClick={() => set({ slot_id: sugSlotClean })}
-                          className="rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-[#bceb90] hover:opacity-90"
+                          className="rounded-lg bg-[#1390f1] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0d7ad1]"
                         >
                           Use {sugSlotClean}
                         </button>
@@ -2893,8 +2893,8 @@ export default function ManualBagOrderEditModal({
                   }}
                   className={`rounded-lg border px-2 py-0.5 text-[10.5px] font-bold transition ${
                     form.bag_stage === stId
-                      ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                      ? "border-[#1390f1] bg-[#1390f1] text-white"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                   }`}
                 >
                   {lbl}
@@ -3012,7 +3012,7 @@ export default function ManualBagOrderEditModal({
                         onClick={() => set({ slot_id: cid })}
                         className={`rounded px-2 py-0.5 font-mono text-[10px] font-black border ${
                           form.slot_id === cid
-                            ? "border-[#112d25] bg-[#112d25] text-white"
+                            ? "border-[#1390f1] bg-[#1390f1] text-white"
                             : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
                         }`}
                       >
@@ -3284,7 +3284,7 @@ export default function ManualBagOrderEditModal({
                   type="button"
                   disabled={sendingNote || !noteInput.trim()}
                   onClick={handleSendBagNote}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-3 py-1.5 text-xs font-bold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-45"
+                  className="inline-flex items-center gap-1 rounded-xl bg-[#1390f1] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-45"
                 >
                   <FiSend size={11} /> {sendingNote ? "Sending..." : "Add Note"}
                 </button>
@@ -3356,7 +3356,7 @@ export default function ManualBagOrderEditModal({
                   onClose?.();
                   navigate(`/admin/order-editor/${encodeURIComponent(displayOrderId)}`);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337]"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-[#1390f1] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#0d7ad1]"
               >
                 <FiEdit3 size={11} /> Open Full Order Editor →
               </button>
@@ -3383,21 +3383,21 @@ export default function ManualBagOrderEditModal({
                             onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: displayOrderId })}
                             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold ${
                               isCur
-                                ? "border-[#112d25] bg-[#112d25] text-white"
-                                : "border-indigo-200 bg-white text-slate-800 hover:border-emerald-400"
+                                ? "border-[#1390f1] bg-[#1390f1] text-white"
+                                : "border-indigo-200 bg-white text-slate-800 hover:border-[#1390f1]"
                             }`}
                           >
                             <span className="font-mono font-black">{lb.displayCode}</span>
                             {lb.clothCount != null && (
-                              <span className={`rounded px-1 py-0.5 text-[9.5px] font-bold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
+                              <span className={`rounded px-1 py-0.5 text-[9.5px] font-bold ${isCur ? "bg-white/20 text-white" : "bg-blue-50 text-blue-800"}`}>
                                 {lb.clothCount} pcs
                               </span>
                             )}
                             {lb.latestBagNote && (
-                              <FiMessageSquare size={10} className={isCur ? "text-[#bceb90]" : "text-amber-600"} title={lb.latestBagNote} />
+                              <FiMessageSquare size={10} className={isCur ? "text-white" : "text-amber-600"} title={lb.latestBagNote} />
                             )}
                             {lb.slot_id && <span className="font-mono text-[10px] opacity-80">[{lb.slot_id}]</span>}
-                            {isCur && <span className="text-[9px] uppercase text-[#bceb90]">This Bag</span>}
+                            {isCur && <span className="text-[9px] uppercase text-white/90">This Bag</span>}
                           </button>
                         );
                       })}
@@ -3543,31 +3543,31 @@ export default function ManualBagOrderEditModal({
                                 onClick={() => onSelectBag?.(lb.bagObj || { id: lb.id, current_order_id: displayOrderId })}
                                 className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-left text-[11px] transition ${
                                   isCur
-                                    ? "border-[#112d25] bg-[#112d25] text-white"
-                                    : "border-slate-200 bg-slate-50 text-slate-800 hover:border-emerald-400 hover:bg-emerald-50/50"
+                                    ? "border-[#1390f1] bg-[#1390f1] text-white"
+                                    : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[#1390f1] hover:bg-[var(--accent-soft)]"
                                 }`}
                               >
                                 <span className="font-mono font-black">{lb.displayCode}</span>
                                 {lb.service && (
-                                  <span className={`text-[10px] font-semibold ${isCur ? "text-slate-200" : "text-slate-600"}`}>
+                                  <span className={`text-[10px] font-semibold ${isCur ? "text-white/90" : "text-[var(--text-secondary)]"}`}>
                                     · {lb.service}
                                   </span>
                                 )}
                                 {lb.clothCount != null && (
-                                  <span className={`rounded px-1 py-0.5 text-[9.5px] font-extrabold ${isCur ? "bg-white/20 text-[#bceb90]" : "bg-blue-50 text-blue-800"}`}>
+                                  <span className={`rounded px-1 py-0.5 text-[9.5px] font-extrabold ${isCur ? "bg-white/20 text-white" : "bg-blue-50 text-blue-800"}`}>
                                     {lb.clothCount} pcs
                                   </span>
                                 )}
                                 {lb.latestBagNote && (
-                                  <FiMessageSquare size={10} className={isCur ? "text-[#bceb90]" : "text-amber-600"} title={lb.latestBagNote} />
+                                  <FiMessageSquare size={10} className={isCur ? "text-white" : "text-amber-600"} title={lb.latestBagNote} />
                                 )}
                                 {lb.slot_id && (
-                                  <span className={`rounded px-1 py-0.5 font-mono text-[9.5px] font-bold ${isCur ? "bg-white/15 text-[#bceb90]" : "bg-slate-900 text-[#bceb90]"}`}>
+                                  <span className={`rounded px-1 py-0.5 font-mono text-[9.5px] font-bold ${isCur ? "bg-white/20 text-white" : "border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"}`}>
                                     {lb.slot_id}
                                   </span>
                                 )}
                                 {lb.stageLabel && (
-                                  <span className={`text-[9.5px] font-bold ${isCur ? "text-[#bceb90]" : "text-slate-500"}`}>
+                                  <span className={`text-[9.5px] font-bold ${isCur ? "text-white/85" : "text-[var(--text-muted)]"}`}>
                                     {lb.stageLabel}
                                   </span>
                                 )}
@@ -3575,7 +3575,7 @@ export default function ManualBagOrderEditModal({
                                   <span className="rounded bg-emerald-600 px-1 py-0.5 text-[9px] font-black text-white">READY</span>
                                 )}
                                 {isCur && (
-                                  <span className="rounded bg-[#bceb90] px-1 py-0.5 text-[9px] font-black text-[#112d25]">THIS</span>
+                                  <span className="rounded bg-white px-1 py-0.5 text-[9px] font-black text-[#0b6cb8]">THIS</span>
                                 )}
                               </button>
                             );
@@ -3695,7 +3695,7 @@ export default function ManualBagOrderEditModal({
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
             >
               <FiSave size={13} /> {saving ? "Saving..." : "Save Manual Override"}
             </button>

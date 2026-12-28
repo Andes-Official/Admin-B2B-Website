@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, deleteField, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { FiArrowDown, FiArrowUp, FiCheckCircle, FiClock, FiEdit2, FiEye, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
+import { FiAlertTriangle, FiArrowDown, FiArrowUp, FiCheckCircle, FiClock, FiEdit2, FiEye, FiPlus, FiRepeat, FiTrash2, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
@@ -17,6 +17,7 @@ import { SlidingTabs, StatusPill } from "../components/ui";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { serviceStatusOf, uploadServiceImage } from "../utils/serviceCatalog";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
@@ -45,6 +46,7 @@ export function validateSubscriptionDiscount(planPrice, couponPrice) {
 }
 
 function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEmail, actorRole }) {
+  const { notify } = useConsoleNotice();
   const [coupons, setCoupons] = useState(null);
   const [form, setForm] = useState({ code: "", planId: "", price: "" });
   const [overrideAck, setOverrideAck] = useState(false);
@@ -68,19 +70,39 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
     ? validateSubscriptionDiscount(selectedPlan.price, form.price)
     : null;
 
-  const save = async () => {
+  const save = async (confirmedPriceCut = false) => {
     const code = form.code.trim().toUpperCase();
     const price = Number(form.price);
-    if (!/^[A-Z0-9]{4,30}$/.test(code)) return setError("The code is 4 to 30 letters or numbers, no spaces.");
-    if (!selectedPlan) return setError("Pick the plan this code is for.");
-    if (!(price >= 49)) return setError("The price must be at least ₹49.");
+    if (!/^[A-Z0-9]{4,30}$/.test(code)) {
+      const msg = "The code is 4 to 30 letters or numbers, no spaces.";
+      setError(msg);
+      notify.warn("Invalid coupon code", { code: "ANDES-SUB-422", message: msg });
+      return;
+    }
+    if (!selectedPlan) {
+      const msg = "Pick the plan this code is for.";
+      setError(msg);
+      notify.warn("Select a plan", { code: "ANDES-SUB-422", message: msg });
+      return;
+    }
+    if (!(price >= 49)) {
+      const msg = "The price must be at least ₹49.";
+      setError(msg);
+      notify.warn("Price too low", { code: "ANDES-SUB-422", message: msg });
+      return;
+    }
     const check = validateSubscriptionDiscount(selectedPlan.price, price);
     if (!check.ok) {
       if (!check.requiresOverride || !canOverride) {
-        return setError(check.error);
+        setError(check.error);
+        notify.warn("Discount cap enforced", { code: "ANDES-SUB-422", message: check.error });
+        return;
       }
       if (!overrideAck || overrideReason.trim().length < 15) {
-        return setError("To save a >50% subscription discount, check the Admin Override box and enter a reason (≥15 chars).");
+        const msg = "To save a >50% subscription discount, check the Admin Override box and enter a reason (≥15 chars).";
+        setError(msg);
+        notify.warn("Admin override required", { code: "ANDES-SUB-422", message: msg });
+        return;
       }
     }
     setBusy(true);
@@ -113,8 +135,16 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
       setForm({ code: "", planId: "", price: "" });
       setOverrideAck(false);
       setOverrideReason("");
+      notify.success(existing ? "Coupon updated" : "Coupon saved", {
+        message: `${code} sets ${selectedPlan.label || selectedPlan.id} to ₹${price} (${check.discountPct}% off).`,
+      });
     } catch (e) {
       setError(e?.message || "Couldn't save subscription coupon.");
+      notify.error(e, {
+        code: e?.code === "permission-denied" ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not save coupon",
+        action: "save_guarded_subscription_coupon",
+      });
     } finally {
       setBusy(false);
     }
@@ -123,29 +153,38 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
   const toggle = async (c) => {
     setBusy(true);
     setError("");
+    const nextActive = !(c.active === true);
     try {
       const batch = writeBatch(db);
-      batch.update(doc(db, "subscription_coupons", c.code), { active: !(c.active === true), updatedAt: serverTimestamp() });
+      batch.update(doc(db, "subscription_coupons", c.code), { active: nextActive, updatedAt: serverTimestamp() });
       batch.set(doc(collection(db, "admin_settings_audit")), {
         kind: "subscription_coupon",
         target: `subscription_coupons/${c.code}`,
         action: c.active ? "turn_off" : "turn_on",
         before: { active: c.active === true },
-        after: { active: !(c.active === true) },
+        after: { active: nextActive },
         by: actorEmail || auth.currentUser?.email || null,
         byUid: auth.currentUser?.uid || null,
         at: serverTimestamp(),
       });
       await batch.commit();
+      notify.success(nextActive ? "Coupon turned on" : "Coupon turned off", {
+        message: `${c.code} is now ${nextActive ? "active" : "inactive"}.`,
+      });
     } catch (e) {
       setError(e?.message || "Couldn't update the coupon.");
+      notify.error(e, {
+        code: e?.code === "permission-denied" ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not update coupon",
+        action: "toggle_guarded_subscription_coupon",
+      });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section className="console-card space-y-3 p-5">
+    <section className="console-bento space-y-3 p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
@@ -601,9 +640,11 @@ const EMPTY = {
 };
 
 function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscription_plans" }) {
+  const { notify } = useConsoleNotice();
   const isSociety = collectionName === "society_plans";
   const isStudent = collectionName === "student_plans";
   const isNew = !plan;
+  const [confirmPriceCut, setConfirmPriceCut] = useState(null);
   const [form, setForm] = useState(() => plan
     ? {
         label: plan.label ?? "", subtitle: plan.subtitle ?? "", kind: kindOf(plan),
@@ -762,7 +803,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
     webCardSize: form.webCardSize,
   };
 
-  const save = async () => {
+  const save = async (confirmedPriceCut = false) => {
     const price = num(form.price), validityDays = num(form.validityDays), original = num(form.originalPrice);
     const societyPrice = form.societyPrice === "" || form.societyPrice == null ? null : num(form.societyPrice);
     const pickupCount = form.pickupCount === "" ? 0 : num(form.pickupCount);
@@ -824,9 +865,13 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
       return setError("Pick at least one category for the discount, or choose All services.");
     if (discountPct > 0 && form.discountScope === "services" && form.discountServices.length === 0)
       return setError("Pick at least one service for the discount, or choose All services.");
-    if (!isNew && Number(plan.price) > 0 && price < Number(plan.price) * 0.7 &&
-      !window.confirm(`This cuts the price from ₹${plan.price} to ₹${price} (more than 30% off). Customers pay the new price straight away. Continue?`)) return;
+    if (!confirmedPriceCut && !isNew && Number(plan.price) > 0 && price < Number(plan.price) * 0.7) {
+      const pct = Math.round(((Number(plan.price) - price) / Number(plan.price)) * 100);
+      setConfirmPriceCut({ oldPrice: Number(plan.price), newPrice: price, pct });
+      return;
+    }
 
+    setConfirmPriceCut(null);
     setSaving(true);
     setError("");
     try {
@@ -918,11 +963,19 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
       else batch.update(doc(db, collectionName, id), data);
       batch.set(doc(collection(db, "admin_settings_audit")), auditEntry(id, isNew ? "create" : "update", plan, data, collectionName));
       await batch.commit();
+      notify.success(isNew ? "Plan created" : "Plan saved", {
+        message: `${data.label} (${fmt(data.price)}) is updated.`,
+      });
       onSaved();
     } catch (err) {
       setError(err?.code === "permission-denied"
         ? "Couldn't save: either your account isn't an admin, or the plan breaks a limit (price floor, kg or piece counts)."
         : err?.message || "Could not save the plan.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not save plan",
+        action: isNew ? "create_subscription_plan" : "update_subscription_plan",
+      });
       setSaving(false);
     }
   };
@@ -1520,17 +1573,95 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button type="button" onClick={onClose} className="console-btn-secondary">Cancel</button>
-            <button type="button" disabled={saving} onClick={save} className="console-btn-primary">
+            <button type="button" disabled={saving} onClick={() => save(false)} className="console-btn-primary">
               {saving ? "Saving…" : "Save plan"}
             </button>
           </div>
         </div>
       </div>
+
+      {confirmPriceCut && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-[3px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
+          onClick={() => !saving && setConfirmPriceCut(null)}
+        >
+          <div
+            className="console-bento w-full max-w-md overflow-hidden p-0 shadow-[var(--shadow-lg)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              className="flex items-start justify-between gap-3 border-b px-5 py-4"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+              }}
+            >
+              <div className="flex items-start gap-2.5">
+                <span
+                  className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
+                  <FiAlertTriangle size={15} />
+                </span>
+                <div>
+                  <h3 className="font-display text-[14.5px] font-semibold text-[var(--text-primary)]">
+                    Confirm {confirmPriceCut.pct}% price reduction
+                  </h3>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--text-secondary)]">
+                    More than 30% below the current price.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setConfirmPriceCut(null)}
+                aria-label="Close"
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)] disabled:opacity-40"
+              >
+                <FiX size={16} />
+              </button>
+            </div>
+            <div className="space-y-4 p-5 text-[12.5px] text-[var(--text-secondary)]">
+              <p>
+                This cuts the price from{" "}
+                <b className="tabular text-[var(--text-primary)]">{fmt(confirmPriceCut.oldPrice)}</b> to{" "}
+                <b className="tabular" style={{ color: "var(--sem-amber-fg)" }}>{fmt(confirmPriceCut.newPrice)}</b>{" "}
+                ({confirmPriceCut.pct}% off). Customers pay the new price straight away.
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setConfirmPriceCut(null)}
+                  className="console-btn-secondary"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => save(true)}
+                  className="console-btn-primary"
+                >
+                  {saving ? "Saving…" : "Confirm & save price"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
 
 function SubscriptionsMasterSwitch({ isViewer }) {
+  const { notify } = useConsoleNotice();
   const [cfg, setCfg] = useState(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -1582,12 +1713,20 @@ function SubscriptionsMasterSwitch({ isViewer }) {
         at: serverTimestamp(),
       });
       await batch.commit();
+      notify.success(next ? "Subscriptions turned on" : "Subscriptions turned off", {
+        message: next ? "Customers can now browse and purchase plans." : "New subscription purchases are paused.",
+      });
     } catch (e) {
       setError(
         e?.code === "permission-denied"
           ? "Your account can't change store settings. Only the owner accounts can turn subscriptions on or off."
           : e?.message || "Couldn't save."
       );
+      notify.error(e, {
+        code: e?.code === "permission-denied" ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not update master switch",
+        action: "toggle_subscriptions_master_switch",
+      });
       throw e;
     } finally {
       setSaving(false);
@@ -1596,7 +1735,7 @@ function SubscriptionsMasterSwitch({ isViewer }) {
 
   return (
     <div
-      className="console-card flex flex-wrap items-center justify-between gap-4 p-5"
+      className="console-bento flex flex-wrap items-center justify-between gap-4 p-5"
       style={
         on
           ? {
@@ -1652,6 +1791,7 @@ function SubscriptionsMasterSwitch({ isViewer }) {
 }
 
 function GlobalPlanDefaultsCard({ isViewer }) {
+  const { notify } = useConsoleNotice();
   const [loaded, setLoaded] = useState(null);
   const [form, setForm] = useState({
     enabled: true,
@@ -1687,7 +1827,7 @@ function GlobalPlanDefaultsCard({ isViewer }) {
     setForm((f) => ({ ...f, [k]: val }));
   };
 
-  const save = async () => {
+  const save = async (confirmedPriceCut = false) => {
     const percent = Number(form.percent);
     const minOrder = Number(form.minOrder);
     const cap = Number(form.cap);
@@ -1728,12 +1868,20 @@ function GlobalPlanDefaultsCard({ isViewer }) {
       await batch.commit();
       setDirty(false);
       setMsg("Saved across website & mobile apps.");
+      notify.success("Global defaults saved", {
+        message: `Cashback ${nextCashback.percent}% (min ₹${nextCashback.minOrder}) · Turnaround ${nextTurnaround}h.`,
+      });
     } catch (e) {
       setError(
         e?.code === "permission-denied"
           ? "Your account can't change store settings. Only admin accounts can edit global defaults."
           : e?.message || "Couldn't save global defaults."
       );
+      notify.error(e, {
+        code: e?.code === "permission-denied" ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not save defaults",
+        action: "save_global_plan_defaults",
+      });
     } finally {
       setSaving(false);
     }
@@ -1744,7 +1892,7 @@ function GlobalPlanDefaultsCard({ isViewer }) {
   const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
   return (
-    <div className="console-card p-5">
+    <div className="console-bento p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
@@ -1965,6 +2113,7 @@ function DeleteModal({ plan, defaultName, onClose }) {
 
 export default function AdminSubscriptions({ defaultSection = "regular" }) {
   const { client, logout, isViewer, permissions } = useHostelAuth();
+  const { notify } = useConsoleNotice();
   const canDeletePlans = !isViewer && Boolean(permissions?.canDelete);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -2083,12 +2232,13 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
         // ignore
       }
       const legCount = r?.stats?.activeLegacyCount ?? 0;
-      setCutoverNotice(
-        `Dec 2026 plans are live (₹499 Plus & ₹999 Premium). ${legCount} active previous-plan subscriber${legCount === 1 ? "" : "s"} kept their exact benefits untouched until expiry.`
-      );
+      const msg = `Dec 2026 plans are live (₹499 Plus & ₹999 Premium). ${legCount} active previous-plan subscriber${legCount === 1 ? "" : "s"} kept their exact benefits untouched until expiry.`;
+      setCutoverNotice(msg);
+      notify.success("Dec 2026 plans live", { message: msg });
       setCutoverOpen(false);
     } catch (err) {
       setActionError(err?.message || "Could not switch to Dec 2026 plans.");
+      notify.error(err, { title: "Cutover failed", action: "admin_cutover_dec2026_plans" });
       throw err;
     } finally {
       setCutoverBusy(false);
@@ -2107,8 +2257,16 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
         auditEntry(p.id, hiding ? "turn_off" : "turn_on", p, { ...pick(p), active: !hiding }, coll)
       );
       await batch.commit();
+      notify.success(hiding ? "Plan hidden" : "Plan turned on", {
+        message: `${p.label || p.id} is now ${hiding ? "off" : "live"}.`,
+      });
     } catch (err) {
       setActionError(err?.message || "Could not update the plan.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not update plan",
+        action: "toggle_subscription_plan",
+      });
     } finally {
       setBusyId(null);
     }
@@ -2141,12 +2299,20 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
       batch.set(doc(collection(db, "admin_settings_audit")), auditEntry(p.id, `move_to_${toSociety ? "society" : "regular"}`, p, { ...pick(p), movedTo: newId }, coll));
       await batch.commit();
       setSection(toSociety ? "society" : "regular");
+      notify.success("Plan moved", {
+        message: `${p.label || p.id} moved to ${toSociety ? "Society" : "Regular"} plans.`,
+      });
     } catch (err) {
       setActionError(
         err?.code === "permission-denied"
           ? "Couldn't move the plan: your account isn't an admin, or the plan breaks a limit."
           : err?.message || "Could not move the plan."
       );
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not move plan",
+        action: "move_subscription_plan",
+      });
     } finally {
       setBusyId(null);
     }
@@ -2422,7 +2588,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                   return (
                     <div
                       key={p.id}
-                      className={`console-card flex flex-col justify-between p-5 ${active ? "" : "opacity-65"}`}
+                      className={`console-bento flex flex-col justify-between p-5 ${active ? "" : "opacity-65"}`}
                     >
                       <div>
                         <div className="flex items-start justify-between gap-2">
@@ -2538,7 +2704,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
               </div>
 
               {!isSocietySection && !isStudentSection && (
-                <section className="console-card p-5">
+                <section className="console-bento p-5">
                   <h2 className="flex items-center gap-2 font-display text-[15px] font-semibold tracking-tight text-[var(--text-primary)]">
                     <FiClock size={15} className="text-[var(--text-muted)]" /> Deletion history
                   </h2>

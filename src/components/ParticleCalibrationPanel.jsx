@@ -384,11 +384,11 @@ function MiniParticleCanvas({ mode, nyStyle = "champagne_gold", snowCal, nyCal, 
 function CalibrationRow({ label, hint, value, min, max, step, unit = "", formatValue, disabled, onChange }) {
   const display = formatValue ? formatValue(value) : `${value}${unit}`;
   return (
-    <div className="space-y-1.5 rounded-xl border border-[#edf2ee] bg-[#fafcfa] px-3.5 py-2.5">
+    <div className="space-y-1.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3.5 py-2.5">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <p className="text-xs font-semibold text-[#18372e]">{label}</p>
-          {hint && <p className="text-[10.5px] text-[#6b8279]">{hint}</p>}
+          <p className="text-xs font-semibold text-[var(--text-primary)]">{label}</p>
+          {hint && <p className="text-[10.5px] text-[var(--text-muted)]">{hint}</p>}
         </div>
         <div className="flex shrink-0 items-center gap-1">
           <input
@@ -407,9 +407,9 @@ function CalibrationRow({ label, hint, value, min, max, step, unit = "", formatV
               onChange(step < 1 ? Number(clamped.toFixed(2)) : Math.round(clamped));
             }}
             aria-label={label}
-            className="w-16 rounded-lg border border-[#d6e0d9] bg-white px-2 py-1 text-right font-mono text-xs font-semibold text-[#112d25] outline-none focus:border-[#112d25] disabled:opacity-50"
+            className="console-input tabular w-16 px-2 py-1 text-right font-mono text-xs font-semibold"
           />
-          {unit && <span className="w-5 text-[10.5px] font-semibold text-[#5d776d]">{unit}</span>}
+          {unit && <span className="w-5 text-[10.5px] font-semibold text-[var(--text-secondary)]">{unit}</span>}
         </div>
       </div>
       <div className="flex items-center gap-2">
@@ -424,9 +424,9 @@ function CalibrationRow({ label, hint, value, min, max, step, unit = "", formatV
             const n = Number(e.target.value);
             onChange(step < 1 ? Number(n.toFixed(2)) : Math.round(n));
           }}
-          className="h-1.5 w-full cursor-pointer accent-[#112d25] disabled:cursor-not-allowed disabled:opacity-50"
+          className="h-1.5 w-full cursor-pointer accent-[#1390f1] disabled:cursor-not-allowed disabled:opacity-50"
         />
-        <span className="w-12 shrink-0 text-right font-mono text-[10.5px] text-[#647a72]">{display}</span>
+        <span className="tabular w-12 shrink-0 text-right font-mono text-[10.5px] text-[var(--text-muted)]">{display}</span>
       </div>
     </div>
   );
@@ -584,28 +584,35 @@ export default function ParticleCalibrationPanel({
   const effectiveConfDesktop = Math.round(nyDraft.confetti_count * (previewConfettiPct / 100));
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-[#dfe8e2] bg-white shadow-2xs">
-      <div className="flex flex-col gap-3 border-b border-[#edf2ee] px-5 py-4 lg:flex-row lg:items-center lg:justify-between sm:px-6">
+    <section className="console-bento overflow-hidden">
+      <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] px-5 py-4 lg:flex-row lg:items-center lg:justify-between sm:px-6">
         <div className="flex items-start gap-3">
-          <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-[#dfe8e2] bg-[#f4f7f5] text-[#112d25]">
+          <span
+            className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border"
+            style={{
+              backgroundColor: "var(--accent-soft)",
+              borderColor: "var(--accent-border)",
+              color: "var(--accent-ink)",
+            }}
+          >
             <FiSliders size={15} />
           </span>
           <div>
-            <h2 className="text-[15px] font-bold text-[#112d25]">
+            <h2 className="font-display text-[15px] font-semibold text-[var(--text-primary)]">
               Particle Calibration &amp; Daily Snow → NY ({domain})
             </h2>
-            <p className="mt-0.5 text-xs text-[#5d776d]">
+            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
               Keep snow falling during New Year, tune exact flake and confetti counts, or ramp gradually day by day in IST.
             </p>
           </div>
         </div>
 
-        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[#d9e3dc] bg-[#f6f9f6] p-1">
+        <div className="inline-flex flex-wrap gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-1">
           <button
             type="button"
             onClick={() => setMode("snow")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              isSnow ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:text-[#112d25]"
+              isSnow ? "bg-[#1390f1] text-white shadow-[var(--accent-glow)]" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <FaSnowflake size={11} />
@@ -615,7 +622,7 @@ export default function ParticleCalibrationPanel({
             type="button"
             onClick={() => setMode("new_year")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              mode === "new_year" ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:text-[#112d25]"
+              mode === "new_year" ? "bg-[#1390f1] text-white shadow-[var(--accent-glow)]" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <FiStar size={11} />
@@ -625,7 +632,7 @@ export default function ParticleCalibrationPanel({
             type="button"
             onClick={() => setMode("blend")}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
-              isBlend ? "bg-[#112d25] text-white" : "text-[#4c675d] hover:text-[#112d25]"
+              isBlend ? "bg-[#1390f1] text-white shadow-[var(--accent-glow)]" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             }`}
           >
             <FiCalendar size={11} />
@@ -635,8 +642,9 @@ export default function ParticleCalibrationPanel({
       </div>
 
       <div className="space-y-4 px-5 py-4 sm:px-6 sm:py-5">
-        {/* Live Mini Canvas Preview */}
+        {/* Live Mini Canvas Preview (preserve true festive night sky palette) */}
         <div
+          data-preserve-theme="true"
           className={`relative overflow-hidden rounded-xl border ${
             isSnow
               ? "border-sky-200/60 bg-gradient-to-b from-[#0A2540] via-[#123A63] to-[#1E5080]"
@@ -684,14 +692,14 @@ export default function ParticleCalibrationPanel({
           <div className="space-y-4">
             {/* Scrubber chips */}
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-[#647a72]">Preview:</span>
+              <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Preview:</span>
               <button
                 type="button"
                 onClick={() => setPreviewDayKey("manual")}
                 className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                   previewDayKey === "manual"
-                    ? "border-[#112d25] bg-[#112d25] text-white"
-                    : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                    ? "border-[#1390f1] bg-[#1390f1] text-white"
+                    : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                 }`}
               >
                 Manual ({manualSnowPctDraft}%)
@@ -703,10 +711,10 @@ export default function ParticleCalibrationPanel({
                   onClick={() => setPreviewDayKey(d.date)}
                   className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
                     previewDayKey === d.date
-                      ? "border-[#112d25] bg-[#112d25] text-white"
+                      ? "border-[#1390f1] bg-[#1390f1] text-white"
                       : d.date === todayIst
-                      ? "border-sky-300 bg-sky-50 text-sky-900 hover:border-sky-500"
-                      : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                      ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)] hover:border-[#1390f1]"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                   }`}
                 >
                   {shortDateLabel(d.date)}{d.date === todayIst ? " · Today" : ""} ({d.snow_pct}% / {d.confetti_pct}%)
@@ -715,7 +723,14 @@ export default function ParticleCalibrationPanel({
             </div>
 
             {!savedNySnowEnabled && (
-              <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-medium text-amber-900">
+              <div
+                className="rounded-xl border px-3.5 py-2 text-xs font-medium"
+                style={{
+                  backgroundColor: "var(--sem-amber-bg)",
+                  borderColor: "var(--sem-amber-bd)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
                 Note: &quot;Snowflakes in New Year&quot; toggle above is currently OFF, so live snow stays at 0% until you flip it ON.
               </div>
             )}
@@ -741,11 +756,11 @@ export default function ParticleCalibrationPanel({
             />
 
             {/* Daily Gradual Schedule Controls */}
-            <div className="space-y-3 rounded-2xl border border-[#dfe8e2] bg-[#f8faf8] p-4">
+            <div className="space-y-3 rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="space-y-0.5">
-                  <p className="text-xs font-bold text-[#112d25]">Daily Gradual Transition Schedule (IST)</p>
-                  <p className="text-[11px] text-[#647a72]">
+                  <p className="text-xs font-bold text-[var(--text-primary)]">Daily Gradual Transition Schedule (IST)</p>
+                  <p className="text-[11px] text-[var(--text-muted)]">
                     Automatically swaps snow &amp; confetti ratio at midnight India time each day (interpolates between dates).
                   </p>
                 </div>
@@ -756,9 +771,11 @@ export default function ParticleCalibrationPanel({
                   aria-label="Enable daily gradual snow transition"
                   disabled={!canEdit || saving}
                   onClick={() => setSchedDraft((prev) => ({ ...prev, enabled: !prev.enabled }))}
-                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-45 ${
-                    schedDraft.enabled ? "border-[#112d25] bg-[#112d25]" : "border-slate-300 bg-slate-200"
-                  }`}
+                  className="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border transition-colors disabled:opacity-45"
+                  style={{
+                    backgroundColor: schedDraft.enabled ? "var(--accent)" : "var(--bg-surface)",
+                    borderColor: schedDraft.enabled ? "var(--accent)" : "var(--border-strong)",
+                  }}
                 >
                   <span
                     className={`inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition-transform ${
@@ -773,7 +790,7 @@ export default function ParticleCalibrationPanel({
                   type="button"
                   disabled={!canEdit || saving}
                   onClick={handleAutoRamp}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#112d25] hover:border-[#112d25] disabled:opacity-45"
+                  className="console-btn-secondary h-8 rounded-lg px-2.5 text-[11px] font-semibold"
                 >
                   <FiTrendingDown size={12} /> Auto-Ramp (Snow ↓ · NY ↑)
                 </button>
@@ -781,7 +798,7 @@ export default function ParticleCalibrationPanel({
                   type="button"
                   disabled={!canEdit || saving || schedDraft.days.length >= 31}
                   onClick={handleAddDay}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#d4dfd7] bg-white px-2.5 py-1.5 text-[11px] font-semibold text-[#112d25] hover:border-[#112d25] disabled:opacity-45"
+                  className="console-btn-secondary h-8 rounded-lg px-2.5 text-[11px] font-semibold"
                 >
                   <FiPlus size={12} /> Add Day
                 </button>
@@ -795,8 +812,8 @@ export default function ParticleCalibrationPanel({
                   return (
                     <div
                       key={`${day.date}-${idx}`}
-                      className={`grid grid-cols-1 gap-3 rounded-xl border bg-white p-3 sm:grid-cols-12 sm:items-center ${
-                        isToday ? "border-sky-300 ring-1 ring-sky-200/70" : "border-[#dfe8e2]"
+                      className={`grid grid-cols-1 gap-3 rounded-xl border bg-[var(--bg-surface)] p-3 sm:grid-cols-12 sm:items-center ${
+                        isToday ? "border-[var(--accent-border)] ring-1 ring-[var(--accent-soft)]" : "border-[var(--border-hairline)]"
                       }`}
                     >
                       <div className="flex items-center gap-2 sm:col-span-3">
@@ -805,10 +822,17 @@ export default function ParticleCalibrationPanel({
                           disabled={!canEdit || saving}
                           value={day.date}
                           onChange={(e) => updateDay(idx, { date: e.target.value })}
-                          className="w-full rounded-lg border border-[#d6e0d9] bg-white px-2 py-1.5 text-xs font-semibold text-[#112d25] outline-none focus:border-[#112d25] disabled:opacity-50"
+                          className="console-input tabular px-2 py-1.5 text-xs font-semibold"
                         />
                         {isToday && (
-                          <span className="shrink-0 rounded-full bg-sky-100 px-2 py-0.5 text-[9.5px] font-bold text-sky-800">
+                          <span
+                            className="shrink-0 rounded-full border px-2 py-0.5 text-[9.5px] font-bold"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent-border)",
+                              color: "var(--accent-ink)",
+                            }}
+                          >
                             Today
                           </span>
                         )}
@@ -816,8 +840,8 @@ export default function ParticleCalibrationPanel({
 
                       <div className="space-y-1 sm:col-span-4">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-sky-800">Snow ({snowCountEst} flakes)</span>
-                          <span className="font-mono font-bold text-[#112d25]">{day.snow_pct}%</span>
+                          <span className="font-semibold" style={{ color: "var(--accent-ink)" }}>Snow ({snowCountEst} flakes)</span>
+                          <span className="tabular font-mono font-bold text-[var(--text-primary)]">{day.snow_pct}%</span>
                         </div>
                         <input
                           type="range"
@@ -830,14 +854,14 @@ export default function ParticleCalibrationPanel({
                             updateDay(idx, { snow_pct: Number(e.target.value) });
                             setPreviewDayKey(day.date);
                           }}
-                          className="h-1.5 w-full cursor-pointer accent-sky-600 disabled:opacity-50"
+                          className="h-1.5 w-full cursor-pointer accent-[#1390f1] disabled:opacity-50"
                         />
                       </div>
 
                       <div className="space-y-1 sm:col-span-4">
                         <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-semibold text-amber-800">New Year ({confCountEst} confetti)</span>
-                          <span className="font-mono font-bold text-[#112d25]">{day.confetti_pct}%</span>
+                          <span className="font-semibold" style={{ color: "var(--sem-amber-fg)" }}>New Year ({confCountEst} confetti)</span>
+                          <span className="tabular font-mono font-bold text-[var(--text-primary)]">{day.confetti_pct}%</span>
                         </div>
                         <input
                           type="range"
@@ -860,7 +884,7 @@ export default function ParticleCalibrationPanel({
                           disabled={!canEdit || saving || schedDraft.days.length <= 1}
                           onClick={() => handleRemoveDay(idx)}
                           aria-label={`Remove ${day.date}`}
-                          className="grid h-7 w-7 place-items-center rounded-lg border border-[#e5ece7] text-slate-400 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-35"
+                          className="grid h-7 w-7 place-items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] transition-colors hover:border-[var(--sem-rose-bd)] hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)] disabled:opacity-35"
                         >
                           <FiTrash2 size={12} />
                         </button>
@@ -876,7 +900,7 @@ export default function ParticleCalibrationPanel({
             {/* Preset Chips */}
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="mr-1 text-[10.5px] font-bold uppercase tracking-wider text-[#647a72]">Presets:</span>
+                <span className="mr-1 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Presets:</span>
                 {isSnow
                   ? [
                       ["gentle", "Gentle (24)"],
@@ -890,8 +914,8 @@ export default function ParticleCalibrationPanel({
                         onClick={() => applyPreset(k)}
                         className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                           activePreset === k
-                            ? "border-[#112d25] bg-[#112d25] text-white"
-                            : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                            ? "border-[#1390f1] bg-[#1390f1] text-white"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                         }`}
                       >
                         {lbl}
@@ -909,15 +933,22 @@ export default function ParticleCalibrationPanel({
                         onClick={() => applyPreset(k)}
                         className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                           activePreset === k
-                            ? "border-[#112d25] bg-[#112d25] text-white"
-                            : "border-[#d4dfd7] bg-[#f8faf8] text-[#112d25] hover:border-[#112d25]"
+                            ? "border-[#1390f1] bg-[#1390f1] text-white"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                         }`}
                       >
                         {lbl}
                       </button>
                     ))}
                 {activePreset === "custom" && (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[10.5px] font-bold text-amber-800">
+                  <span
+                    className="rounded-full border px-2.5 py-0.5 text-[10.5px] font-bold"
+                    style={{
+                      backgroundColor: "var(--sem-amber-bg)",
+                      borderColor: "var(--sem-amber-bd)",
+                      color: "var(--sem-amber-fg)",
+                    }}
+                  >
                     Custom
                   </span>
                 )}
@@ -1082,14 +1113,21 @@ export default function ParticleCalibrationPanel({
         )}
 
         {/* Footer Actions */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#edf2ee] pt-3">
-          <div className="flex items-center gap-2 text-[11px] text-[#657f75]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-3">
+          <div className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
             {(isBlend ? isBlendDirty : isCalDirty) ? (
-              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800">
+              <span
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 font-semibold"
+                style={{
+                  backgroundColor: "var(--sem-amber-bg)",
+                  borderColor: "var(--sem-amber-bd)",
+                  color: "var(--sem-amber-fg)",
+                }}
+              >
                 Unsaved changes
               </span>
             ) : (
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+              <span className="inline-flex items-center gap-1 font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
                 <FiCheck size={12} /> Synced with {domain}
               </span>
             )}
@@ -1104,7 +1142,7 @@ export default function ParticleCalibrationPanel({
                   setManualSnowPctDraft(45);
                   setSchedDraft(normalizeNyDailySchedule(DEFAULT_NY_DAILY_SCHEDULE));
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4dfd7] bg-white px-3 py-2 text-xs font-semibold text-[#112d25] hover:border-[#112d25] disabled:cursor-not-allowed disabled:opacity-45"
+                className="console-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold"
               >
                 <FiRotateCcw size={12} />
                 Reset Default Ramp
@@ -1114,7 +1152,7 @@ export default function ParticleCalibrationPanel({
                 type="button"
                 disabled={!canEdit || saving || activePreset === "normal"}
                 onClick={() => applyPreset("normal")}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[#d4dfd7] bg-white px-3 py-2 text-xs font-semibold text-[#112d25] hover:border-[#112d25] disabled:cursor-not-allowed disabled:opacity-45"
+                className="console-btn-secondary rounded-xl px-3 py-2 text-xs font-semibold"
               >
                 <FiRotateCcw size={12} />
                 Reset to Balanced
@@ -1124,7 +1162,7 @@ export default function ParticleCalibrationPanel({
               type="button"
               disabled={!canEdit || saving || !(isBlend ? isBlendDirty : isCalDirty)}
               onClick={handleSave}
-              className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:cursor-not-allowed disabled:opacity-45"
+              className="console-btn-primary rounded-xl px-4 py-2 text-xs font-bold"
             >
               {saving ? "Saving…" : isBlend ? "Save Blend & Schedule" : "Save Calibration"}
             </button>

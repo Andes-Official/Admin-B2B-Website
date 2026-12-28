@@ -68,18 +68,18 @@ export default function BagHoverPopover({ data }) {
         zIndex: 9999,
         pointerEvents: "none",
       }}
-      className={`rounded-xl bg-[#112d25] p-3 text-[11.5px] leading-snug text-slate-50 shadow-2xl border ${
-        isCancelledBag ? "border-2 border-red-500" : stale.isStale ? "border-amber-400" : bag.conflict_flag ? "border-fuchsia-400" : "border-emerald-500/70"
+      className={`rounded-xl bg-[#121214] p-3 text-[11.5px] leading-snug text-zinc-50 shadow-2xl border ${
+        isCancelledBag ? "border-2 border-rose-500" : stale.isStale ? "border-amber-400" : bag.conflict_flag ? "border-fuchsia-400" : "border-white/15"
       }`}
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="font-mono text-sm font-black text-[#bceb90]">#{code}</span>
-          <span className="rounded bg-emerald-900 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-emerald-100">
+          <span className="font-mono text-sm font-black text-[#60b8ff]">#{code}</span>
+          <span className="rounded bg-[#18181b] border border-white/10 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-zinc-100">
             {slot}
           </span>
           {stage?.label && (
-            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-emerald-100">
+            <span className="rounded bg-white/10 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200">
               {stage.label}
             </span>
           )}
@@ -116,12 +116,12 @@ export default function BagHoverPopover({ data }) {
       <div className="border-t border-white/15 pt-1.5 space-y-0.5">
         <div className="flex items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1 font-extrabold text-white">
-            <FiUser size={11} className="text-[#bceb90]" /> {customerName}
+            <FiUser size={11} className="text-[#60b8ff]" /> {customerName}
           </span>
-          {orderNum && <span className="font-mono text-[10.5px] font-extrabold text-emerald-200">#{orderNum}</span>}
+          {orderNum && <span className="font-mono text-[10.5px] font-extrabold text-zinc-300">#{orderNum}</span>}
         </div>
         {(customerPhone || area) && (
-          <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-emerald-100/80">
+          <div className="flex flex-wrap items-center gap-2 text-[10.5px] text-zinc-400">
             {customerPhone && (
               <span className="inline-flex items-center gap-1">
                 <FiPhone size={10} /> {customerPhone}
@@ -138,26 +138,26 @@ export default function BagHoverPopover({ data }) {
 
       <div className="mt-1.5 border-t border-white/15 pt-1.5 space-y-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="inline-flex items-center gap-1 font-bold text-[#bceb90]">
+          <span className="inline-flex items-center gap-1 font-bold text-[#60b8ff]">
             <FiPackage size={11} /> {bag.current_service || lane?.label || "Unassigned"}
           </span>
           {(pcs != null || kg != null) && (
-            <span className="text-[10.5px] text-slate-100">
+            <span className="text-[10.5px] text-zinc-100">
               · {pcs != null ? `${pcs} pcs` : ""}
               {pcs != null && kg ? " / " : ""}
               {kg ? `${kg} kg` : ""}
             </span>
           )}
         </div>
-        {bdParts.length > 0 && <div className="text-[10px] text-emerald-200">{bdParts.join(" · ")}</div>}
+        {bdParts.length > 0 && <div className="text-[10px] text-zinc-300">{bdParts.join(" · ")}</div>}
         {bag.order_items_summary && (
-          <div className="max-h-9 overflow-hidden text-[10px] text-slate-200">{bag.order_items_summary}</div>
+          <div className="max-h-9 overflow-hidden text-[10px] text-zinc-300">{bag.order_items_summary}</div>
         )}
       </div>
 
       {order && (
         <div className="mt-1.5 border-t border-white/15 pt-1.5 space-y-1 text-[10.5px]">
-          <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-emerald-100/80">
+          <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-zinc-400">
             <span>
               Booked: <strong className="text-white">{formatShortIstDateTime(delay?.bookedMs)}</strong>
             </span>
@@ -186,7 +186,7 @@ export default function BagHoverPopover({ data }) {
       )}
 
       {others.length > 0 && (
-        <div className="mt-1.5 border-t border-white/15 pt-1 text-[10px] text-[#bceb90]">
+        <div className="mt-1.5 border-t border-white/15 pt-1 text-[10px] text-[#60b8ff]">
           Multi-bag ({others.length + 1} total):{" "}
           {others.map((sb) => `${bagDisplayCode(sb)}${sb.slot_id ? ` @ ${sb.slot_id}` : ""}`).join(", ")}
         </div>

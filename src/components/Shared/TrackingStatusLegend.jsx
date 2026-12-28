@@ -75,7 +75,7 @@ export default function TrackingStatusLegend({ compact = false }) {
   return (
     <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3 text-xs">
       <div className="flex items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[#112d25]">
+        <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[var(--text-primary)]">
           <FiHelpCircle size={13} className="text-emerald-700" />
           <span>Status Guide</span>
           <span className="font-medium text-slate-500">

@@ -4,10 +4,12 @@ import { HostelAuthProvider, useHostelAuth } from "./context/HostelAuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { StoreProvider, useStore } from "./context/StoreContext";
 import { ConsolePreferencesProvider } from "./context/ConsolePreferencesContext";
+import { ConsoleNoticeProvider } from "./context/ConsoleNoticeContext";
 import { ScreenLockProvider } from "./context/ScreenLockContext";
 import AdminRoute from "./components/Auth/AdminRoute";
 import ClientProtectedRoute from "./components/Auth/ClientProtectedRoute";
 import Login from "./pages/Login";
+import ConsoleNoticeHost from "./components/Shared/ConsoleNoticeHost";
 import DeployUpdateBanner from "./components/Shared/DeployUpdateBanner";
 import PreviewEnvBadge from "./components/Shared/PreviewEnvBadge";
 import ScreenLockOverlay from "./components/Shared/ScreenLockOverlay";
@@ -115,10 +117,11 @@ export default function App() {
     <ThemeProvider>
       <BrowserRouter>
         <HostelAuthProvider>
-          <ConsolePreferencesProvider>
-            <ScreenLockProvider>
-              <StoreProvider>
-                <Suspense fallback={<RouteFallback />}>
+          <ConsoleNoticeProvider>
+            <ConsolePreferencesProvider>
+              <ScreenLockProvider>
+                <StoreProvider>
+                  <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {/* Public */}
                 <Route path="/" element={<Navigate to="/login" replace />} />
@@ -173,11 +176,13 @@ export default function App() {
             </Suspense>
                 <GlobalCommandPalette />
                 <ScreenLockOverlay />
+                <ConsoleNoticeHost />
                 <DeployUpdateBanner />
                 <PreviewEnvBadge />
-              </StoreProvider>
-            </ScreenLockProvider>
-          </ConsolePreferencesProvider>
+                </StoreProvider>
+              </ScreenLockProvider>
+            </ConsolePreferencesProvider>
+          </ConsoleNoticeProvider>
         </HostelAuthProvider>
       </BrowserRouter>
     </ThemeProvider>

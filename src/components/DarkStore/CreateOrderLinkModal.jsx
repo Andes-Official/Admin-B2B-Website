@@ -1158,7 +1158,7 @@ const validateCustomerName = (raw) => {
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
           <div className="flex items-center gap-2.5">
-            <span className="rounded-xl bg-[#112d25] p-2.5 text-[#bceb90]">
+            <span className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2.5 text-[var(--accent-ink)]">
               <FiPackage size={18} />
             </span>
             <div>
@@ -1216,8 +1216,8 @@ const validateCustomerName = (raw) => {
                     }}
                     className={`rounded-xl border p-2 text-left transition ${
                       active
-                        ? "border-[#112d25] bg-[#112d25] text-white"
-                        : "border-slate-200 bg-white text-slate-700 hover:border-emerald-300"
+                        ? "border-[#1390f1] bg-[#1390f1] text-white"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <div className="text-xs font-extrabold">{opt.label}</div>
@@ -1527,7 +1527,7 @@ const validateCustomerName = (raw) => {
                   key={b.id}
                   type="button"
                   onClick={() => attachBag(b)}
-                  className="rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1 font-mono text-xs font-extrabold text-[#112d25] hover:bg-emerald-100"
+                  className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 font-mono text-xs font-extrabold text-[var(--accent-ink)] hover:opacity-85"
                 >
                   + {bagDisplayCode(b)}
                 </button>
@@ -1539,7 +1539,7 @@ const validateCustomerName = (raw) => {
             <div key={sb.bagId} className="space-y-2 rounded-xl border-2 border-emerald-300 bg-white p-3">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
-                  <span className="rounded-lg bg-[#112d25] px-2.5 py-0.5 font-mono text-xs font-black text-[#bceb90]">
+                  <span className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 font-mono text-xs font-black text-[var(--accent-ink)]">
                     {sb.bagCode}
                   </span>
                   <span className="text-xs font-bold text-slate-700">Linked Bag #{idx + 1}</span>
@@ -1866,7 +1866,7 @@ const validateCustomerName = (raw) => {
           <button
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#112d25] px-5 py-2.5 text-xs font-extrabold text-[#bceb90] hover:bg-[#193d33] disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#1390f1] px-5 py-2.5 text-xs font-extrabold text-white hover:bg-[#0d7ad1] disabled:opacity-60"
           >
             <FiCheckCircle size={14} />
             {saving

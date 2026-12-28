@@ -140,7 +140,7 @@ export default function DestructiveConfirmModal({
                   type="checkbox"
                   checked={acknowledged}
                   onChange={(e) => setAcknowledged(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded accent-[#112d25]"
+                  className="mt-0.5 h-4 w-4 rounded accent-[#1390f1]"
                 />
                 <span>I understand these consequences and want to continue.</span>
               </label>

@@ -13,6 +13,7 @@ import {
   FiX,
   FiZap,
 } from "react-icons/fi";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { auth } from "../../firebase";
 import {
@@ -60,6 +61,7 @@ export default function BagStickerManager({
   canEditOrders = true,
   canDelete = true,
 }) {
+  const { notify } = useConsoleNotice();
   const { client } = useHostelAuth();
   const profileUid = client?.uid || auth.currentUser?.uid || null;
 
@@ -293,7 +295,10 @@ export default function BagStickerManager({
   const openStickerStudioFor = (list) => {
     const ready = list.filter((b) => b.pending_short_code || b.short_code || isShortCode(b.id));
     if (!ready.length) {
-      window.alert("Generate a 4-char QR code on at least one selected bag first.");
+      notify.warn("Generate a 4-char QR code on at least one selected bag first.", {
+        code: "ANDES-UI-500",
+        title: "No printable QR codes selected",
+      });
       return;
     }
     setStickerModalBags(ready);
@@ -330,7 +335,12 @@ export default function BagStickerManager({
         printDims
       );
     } catch (err) {
-      window.alert(err?.message || "Could not open print sheet (check pop-up blocker).");
+      notify.error(err, {
+        code: "ANDES-UI-500",
+        title: "Could not open print sheet",
+        message: err?.message || "Check your pop-up blocker and try again.",
+        action: "printBagStickers",
+      });
     }
   };
 
@@ -410,7 +420,10 @@ export default function BagStickerManager({
       if (customBagCode.trim()) {
         const clean = customBagCode.trim().toUpperCase();
         if (tempSet.has(clean)) {
-          window.alert(`Bag ID "${clean}" already exists.`);
+          notify.warn(`Bag ID "${clean}" already exists.`, {
+            code: "ANDES-FS-409",
+            title: "Duplicate bag ID",
+          });
           return;
         }
         codes.push(clean);
@@ -458,12 +471,12 @@ export default function BagStickerManager({
             onClick={() => setFilter(f.id)}
             className={`rounded-2xl border p-3 text-left transition ${
               filter === f.id
-                ? "border-[#112d25] bg-[#112d25] text-white shadow-sm"
-                : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"
+                ? "border-[#1390f1] bg-[#1390f1] text-white shadow-sm"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
             }`}
           >
             <div className="text-xl font-black">{counts[f.id]}</div>
-            <div className={`text-[11px] font-bold ${filter === f.id ? "text-[#bceb90]" : "text-slate-500"}`}>
+            <div className={`text-[11px] font-bold ${filter === f.id ? "text-white/85" : "text-[var(--text-muted)]"}`}>
               {f.label}
             </div>
           </button>
@@ -528,8 +541,8 @@ export default function BagStickerManager({
             }}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
               showDimSettings
-                ? "border-[#112d25] bg-[#112d25] text-white"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                ? "border-[#1390f1] bg-[#1390f1] text-white"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             }`}
           >
             <FiSliders size={13} /> {printDims.widthMm}×{printDims.heightMm} mm
@@ -557,7 +570,7 @@ export default function BagStickerManager({
               <button
                 type="button"
                 onClick={() => setAddOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
               >
                 <FiPlus size={14} /> Batch Bags
               </button>
@@ -577,9 +590,9 @@ export default function BagStickerManager({
 
       {/* Scanned Bag Quick Action Strip */}
       {scannedBag && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border-2 border-[#112d25] bg-slate-900 px-4 py-3 text-white shadow-md">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#1390f1]/40 bg-[#09090b] px-4 py-3 text-white shadow-md">
           <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span className="rounded-lg bg-[#bceb90] px-2.5 py-1 font-mono text-sm font-black text-[#112d25]">
+            <span className="rounded-lg bg-[#1390f1] px-2.5 py-1 font-mono text-sm font-black text-white">
               {scannedBag.short_code || scannedBag.pending_short_code || scannedBag.id}
             </span>
             <div>
@@ -605,7 +618,7 @@ export default function BagStickerManager({
               <button
                 type="button"
                 onClick={() => onInspectBag(scannedBag)}
-                className="inline-flex items-center gap-1 rounded-lg bg-[#bceb90] px-3 py-1.5 text-xs font-black text-[#112d25]"
+                className="inline-flex items-center gap-1 rounded-lg bg-[#1390f1] px-3 py-1.5 text-xs font-black text-white hover:bg-[#0d7ad1]"
               >
                 <FiEdit3 size={12} /> Inspect / Edit
               </button>
@@ -711,7 +724,7 @@ export default function BagStickerManager({
           <button
             type="submit"
             disabled={busyId === "__replace" || !replaceNewCode.trim()}
-            className="rounded-xl bg-[#112d25] px-3.5 py-1.5 text-xs font-bold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-40"
+            className="rounded-xl bg-[#1390f1] px-3.5 py-1.5 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-40"
           >
             {busyId === "__replace" ? "Linking..." : "Link & Replace"}
           </button>
@@ -817,7 +830,7 @@ export default function BagStickerManager({
               type="button"
               disabled={savingDims}
               onClick={() => handleSaveDefaultDims()}
-              className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50"
+              className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
             >
               {savingDims ? "Saving..." : "Save as My Default"}
             </button>
@@ -924,7 +937,7 @@ export default function BagStickerManager({
                           </span>
                         )}
                         {b.slot_id && (
-                          <span className="rounded-md bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#bceb90]">
+                          <span className="rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-black text-[var(--accent-ink)]">
                             Slot {b.slot_id}
                           </span>
                         )}
@@ -1002,7 +1015,7 @@ export default function BagStickerManager({
                                 setBusyId("");
                               }
                             }}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2 py-1 text-[11px] font-bold text-white hover:bg-[#1a4337] disabled:opacity-40"
+                            className="inline-flex items-center gap-1 rounded-lg bg-[#1390f1] px-2 py-1 text-[11px] font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-40"
                           >
                             <FiRefreshCw size={11} /> 4-Char QR
                           </button>
@@ -1091,7 +1104,10 @@ export default function BagStickerManager({
                                       if (!custom) return;
                                       const clean = custom.trim().toUpperCase();
                                       if (!isShortCode(clean)) {
-                                        window.alert("Use 4 characters from 2-9 and A-Z (excluding 0, O, 1, I, L).");
+                                        notify.warn("Use 4 characters from 2-9 and A-Z (excluding 0, O, 1, I, L).", {
+                                          code: "ANDES-FS-400",
+                                          title: "Invalid 4-char bag code",
+                                        });
                                         return;
                                       }
                                       setBusyId(b.id);
@@ -1175,6 +1191,7 @@ export default function BagStickerManager({
               <div className="mt-4 flex flex-col items-center justify-center rounded-xl bg-slate-100 p-5">
                 {/* Live Borderless Label Preview */}
                 <div
+                  data-preserve-theme="true"
                   className="flex flex-col items-center justify-center overflow-hidden bg-white text-center shadow-sm"
                   style={{ width: boxW, height: boxH, padding: padPx, gap: Math.max(1, Math.round(metrics.gapMm * scale)) }}
                 >
@@ -1223,7 +1240,7 @@ export default function BagStickerManager({
                   <button
                     type="button"
                     onClick={handlePrintNow}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
                   >
                     <FiPrinter size={14} /> Print {printDims.widthMm}×{printDims.heightMm} mm
                   </button>
@@ -1278,7 +1295,7 @@ export default function BagStickerManager({
               <button
                 type="submit"
                 disabled={busyId === "__create"}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
               >
                 <FiPrinter size={13} /> {busyId === "__create" ? "Creating..." : "Create & Print Now"}
               </button>
@@ -1289,10 +1306,10 @@ export default function BagStickerManager({
 
       {/* 3.5-Second Scan-to-Paste Undo Toast */}
       {undoToast && (
-        <div className="fixed bottom-16 right-5 z-50 flex items-center gap-3 rounded-2xl border border-emerald-400 bg-[#112d25] px-4 py-3 text-xs font-bold text-white shadow-2xl">
-          <FiCheckCircle size={16} className="text-[#bceb90]" />
+        <div className="fixed bottom-16 right-5 z-50 flex items-center gap-3 rounded-2xl border border-white/15 bg-[#09090b] px-4 py-3 text-xs font-bold text-white shadow-2xl">
+          <FiCheckCircle size={16} className="text-emerald-400" />
           <span>
-            Pasted <span className="font-mono text-[#bceb90]">{undoToast.code}</span> (top of list)
+            Pasted <span className="font-mono text-[#60b8ff]">{undoToast.code}</span> (top of list)
           </span>
           {onUndoConfirmPasted && (
             <button

@@ -1,21 +1,207 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDocs, limit, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
-import { FiCalendar, FiClock, FiDownload, FiRefreshCw, FiSearch, FiUsers, FiX } from "react-icons/fi";
-import { db, functions } from "../../firebase";
+import { FiAlertTriangle, FiCalendar, FiClock, FiDownload, FiInfo, FiRefreshCw, FiSearch, FiSlash, FiUsers, FiX } from "react-icons/fi";
+import { auth, db, functions } from "../../firebase";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useUrlState } from "../../hooks/useUrlState";
+import { logStaffActivity } from "../../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
 import { RollingNumber, StatusPill } from "../ui";
 
 const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v3";
 const SUBS_CACHE_TTL_MS = 5 * 60 * 1000;
+const DEACTIVATE_REASON_CHIPS = [
+  "Customer requested cancellation",
+  "Refund / payment reversal",
+  "Duplicate account",
+  "Policy violation",
+];
+const MIN_DEACTIVATE_REASON = 5;
+const MAX_DEACTIVATE_REASON = 240;
 
 const inr = (n) => `₹${(Math.round(Number(n || 0) * 100) / 100).toLocaleString("en-IN")}`;
 const fmtDate = (ms) => (ms
   ? new Date(ms).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "Asia/Kolkata" })
   : "—");
+const fmtIST = (ms) => (ms
+  ? `${new Date(ms).toLocaleString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+      timeZone: "Asia/Kolkata",
+    })} IST`
+  : "—");
+
+function toMs(val) {
+  if (!val) return null;
+  if (typeof val === "number") return Number.isFinite(val) ? val : null;
+  if (typeof val?.toMillis === "function") return val.toMillis();
+  if (typeof val?.toDate === "function") return val.toDate().getTime();
+  if (typeof val === "object" && Number.isFinite(val.seconds)) return val.seconds * 1000;
+  if (typeof val === "string") {
+    const parsed = Date.parse(val);
+    return Number.isNaN(parsed) ? null : parsed;
+  }
+  return null;
+}
+
+function clearSubsCache() {
+  try { window.sessionStorage.removeItem(SUBS_CACHE_KEY); } catch { /* ignore */ }
+  try { window.localStorage.removeItem(SUBS_CACHE_KEY); } catch { /* ignore */ }
+}
+
+function isDeactivatedRow(s) {
+  if (!s) return false;
+  if (s.subscriptionRevoked === true || s.deactivated === true) return true;
+  if (s.subscriptionActive === false && Boolean(s.subscriptionRevokedAtMs || s.subscriptionRevokedReason || s.deactivationAudit)) {
+    return true;
+  }
+  return false;
+}
+
+function deactivationMetaOf(s) {
+  const audit = s?.deactivationAudit || null;
+  const reason = String(audit?.reason || s?.subscriptionRevokedReason || "").trim();
+  const actor = String(audit?.byEmail || s?.subscriptionRevokedBy || audit?.byUid || "").trim();
+  const actorRole = String(audit?.byRole || "").trim();
+  const atMs = audit?.atMs || s?.subscriptionRevokedAtMs || null;
+  return { reason, actor, actorRole, atMs, hasDetails: Boolean(reason || actor || atMs) };
+}
+
+function mapUserDocToRow(uid, u) {
+  const p = u.subscriptionPlan || {};
+  const rawEmail = String(u.primaryEmail || u.email || "").trim();
+  const email = rawEmail.toLowerCase().endsWith("@laundry.app") ? "" : rawEmail;
+  const expiryMs = toMs(u.subscriptionExpiryDate || u.subscriptionExpiry || p.expiresAt || u.subscriptionExpiresAt);
+  const planId = u.subscriptionPlanId || p.planId || p.id || "";
+  const revoked = u.subscriptionRevoked === true;
+  const revokedAtMs = toMs(u.subscriptionRevokedAt);
+  const active = !revoked && u.subscriptionActive === true && (!expiryMs || expiryMs > Date.now());
+  return {
+    uid,
+    name: String(u.name || u.fullName || u.userName || u.displayName || "").trim(),
+    phone: String(u.mobile || u.phone || u.phoneNumber || "").trim(),
+    email,
+    studentEmail: String(u.studentEmail || "").trim(),
+    planId,
+    planLabel: p.label || u.subscriptionPlanLabel || "",
+    planKg: Number(p.kg || u.subscriptionPlanKg || 0),
+    planPieces: p.pieces || null,
+    planKind: p.kind || "kg",
+    amount: Number(u.subscriptionAmount ?? p.price ?? 0),
+    active,
+    subscriptionActive: u.subscriptionActive,
+    subscriptionRevoked: revoked,
+    subscriptionRevokedAtMs: revokedAtMs,
+    subscriptionRevokedBy: String(u.subscriptionRevokedBy || "").trim(),
+    subscriptionRevokedReason: String(u.subscriptionRevokedReason || "").trim(),
+    startMs: toMs(u.subscriptionStartDate || p.startedAt),
+    expiryMs,
+    ordersCount: Number(u.subscriptionOrdersCount || 0),
+    usedKg: Number(u.subscriptionUsedKg || 0),
+    society: u.society || "",
+    room: u.room || "",
+    address: u.address || "",
+  };
+}
+
+function mergeSubscribersAndAudits(baseList, revokedDocs = [], auditList = []) {
+  const latestAuditByUid = new Map();
+  const sortedAudits = [...(auditList || [])].sort((a, b) => (b.atMs || 0) - (a.atMs || 0));
+  for (const rec of sortedAudits) {
+    if (rec?.targetUid && !latestAuditByUid.has(rec.targetUid)) {
+      latestAuditByUid.set(rec.targetUid, rec);
+    }
+  }
+
+  const byUid = new Map();
+  for (const row of baseList || []) {
+    if (!row?.uid) continue;
+    const revoked = row.subscriptionRevoked === true || row.deactivated === true;
+    const revokedAtMs = row.subscriptionRevokedAtMs || toMs(row.subscriptionRevokedAt);
+    byUid.set(row.uid, {
+      ...row,
+      active: revoked || row.subscriptionActive === false ? false : Boolean(row.active),
+      subscriptionRevoked: revoked,
+      subscriptionRevokedAtMs: revokedAtMs,
+    });
+  }
+
+  for (const rev of revokedDocs || []) {
+    if (!rev?.uid) continue;
+    const existing = byUid.get(rev.uid);
+    if (existing) {
+      byUid.set(rev.uid, {
+        ...existing,
+        active: false,
+        subscriptionActive: false,
+        subscriptionRevoked: true,
+        subscriptionRevokedAtMs: rev.subscriptionRevokedAtMs || existing.subscriptionRevokedAtMs || null,
+        subscriptionRevokedBy: rev.subscriptionRevokedBy || existing.subscriptionRevokedBy || "",
+        subscriptionRevokedReason: rev.subscriptionRevokedReason || existing.subscriptionRevokedReason || "",
+      });
+    } else {
+      byUid.set(rev.uid, rev);
+    }
+  }
+
+  for (const [uid, row] of byUid.entries()) {
+    const audit = latestAuditByUid.get(uid);
+    if (!audit) continue;
+    const isRevoked = row.subscriptionRevoked === true || row.subscriptionActive === false;
+    const inactiveAfterAudit = !row.active && (!row.startMs || (audit.atMs && audit.atMs >= row.startMs));
+    if (isRevoked || inactiveAfterAudit) {
+      byUid.set(uid, {
+        ...row,
+        active: false,
+        subscriptionRevoked: row.subscriptionRevoked === true || isRevoked,
+        deactivationAudit: audit,
+        subscriptionRevokedReason: row.subscriptionRevokedReason || audit.reason,
+        subscriptionRevokedBy: row.subscriptionRevokedBy || audit.byEmail || audit.byUid,
+        subscriptionRevokedAtMs: row.subscriptionRevokedAtMs || audit.atMs,
+      });
+    }
+  }
+
+  for (const [uid, audit] of latestAuditByUid.entries()) {
+    if (byUid.has(uid)) continue;
+    byUid.set(uid, {
+      uid,
+      name: audit.targetName || "",
+      phone: audit.targetPhone || "",
+      email: "",
+      studentEmail: "",
+      planId: "",
+      planLabel: audit.planName || "Plan",
+      planKg: 0,
+      planPieces: null,
+      planKind: "kg",
+      amount: 0,
+      active: false,
+      subscriptionActive: false,
+      subscriptionRevoked: true,
+      subscriptionRevokedAtMs: audit.atMs || null,
+      subscriptionRevokedBy: audit.byEmail || audit.byUid || "",
+      subscriptionRevokedReason: audit.reason || "",
+      deactivationAudit: audit,
+      startMs: null,
+      expiryMs: null,
+      ordersCount: 0,
+      usedKg: 0,
+      society: "",
+      room: "",
+      address: "",
+    });
+  }
+
+  return Array.from(byUid.values());
+}
 
 function readSubsCache() {
   try {
@@ -101,6 +287,9 @@ function daysLeftOf(expiryMs) {
 }
 
 function countdownLabel(s) {
+  if (isDeactivatedRow(s)) {
+    return { text: "Revoked", color: "var(--sem-rose-fg)" };
+  }
   if (generationOf(s) === "employee" && s.active) {
     return { text: "Ongoing", color: "var(--accent-ink)" };
   }
@@ -116,15 +305,436 @@ function countdownLabel(s) {
   return { text: `Ended ${Math.abs(dLeft)}d ago`, color: "var(--text-muted)" };
 }
 
+function DeactivationBadge({ row, isOpen, onToggle, onClose, variant = "desktop" }) {
+  const meta = deactivationMetaOf(row);
+  const hoverText = [
+    meta.reason ? `Reason: ${meta.reason}` : "",
+    meta.actor ? `By: ${meta.actor}${meta.actorRole ? ` (${meta.actorRole})` : ""}` : "",
+    meta.atMs ? `At: ${fmtIST(meta.atMs)}` : "",
+  ].filter(Boolean).join("\n");
+
+  if (variant === "mobile") {
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <StatusPill tone="rose" label="Deactivated" size="xs" />
+        {meta.hasDetails && (
+          <button
+            type="button"
+            title={hoverText}
+            onClick={onToggle}
+            className="inline-flex max-w-[160px] items-center gap-1 text-[10.5px] font-medium hover:underline"
+            style={{ color: "var(--sem-rose-fg)" }}
+          >
+            <FiInfo size={11} className="shrink-0" />
+            <span className="truncate">{meta.reason || "View details"}</span>
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative inline-flex flex-col items-center gap-1" data-deactivation-popover>
+      <StatusPill tone="rose" label="Deactivated" size="xs" />
+      {meta.hasDetails && (
+        <button
+          type="button"
+          onClick={onToggle}
+          title={hoverText}
+          className="inline-flex max-w-[155px] items-center gap-1 text-[10.5px] font-medium hover:underline"
+          style={{ color: "var(--sem-rose-fg)" }}
+        >
+          <FiInfo size={11} className="shrink-0" />
+          <span className="truncate">{meta.reason || "Details"}</span>
+        </button>
+      )}
+      {isOpen && meta.hasDetails && (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center p-4 backdrop-blur-[2px]"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
+          onClick={onClose}
+        >
+          <div
+            className="console-bento w-full max-w-sm rounded-2xl p-4 text-left text-[12px] shadow-[var(--shadow-lg)]"
+            style={{ borderColor: "var(--sem-rose-bd)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] pb-2.5">
+              <div>
+                <span className="font-display text-[13.5px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
+                  Subscription deactivated
+                </span>
+                <p className="text-[11px] text-[var(--text-muted)]">
+                  {row.name || row.phone || row.uid} · {planLabelOf(row)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close details"
+                className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+              >
+                <FiX size={14} />
+              </button>
+            </div>
+            <div className="mt-3 space-y-2">
+              {meta.reason && (
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5">
+                  <span className="block text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">
+                    Reason
+                  </span>
+                  <p className="mt-0.5 whitespace-pre-wrap text-[var(--text-primary)]">{meta.reason}</p>
+                </div>
+              )}
+              <div className="grid grid-cols-1 gap-1 pt-0.5 text-[11.5px] text-[var(--text-muted)]">
+                {meta.actor && (
+                  <div>
+                    By: <span className="font-medium text-[var(--text-secondary)]">{meta.actor}</span>
+                    {meta.actorRole && (
+                      <span className="ml-1.5 rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-[var(--text-secondary)]">
+                        {meta.actorRole}
+                      </span>
+                    )}
+                  </div>
+                )}
+                {meta.atMs && (
+                  <div className="tabular">
+                    When: <span className="font-medium text-[var(--text-secondary)]">{fmtIST(meta.atMs)}</span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function DeactivateSubscriptionModal({ target, actorEmail, actorRole, onClose, onDeactivated }) {
+  const { notify } = useConsoleNotice();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    setReason("");
+    setBusy(false);
+    setError("");
+  }, [target?.uid]);
+
+  if (!target) return null;
+
+  const trimmed = reason.trim();
+  const trimmedLen = trimmed.length;
+  const planName = planLabelOf(target);
+
+  const handleConfirm = async () => {
+    if (trimmedLen < MIN_DEACTIVATE_REASON || trimmedLen > MAX_DEACTIVATE_REASON) {
+      const msg = `Enter a clear deactivation reason (${MIN_DEACTIVATE_REASON}–${MAX_DEACTIVATE_REASON} characters).`;
+      setError(msg);
+      notify.warn("Reason required", { code: "ANDES-SUB-422", message: msg });
+      return;
+    }
+
+    setBusy(true);
+    setError("");
+    const uid = target.uid;
+    const actorUid = auth.currentUser?.uid || "";
+    const resolvedActor = actorEmail || actorUid;
+
+    try {
+      await updateDoc(doc(db, "users", uid), {
+        subscriptionActive: false,
+        subscriptionRevoked: true,
+        subscriptionRevokedAt: serverTimestamp(),
+        subscriptionRevokedBy: resolvedActor,
+        subscriptionRevokedReason: trimmed,
+        subscriptionUpdatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      const isPerm = String(err?.code || "").toLowerCase().includes("permission");
+      setError(
+        isPerm
+          ? "Permission denied: your account cannot revoke customer subscriptions."
+          : err?.message || "Could not deactivate this subscription."
+      );
+      notify.error(err, {
+        code: isPerm ? "ANDES-SUB-403" : "ANDES-FS-500",
+        title: "Could not deactivate subscription",
+        action: "subscription_deactivate",
+      });
+      setBusy(false);
+      return;
+    }
+
+    let auditFailed = false;
+    try {
+      await addDoc(collection(db, "admin_settings_audit"), {
+        kind: "subscription_deactivate",
+        targetUid: uid,
+        targetName: target.name || target.customerName || "",
+        targetPhone: target.phone || "",
+        planName: planName || target.planName || target.tier || "",
+        reason: trimmed,
+        byUid: actorUid,
+        byEmail: actorEmail,
+        byRole: actorRole,
+        at: serverTimestamp(),
+      });
+    } catch (auditErr) {
+      auditFailed = true;
+      console.warn("subscription_deactivate audit write failed:", auditErr?.message || auditErr);
+    }
+
+    await logStaffActivity({
+      action: "subscription_deactivated",
+      details: `Deactivated ${planName} for ${target.name || target.phone || uid}: ${trimmed}`,
+      metadata: { uid, reason: trimmed },
+    });
+
+    clearSubsCache();
+    const nowMs = Date.now();
+    const auditRecord = {
+      id: `local_${nowMs}`,
+      targetUid: uid,
+      targetName: target.name || target.customerName || "",
+      targetPhone: target.phone || "",
+      planName,
+      reason: trimmed,
+      byUid: actorUid,
+      byEmail: actorEmail,
+      byRole: actorRole,
+      atMs: nowMs,
+    };
+
+    onDeactivated(uid, auditRecord);
+
+    notify.success("Subscription deactivated", {
+      message: `${target.name || target.phone || uid}'s ${planName} was revoked immediately.`,
+    });
+    if (auditFailed) {
+      notify.warn("Audit log write warning", {
+        code: "ANDES-FS-500",
+        message: "The subscription was revoked, but writing the secondary audit entry failed. Check Firestore permissions.",
+      });
+    }
+    setBusy(false);
+    onClose();
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-[95] flex items-center justify-center p-4 backdrop-blur-[3px]"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
+      onClick={() => !busy && onClose()}
+    >
+      <div
+        className="console-bento w-full max-w-lg overflow-hidden p-0 shadow-[var(--shadow-lg)]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="flex items-start justify-between gap-3 border-b px-5 py-4"
+          style={{
+            backgroundColor: "var(--sem-rose-bg)",
+            borderColor: "var(--sem-rose-bd)",
+          }}
+        >
+          <div className="flex items-start gap-3">
+            <span
+              className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
+              <FiSlash size={16} />
+            </span>
+            <div>
+              <h3 className="font-display text-[15.5px] font-semibold tracking-tight text-[var(--text-primary)]">
+                Deactivate subscription
+              </h3>
+              <p className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+                Mandatory audit reason required · Recorded in <span className="font-mono">admin_settings_audit</span>
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            aria-label="Close"
+            className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)] disabled:opacity-40"
+          >
+            <FiX size={16} />
+          </button>
+        </div>
+
+        <div className="space-y-4 p-5 text-[12.5px]">
+          <div
+            className="flex items-start gap-2.5 rounded-xl border px-3.5 py-3 text-[12px] leading-relaxed"
+            style={{
+              backgroundColor: "var(--sem-amber-bg)",
+              borderColor: "var(--sem-amber-bd)",
+              color: "var(--sem-amber-fg)",
+            }}
+          >
+            <FiAlertTriangle size={15} className="mt-0.5 shrink-0" />
+            <p className="font-medium">
+              <strong className="font-semibold">Real production change</strong> — revokes this customer&apos;s live subscription immediately. Use Tier Testing if you only want to test tiers.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5">
+            <div className="min-w-0">
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">
+                Customer
+              </span>
+              <p className="mt-0.5 truncate font-semibold text-[var(--text-primary)]">
+                {target.name || "(no name)"}
+              </p>
+              <p className="tabular truncate text-[11px] text-[var(--text-muted)]">
+                {target.phone || target.email || target.uid}
+              </p>
+            </div>
+            <div className="min-w-0 text-right">
+              <span className="block text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--text-subtle)]">
+                Active Plan
+              </span>
+              <p className="mt-0.5 truncate font-semibold text-[var(--text-primary)]">
+                {planName}
+              </p>
+              <p className="tabular text-[11px] text-[var(--text-muted)]">
+                {inr(target.amount)} · Ends {fmtDate(target.expiryMs)}
+              </p>
+            </div>
+          </div>
+
+          <div>
+            <span className="mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+              Quick-fill reason
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {DEACTIVATE_REASON_CHIPS.map((chip) => {
+                const active = trimmed === chip;
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setReason(chip);
+                      setError("");
+                    }}
+                    className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                      active
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <label
+                htmlFor="deactivate-sub-reason"
+                className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]"
+              >
+                Reason for deactivation *
+              </label>
+              <span
+                className="tabular text-[11px] font-semibold"
+                style={{
+                  color: trimmedLen >= MIN_DEACTIVATE_REASON && trimmedLen <= MAX_DEACTIVATE_REASON
+                    ? "var(--sem-emerald-fg)"
+                    : "var(--text-subtle)",
+                }}
+              >
+                {trimmedLen}/{MAX_DEACTIVATE_REASON}
+              </span>
+            </div>
+            <textarea
+              id="deactivate-sub-reason"
+              rows={3}
+              maxLength={MAX_DEACTIVATE_REASON}
+              disabled={busy}
+              value={reason}
+              onChange={(e) => {
+                setReason(e.target.value);
+                if (error) setError("");
+              }}
+              placeholder="Explain why this subscription is being revoked (min 5 characters)…"
+              className="console-input resize-none text-[12.5px]"
+            />
+          </div>
+
+          {error && (
+            <p
+              className="rounded-xl border px-3 py-2 text-[12px] font-semibold"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
+              {error}
+            </p>
+          )}
+
+          <div className="flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] pt-4">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClose}
+              className="console-btn-secondary"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleConfirm}
+              className="console-btn-danger"
+            >
+              <FiSlash size={13} />
+              <span>{busy ? "Deactivating…" : "Deactivate subscription"}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function SubscribersLivePanel() {
-  const { permissions } = useHostelAuth();
+  const { permissions, client, isViewer, isDeveloper, isSuperAdmin, hasAdminPermissions } = useHostelAuth();
+  const { notify } = useConsoleNotice();
   const canExportSubs = Boolean(permissions?.canExportData);
+  const canDeactivate = !isViewer && Boolean(
+    isSuperAdmin ||
+    isDeveloper ||
+    hasAdminPermissions ||
+    client?.role === "admin" ||
+    client?.role === "dashboardAdmin" ||
+    client?.role === "developer"
+  );
+  const actorEmail = String(client?.email || auth.currentUser?.email || "").trim();
+  const actorRole = String(client?.role || (isDeveloper ? "developer" : isSuperAdmin ? "admin" : "")).trim();
+
   const initial = useMemo(() => readSubsCache(), []);
   const [subs, setSubs] = useState(() => initial?.subscribers || null);
   const [serverStats, setServerStats] = useState(() => initial?.serverStats || null);
   const [cachedAt, setCachedAt] = useState(() => initial?.savedAt || null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [deactivateTarget, setDeactivateTarget] = useState(null);
+  const [openAuditUid, setOpenAuditUid] = useState(null);
 
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -133,7 +743,7 @@ export default function SubscribersLivePanel() {
   const { history, addHistory, removeHistory, clearHistory } = useSearchHistory("andes_b2b_subs_search_history_v1", search);
 
   const [scopeFilter, setScopeFilter] = useUrlState("subScope", "customers"); // customers | internal | all
-  const [statusFilter, setStatusFilter] = useUrlState("subStatus", "all"); // all | active | expired
+  const [statusFilter, setStatusFilter] = useUrlState("subStatus", "all"); // all | active | deactivated | expired
   const [genFilter, setGenFilter] = useUrlState("subGen", "all"); // all | legacy | dec2026 | employee
   const [planFilter, setPlanFilter] = useUrlState("subPlan", "all");
   const [profileFilter, setProfileFilter] = useUrlState("subProfile", "all");
@@ -142,15 +752,66 @@ export default function SubscribersLivePanel() {
   useEffect(() => {
     const onDown = (e) => {
       if (searchWrapRef.current && !searchWrapRef.current.contains(e.target)) setSearchFocused(false);
+      if (!e.target?.closest?.("[data-deactivation-popover]")) setOpenAuditUid(null);
+    };
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpenAuditUid(null);
     };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, []);
+
+  const fetchDeactivationAudits = useCallback(async () => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, "admin_settings_audit"), where("kind", "==", "subscription_deactivate"), limit(200))
+      );
+      return snap.docs
+        .map((d) => {
+          const data = d.data() || {};
+          return {
+            id: d.id,
+            targetUid: String(data.targetUid || "").trim(),
+            targetName: String(data.targetName || "").trim(),
+            targetPhone: String(data.targetPhone || "").trim(),
+            planName: String(data.planName || "").trim(),
+            reason: String(data.reason || "").trim(),
+            byUid: String(data.byUid || "").trim(),
+            byEmail: String(data.byEmail || data.by || "").trim(),
+            byRole: String(data.byRole || "").trim(),
+            atMs: toMs(data.at || data.atMs || data.createdAt),
+          };
+        })
+        .filter((r) => r.targetUid)
+        .sort((a, b) => (b.atMs || 0) - (a.atMs || 0));
+    } catch (auditErr) {
+      console.warn("Could not load subscription_deactivate audit logs:", auditErr?.message || auditErr);
+      return [];
+    }
+  }, []);
+
+  const fetchRevokedUsers = useCallback(async () => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, "users"), where("subscriptionRevoked", "==", true), limit(200))
+      );
+      return snap.docs.map((d) => mapUserDocToRow(d.id, d.data() || {}));
+    } catch (revErr) {
+      console.warn("Could not load revoked users:", revErr?.message || revErr);
+      return [];
+    }
   }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
+      const auditsPromise = fetchDeactivationAudits();
+      const revokedPromise = fetchRevokedUsers();
       let list = [];
       let sStats = null;
       try {
@@ -165,57 +826,75 @@ export default function SubscribersLivePanel() {
         } catch (fnErr) {
           console.warn("managerSubscribers callable fallback:", fnErr?.message || fnErr);
           const snap = await getDocs(query(collection(db, "users"), where("subscriptionActive", "==", true)));
-          list = snap.docs.map((d) => {
-            const u = d.data() || {};
-            const p = u.subscriptionPlan || {};
-            const rawEmail = String(u.primaryEmail || u.email || "").trim();
-            const email = rawEmail.toLowerCase().endsWith("@laundry.app") ? "" : rawEmail;
-            const toMs = (t) => (t?.toMillis ? t.toMillis() : (typeof t === "number" ? t : null));
-            const expiryMs = toMs(u.subscriptionExpiryDate || u.subscriptionExpiry || p.expiresAt || u.subscriptionExpiresAt);
-            const planId = u.subscriptionPlanId || p.planId || p.id || "";
-            return {
-              uid: d.id,
-              name: String(u.name || u.fullName || u.userName || u.displayName || "").trim(),
-              phone: String(u.mobile || u.phone || u.phoneNumber || "").trim(),
-              email,
-              studentEmail: String(u.studentEmail || "").trim(),
-              planId,
-              planLabel: p.label || u.subscriptionPlanLabel || "",
-              planKg: Number(p.kg || u.subscriptionPlanKg || 0),
-              planPieces: p.pieces || null,
-              planKind: p.kind || "kg",
-              amount: Number(u.subscriptionAmount ?? p.price ?? 0),
-              active: u.subscriptionActive === true && (!expiryMs || expiryMs > Date.now()),
-              startMs: toMs(u.subscriptionStartDate || p.startedAt),
-              expiryMs,
-              ordersCount: Number(u.subscriptionOrdersCount || 0),
-              usedKg: Number(u.subscriptionUsedKg || 0),
-              society: u.society || "",
-              room: u.room || "",
-              address: u.address || "",
-            };
-          });
+          list = snap.docs.map((d) => mapUserDocToRow(d.id, d.data() || {}));
         }
       }
-      setSubs(list);
+      const [revokedDocs, auditList] = await Promise.all([revokedPromise, auditsPromise]);
+      const merged = mergeSubscribersAndAudits(list, revokedDocs, auditList);
+      setSubs(merged);
       setServerStats(sStats);
       setCachedAt(Date.now());
-      writeSubsCache(list, sStats);
+      writeSubsCache(merged, sStats);
     } catch (e) {
-      setError(e.message || "Could not load subscribers.");
+      const msg = e.message || "Could not load subscribers.";
+      setError(msg);
+      notify.error(e, { title: "Could not load subscribers", action: "load_subscribers" });
     }
     setLoading(false);
-  }, []);
+  }, [fetchDeactivationAudits, fetchRevokedUsers, notify]);
 
   useEffect(() => {
-    if (subs === null) load();
-  }, [subs, load]);
+    if (subs === null) {
+      load();
+      return;
+    }
+    let cancelled = false;
+    Promise.all([fetchRevokedUsers(), fetchDeactivationAudits()]).then(([revokedDocs, auditList]) => {
+      if (cancelled || (!revokedDocs.length && !auditList.length)) return;
+      setSubs((prev) => {
+        if (!Array.isArray(prev)) return prev;
+        const merged = mergeSubscribersAndAudits(prev, revokedDocs, auditList);
+        writeSubsCache(merged, serverStats);
+        return merged;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleDeactivated = useCallback((uid, auditRecord) => {
+    setSubs((prev) => {
+      const list = Array.isArray(prev) ? prev : [];
+      const next = list.map((row) =>
+        row.uid === uid
+          ? {
+              ...row,
+              active: false,
+              subscriptionActive: false,
+              subscriptionRevoked: true,
+              subscriptionRevokedAtMs: auditRecord.atMs,
+              subscriptionRevokedBy: auditRecord.byEmail || auditRecord.byUid,
+              subscriptionRevokedReason: auditRecord.reason,
+              deactivationAudit: auditRecord,
+            }
+          : row
+      );
+      return next;
+    });
+    setServerStats(null);
+    setCachedAt(Date.now());
+    setOpenAuditUid(uid);
+  }, []);
 
   const stats = useMemo(() => {
     const all = subs || [];
     const realSubs = all.filter((s) => !isInternalRow(s));
     const internalSubs = all.filter((s) => isInternalRow(s));
-    const active = realSubs.filter((s) => s.active).length;
+    const active = realSubs.filter((s) => s.active && !isDeactivatedRow(s)).length;
+    const deactivated = realSubs.filter((s) => isDeactivatedRow(s)).length;
+    const expired = realSubs.length - active - deactivated;
     const revenue = realSubs.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
     const orders = realSubs.reduce((sum, s) => sum + (Number(s.ordersCount) || 0), 0);
     const legacyAll = realSubs.filter((s) => {
@@ -235,7 +914,8 @@ export default function SubscribersLivePanel() {
       internalActive: useServerStats ? (serverStats.internalActiveCount ?? internalSubs.filter((s) => s.active).length) : internalSubs.filter((s) => s.active).length,
       total: realSubs.length,
       active,
-      expired: realSubs.length - active,
+      deactivated,
+      expired,
       revenue,
       orders,
       legacyTotal: legacyAll.length,
@@ -256,13 +936,15 @@ export default function SubscribersLivePanel() {
   }, [subs, scopeFilter]);
 
   const scopedCounts = useMemo(() => {
-    const active = scopedSubs.filter((s) => s.active).length;
+    const active = scopedSubs.filter((s) => s.active && !isDeactivatedRow(s)).length;
+    const deactivated = scopedSubs.filter((s) => isDeactivatedRow(s)).length;
+    const expired = scopedSubs.length - active - deactivated;
     const legacy = scopedSubs.filter((s) => {
       const g = generationOf(s);
       return g === "legacy" || g === "legacy_pass";
     }).length;
     const dec = scopedSubs.filter((s) => generationOf(s) === "dec2026").length;
-    return { total: scopedSubs.length, active, expired: scopedSubs.length - active, legacy, dec };
+    return { total: scopedSubs.length, active, deactivated, expired, legacy, dec };
   }, [scopedSubs]);
 
   const planBuckets = useMemo(() => {
@@ -282,8 +964,10 @@ export default function SubscribersLivePanel() {
     const q = deferredSearch.trim().toLowerCase();
     const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
     const list = scopedSubs.filter((s) => {
-      if (statusFilter === "active" && !s.active) return false;
-      if (statusFilter === "expired" && s.active) return false;
+      const revoked = isDeactivatedRow(s);
+      if (statusFilter === "active" && (!s.active || revoked)) return false;
+      if (statusFilter === "deactivated" && !revoked) return false;
+      if (statusFilter === "expired" && (s.active || revoked)) return false;
       const g = generationOf(s);
       if (genFilter === "legacy" && g !== "legacy" && g !== "legacy_pass") return false;
       if (genFilter === "dec2026" && g !== "dec2026") return false;
@@ -305,6 +989,7 @@ export default function SubscribersLivePanel() {
         s.name, s.phone, String(s.phone || "").replace(/\D/g, ""),
         s.email, s.studentEmail, s.uid, planLabelOf(s), s.planId,
         s.society, s.room, s.area, s.address, s.note, s.internalTag,
+        s.subscriptionRevokedReason, s.deactivationAudit?.reason, s.deactivationAudit?.byEmail,
       ].filter(Boolean).join("\0").toLowerCase();
       return tokens.every((t) => hay.includes(t));
     });
@@ -335,10 +1020,13 @@ export default function SubscribersLivePanel() {
     const head = [
       "Customer ID", "Account Type", "Name", "Phone", "Email", "Plan Generation", "Plan", "Status",
       "Amount (INR)", "Orders", "Used KG", "Start Date", "End Date", "Days Remaining", "Society / Room",
+      "Deactivation Reason", "Deactivated By", "Deactivated At (IST)",
     ];
     const body = filtered.map((s) => {
       const gen = generationOf(s);
       const dLeft = daysLeftOf(s.expiryMs);
+      const revoked = isDeactivatedRow(s);
+      const meta = deactivationMetaOf(s);
       return [
         s.uid || "",
         isInternalRow(s) ? internalTagOf(s) : "Customer",
@@ -347,7 +1035,7 @@ export default function SubscribersLivePanel() {
         s.email || s.studentEmail || "",
         generationBadge(gen).label,
         planLabelOf(s),
-        s.active ? "Active" : "Expired",
+        revoked ? "Deactivated" : s.active ? "Active" : "Expired",
         Number(s.amount) || 0,
         Number(s.ordersCount) || 0,
         Number(s.usedKg) || 0,
@@ -355,6 +1043,9 @@ export default function SubscribersLivePanel() {
         fmtDate(s.expiryMs),
         dLeft === null ? "" : dLeft,
         [s.society, s.room, s.address].filter(Boolean).join(", "),
+        revoked ? meta.reason : "",
+        revoked ? meta.actor : "",
+        revoked && meta.atMs ? fmtIST(meta.atMs) : "",
       ];
     });
     return [head, ...body];
@@ -362,8 +1053,16 @@ export default function SubscribersLivePanel() {
 
   return (
     <div className="space-y-4">
+      <DeactivateSubscriptionModal
+        target={deactivateTarget}
+        actorEmail={actorEmail}
+        actorRole={actorRole}
+        onClose={() => setDeactivateTarget(null)}
+        onDeactivated={handleDeactivated}
+      />
+
       {/* Hairline KPI Strip */}
-      <div className="console-card grid grid-cols-2 divide-y divide-[var(--border-hairline)] overflow-hidden lg:grid-cols-4 lg:divide-x lg:divide-y-0">
+      <div className="console-bento grid grid-cols-2 divide-y divide-[var(--border-hairline)] overflow-hidden lg:grid-cols-4 lg:divide-x lg:divide-y-0">
         <div className="p-4">
           <div className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
             Active Subscribers
@@ -372,7 +1071,7 @@ export default function SubscribersLivePanel() {
             <RollingNumber value={stats.active} formatINR />
           </div>
           <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
-            {stats.total} total ({stats.expired} expired)
+            {stats.total} total ({stats.expired} expired{stats.deactivated > 0 ? ` · ${stats.deactivated} deactivated` : ""})
           </div>
         </div>
         <div className="p-4">
@@ -611,6 +1310,7 @@ export default function SubscribersLivePanel() {
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="console-input w-auto text-[12px]">
           <option value="all">All ({scopedCounts.total})</option>
           <option value="active">Active ({scopedCounts.active})</option>
+          <option value="deactivated">Deactivated ({scopedCounts.deactivated})</option>
           <option value="expired">Expired ({scopedCounts.expired})</option>
         </select>
 
@@ -696,8 +1396,11 @@ export default function SubscribersLivePanel() {
               const gen = generationOf(s);
               const badge = generationBadge(gen);
               const cd = countdownLabel(s);
+              const revoked = isDeactivatedRow(s);
+              const meta = deactivationMetaOf(s);
+              const showAudit = openAuditUid === s.uid;
               return (
-                <div key={s.uid} className="console-card space-y-2.5 p-4 text-[12px]">
+                <div key={s.uid} className="console-bento space-y-2.5 p-4 text-[12px]">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">
@@ -707,8 +1410,41 @@ export default function SubscribersLivePanel() {
                         {s.phone || s.email || s.studentEmail || s.uid}
                       </p>
                     </div>
-                    <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                    {revoked ? (
+                      <DeactivationBadge
+                        row={s}
+                        variant="mobile"
+                        isOpen={showAudit}
+                        onToggle={() => setOpenAuditUid((cur) => (cur === s.uid ? null : s.uid))}
+                        onClose={() => setOpenAuditUid(null)}
+                      />
+                    ) : (
+                      <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                    )}
                   </div>
+
+                  {revoked && showAudit && meta.hasDetails && (
+                    <div
+                      className="space-y-1 rounded-xl border p-3 text-[11.5px]"
+                      data-deactivation-popover
+                      style={{
+                        backgroundColor: "var(--sem-rose-bg)",
+                        borderColor: "var(--sem-rose-bd)",
+                      }}
+                    >
+                      {meta.reason && (
+                        <p className="font-medium text-[var(--text-primary)]">{meta.reason}</p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[var(--text-secondary)]">
+                        {meta.actor && (
+                          <span>
+                            By <b>{meta.actor}</b>{meta.actorRole ? ` (${meta.actorRole})` : ""}
+                          </span>
+                        )}
+                        {meta.atMs && <span className="tabular">{fmtIST(meta.atMs)}</span>}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="flex flex-wrap items-center gap-1.5">
                     {isInternalRow(s) && <StatusPill tone="slate" label={internalTagOf(s)} size="xs" />}
@@ -739,13 +1475,31 @@ export default function SubscribersLivePanel() {
                       <span className="tabular font-semibold" style={{ color: cd.color }}>{cd.text}</span>
                     </div>
                   </div>
+
+                  {canDeactivate && s.active && !revoked && (
+                    <div className="flex justify-end pt-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setDeactivateTarget(s)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-opacity hover:opacity-85"
+                        style={{
+                          backgroundColor: "var(--sem-rose-bg)",
+                          borderColor: "var(--sem-rose-bd)",
+                          color: "var(--sem-rose-fg)",
+                        }}
+                      >
+                        <FiSlash size={11} />
+                        Deactivate
+                      </button>
+                    </div>
+                  )}
                 </div>
               );
             })}
           </div>
 
           {/* Desktop hairline table */}
-          <div className="console-card hidden overflow-hidden md:block">
+          <div className="console-bento hidden overflow-hidden md:block">
             <div className="console-table-wrap">
               <table className="console-table text-[12px]">
                 <thead>
@@ -758,6 +1512,7 @@ export default function SubscribersLivePanel() {
                     <th>End Date</th>
                     <th className="text-right">Usage</th>
                     <th className="hidden xl:table-cell">Society / Address</th>
+                    {canDeactivate && <th className="text-right">Action</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -765,6 +1520,7 @@ export default function SubscribersLivePanel() {
                     const gen = generationOf(s);
                     const badge = generationBadge(gen);
                     const cd = countdownLabel(s);
+                    const revoked = isDeactivatedRow(s);
                     return (
                       <tr key={s.uid}>
                         <td>
@@ -777,7 +1533,7 @@ export default function SubscribersLivePanel() {
                         </td>
                         <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
                           {s.phone ? (
-                            <a href={`tel:${s.phone}`} className="hover:text-[var(--accent)] hover:underline">
+                            <a href={`tel:${s.phone}`} className="hover:text-[#1390f1] hover:underline">
                               {s.phone}
                             </a>
                           ) : (
@@ -804,7 +1560,17 @@ export default function SubscribersLivePanel() {
                           </div>
                         </td>
                         <td className="text-center">
-                          <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                          {revoked ? (
+                            <DeactivationBadge
+                              row={s}
+                              variant="desktop"
+                              isOpen={openAuditUid === s.uid}
+                              onToggle={() => setOpenAuditUid((cur) => (cur === s.uid ? null : s.uid))}
+                              onClose={() => setOpenAuditUid(null)}
+                            />
+                          ) : (
+                            <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                          )}
                         </td>
                         <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
                           {fmtDate(s.startMs)}
@@ -825,6 +1591,27 @@ export default function SubscribersLivePanel() {
                         >
                           {[s.society, s.room].filter(Boolean).join(" · ") || s.address || "—"}
                         </td>
+                        {canDeactivate && (
+                          <td className="whitespace-nowrap text-right">
+                            {s.active && !revoked ? (
+                              <button
+                                type="button"
+                                onClick={() => setDeactivateTarget(s)}
+                                className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85"
+                                style={{
+                                  backgroundColor: "var(--sem-rose-bg)",
+                                  borderColor: "var(--sem-rose-bd)",
+                                  color: "var(--sem-rose-fg)",
+                                }}
+                              >
+                                <FiSlash size={11} />
+                                Deactivate
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-[var(--text-subtle)]">—</span>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

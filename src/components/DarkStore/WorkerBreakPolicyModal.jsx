@@ -383,7 +383,7 @@ export default function WorkerBreakPolicyModal({ worker, onClose, onSave }) {
           <button type="button" disabled={saving} onClick={onClose} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
             Cancel
           </button>
-          <button type="submit" disabled={saving} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]">
+          <button type="submit" disabled={saving} className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]">
             {saving ? "Saving..." : "Save Break Policy"}
           </button>
         </div>

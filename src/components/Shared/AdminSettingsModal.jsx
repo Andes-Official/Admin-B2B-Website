@@ -24,6 +24,7 @@ import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
 import { useScreenLock } from "../../context/ScreenLockContext";
 import { LOCK_TIMEOUT_OPTIONS, isValidPin, listAllSavedBrowserLocks } from "../../utils/screenLock";
+import { getShortcutLabels } from "../../utils/platformShortcuts";
 import { auth, db, functions } from "../../firebase";
 import {
   computeQrLabelMetrics,
@@ -578,8 +579,16 @@ export default function AdminSettingsModal({ open, onClose }) {
                         <FiLock size={13} /> Lock Screen Now
                       </button>
                     ) : (
-                      <span className="text-[11px] text-[var(--text-muted)]">
-                        Shortcut: <kbd className="rounded border border-[var(--border-hairline)] px-1 py-0.5 font-mono text-[10px]">⌘⇧L</kbd>
+                      <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">
+                        Shortcut:
+                        {getShortcutLabels().lockKeys.map((key) => (
+                          <kbd
+                            key={key}
+                            className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1 font-mono text-[10px] font-semibold leading-none"
+                          >
+                            {key}
+                          </kbd>
+                        ))}
                       </span>
                     )}
                     <button type="submit" disabled={pinBusy} className="console-btn-primary">

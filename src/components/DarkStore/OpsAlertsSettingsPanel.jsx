@@ -269,7 +269,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
             <button
               type="submit"
               disabled={savingOps}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
             >
               <FiSave size={13} /> {savingOps ? "Saving..." : "Save Cap & SLA Settings"}
             </button>

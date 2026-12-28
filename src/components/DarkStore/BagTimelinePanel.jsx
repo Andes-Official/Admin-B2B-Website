@@ -470,7 +470,7 @@ export default function BagTimelinePanel({
                     <div key={ev.id} className="relative rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-[11px]">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="rounded bg-slate-900 px-1.5 py-0.5 text-[9.5px] font-black uppercase text-[#bceb90]">
+                          <span className="rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[9.5px] font-black uppercase text-[var(--accent-ink)]">
                             {label}
                           </span>
                           <span className="font-bold text-slate-800">{actor}</span>

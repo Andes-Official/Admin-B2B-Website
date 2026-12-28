@@ -553,11 +553,11 @@ export default function DelayedOnHoldPanel({
         <button
           type="button"
           onClick={() => { setTab("delayed"); setCategoryFilter("all"); }}
-          className="col-span-2 rounded-2xl border border-slate-200 bg-[#112d25] p-3 text-left text-white sm:col-span-1"
+          className="col-span-2 rounded-2xl border border-[#1390f1]/30 bg-[#1390f1] p-3 text-left text-white shadow-sm sm:col-span-1"
         >
-          <div className="text-[10px] font-black uppercase tracking-wider text-[#bceb90]">Ops Delayed Total</div>
+          <div className="text-[10px] font-black uppercase tracking-wider text-white/85">Ops Delayed Total</div>
           <div className="mt-0.5 text-2xl font-black">{stats.opsDelayed}</div>
-          <div className="text-[10px] text-emerald-100/80">Excludes customer holds</div>
+          <div className="text-[10px] text-white/75">Excludes customer holds</div>
         </button>
       </div>
 
@@ -568,8 +568,8 @@ export default function DelayedOnHoldPanel({
             onClick={() => setTab("delayed")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
               tab === "delayed"
-                ? "bg-[#112d25] text-[#bceb90]"
-                : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                ? "bg-[#1390f1] text-white"
+                : "border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             }`}
           >
             <FiAlertTriangle size={13} /> All Delayed &amp; Holds ({delayedOrders.length})
@@ -579,8 +579,8 @@ export default function DelayedOnHoldPanel({
             onClick={() => setTab("denied")}
             className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
               tab === "denied"
-                ? "bg-[#112d25] text-[#bceb90]"
-                : "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
+                ? "bg-[#1390f1] text-white"
+                : "border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
             }`}
           >
             <FiUserX size={13} /> Customer / Rider Holds ({deniedOrders.length})
@@ -617,8 +617,8 @@ export default function DelayedOnHoldPanel({
               onClick={() => setCategoryFilter(f.id)}
               className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
                 categoryFilter === f.id
-                  ? "border-[#112d25] bg-[#112d25] text-[#bceb90]"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                  ? "border-[#1390f1] bg-[#1390f1] text-white"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
               }`}
             >
               {f.label}
@@ -923,7 +923,7 @@ export default function DelayedOnHoldPanel({
                 onClick={() =>
                   applyDisposition(confirmModal.order, confirmModal.action)
                 }
-                className="rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-[#bceb90] hover:bg-[#193d33]"
+                className="rounded-xl bg-[#1390f1] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
               >
                 Confirm
               </button>

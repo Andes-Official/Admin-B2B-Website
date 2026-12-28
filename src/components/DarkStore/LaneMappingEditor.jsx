@@ -98,8 +98,8 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules, 
             onClick={() => setLaneFilter((cur) => (cur === l.id ? "all" : l.id))}
             className={`rounded-2xl border p-3.5 text-left transition ${
               laneFilter === l.id
-                ? "border-[#112d25] bg-[#112d25] text-white shadow-md"
-                : "border-slate-200 bg-white text-slate-900 hover:border-slate-300"
+                ? "border-[#1390f1] bg-[#1390f1] text-white shadow-md"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
             }`}
           >
             <div className="flex items-center justify-between">
@@ -107,12 +107,12 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules, 
                 className="inline-block h-3 w-3 rounded-full"
                 style={{ backgroundColor: l.color }}
               />
-              <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-black ${laneFilter === l.id ? "bg-white/15 text-[#bceb90]" : "bg-slate-100 text-slate-600"}`}>
+              <span className={`rounded-md px-1.5 py-0.5 text-[10px] font-black ${laneFilter === l.id ? "bg-white/20 text-white" : "bg-[var(--bg-surface-2)] text-[var(--text-secondary)]"}`}>
                 {l.slaHours}h SLA
               </span>
             </div>
             <div className="mt-2 text-sm font-extrabold">{l.label}</div>
-            <div className={`mt-0.5 text-[11px] font-medium ${laneFilter === l.id ? "text-slate-300" : "text-slate-500"}`}>
+            <div className={`mt-0.5 text-[11px] font-medium ${laneFilter === l.id ? "text-white/85" : "text-[var(--text-muted)]"}`}>
               {countsByLane[l.id] || 0} catalog items · {l.packingNote}
             </div>
           </button>
@@ -130,7 +130,7 @@ export default function LaneMappingEditor({ prices, laneRules, onSaveLaneRules, 
               Orders move to Ready for Delivery only when ALL active linked bags (clothes, dry clean, and shoes/bags) are ready. Partial dispatch is disabled.
             </div>
           </div>
-          <span className="shrink-0 rounded-full bg-[#112d25] px-2.5 py-1 text-[10px] font-black uppercase text-[#bceb90]">
+          <span className="shrink-0 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[10px] font-black uppercase text-[var(--accent-ink)]">
             Enforced
           </span>
         </div>

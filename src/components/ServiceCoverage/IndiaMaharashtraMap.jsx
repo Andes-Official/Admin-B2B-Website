@@ -1,7 +1,13 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { FiArrowRight, FiCrosshair } from "react-icons/fi";
+import { FiArrowRight, FiCrosshair, FiLayers } from "react-icons/fi";
+import { useTheme } from "../../context/ThemeContext";
+import {
+  MAP_THEME_OPTIONS,
+  applyLeafletEsriBasemap,
+  resolveEsriBasemap,
+} from "../../utils/mapThemes";
 import { STORE_HQ } from "../../utils/puneAreas";
 
 // Accurate geographic boundary polygon for Maharashtra (lat, lng)
@@ -48,10 +54,30 @@ export default function IndiaMaharashtraMap({
   serviceRadiusKm = 10,
   onSelectPune,
   compact = false,
+  mapTheme: controlledMapTheme,
+  onMapThemeChange,
+  showThemeControls = false,
 }) {
+  const { isDark } = useTheme();
+  const [internalMapTheme, setInternalMapTheme] = useState("auto");
+  const activeMapTheme = controlledMapTheme ?? internalMapTheme;
+  const setActiveMapTheme = onMapThemeChange ?? setInternalMapTheme;
+  const showControls = showThemeControls || controlledMapTheme === undefined;
+
+  const preset = resolveEsriBasemap(activeMapTheme, isDark);
+  const isDarkSurface = preset.isDarkSurface;
+
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const tileLayersRef = useRef([]);
+  const overlayGroupRef = useRef(null);
+  const onSelectPuneRef = useRef(onSelectPune);
 
+  useEffect(() => {
+    onSelectPuneRef.current = onSelectPune;
+  }, [onSelectPune]);
+
+  // Initialize Leaflet map once per mount / compact mode
   useEffect(() => {
     if (!containerRef.current) return undefined;
 
@@ -68,53 +94,79 @@ export default function IndiaMaharashtraMap({
       ],
     });
 
-    // Real high-resolution Esri Dark Gray Canvas tiles (zero API key!)
-    L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 16 }
-    ).addTo(map);
-    L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-      { maxZoom: 16, opacity: 0.7 }
-    ).addTo(map);
+    const overlays = L.layerGroup().addTo(map);
+    mapRef.current = map;
+    overlayGroupRef.current = overlays;
 
-    // Subtle dark veil everywhere OUTSIDE Maharashtra so Maharashtra pops cleanly
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+      ro.observe(containerRef.current);
+    }
+    const t = window.setTimeout(() => map.invalidateSize({ animate: false }), 100);
+
+    return () => {
+      window.clearTimeout(t);
+      ro?.disconnect();
+      map.remove();
+      mapRef.current = null;
+      tileLayersRef.current = [];
+      overlayGroupRef.current = null;
+    };
+  }, [compact]);
+
+  // Re-apply Esri basemap whenever mapTheme or app isDark changes
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    const layers = applyLeafletEsriBasemap(L, map, activeMapTheme, isDark, tileLayersRef);
+    layers.forEach((tl) => tl.bringToBack?.());
+  }, [activeMapTheme, isDark, compact]);
+
+  // Update Maharashtra veil, highlight polygon, and pulsing Andes Blue Pune beacon
+  useEffect(() => {
+    const map = mapRef.current;
+    const group = overlayGroupRef.current;
+    if (!map || !group) return;
+    group.clearLayers();
+
+    // Neutral veil outside Maharashtra so Maharashtra stands out sharply
     L.polygon([WORLD_RING, MAHARASHTRA_COORDS], {
       color: "transparent",
-      fillColor: "#06110e",
-      fillOpacity: 0.56,
+      fillColor: isDarkSurface ? "#000000" : "#e4e4e7",
+      fillOpacity: isDarkSurface ? 0.56 : 0.42,
       interactive: false,
-    }).addTo(map);
+    }).addTo(group);
 
-    // Highlighted Maharashtra polygon
+    // Highlighted Maharashtra polygon in Andes Blue
     const mhPoly = L.polygon(MAHARASHTRA_COORDS, {
-      color: "#6ee7b7",
+      color: "#1390f1",
       weight: 2.2,
-      fillColor: "#10b981",
-      fillOpacity: 0.24,
-    }).addTo(map);
+      fillColor: "#1390f1",
+      fillOpacity: isDarkSurface ? 0.22 : 0.14,
+    }).addTo(group);
     mhPoly.bindTooltip(
-      `<div style="font-family:DM Sans,sans-serif;font-size:12px;"><b>Maharashtra</b><br/><span style="color:#059669;font-weight:700;">Live State · Pune Active</span></div>`,
+      `<div style="font-family:Inter,system-ui,sans-serif;font-size:12px;"><b>Maharashtra</b><br/><span style="color:#1390f1;font-weight:700;">Live State · Pune Active</span></div>`,
       { sticky: true }
     );
-    mhPoly.on("click", () => onSelectPune?.());
+    mhPoly.on("click", () => onSelectPuneRef.current?.());
 
-    // Pulsing Pune Live Hub Marker
+    // Pulsing Pune Live Hub Beacon (Andes Blue)
     const puneIcon = L.divIcon({
       className: "andes-pune-beacon",
       html: `
         <div style="position:relative;width:28px;height:28px;display:flex;align-items:center;justify-content:center;">
-          <span style="position:absolute;inset:0;border-radius:999px;background:rgba(16,185,129,0.45);animation:ping 1.8s cubic-bezier(0,0,0.2,1) infinite;"></span>
-          <span style="position:relative;width:14px;height:14px;border-radius:999px;background:#bceb90;border:2.5px solid #112d25;box-shadow:0 0 12px #34d399;"></span>
+          <span class="animate-ping" style="position:absolute;inset:0;border-radius:999px;background:rgba(19,144,241,0.45);"></span>
+          <span style="position:relative;width:14px;height:14px;border-radius:999px;background:#1390f1;border:2.5px solid ${isDarkSurface ? "#09090b" : "#ffffff"};box-shadow:0 0 14px rgba(19,144,241,0.85);"></span>
         </div>
       `,
       iconSize: [28, 28],
       iconAnchor: [14, 14],
     });
 
-    const puneMarker = L.marker([STORE_HQ.lat, STORE_HQ.lng], { icon: puneIcon }).addTo(map);
+    const puneMarker = L.marker([STORE_HQ.lat, STORE_HQ.lng], { icon: puneIcon }).addTo(group);
     puneMarker.bindTooltip(
-      `<div style="font-family:DM Sans,sans-serif;font-size:12px;">
+      `<div style="font-family:Inter,system-ui,sans-serif;font-size:12px;">
         <b>Pune · Andes Live Hub</b><br/>
         <span style="color:#059669;font-weight:700;">${activeCount} Active</span> ·
         <span style="color:#e11d48;font-weight:700;">${highDemandCount} Blocked</span> ·
@@ -122,73 +174,146 @@ export default function IndiaMaharashtraMap({
       </div>`,
       { direction: "top", offset: [0, -10] }
     );
-    puneMarker.on("click", () => onSelectPune?.());
-
-    mapRef.current = map;
-    const t = setTimeout(() => map.invalidateSize(), 100);
-
-    return () => {
-      clearTimeout(t);
-      map.remove();
-      mapRef.current = null;
-    };
-  }, [compact, activeCount, highDemandCount, inactiveCount, onSelectPune]);
+    puneMarker.on("click", () => onSelectPuneRef.current?.());
+  }, [isDarkSurface, activeCount, highDemandCount, inactiveCount, activeMapTheme, isDark, compact]);
 
   return (
-    <div className="relative flex h-full min-h-[470px] flex-col overflow-hidden rounded-2xl border border-[#1d4539] bg-[#071813] text-white shadow-lg">
+    <div
+      className={`console-bento relative flex h-full min-h-[470px] flex-col overflow-hidden ${
+        isDarkSurface ? "bg-[#09090b] text-white" : "bg-[var(--bg-surface)] text-[var(--text-primary)]"
+      }`}
+    >
       {/* Top HUD Bar */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-[#071813]/90 px-4 py-3 backdrop-blur-sm">
+      <div
+        className={`relative z-10 flex flex-wrap items-center justify-between gap-2 border-b px-4 py-3 backdrop-blur-md ${
+          isDarkSurface
+            ? "border-white/10 bg-[#09090b]/90"
+            : "border-[var(--border-hairline)] bg-[var(--bg-surface)]/92"
+        }`}
+      >
         <div className="flex items-center gap-2">
-          <span className="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 shadow-[0_0_10px_#34d399]" />
-          <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-emerald-200">
+          <span
+            className="inline-flex h-2.5 w-2.5 rounded-full"
+            style={{ backgroundColor: "#1390f1", boxShadow: "0 0 10px rgba(19,144,241,0.75)" }}
+          />
+          <span
+            className={`text-[11px] font-extrabold uppercase tracking-[0.14em] ${
+              isDarkSurface ? "text-zinc-200" : "text-[var(--text-primary)]"
+            }`}
+          >
             India &rarr; Maharashtra &rarr; Pune
           </span>
         </div>
-        <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-300">
-          <span className="rounded-full border border-white/10 bg-white/5 px-2.5 py-0.5">
+
+        <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold">
+          {showControls && (
+            <div
+              className={`inline-flex items-center gap-0.5 rounded-lg border p-0.5 ${
+                isDarkSurface
+                  ? "border-white/12 bg-zinc-900/90"
+                  : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)]"
+              }`}
+            >
+              <FiLayers size={11} className="ml-1 mr-0.5 opacity-60" />
+              {MAP_THEME_OPTIONS.map((opt) => {
+                const active = activeMapTheme === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setActiveMapTheme(opt.id)}
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                      active
+                        ? "bg-[#1390f1] text-white"
+                        : isDarkSurface
+                          ? "text-zinc-400 hover:text-white"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <span
+            className={`rounded-full border px-2.5 py-0.5 ${
+              isDarkSurface
+                ? "border-white/12 bg-white/5 text-zinc-300"
+                : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)]"
+            }`}
+          >
             1 / 28 States Live
           </span>
-          <span className="rounded-full border border-emerald-400/30 bg-emerald-500/15 px-2.5 py-0.5 text-emerald-200">
+          <span
+            className="rounded-full border px-2.5 py-0.5"
+            style={{
+              backgroundColor: "rgba(19, 144, 241, 0.14)",
+              borderColor: "rgba(19, 144, 241, 0.34)",
+              color: isDarkSurface ? "#60b8ff" : "#0b6cb8",
+            }}
+          >
             {serviceRadiusKm} km HQ Radius
           </span>
         </div>
       </div>
 
-      {/* Real Dark-Theme Geographic India Map */}
+      {/* Zero-API-key Esri Geographic India Map */}
       <div className="relative flex-1 min-h-[370px]">
-        <div ref={containerRef} className="h-full min-h-[370px] w-full z-0" />
+        <div
+          ref={containerRef}
+          className="h-full min-h-[370px] w-full z-0"
+          style={{ backgroundColor: preset.bgColor }}
+        />
 
         {/* Floating Pune Live Hub Callout */}
         <button
           type="button"
           onClick={() => onSelectPune?.()}
-          className="absolute bottom-3 left-3 z-[400] rounded-xl border border-emerald-400/40 bg-[#071813]/92 px-3.5 py-2.5 text-left shadow-xl backdrop-blur-md transition hover:border-emerald-300"
+          className={`absolute bottom-3 left-3 z-[400] rounded-xl border px-3.5 py-2.5 text-left shadow-xl backdrop-blur-md transition ${
+            isDarkSurface
+              ? "border-white/15 bg-[#121214]/92 text-white hover:border-[#1390f1]/60"
+              : "border-[var(--border-strong)] bg-[var(--bg-surface)]/95 text-[var(--text-primary)] hover:border-[#1390f1]/60"
+          }`}
         >
-          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-[#bceb90]">
-            <span className="h-2 w-2 rounded-full bg-emerald-400" />
+          <div
+            className="flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-wider"
+            style={{ color: isDarkSurface ? "#60b8ff" : "#0b6cb8" }}
+          >
+            <span className="h-2 w-2 rounded-full bg-[#1390f1]" />
             Pune · Live Hub
           </div>
           <div className="mt-1 flex items-center gap-2 text-[11px] font-bold">
-            <span className="text-emerald-300">{activeCount} Active</span>
-            <span className="text-slate-500">·</span>
-            <span className="text-rose-300">{highDemandCount} Blocked</span>
-            <span className="text-slate-500">·</span>
-            <span className="text-slate-300">{inactiveCount} Inactive</span>
+            <span style={{ color: isDarkSurface ? "#34d399" : "#047857" }}>{activeCount} Active</span>
+            <span className="opacity-40">·</span>
+            <span style={{ color: isDarkSurface ? "#fb7185" : "#be123c" }}>{highDemandCount} Blocked</span>
+            <span className="opacity-40">·</span>
+            <span className={isDarkSurface ? "text-zinc-300" : "text-[var(--text-secondary)]"}>
+              {inactiveCount} Inactive
+            </span>
           </div>
         </button>
       </div>
 
       {/* Bottom Status Bar */}
-      <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 bg-[#071813]/95 px-4 py-2.5">
-        <div className="flex items-center gap-2 text-[11px] font-semibold text-slate-300">
-          <FiCrosshair size={13} className="text-emerald-400" />
-          <span>HQ: {STORE_HQ.lat.toFixed(4)}° N, {STORE_HQ.lng.toFixed(4)}° E · Pune, MH</span>
+      <div
+        className={`relative z-10 flex flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 ${
+          isDarkSurface
+            ? "border-white/10 bg-[#09090b]/95 text-zinc-300"
+            : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/80 text-[var(--text-secondary)]"
+        }`}
+      >
+        <div className="flex items-center gap-2 text-[11px] font-semibold">
+          <FiCrosshair size={13} style={{ color: "#1390f1" }} />
+          <span className="tabular">
+            HQ: {STORE_HQ.lat.toFixed(4)}° N, {STORE_HQ.lng.toFixed(4)}° E · Pune, MH
+          </span>
         </div>
         {onSelectPune && (
           <button
             type="button"
             onClick={onSelectPune}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#bceb90] px-3 py-1.5 text-[11px] font-extrabold text-[#112d25] shadow-sm transition hover:bg-[#cef5a8]"
+            className="console-btn-primary py-1.5 px-3 text-[11px]"
           >
             Inspect Pune Zones <FiArrowRight size={13} />
           </button>

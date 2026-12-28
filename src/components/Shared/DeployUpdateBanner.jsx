@@ -7,6 +7,7 @@ const CURRENT_BUILD_ID =
 
 export default function DeployUpdateBanner() {
   const [updateReady, setUpdateReady] = useState(false);
+  const [nextBuildId, setNextBuildId] = useState("");
   const [dismissed, setDismissed] = useState(false);
 
   useEffect(() => {
@@ -30,6 +31,7 @@ export default function DeployUpdateBanner() {
           data?.buildId &&
           String(data.buildId) !== CURRENT_BUILD_ID
         ) {
+          setNextBuildId(String(data.buildId));
           setUpdateReady(true);
         }
       } catch {
@@ -55,32 +57,48 @@ export default function DeployUpdateBanner() {
 
   if (!updateReady || dismissed) return null;
 
+  const buildTooltip =
+    CURRENT_BUILD_ID && nextBuildId
+      ? `Build ${CURRENT_BUILD_ID} → ${nextBuildId}`
+      : CURRENT_BUILD_ID
+        ? `Current build ${CURRENT_BUILD_ID}`
+        : "Reload to load the latest build";
+
   return (
     <div
       role="status"
-      className="fixed bottom-4 left-1/2 z-[120] flex w-[calc(100%-24px)] max-w-xl -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-emerald-400/50 bg-[#112d25] px-4 py-3 text-white shadow-2xl"
+      title={buildTooltip}
+      className="console-font fixed bottom-4 left-1/2 z-[120] flex w-[calc(100%-24px)] max-w-xl -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#121214] px-4 py-3 text-white shadow-[0_20px_54px_rgba(0,0,0,0.65)]"
     >
-      <div className="min-w-0 text-xs leading-snug">
-        <div className="font-extrabold text-[#bceb90]">
-          New version live · Update available
+      <div className="min-w-0 text-[12px] leading-snug">
+        <div className="flex items-center gap-2 font-semibold text-white">
+          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#1390f1]" aria-hidden="true" />
+          <span>New version available</span>
+          {nextBuildId && (
+            <span className="hidden rounded border border-white/10 bg-[#09090b] px-1.5 py-[1px] font-mono text-[10px] font-medium text-zinc-300 sm:inline">
+              {CURRENT_BUILD_ID ? `${CURRENT_BUILD_ID} → ` : ""}
+              {nextBuildId}
+            </span>
+          )}
         </div>
-        <div className="text-[11px] text-emerald-100/90">
-          Your session stays signed in. Refresh when ready to load the latest Admin Portal.
+        <div className="mt-0.5 text-[11px] text-zinc-400">
+          Your session stays signed in. Refresh when ready to load the latest build.
         </div>
       </div>
       <div className="flex shrink-0 items-center gap-1.5">
         <button
           type="button"
           onClick={() => window.location.reload()}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#bceb90] px-3 py-1.5 text-xs font-extrabold text-[#112d25] hover:bg-[#ccf1a8]"
+          title={buildTooltip}
+          className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 text-[12px] font-semibold text-white transition-colors hover:bg-[#0e7cd4]"
         >
-          <FiRefreshCw size={12} /> Refresh
+          <FiRefreshCw size={12} /> Refresh now
         </button>
         <button
           type="button"
           aria-label="Dismiss update notice"
           onClick={() => setDismissed(true)}
-          className="rounded-lg p-1.5 text-emerald-200 hover:bg-white/10 hover:text-white"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 transition-colors hover:bg-white/10 hover:text-white"
         >
           <FiX size={14} />
         </button>

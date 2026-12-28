@@ -49,8 +49,7 @@ export default function ExportCSV({ orders = [] }) {
         <button
             onClick={handleExport}
             disabled={!orders || orders.length === 0}
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#d9f1e3] text-[#16654e] border border-brand-200 font-semibold text-sm hover:bg-[#16654e] hover:text-white transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
-            style={{ fontFamily: 'DM Sans, sans-serif' }}
+            className="console-font flex items-center gap-2 px-4 py-2 rounded-xl bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hairline)] font-semibold text-sm hover:bg-[var(--bg-hover)] hover:border-[var(--border-strong)] transition-all duration-200 disabled:opacity-40 disabled:cursor-not-allowed"
         >
             <FiDownload size={14} />
             Export CSV

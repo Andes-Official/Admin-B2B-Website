@@ -17,6 +17,7 @@ import {
   FiX,
 } from "react-icons/fi";
 import { addDoc, collection, doc, getDocs, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { db } from "../../firebase";
 import { bagDisplayCode, bagIsInCirculation, DEFAULT_WORKER_PERMISSIONS, laneMeta, stageMeta, todayIstStr, tsToMs, workerInternalEmail } from "../../utils/darkStore";
 import {
@@ -103,6 +104,7 @@ export default function WorkerPinManager({
   onOpenLiveBoard,
   onInspectBag,
 }) {
+  const { notify } = useConsoleNotice();
   const canChangePin = canEdit || canResetPins;
   const [revealedPins, setRevealedPins] = useState(() => new Set());
   const [addOpen, setAddOpen] = useState(false);
@@ -200,7 +202,10 @@ export default function WorkerPinManager({
     e.preventDefault();
     if (!form.name.trim()) return;
     if (!/^\d{4}$/.test(form.pin_code)) {
-      window.alert("PIN must be exactly 4 digits.");
+      notify.warn("PIN must be exactly 4 digits.", {
+        code: "ANDES-FS-400",
+        title: "Invalid 4-digit PIN",
+      });
       return;
     }
     const id = form.name
@@ -217,7 +222,10 @@ export default function WorkerPinManager({
           String(w.internal_email || workerInternalEmail(w.name)).toLowerCase() === candidateEmail
       )
     ) {
-      window.alert(`Worker "${form.name.trim()}" (${candidateEmail}) already exists. Edit the existing worker card instead.`);
+      notify.warn(`Worker "${form.name.trim()}" (${candidateEmail}) already exists. Edit the existing worker card instead.`, {
+        code: "ANDES-FS-409",
+        title: "Worker already exists",
+      });
       return;
     }
     const roleLabel = STORE_ROLES.find((r) => r.id === form.store_role)?.label.split(" (")[0] || form.store_role;
@@ -304,7 +312,7 @@ export default function WorkerPinManager({
           <button
             type="button"
             onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
           >
             <FiPlus size={14} /> Add Worker
           </button>
@@ -600,7 +608,7 @@ export default function WorkerPinManager({
                         type="button"
                         disabled={busyId === w.id}
                         onClick={() => onReopenShift(w)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1 text-[11px] font-bold text-[#bceb90] hover:bg-[#1a4337]"
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#1390f1] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0d7ad1]"
                       >
                         <FiRotateCcw size={11} /> Allow Re-Check-In
                       </button>
@@ -748,7 +756,7 @@ export default function WorkerPinManager({
       {/* Live Worker Activity moved to dedicated Trello-style tab */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm">
         <div className="flex items-center gap-2.5">
-          <span className="rounded-xl bg-[#112d25] p-2 text-[#bceb90]">
+          <span className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2 text-[var(--accent-ink)]">
             <FiActivity size={16} />
           </span>
           <div>
@@ -764,7 +772,7 @@ export default function WorkerPinManager({
           <button
             type="button"
             onClick={onOpenLiveBoard}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
           >
             Open Live Activity Board
           </button>
@@ -964,7 +972,7 @@ export default function WorkerPinManager({
               <button type="button" onClick={() => setAddOpen(false)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
                 Cancel
               </button>
-              <button type="submit" disabled={busyId === "__add"} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white">
+              <button type="submit" disabled={busyId === "__add"} className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]">
                 {busyId === "__add" ? "Saving..." : "Save Worker"}
               </button>
             </div>
@@ -1064,7 +1072,10 @@ export default function WorkerPinManager({
               e.preventDefault();
               const cleanPin = String(pinResetTarget.nextPin || "").trim();
               if (!/^\d{4}$/.test(cleanPin)) {
-                window.alert("Passcode must be exactly 4 digits.");
+                notify.warn("Passcode must be exactly 4 digits.", {
+                  code: "ANDES-FS-400",
+                  title: "Invalid 4-digit passcode",
+                });
                 return;
               }
               const w = pinResetTarget.worker;
@@ -1133,7 +1144,7 @@ export default function WorkerPinManager({
               <button type="button" onClick={() => setPinResetTarget(null)} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
                 Cancel
               </button>
-              <button type="submit" disabled={busyId === pinResetTarget.worker.id} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]">
+              <button type="submit" disabled={busyId === pinResetTarget.worker.id} className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]">
                 {busyId === pinResetTarget.worker.id ? "Resetting..." : "Confirm & Reset PIN"}
               </button>
             </div>
@@ -1184,7 +1195,7 @@ export default function WorkerPinManager({
                     setBusyId("");
                   }
                 }}
-                className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]"
+                className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
               >
                 {busyId === roleChangeConfirm.worker.id ? "Updating..." : "Update Role & Sign Out"}
               </button>
@@ -1236,7 +1247,7 @@ function AdditionalShiftsEditor({
         <button
           type="button"
           onClick={addShift}
-          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#112d25] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#1a4337]"
+          className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-[#1390f1] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#0d7ad1]"
         >
           <FiPlus size={12} /> Add Shift
         </button>
@@ -1626,7 +1637,7 @@ function EditWorkerModal({ worker, onClose, onSave }) {
 
         <div className="flex justify-end gap-2 pt-2">
           <button type="button" disabled={saving} onClick={onClose} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">Cancel</button>
-          <button type="submit" disabled={saving} className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337]">
+          <button type="submit" disabled={saving} className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]">
             {saving ? "Saving..." : "Save Profile"}
           </button>
         </div>
@@ -1677,7 +1688,7 @@ function WorkerActiveQueueModal({ worker, assignedBags = [], roleQueueBags = [],
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-xs font-black text-slate-900">{bagDisplayCode(b)}</span>
             {b.slot_id && (
-              <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-black text-[#bceb90]">
+              <span className="rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-black text-[var(--accent-ink)]">
                 {b.slot_id}
               </span>
             )}

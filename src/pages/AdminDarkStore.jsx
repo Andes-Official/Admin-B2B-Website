@@ -1974,9 +1974,10 @@ export default function AdminDarkStore() {
         />
 
         <StoreScopeGate>
-          {/* Hairline Status & Sub-Tab Band */}
-          <div className="console-band mt-2 border-t border-[var(--border-hairline)]">
-            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] px-4 py-2.5 lg:px-6 text-[11.5px]">
+          {/* Sculpted Bento Status Header & Sub-Tab Bar */}
+          <div className="mx-auto w-full max-w-[1480px] px-4 pt-4 lg:px-6">
+            <div className="console-bento overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-[var(--border-hairline)] px-4 py-3 lg:px-5 text-[11.5px]">
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-[0.03em]"
@@ -2041,7 +2042,7 @@ export default function AdminDarkStore() {
             </div>
 
             {/* Hairline Underline Navigation Tabs */}
-            <nav className="flex items-center gap-1 overflow-x-auto px-4 lg:px-6 console-scroll" role="tablist" aria-label="Dark Store sections">
+            <nav className="flex items-center gap-1 overflow-x-auto px-4 lg:px-5 console-scroll" role="tablist" aria-label="Dark Store sections">
               {SUB_TABS.map((t) => {
                 const Icon = t.icon;
                 const active = tab === t.id;
@@ -2071,6 +2072,7 @@ export default function AdminDarkStore() {
                 );
               })}
             </nav>
+            </div>
           </div>
 
           <div className="mx-auto w-full max-w-[1480px] flex-1 space-y-4 px-4 py-5 lg:px-6">
@@ -2258,7 +2260,7 @@ export default function AdminDarkStore() {
         {tab === "priority" && (
           <div className="space-y-4">
             {/* Admin Floor Queue Cutoff & Customer Quiet Mode Controls */}
-            <div className="console-card p-4 space-y-3">
+            <div className="console-bento p-4 sm:p-5 space-y-3">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
@@ -2386,7 +2388,7 @@ export default function AdminDarkStore() {
               </div>
             </div>
 
-          <div className="console-card p-4">
+          <div className="console-bento p-4 sm:p-5">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">

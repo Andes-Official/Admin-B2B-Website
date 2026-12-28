@@ -292,8 +292,8 @@ export default function RiderAssignModal({
                     }}
                     className={`flex w-full items-start justify-between gap-2 rounded-xl border p-3 text-left transition ${
                       selected
-                        ? "border-[#112d25] bg-[#112d25]/5 ring-1 ring-[#112d25]"
-                        : "border-slate-200 bg-white hover:border-emerald-300"
+                        ? "border-[#1390f1] bg-[var(--accent-soft)] ring-1 ring-[#1390f1]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <div className="min-w-0 flex-1 space-y-1">
@@ -346,7 +346,7 @@ export default function RiderAssignModal({
                         {load} / {dailyCap}
                       </span>
                       {selected && (
-                        <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[#112d25]">
+                        <span className="inline-flex items-center gap-0.5 text-[10px] font-extrabold text-[var(--accent-ink)]">
                           <FiCheck size={11} /> Selected
                         </span>
                       )}
@@ -386,7 +386,7 @@ export default function RiderAssignModal({
             type="button"
             disabled={saving || !selectedRiderId}
             onClick={handleConfirm}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-45"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0d7ad1] disabled:opacity-45"
           >
             {saving ? "Assigning..." : `Confirm Assign to ${selectedRider?.name || "Rider"}`}
           </button>

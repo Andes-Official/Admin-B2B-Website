@@ -12,6 +12,7 @@ import { getManagerPortalUrl } from "../../context/StoreContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
 import { useScreenLock } from "../../context/ScreenLockContext";
+import { getShortcutLabels } from "../../utils/platformShortcuts";
 
 const PALETTE_EASE = [0.22, 0.8, 0.2, 1];
 
@@ -27,6 +28,7 @@ export default function CommandPalette({
   const { isDark, toggleTheme } = useTheme();
   const { showMetricFormulas, toggleMetricFormulas } = useConsolePreferences();
   const { isEnabled: isLockEnabled, lockNow } = useScreenLock();
+  const shortcuts = getShortcutLabels();
   const [query, setQuery] = useState("");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef(null);
@@ -172,7 +174,7 @@ export default function CommandPalette({
         id: "action:lock",
         section: "Preferences",
         label: "Lock Screen Now",
-        meta: "⌘⇧L",
+        meta: shortcuts.lockText,
         keywords: "lock screen pin security inactivity".toLowerCase(),
         icon: Lock,
         onSelect: () => {
@@ -183,7 +185,7 @@ export default function CommandPalette({
     }
 
     return out;
-  }, [user, stores, activeStoreId, isDark, toggleTheme, showMetricFormulas, toggleMetricFormulas, isLockEnabled, lockNow, navigate, onClose, onSelectStore]);
+  }, [user, stores, activeStoreId, isDark, toggleTheme, showMetricFormulas, toggleMetricFormulas, isLockEnabled, lockNow, shortcuts.lockText, navigate, onClose, onSelectStore]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

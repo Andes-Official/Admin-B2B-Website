@@ -4,6 +4,7 @@ import { useStore } from "../../context/StoreContext";
 import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
 import { useScreenLock } from "../../context/ScreenLockContext";
 import { openCommandPalette } from "./AdminTopBar";
+import { getShortcutLabels } from "../../utils/platformShortcuts";
 
 // Shared architectural hairline top bar across Admin pages.
 // Pass `compact` on Overview so the hero revenue band starts right above the fold.
@@ -19,6 +20,7 @@ export default function AdminPageHeader({
   const { storeOptions, activeStoreId, setActiveStoreId } = useStore();
   const { showMetricFormulas, toggleMetricFormulas } = useConsolePreferences();
   const { isEnabled: isLockEnabled, lockNow } = useScreenLock();
+  const shortcuts = getShortcutLabels();
 
   const optionLabel = (opt) => opt.shortLabel || opt.shortName || opt.label || opt.name || opt.id;
 
@@ -97,17 +99,27 @@ export default function AdminPageHeader({
           <button
             type="button"
             onClick={openCommandPalette}
-            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-[12px] font-medium text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+            className="inline-flex h-8 items-center gap-2 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3 text-[12px] font-medium text-[var(--text-muted)] shadow-[var(--shadow-xs)] transition-all hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             aria-label="Search or jump to page"
+            title={`Search (${shortcuts.searchText})`}
           >
-            <FiSearch size={13} />
+            <FiSearch size={13} className="shrink-0" />
             <span className="hidden md:inline">Search</span>
-            <kbd
-              className="hidden rounded border px-1 py-[1px] font-mono text-[10px] leading-none md:inline"
-              style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}
-            >
-              ⌘K
-            </kbd>
+            <span className="hidden items-center gap-0.5 md:inline-flex">
+              {shortcuts.searchKeys.map((key) => (
+                <kbd
+                  key={key}
+                  className="inline-flex h-[18px] min-w-[18px] items-center justify-center rounded border px-1 font-mono text-[10px] font-semibold leading-none"
+                  style={{
+                    borderColor: "var(--border-hairline)",
+                    backgroundColor: "var(--bg-surface-2)",
+                    color: "var(--text-muted)",
+                  }}
+                >
+                  {key}
+                </kbd>
+              ))}
+            </span>
           </button>
 
           <button
@@ -130,7 +142,7 @@ export default function AdminPageHeader({
               type="button"
               onClick={() => lockNow("manual")}
               aria-label="Lock screen now"
-              title="Lock screen (⌘⇧L)"
+              title={`Lock screen (${shortcuts.lockText})`}
               className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
             >
               <FiLock size={13.5} />

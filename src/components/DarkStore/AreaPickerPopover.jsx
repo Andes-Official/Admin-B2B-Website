@@ -2,31 +2,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { FiCheck, FiLayers, FiMapPin, FiPlus, FiSearch, FiX } from "react-icons/fi";
+import { useTheme } from "../../context/ThemeContext";
+import { applyLeafletEsriBasemap, MAP_THEME_OPTIONS } from "../../utils/mapThemes";
 import {
   ALL_PUNE_AREAS,
   STORE_HQ,
   normalizeAreaKey,
 } from "../../utils/puneAreas";
-
-const TILE_PRESETS = {
-  osm: {
-    label: "Map",
-    url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
-    options: {
-      subdomains: ["a", "b", "c"],
-      attribution: "&copy; OpenStreetMap contributors, Humanitarian OSM Team",
-      maxZoom: 19,
-    },
-  },
-  street: {
-    label: "Street",
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-    options: {
-      attribution: "Tiles &copy; Esri",
-      maxZoom: 19,
-    },
-  },
-};
 
 export default function AreaPickerPopover({
   open,
@@ -38,16 +20,17 @@ export default function AreaPickerPopover({
   onSave,
   onClose,
 }) {
+  const { isDark } = useTheme();
   const [selected, setSelected] = useState([]);
   const [search, setSearch] = useState("");
   const [customArea, setCustomArea] = useState("");
   const [applyAllShelves, setApplyAllShelves] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [basemap, setBasemap] = useState("osm");
+  const [basemap, setBasemap] = useState("auto");
 
   const mapRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const tileLayerRef = useRef(null);
+  const tileLayersRef = useRef([]);
   const markersLayerRef = useRef(null);
 
   useEffect(() => {
@@ -84,11 +67,9 @@ export default function AreaPickerPopover({
       zoom: 12,
       zoomControl: true,
     });
-    const preset = TILE_PRESETS[basemap] || TILE_PRESETS.osm;
-    const tile = L.tileLayer(preset.url, preset.options).addTo(map);
+    applyLeafletEsriBasemap(L, map, basemap, isDark, tileLayersRef);
     const layer = L.layerGroup().addTo(map);
     mapInstanceRef.current = map;
-    tileLayerRef.current = tile;
     markersLayerRef.current = layer;
 
     let ro = null;
@@ -105,7 +86,7 @@ export default function AreaPickerPopover({
       ro?.disconnect();
       map.remove();
       mapInstanceRef.current = null;
-      tileLayerRef.current = null;
+      tileLayersRef.current = [];
       markersLayerRef.current = null;
     };
   }, [open]);
@@ -113,13 +94,11 @@ export default function AreaPickerPopover({
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!open || !map) return;
-    const preset = TILE_PRESETS[basemap] || TILE_PRESETS.osm;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
-    tileLayerRef.current = L.tileLayer(preset.url, preset.options).addTo(map);
-    tileLayerRef.current.bringToBack();
-  }, [open, basemap]);
+    applyLeafletEsriBasemap(L, map, basemap, isDark, tileLayersRef);
+    tileLayersRef.current.forEach((l) => {
+      if (typeof l.bringToBack === "function") l.bringToBack();
+    });
+  }, [open, basemap, isDark]);
 
   useEffect(() => {
     const layer = markersLayerRef.current;
@@ -128,8 +107,8 @@ export default function AreaPickerPopover({
 
     L.circleMarker([STORE_HQ.lat, STORE_HQ.lng], {
       radius: 7,
-      color: "#112d25",
-      fillColor: "#bceb90",
+      color: "#ffffff",
+      fillColor: "#1390f1",
       fillOpacity: 1,
       weight: 2.5,
     })
@@ -143,8 +122,8 @@ export default function AreaPickerPopover({
       const icon = L.divIcon({
         className: "andes-picker-pin",
         html: `<div style="transform:translate(-50%,-50%);padding:3px 7px;border-radius:999px;background:${color};color:#fff;font-size:10px;font-weight:800;white-space:nowrap;border:${
-          isSelected ? "2px solid #bceb90" : "1.5px solid #fff"
-        };box-shadow:0 3px 8px rgba(15,23,42,.24);cursor:pointer;">${area.name}</div>`,
+          isSelected ? "2px solid #1390f1" : "1.5px solid #fff"
+        };box-shadow:0 3px 8px rgba(0,0,0,.3);cursor:pointer;">${area.name}</div>`,
         iconSize: [0, 0],
         iconAnchor: [0, 0],
       });
@@ -294,18 +273,18 @@ export default function AreaPickerPopover({
             </div>
             <div className="relative h-[340px] w-full overflow-hidden rounded-xl border border-slate-200 shadow-sm">
               <div ref={mapRef} className="h-full w-full z-0" />
-              <div className="absolute right-2.5 top-2.5 z-[400] flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-sm backdrop-blur-sm">
-                <FiLayers size={11} className="ml-1 text-slate-500" />
-                {Object.entries(TILE_PRESETS).map(([key, cfg]) => (
+              <div className="absolute right-2.5 top-2.5 z-[400] flex items-center gap-1 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 p-1 shadow-sm backdrop-blur-sm">
+                <FiLayers size={11} className="ml-1 text-[var(--text-muted)]" />
+                {MAP_THEME_OPTIONS.map((opt) => (
                   <button
-                    key={key}
+                    key={opt.id}
                     type="button"
-                    onClick={() => setBasemap(key)}
+                    onClick={() => setBasemap(opt.id)}
                     className={`rounded-lg px-2 py-0.5 text-[10px] font-extrabold transition ${
-                      basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
+                      basemap === opt.id ? "bg-[#1390f1] text-white" : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                     }`}
                   >
-                    {cfg.label}
+                    {opt.label}
                   </button>
                 ))}
               </div>
@@ -341,7 +320,7 @@ export default function AreaPickerPopover({
                   setSaving(false);
                 }
               }}
-              className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-50 shadow-sm"
+              className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0d7ad1] disabled:opacity-50 shadow-sm"
             >
               {saving ? "Saving..." : `Save Areas (${selected.length})`}
             </button>

@@ -13,7 +13,14 @@ import {
   FiZap,
 } from "react-icons/fi";
 import { httpsCallable } from "firebase/functions";
+import { useTheme } from "../../context/ThemeContext";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { functions } from "../../firebase";
+import {
+  MAP_THEME_OPTIONS,
+  applyLeafletEsriBasemap,
+  resolveEsriBasemap,
+} from "../../utils/mapThemes";
 import {
   ALL_PUNE_AREAS,
   STORE_HQ,
@@ -27,7 +34,7 @@ const errText = (e) =>
   e && e.message ? String(e.message).replace(/^.*?:\s(?=[A-Z])/, "") : "Failed to update rider area.";
 
 const RIDER_PALETTE = [
-  "#2563eb",
+  "#1390f1",
   "#059669",
   "#7c3aed",
   "#d97706",
@@ -39,34 +46,6 @@ const RIDER_PALETTE = [
   "#0d9488",
 ];
 
-const TILE_LAYERS = {
-  osm: {
-    label: "Map",
-    url: "https://{s}.tile.openstreetmap.fr/hot/{z}/{x}/{y}.png",
-    options: {
-      subdomains: ["a", "b", "c"],
-      attribution: "&copy; OpenStreetMap contributors, Humanitarian OSM Team",
-      maxZoom: 19,
-    },
-  },
-  street: {
-    label: "Street",
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-    options: {
-      attribution: "Tiles &copy; Esri",
-      maxZoom: 19,
-    },
-  },
-  satellite: {
-    label: "Satellite",
-    url: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    options: {
-      attribution: "Tiles &copy; Esri",
-      maxZoom: 19,
-    },
-  },
-};
-
 function initialsOf(name) {
   const parts = String(name || "R").trim().split(/\s+/).filter(Boolean);
   if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
@@ -74,10 +53,21 @@ function initialsOf(name) {
 }
 
 export default function RiderAreaMap({ riders, canManageRiders = true, onToast, onError }) {
+  const { isDark } = useTheme();
+  const { notify } = useConsoleNotice();
   const mapContainerRef = useRef(null);
   const mapInstanceRef = useRef(null);
-  const tileLayerRef = useRef(null);
+  const tileLayersRef = useRef([]);
   const layerGroupRef = useRef(null);
+
+  const emitToast = (msg) => {
+    if (typeof onToast === "function") onToast(msg);
+    else notify.success(msg);
+  };
+  const emitError = (msg) => {
+    if (typeof onError === "function") onError(msg);
+    else notify.error(msg, { action: "RiderAreaMap" });
+  };
 
   const activeRiders = useMemo(
     () =>
@@ -93,8 +83,9 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
   const [areaSearch, setAreaSearch] = useState("");
   const [busyArea, setBusyArea] = useState("");
   const [clickedAreaName, setClickedAreaName] = useState("");
-  const [basemap, setBasemap] = useState("osm");
+  const [mapTheme, setMapTheme] = useState("auto");
   const [quickAssignOnPinClick, setQuickAssignOnPinClick] = useState(true);
+  const activeBasemap = useMemo(() => resolveEsriBasemap(mapTheme, isDark), [mapTheme, isDark]);
 
   useEffect(() => {
     if (!selectedRiderId && activeRiders.length > 0) {
@@ -190,7 +181,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
           .map((x) => directActivatedMatch(x))
           .filter((x) => x && normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name));
         await call("setRiderRole", { riderId: ownerToClear.id, assignedAreas: nextAreas });
-        onToast?.(`Removed ${areaItem.name} from ${ownerToClear.name}.`);
+        emitToast(`Removed ${areaItem.name} from ${ownerToClear.name}.`);
         return;
       }
 
@@ -206,13 +197,13 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
         .filter((x) => x && normalizeAreaKey(x) !== normalizeAreaKey(areaItem.name));
       const nextTargetAreas = [...new Set([...currentAreasClean, areaItem.name])];
       await call("setRiderRole", { riderId: targetRider.id, assignedAreas: nextTargetAreas });
-      onToast?.(
+      emitToast(
         currentOwner
           ? `Reassigned ${areaItem.name}: ${currentOwner.name} -> ${targetRider.name}.`
           : `Assigned ${areaItem.name} to ${targetRider.name}.`
       );
     } catch (err) {
-      onError?.(errText(err));
+      emitError(errText(err));
     } finally {
       setBusyArea("");
     }
@@ -227,12 +218,11 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
       zoom: 13,
       zoomControl: true,
     });
-    const preset = TILE_LAYERS[basemap] || TILE_LAYERS.osm;
-    const tile = L.tileLayer(preset.url, preset.options).addTo(map);
+    const layers = applyLeafletEsriBasemap(L, map, mapTheme, isDark, tileLayersRef);
+    layers.forEach((tl) => tl.bringToBack?.());
     const group = L.layerGroup().addTo(map);
 
     mapInstanceRef.current = map;
-    tileLayerRef.current = tile;
     layerGroupRef.current = group;
 
     let ro = null;
@@ -251,7 +241,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
       ro?.disconnect();
       map.remove();
       mapInstanceRef.current = null;
-      tileLayerRef.current = null;
+      tileLayersRef.current = [];
       layerGroupRef.current = null;
     };
   }, []);
@@ -259,13 +249,9 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
   useEffect(() => {
     const map = mapInstanceRef.current;
     if (!map) return;
-    const preset = TILE_LAYERS[basemap] || TILE_LAYERS.osm;
-    if (tileLayerRef.current) {
-      map.removeLayer(tileLayerRef.current);
-    }
-    tileLayerRef.current = L.tileLayer(preset.url, preset.options).addTo(map);
-    tileLayerRef.current.bringToBack();
-  }, [basemap]);
+    const layers = applyLeafletEsriBasemap(L, map, mapTheme, isDark, tileLayersRef);
+    layers.forEach((tl) => tl.bringToBack?.());
+  }, [mapTheme, isDark]);
 
   useEffect(() => {
     const map = mapInstanceRef.current;
@@ -273,19 +259,19 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
     if (!map || !group) return;
     group.clearLayers();
 
-    // 10km Store Service Radius & Store HQ Marker
+    // 10km Store Service Radius & Store HQ Marker (Andes Blue + Neutral Carbon)
     L.circle([STORE_HQ.lat, STORE_HQ.lng], {
       radius: STORE_HQ.radiusKm * 1000,
-      color: "#112d25",
+      color: "#1390f1",
       weight: 1.5,
       dashArray: "6 6",
-      fillColor: "#112d25",
-      fillOpacity: 0.035,
+      fillColor: "#1390f1",
+      fillOpacity: activeBasemap.isDarkSurface ? 0.06 : 0.035,
     }).addTo(group);
 
     const hqIcon = L.divIcon({
       className: "andes-map-hq-pin",
-      html: `<div style="display:flex;align-items:center;gap:5px;background:#112d25;color:#bceb90;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;border:2px solid #ffffff;box-shadow:0 6px 14px rgba(15,23,42,.28);">HQ Store</div>`,
+      html: `<div style="display:flex;align-items:center;gap:5px;background:#09090b;color:#60b8ff;padding:5px 10px;border-radius:999px;font-size:11px;font-weight:800;white-space:nowrap;border:2px solid #1390f1;box-shadow:0 6px 14px rgba(0,0,0,.38);">HQ Store</div>`,
       iconSize: [86, 26],
       iconAnchor: [43, 13],
     });
@@ -295,7 +281,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
 
     for (const item of areaItems) {
       const owner = item.owner;
-      const color = owner ? riderColorMap.get(owner.id) || "#059669" : item.isWebsiteArea ? "#d97706" : "#64748b";
+      const color = owner ? riderColorMap.get(owner.id) || "#059669" : item.isWebsiteArea ? "#d97706" : "#71717a";
       const isSelectedOwned = selectedRider && owner && owner.id === selectedRider.id;
       const isClicked = clickedAreaName === item.name;
       const badgeText = owner ? initialsOf(owner.name) : "!";
@@ -303,11 +289,11 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
       // Soft zone coverage halo
       L.circle([item.lat, item.lng], {
         radius: isClicked ? 820 : 680,
-        color,
-        weight: isSelectedOwned || isClicked ? 1.5 : 0.75,
-        opacity: isSelectedOwned || isClicked ? 0.55 : 0.25,
+        color: isClicked ? "#1390f1" : color,
+        weight: isSelectedOwned || isClicked ? 1.8 : 0.75,
+        opacity: isSelectedOwned || isClicked ? 0.65 : 0.28,
         fillColor: color,
-        fillOpacity: isSelectedOwned || isClicked ? 0.14 : owner ? 0.07 : 0.05,
+        fillOpacity: isSelectedOwned || isClicked ? 0.16 : owner ? 0.08 : 0.05,
         interactive: false,
       }).addTo(group);
 
@@ -315,9 +301,13 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
         className: "andes-area-pin",
         html: `<div style="display:flex;flex-direction:column;align-items:center;cursor:pointer;transform:translate(-50%,-50%) scale(${isClicked ? 1.07 : 1});transition:transform .12s ease;">
           <div style="display:flex;align-items:center;gap:5px;padding:3px 8px;border-radius:999px;background:${color};color:#ffffff;font-size:11px;font-weight:800;white-space:nowrap;border:${
-            isClicked ? "2.5px solid #0f172a" : isSelectedOwned ? "2px solid #bceb90" : "2px solid #ffffff"
-          };box-shadow:0 4px 12px rgba(15,23,42,.26);">
-            <span style="display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;border-radius:999px;background:rgba(0,0,0,.25);font-size:9px;">${badgeText}</span>
+            isClicked ? "2.5px solid #1390f1" : isSelectedOwned ? "2px solid #ffffff" : "2px solid rgba(255,255,255,0.9)"
+          };box-shadow:${
+            isClicked || isSelectedOwned
+              ? "0 0 0 3px rgba(19,144,241,0.4), 0 4px 12px rgba(0,0,0,.34)"
+              : "0 4px 12px rgba(0,0,0,.28)"
+          };">
+            <span style="display:inline-flex;width:16px;height:16px;align-items:center;justify-content:center;border-radius:999px;background:rgba(0,0,0,.26);font-size:9px;">${badgeText}</span>
             <span>${item.name}</span>
           </div>
         </div>`,
@@ -347,7 +337,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
         { direction: "top", offset: [0, -14] }
       );
     }
-  }, [areaItems, riderColorMap, selectedRider, clickedAreaName, canManageRiders, quickAssignOnPinClick]);
+  }, [areaItems, riderColorMap, selectedRider, clickedAreaName, canManageRiders, quickAssignOnPinClick, activeBasemap.isDarkSurface]);
 
   const focusedAreaItem = useMemo(
     () => areaItems.find((a) => a.name === clickedAreaName) || null,
@@ -366,36 +356,36 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
 
   return (
     <div className="space-y-4">
-      {/* Top KPI Coverage Strip */}
+      {/* Top Bento KPI Coverage Strip */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Assigned Areas</div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-xl font-black text-slate-900">{stats.assignedTotal}</span>
-            <span className="text-xs font-bold text-slate-400">/ {stats.totalAreas}</span>
+        <div className="console-bento px-4 py-3.5">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Assigned Areas</div>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="tabular font-display text-xl font-bold text-[var(--text-primary)]">{stats.assignedTotal}</span>
+            <span className="tabular text-xs font-semibold text-[var(--text-muted)]">/ {stats.totalAreas}</span>
           </div>
         </div>
-        <div className="rounded-2xl border border-amber-200 bg-amber-50/60 px-4 py-3 shadow-sm">
-          <div className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">Unassigned Areas</div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-xl font-black text-amber-900">{stats.unassignedTotal}</span>
-            <span className="text-[11px] font-bold text-amber-700">need rider</span>
+        <div className="console-bento px-4 py-3.5">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-amber-fg)" }}>Unassigned Areas</div>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="tabular font-display text-xl font-bold" style={{ color: "var(--sem-amber-fg)" }}>{stats.unassignedTotal}</span>
+            <span className="text-[11px] font-medium text-[var(--text-muted)]">need rider</span>
           </div>
         </div>
-        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/60 px-4 py-3 shadow-sm">
-          <div className="text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Website-{WEBSITE_PUNE_AREAS.length} Coverage</div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-xl font-black text-emerald-950">{stats.webAssigned}/{stats.webTotal}</span>
-            <span className="text-[11px] font-bold text-emerald-700">
+        <div className="console-bento px-4 py-3.5">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-emerald-fg)" }}>Website-{WEBSITE_PUNE_AREAS.length} Coverage</div>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="tabular font-display text-xl font-bold" style={{ color: "var(--sem-emerald-fg)" }}>{stats.webAssigned}/{stats.webTotal}</span>
+            <span className="text-[11px] font-medium text-[var(--text-muted)]">
               {stats.webUnassigned === 0 ? "Complete" : `${stats.webUnassigned} open`}
             </span>
           </div>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Active Dispatch Riders</div>
-          <div className="mt-1 flex items-baseline gap-1.5">
-            <span className="text-xl font-black text-slate-900">{stats.activeRidersCount}</span>
-            <span className="text-[11px] font-bold text-slate-500">on roster</span>
+        <div className="console-bento px-4 py-3.5">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">Active Dispatch Riders</div>
+          <div className="mt-1.5 flex items-baseline gap-1.5">
+            <span className="tabular font-display text-xl font-bold" style={{ color: "var(--accent)" }}>{stats.activeRidersCount}</span>
+            <span className="text-[11px] font-medium text-[var(--text-muted)]">on roster</span>
           </div>
         </div>
       </div>
@@ -405,29 +395,36 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
         {/* Left Control Rail */}
         <div className="space-y-3 lg:col-span-4 xl:col-span-4">
           {/* Rider Selector */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+          <div className="console-bento p-3.5">
             <div className="mb-2 flex items-center justify-between gap-2">
-              <h3 className="text-xs font-black uppercase tracking-wider text-slate-600">
+              <h3 className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 1. Active Rider ({activeRiders.length})
               </h3>
               {busyArea && (
-                <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-extrabold text-blue-700">
+                <span
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold"
+                  style={{
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent-border)",
+                    color: "var(--accent-ink)",
+                  }}
+                >
                   <FiRefreshCw size={10} className="animate-spin" /> Saving {busyArea}
                 </span>
               )}
             </div>
             <div className="relative mb-2">
-              <FiSearch size={12} className="absolute left-3 top-2.5 text-slate-400" />
+              <FiSearch size={12} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
               <input
                 value={riderSearch}
                 onChange={(e) => setRiderSearch(e.target.value)}
                 placeholder="Filter riders..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs font-semibold outline-none focus:border-emerald-600"
+                className="console-input py-1.5 pl-8 pr-3 text-xs"
               />
             </div>
-            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1">
+            <div className="max-h-56 space-y-1.5 overflow-y-auto pr-1 console-scroll">
               {filteredRiders.map((r) => {
-                const color = riderColorMap.get(r.id) || "#2563eb";
+                const color = riderColorMap.get(r.id) || "#1390f1";
                 const isSel = selectedRider?.id === r.id;
                 const cleanAreas = (r.assignedAreas || []).map((a) => directActivatedMatch(a)).filter(Boolean);
                 const count = cleanAreas.length;
@@ -437,10 +434,10 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                     key={r.id}
                     type="button"
                     onClick={() => setSelectedRiderId(r.id)}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition ${
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl border px-3 py-2 text-left text-xs transition-colors ${
                       isSel
-                        ? "border-slate-900 bg-slate-900 text-white shadow-sm"
-                        : "border-slate-200 bg-slate-50/70 text-slate-800 hover:bg-slate-100"
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--text-primary)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <div className="flex min-w-0 items-center gap-2.5">
@@ -452,7 +449,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                       </span>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate font-extrabold">{r.name || "Rider"}</span>
+                          <span className="truncate font-semibold">{r.name || "Rider"}</span>
                           <span
                             role="button"
                             tabIndex={0}
@@ -463,9 +460,9 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                               setBusyArea(r.name || r.id);
                               try {
                                 await call("setRiderRole", { riderId: r.id, autoAssignEnabled: !autoOn });
-                                onToast?.(`Auto-assign for ${r.name}: ${!autoOn ? "Yes" : "No"}.`);
+                                emitToast(`Auto-assign for ${r.name}: ${!autoOn ? "Yes" : "No"}.`);
                               } catch (err) {
-                                onError?.(errText(err));
+                                emitError(errText(err));
                               } finally {
                                 setBusyArea("");
                               }
@@ -476,25 +473,34 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                                 e.currentTarget.click();
                               }
                             }}
-                            className={`shrink-0 rounded px-1.5 py-0.2 text-[9.5px] font-black ${
+                            className="shrink-0 rounded border px-1.5 py-0.5 text-[9.5px] font-bold"
+                            style={
                               autoOn
-                                ? isSel
-                                  ? "bg-blue-500 text-white"
-                                  : "bg-blue-50 text-blue-700"
-                                : "bg-slate-200 text-slate-600"
-                            }`}
+                                ? {
+                                    backgroundColor: "var(--accent-soft)",
+                                    borderColor: "var(--accent-border)",
+                                    color: "var(--accent-ink)",
+                                  }
+                                : {
+                                    backgroundColor: "var(--bg-surface)",
+                                    borderColor: "var(--border-hairline)",
+                                    color: "var(--text-muted)",
+                                  }
+                            }
                           >
                             Auto: {autoOn ? "Yes" : "No"}
                           </span>
                         </div>
-                        <div className={`truncate text-[10px] ${isSel ? "text-slate-300" : "text-slate-500"}`}>
+                        <div className="truncate text-[10px] text-[var(--text-muted)]">
                           {count ? cleanAreas.join(", ") : "No regions (skipped from auto-assign)"}
                         </div>
                       </div>
                     </div>
                     <span
-                      className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                        isSel ? "bg-[#bceb90] text-[#112d25]" : "bg-white text-slate-700 border border-slate-200"
+                      className={`tabular shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isSel
+                          ? "bg-[var(--accent)] text-white"
+                          : "border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)]"
                       }`}
                     >
                       {count}
@@ -506,12 +512,12 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
           </div>
 
           {/* Searchable Areas Rail */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+          <div className="console-bento p-3.5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <h3 className="text-xs font-black uppercase tracking-wider text-slate-600">
+              <h3 className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
                 2. Areas ({visibleAreas.length})
               </h3>
-              <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-0.5 text-[10px] font-bold">
+              <div className="flex flex-wrap gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5 text-[10px] font-semibold">
                 {[
                   ["all", "All"],
                   ["website", `Web ${WEBSITE_PUNE_AREAS.length}`],
@@ -522,8 +528,10 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                     key={k}
                     type="button"
                     onClick={() => setAreaFilter(k)}
-                    className={`rounded-md px-2 py-0.5 transition ${
-                      areaFilter === k ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-800"
+                    className={`rounded-md px-2 py-0.5 transition-colors ${
+                      areaFilter === k
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
                     {lbl}
@@ -533,16 +541,16 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
             </div>
 
             <div className="relative mb-2">
-              <FiSearch size={12} className="absolute left-3 top-2.5 text-slate-400" />
+              <FiSearch size={12} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
               <input
                 value={areaSearch}
                 onChange={(e) => setAreaSearch(e.target.value)}
                 placeholder="Search Pune locality or pincode..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs font-semibold outline-none focus:border-emerald-600"
+                className="console-input py-1.5 pl-8 pr-3 text-xs"
               />
             </div>
 
-            <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+            <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1 console-scroll">
               {visibleAreas.map((item) => {
                 const owner = item.owner;
                 const color = owner ? riderColorMap.get(owner.id) : "#d97706";
@@ -551,10 +559,10 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                 return (
                   <div
                     key={item.name}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition ${
+                    className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-2 text-xs transition-colors ${
                       isFocused
-                        ? "border-emerald-500 bg-emerald-50/40"
-                        : "border-slate-200/80 bg-slate-50/50 hover:bg-slate-100/70"
+                        ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] hover:border-[var(--border-strong)]"
                     }`}
                   >
                     <button
@@ -567,12 +575,21 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                     >
                       <div className="flex items-center gap-1.5">
                         <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: owner ? color : "#f59e0b" }} />
-                        <span className="truncate font-extrabold text-slate-900">{item.name}</span>
+                        <span className="truncate font-semibold text-[var(--text-primary)]">{item.name}</span>
                         {item.isWebsiteArea && (
-                          <span className="rounded bg-blue-50 px-1 py-0.5 text-[9px] font-bold text-blue-700">WEB</span>
+                          <span
+                            className="rounded border px-1 py-0.5 text-[9px] font-bold"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent-border)",
+                              color: "var(--accent-ink)",
+                            }}
+                          >
+                            WEB
+                          </span>
                         )}
                       </div>
-                      <div className="pl-4 text-[10px] font-semibold text-slate-500">
+                      <div className="pl-4 text-[10px] font-medium text-[var(--text-muted)]">
                         {owner ? `Rider: ${owner.name}` : "Unassigned · needs rider"}
                       </div>
                     </button>
@@ -581,11 +598,20 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                         type="button"
                         disabled={Boolean(busyArea)}
                         onClick={() => assignAreaToRider(item, selectedRider)}
-                        className={`shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-extrabold transition ${
+                        className={`shrink-0 rounded-lg px-2.5 py-1 text-[10px] font-bold transition disabled:opacity-40 ${
                           isSelectedOwned
-                            ? "border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                            : "bg-[#112d25] text-[#bceb90] hover:bg-[#1a4337]"
-                        } disabled:opacity-40`}
+                            ? "border"
+                            : "bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]"
+                        }`}
+                        style={
+                          isSelectedOwned
+                            ? {
+                                backgroundColor: "var(--sem-rose-bg)",
+                                borderColor: "var(--sem-rose-bd)",
+                                color: "var(--sem-rose-fg)",
+                              }
+                            : undefined
+                        }
                       >
                         {isSelectedOwned ? (
                           <span className="inline-flex items-center gap-0.5"><FiX size={10} /> Remove</span>
@@ -602,98 +628,111 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
         </div>
 
         {/* Right Full-Height Interactive Map */}
-        <div className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2.5 text-xs">
-            <div className="flex items-center gap-2 font-extrabold text-slate-900">
-              <FiUser size={13} className="text-emerald-700" />
+        <div className="console-bento flex flex-col overflow-hidden p-0 lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2 font-semibold text-[var(--text-primary)]">
+              <FiUser size={13} style={{ color: "var(--accent)" }} />
               <span>
                 {selectedRider
                   ? `Target Rider: ${selectedRider.name}`
                   : "Select an active rider on the left"}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
               {canManageRiders && (
-                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-slate-700">
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-1 text-[var(--text-secondary)]">
                   <input
                     type="checkbox"
                     checked={quickAssignOnPinClick}
                     onChange={(e) => setQuickAssignOnPinClick(e.target.checked)}
+                    className="accent-[#1390f1]"
                   />
-                  <FiZap size={11} className={quickAssignOnPinClick ? "text-amber-500" : "text-slate-400"} />
+                  <FiZap size={11} style={{ color: quickAssignOnPinClick ? "var(--sem-amber-fg)" : "var(--text-subtle)" }} />
                   <span>Quick-assign on pin click</span>
                 </label>
               )}
-              <span className="inline-flex items-center gap-1 text-slate-500">
+              <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
                 <span className="h-2.5 w-2.5 rounded-full bg-amber-500" /> Open
               </span>
-              <span className="inline-flex items-center gap-1 text-slate-500">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#112d25]" /> Store HQ
+              <span className="inline-flex items-center gap-1 text-[var(--text-muted)]">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#1390f1]" /> Store HQ
               </span>
             </div>
           </div>
 
-          <div className="relative h-[620px] w-full overflow-hidden">
+          <div
+            className="relative h-[620px] w-full overflow-hidden"
+            style={{ backgroundColor: activeBasemap.bgColor }}
+          >
             <div ref={mapContainerRef} className="h-full w-full z-0" />
 
-            {/* Floating Map Layer & Navigation Controls */}
+            {/* Floating Map Theme & Navigation Controls */}
             <div className="absolute right-3 top-3 z-[400] flex flex-wrap items-center gap-1.5">
-              <div className="flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-md backdrop-blur-sm">
-                <FiLayers size={12} className="ml-1.5 text-slate-500" />
-                {Object.entries(TILE_LAYERS).map(([key, cfg]) => (
+              <div className="flex items-center gap-0.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 p-1 shadow-[var(--shadow-sm)] backdrop-blur-md">
+                <FiLayers size={12} className="ml-1.5 mr-0.5 text-[var(--text-muted)]" />
+                {MAP_THEME_OPTIONS.map((opt) => (
                   <button
-                    key={key}
+                    key={opt.id}
                     type="button"
-                    onClick={() => setBasemap(key)}
-                    className={`rounded-lg px-2.5 py-1 text-[11px] font-extrabold transition ${
-                      basemap === key ? "bg-[#112d25] text-[#bceb90]" : "text-slate-600 hover:bg-slate-100"
+                    onClick={() => setMapTheme(opt.id)}
+                    className={`rounded-lg px-2 py-1 text-[10.5px] font-semibold transition-colors ${
+                      mapTheme === opt.id
+                        ? "bg-[var(--accent)] text-white"
+                        : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
-                    {cfg.label}
+                    {opt.label}
                   </button>
                 ))}
               </div>
               <button
                 type="button"
                 onClick={fitAllPuneAreas}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-800 shadow-md backdrop-blur-sm hover:bg-white"
+                className="console-btn-secondary py-1.5 px-2.5 text-[11px] bg-[var(--bg-surface)]/95 backdrop-blur-md"
               >
-                <FiCompass size={12} className="text-emerald-700" /> Fit Pune
+                <FiCompass size={12} style={{ color: "var(--accent)" }} /> Fit Pune
               </button>
               <button
                 type="button"
                 onClick={() => mapInstanceRef.current?.setView([STORE_HQ.lat, STORE_HQ.lng], 14, { animate: true })}
-                className="inline-flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 px-2.5 py-1.5 text-[11px] font-extrabold text-slate-800 shadow-md backdrop-blur-sm hover:bg-white"
+                className="console-btn-secondary py-1.5 px-2.5 text-[11px] bg-[var(--bg-surface)]/95 backdrop-blur-md"
               >
-                <FiMapPin size={12} className="text-[#112d25]" /> Store HQ
+                <FiMapPin size={12} style={{ color: "var(--accent)" }} /> Store HQ
               </button>
             </div>
 
             {/* Selected Area Inspector Card */}
             {focusedAreaItem && (
-              <div className="absolute bottom-3 left-3 right-3 z-[400] flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-white/95 px-4 py-3 shadow-xl backdrop-blur-sm sm:right-auto sm:min-w-[360px]">
+              <div className="absolute bottom-3 left-3 right-3 z-[400] flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--border-strong)] bg-[var(--bg-surface)]/95 px-4 py-3 shadow-[var(--shadow-lg)] backdrop-blur-md sm:right-auto sm:min-w-[360px]">
                 <div className="space-y-0.5">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm font-black text-slate-900">{focusedAreaItem.name}</span>
+                    <span className="font-display text-sm font-bold text-[var(--text-primary)]">{focusedAreaItem.name}</span>
                     {focusedAreaItem.pincode && (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-bold text-slate-600">
+                      <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--text-secondary)]">
                         {focusedAreaItem.pincode}
                       </span>
                     )}
                     {focusedAreaItem.isWebsiteArea && (
-                      <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-extrabold text-blue-700">
+                      <span
+                        className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                        style={{
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--accent-ink)",
+                        }}
+                      >
                         Website {WEBSITE_PUNE_AREAS.length}
                       </span>
                     )}
                   </div>
-                  <div className="text-xs font-semibold text-slate-600">
+                  <div className="text-xs font-medium text-[var(--text-secondary)]">
                     {focusedAreaItem.owner ? (
                       <span>
                         Assigned to{" "}
-                        <strong className="text-slate-900">{focusedAreaItem.owner.name}</strong>
+                        <strong className="text-[var(--text-primary)]">{focusedAreaItem.owner.name}</strong>
                       </span>
                     ) : (
-                      <span className="text-amber-700">Unassigned zone (ready for pickup rider)</span>
+                      <span style={{ color: "var(--sem-amber-fg)" }}>Unassigned zone (ready for pickup rider)</span>
                     )}
                   </div>
                 </div>
@@ -705,7 +744,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                           type="button"
                           disabled={Boolean(busyArea)}
                           onClick={() => assignAreaToRider(focusedAreaItem, selectedRider)}
-                          className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-3 py-1.5 text-xs font-extrabold text-[#bceb90] hover:bg-[#1a4337] disabled:opacity-45"
+                          className="console-btn-primary py-1.5 px-3 text-xs"
                         >
                           <FiCheck size={12} />
                           {focusedAreaItem.owner ? `Reassign to ${selectedRider.name}` : `Assign to ${selectedRider.name}`}
@@ -715,7 +754,12 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                           type="button"
                           disabled={Boolean(busyArea)}
                           onClick={() => assignAreaToRider(focusedAreaItem, selectedRider, true)}
-                          className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-100 disabled:opacity-45"
+                          className="inline-flex items-center gap-1 rounded-xl border px-3 py-1.5 text-xs font-bold disabled:opacity-45"
+                          style={{
+                            backgroundColor: "var(--sem-rose-bg)",
+                            borderColor: "var(--sem-rose-bd)",
+                            color: "var(--sem-rose-fg)",
+                          }}
                         >
                           <FiX size={12} /> Remove
                         </button>
@@ -725,7 +769,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
                   <button
                     type="button"
                     onClick={() => setClickedAreaName("")}
-                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
                     title="Close inspector"
                   >
                     <FiX size={14} />

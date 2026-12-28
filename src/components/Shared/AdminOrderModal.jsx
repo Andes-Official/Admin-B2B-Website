@@ -7,6 +7,7 @@ import { CANCELLATION_REASONS } from "../../constants/cancellationReasons";
 import { db } from "../../firebase";
 import RiderAssignModal, { canonicalAreaForOrder, fullAddressForOrder } from "./RiderAssignModal";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getOrAssignInvoiceNumber } from "../../utils/invoiceCounter";
 import { generateSingleInvoicePDF } from "../../utils/pdfGenerator";
@@ -21,6 +22,7 @@ import CustomerAvatar from "./CustomerAvatar";
 export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
   const navigate = useNavigate();
   const { client } = useHostelAuth();
+  const { notify } = useConsoleNotice();
   const isViewer = client?.role === "admin_viewer";
   const [isEditing, setIsEditing] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -346,7 +348,10 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
 
       const isNewCancel = /cancel/i.test(editForm.status) && !/cancel/i.test(String(order.status || ""));
       if (isNewCancel && (!editForm.cancelReasonCode || (editForm.cancelReasonCode === "other" && !editForm.cancelNote.trim()))) {
-        alert("Pick a cancellation reason (and describe it for Other).");
+        notify.warn("Pick a cancellation reason (and describe it for Other).", {
+          code: "ANDES-FS-400",
+          title: "Cancellation reason required",
+        });
         setIsSubmitting(false);
         return;
       }
@@ -506,7 +511,13 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       onClose();
     } catch (error) {
       console.error("Error updating order:", error);
-      alert("Failed to update order. Please check Firestore permissions.");
+      const isPerm = String(error?.code || "").includes("permission") || /permission/i.test(String(error?.message || ""));
+      notify.error(error, {
+        code: isPerm ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: "Failed to update order",
+        message: isPerm ? "Firestore blocked this update. Check your permissions." : (error?.message || "Please try again."),
+        action: "AdminOrderModal.handleUpdate",
+      });
     } finally {
       setIsSubmitting(false);
     }
@@ -519,7 +530,12 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       await generateSingleInvoicePDF(order, invoiceNo);
     } catch (error) {
       console.error("Failed to generate invoice:", error);
-      alert("Failed to generate invoice. Please try again.");
+      notify.error(error, {
+        code: "ANDES-UI-500",
+        title: "Failed to generate invoice",
+        message: error?.message || "Please try again.",
+        action: "AdminOrderModal.handleDownloadInvoice",
+      });
     } finally {
       setIsGeneratingInvoice(false);
     }
@@ -537,12 +553,12 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+    <div className="console-font fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => { setIsEditing(false); onClose(); }} />
 
-      <div className="relative bg-white sm:rounded-2xl shadow-2xl w-full h-full sm:h-auto sm:max-w-md overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]">
+      <div className="relative bg-[var(--bg-surface)] sm:rounded-2xl shadow-2xl border border-[var(--border-hairline)] w-full h-full sm:h-auto sm:max-w-md overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]">
         {/* Header */}
-        <div className="flex items-center justify-between p-5 sm:p-6 border-b border-gray-100 bg-[#f3f6f2]">
+        <div className="flex items-center justify-between p-5 sm:p-6 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
           <div className="flex items-start gap-3 min-w-0">
             <CustomerAvatar
               userId={order.userId || order.uid || ""}
@@ -552,7 +568,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
             />
             <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
-              <h2 className="text-[18px] font-black text-[#172c28] tracking-tight">{order.customerName || order.property || order.tenant || 'Unknown Property'}</h2>
+              <h2 className="text-[18px] font-black text-[var(--text-primary)] tracking-tight">{order.customerName || order.property || order.tenant || 'Unknown Property'}</h2>
               <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
                 Collection: {order.source === "hostels" ? "hostels_orders" : order.source === "b2b" ? "b2b_orders" : (order.source === "cartdetails" || order.source === "website") ? "cartdetails" : "b2b_admin_edits"} • ID: {order.id}
               </span>
@@ -624,17 +640,17 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Total Weight (kg)</p>
                   {isEditing ? (
-                    <input type="number" step="0.1" min="0" value={editForm.weight} onChange={(e) => updatePositiveField("weight", e.target.value)} className="w-full text-[16px] font-black text-[#172c28] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500" />
+                    <input type="number" step="0.1" min="0" value={editForm.weight} onChange={(e) => updatePositiveField("weight", e.target.value)} className="w-full text-[16px] font-black text-[var(--text-primary)] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500" />
                   ) : (
-                    <p className="text-[18px] font-black text-[#172c28]">{Number(order.weight || 0).toFixed(1)} <span className="text-[12px] text-slate-500">kg</span></p>
+                    <p className="text-[18px] font-black text-[var(--text-primary)]">{Number(order.weight || 0).toFixed(1)} <span className="text-[12px] text-slate-500">kg</span></p>
                   )}
                 </div>
                 <div className="bg-slate-50 p-4 rounded-xl border border-slate-100">
                   <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Students</p>
                   {isEditing ? (
-                    <input type="number" min="0" value={editForm.studentCount} onChange={(e) => updatePositiveField("studentCount", e.target.value)} className="w-full text-[16px] font-black text-[#172c28] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500" />
+                    <input type="number" min="0" value={editForm.studentCount} onChange={(e) => updatePositiveField("studentCount", e.target.value)} className="w-full text-[16px] font-black text-[var(--text-primary)] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500" />
                   ) : (
-                    <p className="text-[18px] font-black text-[#172c28]">{order.studentCount || '—'}</p>
+                    <p className="text-[18px] font-black text-[var(--text-primary)]">{order.studentCount || '—'}</p>
                   )}
                 </div>
               </div>
@@ -643,9 +659,9 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                 <div className="flex items-center justify-between py-2 border-b border-slate-50">
                   <span className="text-[14px] font-bold text-slate-600">Total Clothes (pcs)</span>
                   {isEditing ? (
-                    <input type="number" min="0" value={editForm.items} onChange={(e) => updatePositiveField("items", e.target.value)} className="w-24 text-right text-[14px] font-black text-[#172c28] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500" />
+                    <input type="number" min="0" value={editForm.items} onChange={(e) => updatePositiveField("items", e.target.value)} className="w-24 text-right text-[14px] font-black text-[var(--text-primary)] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500" />
                   ) : (
-                    <span className="text-[14px] font-black text-[#172c28]">{order.items || 0} pcs</span>
+                    <span className="text-[14px] font-black text-[var(--text-primary)]">{order.items || 0} pcs</span>
                   )}
                 </div>
               </div>
@@ -672,7 +688,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                           min="0"
                           value={editForm.weight}
                           onChange={(e) => handleWeightChange(e.target.value)}
-                          className="w-full text-[16px] font-black text-[#172c28] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500 pr-7"
+                          className="w-full text-[16px] font-black text-[var(--text-primary)] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500 pr-7"
                           placeholder="0.0"
                         />
                         <span className="absolute right-2 top-1.5 text-[11px] font-bold text-slate-400">kg</span>
@@ -682,7 +698,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                       </p>
                     </div>
                   ) : (
-                    <p className="text-[18px] font-black text-[#172c28]">
+                    <p className="text-[18px] font-black text-[var(--text-primary)]">
                       {Number(order.weight ?? order.clothesWeightKg ?? 0).toFixed(1)}{" "}
                       <span className="text-[12px] text-slate-500">kg</span>
                     </p>
@@ -698,13 +714,13 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                         min="0"
                         value={editForm.items}
                         onChange={(e) => updatePositiveField("items", e.target.value)}
-                        className="w-full text-[16px] font-black text-[#172c28] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500 pr-8"
+                        className="w-full text-[16px] font-black text-[var(--text-primary)] bg-white border border-slate-200 rounded px-2 py-1 outline-none focus:border-blue-500 pr-8"
                         placeholder="0"
                       />
                       <span className="absolute right-2 top-1.5 text-[11px] font-bold text-slate-400">pcs</span>
                     </div>
                   ) : (
-                    <p className="text-[18px] font-black text-[#172c28]">
+                    <p className="text-[18px] font-black text-[var(--text-primary)]">
                       {(Number(order.items) || 0) > 0
                         ? order.items
                         : (Number(order.clothesCount) || 0) > 0
@@ -736,7 +752,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                     {Object.entries(order.details).filter(([, v]) => v > 0).map(([item, qty]) => (
                       <div key={item} className="flex items-center justify-between py-2 px-3 bg-slate-50 rounded-lg opacity-80">
                         <span className="text-[14px] font-bold text-slate-600">{item}</span>
-                        <span className="text-[14px] font-black text-[#172c28]">{qty}</span>
+                        <span className="text-[14px] font-black text-[var(--text-primary)]">{qty}</span>
                       </div>
                     ))}
                   </div>
@@ -818,7 +834,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                 <button
                   type="button"
                   onClick={() => setAssignModalOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#112d25] px-3 py-1.5 text-[11px] font-extrabold text-[#bceb90] hover:bg-[#1a4337]"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1390f1] px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-[#0d7ad1]"
                 >
                   <FiTruck size={11} /> {order.riderId || order.deliveryRiderId ? "Reassign Rider" : "Assign Rider"}
                 </button>
@@ -959,7 +975,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                         >
                           {changingLineIdx === idx ? "Done" : "Change"}
                         </button>
-                        <span className="text-[12.5px] font-black text-[#172c28]">
+                        <span className="text-[12.5px] font-black text-[var(--text-primary)]">
                           <BiRupee size={13} className="inline-block" />{Number(item.amount || 0).toLocaleString()}
                         </span>
                         {editLines.length > 1 && (
@@ -1031,7 +1047,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                       </p>
                     </div>
                     {item.amount !== undefined ? (
-                      <div className="text-[13px] font-black text-[#172c28]">
+                      <div className="text-[13px] font-black text-[var(--text-primary)]">
                         <BiRupee size={14} className="inline-block" /> {Number(item.amount).toLocaleString()}
                       </div>
                     ) : null}
@@ -1112,10 +1128,10 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-gray-100 bg-[#f3f6f2]">
+        <div className="p-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
           <div className="flex items-center justify-between pt-2">
-            <span className="text-[12px] font-black text-slate-500 uppercase tracking-widest">Total Billed</span>
-              <div className="flex items-center gap-1 text-[24px] font-black text-[#16654e]">
+            <span className="text-[12px] font-black text-[var(--text-muted)] uppercase tracking-widest">Total Billed</span>
+              <div className="flex items-center gap-1 text-[24px] font-black text-[var(--text-primary)]">
                 <BiRupee size={24} className="mb-0.5" />
                 {isEditing ? (
                   <input type="number" min="0" value={editForm.amount} onChange={(e) => updatePositiveField("amount", e.target.value)} className="w-28 text-right bg-white border border-slate-300 rounded-lg px-2 py-1 text-[20px] outline-none focus:border-blue-500" />
@@ -1146,7 +1162,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                     onClose();
                     navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
                   }}
-                  className="flex-1 py-3 bg-[#112d25] text-[#bceb90] text-[13px] font-extrabold rounded-xl hover:bg-[#1a4337] transition-colors flex justify-center items-center gap-2"
+                  className="flex-1 py-3 bg-[#1390f1] text-white text-[13px] font-extrabold rounded-xl hover:bg-[#0d7ad1] transition-colors flex justify-center items-center gap-2"
                 >
                   <FiEdit2 size={14} /> Open Full Order Editor
                 </button>

@@ -11,6 +11,7 @@ import {
 } from "firebase/firestore";
 import { db } from "../../firebase";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import { FiCheck, FiChevronDown, FiClock } from "react-icons/fi";
 
@@ -27,6 +28,7 @@ function getStartOfTodayIST() {
 
 export default function OrderAcceptanceToggle() {
   const { isViewer } = useHostelAuth();
+  const { notify } = useConsoleNotice();
   const [isAccepting, setIsAccepting] = useState(true);
   const [limitEnabled, setLimitEnabled] = useState(false);
   const [maxOrders, setMaxOrders] = useState(20);
@@ -178,7 +180,11 @@ export default function OrderAcceptanceToggle() {
     } catch (error) {
       console.error("Error updating store status:", error);
       setIsAccepting(!newState);
-      alert("Failed to update store status. Please try again.");
+      notify.error(error, {
+        code: "ANDES-FS-500",
+        title: "Failed to update store status",
+        action: "store_accepting_toggled",
+      });
     }
   };
 
@@ -202,7 +208,11 @@ export default function OrderAcceptanceToggle() {
     } catch (error) {
       console.error("Error updating daily limit status:", error);
       setLimitEnabled(!newState);
-      alert("Failed to update daily order limit setting.");
+      notify.error(error, {
+        code: "ANDES-FS-500",
+        title: "Failed to update daily order limit",
+        action: "daily_limit_toggled",
+      });
     }
   };
 
@@ -227,7 +237,11 @@ export default function OrderAcceptanceToggle() {
       });
     } catch (error) {
       console.error("Error updating max daily orders:", error);
-      alert("Failed to save max orders limit.");
+      notify.error(error, {
+        code: "ANDES-FS-500",
+        title: "Failed to save max daily orders",
+        action: "daily_limit_updated",
+      });
     } finally {
       setIsSavingLimit(false);
     }

@@ -3,10 +3,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import {
-  FiAlertTriangle,
-  FiCheckCircle,
   FiCompass,
-  FiGlobe,
   FiLayers,
   FiLock,
   FiMapPin,
@@ -23,7 +20,14 @@ import { RollingNumber, StatusPill } from "../components/ui";
 import IndiaMaharashtraMap from "../components/ServiceCoverage/IndiaMaharashtraMap";
 import { isSuperAdminEmail } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useTheme } from "../context/ThemeContext";
+import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { db } from "../firebase";
+import {
+  MAP_THEME_OPTIONS,
+  applyLeafletEsriBasemap,
+  resolveEsriBasemap,
+} from "../utils/mapThemes";
 import { logStaffActivity } from "../utils/staffActivityLog";
 import { ALL_PUNE_AREAS, STORE_HQ } from "../utils/puneAreas";
 
@@ -105,32 +109,10 @@ function containsAreaWords(words, locality) {
   return false;
 }
 
-const PUNE_TILE_THEMES = {
-  dark: {
-    label: "Dark",
-    baseUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}",
-    refUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-    attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap",
-    maxZoom: 16,
-  },
-  street: {
-    label: "Street",
-    baseUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
-    refUrl: null,
-    attribution: "&copy; Esri, HERE, Garmin, OpenStreetMap",
-    maxZoom: 19,
-  },
-  satellite: {
-    label: "Satellite",
-    baseUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-    refUrl: "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
-    attribution: "&copy; Esri, Maxar, Earthstar Geographics",
-    maxZoom: 19,
-  },
-};
-
 export default function AdminServiceCoverage() {
   const { client, logout } = useHostelAuth();
+  const { isDark } = useTheme();
+  const { notify } = useConsoleNotice();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   // Strict Admin-Only Check
@@ -143,12 +125,10 @@ export default function AdminServiceCoverage() {
   const [activeDeliveryAreas, setActiveDeliveryAreas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [toastMsg, setToastMsg] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
 
   // UI State
   const [viewMode, setViewMode] = useState("split"); // 'split' | 'india' | 'pune'
-  const [mapTheme, setMapTheme] = useState("dark"); // 'dark' | 'street' | 'satellite'
+  const [mapTheme, setMapTheme] = useState("auto"); // 'auto' | 'dark' | 'light' | 'street' | 'satellite'
   const [statusFilter, setStatusFilter] = useState("all"); // 'all' | 'active' | 'high_demand' | 'inactive'
   const [searchTerm, setSearchTerm] = useState("");
   const [selectedAreaName, setSelectedAreaName] = useState(null);
@@ -179,8 +159,11 @@ export default function AdminServiceCoverage() {
   const layerGroupRef = useRef(null);
 
   const showToast = (msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg((prev) => (prev === msg ? "" : prev)), 3600);
+    notify.success(msg);
+  };
+
+  const reportError = (err, action = "AdminServiceCoverage") => {
+    notify.error(err, { action });
   };
 
   useEffect(() => {
@@ -211,7 +194,7 @@ export default function AdminServiceCoverage() {
         setLoading(false);
       },
       (err) => {
-        setErrorMsg(err?.message || "Failed to load store_settings/config.");
+        reportError(err?.message || "Failed to load store_settings/config.", "store_settings/config");
         setLoading(false);
       }
     );
@@ -342,66 +325,70 @@ export default function AdminServiceCoverage() {
     [unifiedAreas, selectedAreaName]
   );
 
-  // Initialize & Sync Pune Leaflet Map
+  const activeBasemap = useMemo(() => resolveEsriBasemap(mapTheme, isDark), [mapTheme, isDark]);
+
+  // Initialize Pune Leaflet Map instance
   useEffect(() => {
-    if (!hasStrictAdminAccess || viewMode === "india" || !mapContainerRef.current) return;
+    if (!hasStrictAdminAccess || viewMode === "india" || !mapContainerRef.current) return undefined;
 
-    if (!leafletMapRef.current) {
-      const map = L.map(mapContainerRef.current, {
-        center: [STORE_HQ.lat, STORE_HQ.lng],
-        zoom: 12,
-        zoomControl: true,
-      });
-      leafletMapRef.current = map;
-      layerGroupRef.current = L.layerGroup().addTo(map);
-    }
-
-    const map = leafletMapRef.current;
-
-    // Apply selected zero-API-key basemap (Esri Dark Gray Canvas / Street / Satellite)
-    tileLayersRef.current.forEach((tl) => {
-      try {
-        map.removeLayer(tl);
-      } catch {}
+    const map = L.map(mapContainerRef.current, {
+      center: [STORE_HQ.lat, STORE_HQ.lng],
+      zoom: 12,
+      zoomControl: true,
     });
-    const theme = PUNE_TILE_THEMES[mapTheme] || PUNE_TILE_THEMES.dark;
-    const nextTiles = [
-      L.tileLayer(theme.baseUrl, {
-        attribution: theme.attribution,
-        maxZoom: theme.maxZoom,
-      }).addTo(map),
-    ];
-    if (theme.refUrl) {
-      nextTiles.push(
-        L.tileLayer(theme.refUrl, {
-          maxZoom: theme.maxZoom,
-          opacity: 0.9,
-        }).addTo(map)
-      );
-    }
-    nextTiles.forEach((tl) => tl.bringToBack());
-    tileLayersRef.current = nextTiles;
+    leafletMapRef.current = map;
+    layerGroupRef.current = L.layerGroup().addTo(map);
 
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => map.invalidateSize({ animate: false }));
+      ro.observe(mapContainerRef.current);
+    }
+    const t = window.setTimeout(() => map.invalidateSize({ animate: false }), 80);
+
+    return () => {
+      window.clearTimeout(t);
+      ro?.disconnect();
+      map.remove();
+      leafletMapRef.current = null;
+      tileLayersRef.current = [];
+      layerGroupRef.current = null;
+    };
+  }, [hasStrictAdminAccess, viewMode]);
+
+  // Apply Esri basemap reactively on mapTheme or isDark changes
+  useEffect(() => {
+    const map = leafletMapRef.current;
+    if (!hasStrictAdminAccess || viewMode === "india" || !map) return;
+    const layers = applyLeafletEsriBasemap(L, map, mapTheme, isDark, tileLayersRef);
+    layers.forEach((tl) => tl.bringToBack?.());
+  }, [hasStrictAdminAccess, viewMode, mapTheme, isDark]);
+
+  // Sync Pune coverage overlays, HQ beacon & interactive zone markers
+  useEffect(() => {
+    const map = leafletMapRef.current;
     const group = layerGroupRef.current;
+    if (!hasStrictAdminAccess || viewMode === "india" || !map || !group) return;
+
     group.clearLayers();
 
     const hqLat = Number(storeConfig?.store_lat) || STORE_HQ.lat;
     const hqLng = Number(storeConfig?.store_lng) || STORE_HQ.lng;
 
-    // Serviceable radius circle around HQ
+    // Serviceable radius circle around HQ (Andes Blue)
     L.circle([hqLat, hqLng], {
       radius: Number(serviceRadiusKm || 10) * 1000,
-      color: "#059669",
+      color: "#1390f1",
       weight: 2,
       dashArray: "6 6",
-      fillColor: "#10b981",
-      fillOpacity: 0.05,
+      fillColor: "#1390f1",
+      fillOpacity: activeBasemap.isDarkSurface ? 0.08 : 0.05,
     }).addTo(group);
 
-    // HQ Marker
+    // HQ Marker (neutral carbon + Andes Blue beacon ring)
     const hqIcon = L.divIcon({
       className: "andes-hq-pin",
-      html: `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:#0f172a;border:2.5px solid #38bdf8;color:#7dd3fc;font-weight:900;font-size:11px;box-shadow:0 4px 12px rgba(0,0,0,0.35);">HQ</div>`,
+      html: `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:999px;background:#09090b;border:2.5px solid #1390f1;color:#60b8ff;font-weight:800;font-size:10.5px;box-shadow:0 4px 12px rgba(0,0,0,0.4);">HQ</div>`,
       iconSize: [28, 28],
       iconAnchor: [14, 14],
     });
@@ -415,21 +402,21 @@ export default function AdminServiceCoverage() {
       const isSelected = area.name === selectedAreaName;
       const palette =
         area.status === "active"
-          ? { color: "#047857", fill: "#10b981", label: "Active" }
+          ? { color: "#059669", fill: "#10b981", label: "Active" }
           : area.status === "high_demand"
             ? { color: "#be123c", fill: "#f43f5e", label: "High Demand (Blocked)" }
-            : { color: "#475569", fill: "#94a3b8", label: "Inactive" };
+            : { color: "#71717a", fill: "#a1a1aa", label: "Inactive" };
 
       const marker = L.circleMarker([area.lat, area.lng], {
         radius: isSelected ? 12 : area.status === "active" ? 9 : 8,
-        color: isSelected ? "#0f172a" : palette.color,
-        weight: isSelected ? 3 : 2,
+        color: isSelected ? "#1390f1" : palette.color,
+        weight: isSelected ? 3.5 : 2,
         fillColor: palette.fill,
         fillOpacity: area.status === "inactive" ? 0.55 : 0.85,
       });
 
       marker.bindTooltip(
-        `<div style="font-family:DM Sans,sans-serif;font-size:12px;">
+        `<div style="font-family:Inter,system-ui,sans-serif;font-size:12px;">
           <b>${area.name}</b>${area.pincode ? ` (${area.pincode})` : ""}<br/>
           <span style="color:${palette.color};font-weight:700;">${palette.label}</span>
           ${area.distanceKm != null ? ` · ${area.distanceKm} km from HQ` : ""}
@@ -441,22 +428,7 @@ export default function AdminServiceCoverage() {
       });
       marker.addTo(group);
     });
-
-    setTimeout(() => {
-      map.invalidateSize();
-    }, 80);
-  }, [hasStrictAdminAccess, viewMode, mapTheme, unifiedAreas, serviceRadiusKm, selectedAreaName, storeConfig]);
-
-  useEffect(() => {
-    return () => {
-      if (leafletMapRef.current) {
-        leafletMapRef.current.remove();
-        leafletMapRef.current = null;
-        tileLayersRef.current = [];
-        layerGroupRef.current = null;
-      }
-    };
-  }, [viewMode]);
+  }, [hasStrictAdminAccess, viewMode, activeBasemap.isDarkSurface, unifiedAreas, serviceRadiusKm, selectedAreaName, storeConfig]);
 
   // Pan map when selecting an area
   useEffect(() => {
@@ -469,7 +441,6 @@ export default function AdminServiceCoverage() {
   const handleSetAreaStatus = async (area, nextStatus) => {
     if (!hasStrictAdminAccess || saving) return;
     setSaving(true);
-    setErrorMsg("");
     try {
       const targetKey = compactKey(area.name);
       const aliasKeys = new Set([targetKey, ...(area.aliases || []).map(compactKey)]);
@@ -552,7 +523,7 @@ export default function AdminServiceCoverage() {
       });
       showToast(`${area.name} set to ${labelMap[nextStatus]}`);
     } catch (err) {
-      setErrorMsg(err?.message || "Failed to update area status.");
+      reportError(err?.message || "Failed to update area status.", "handleSetAreaStatus");
     } finally {
       setSaving(false);
     }
@@ -564,15 +535,14 @@ export default function AdminServiceCoverage() {
     const cleanName = customInput.trim();
     const cleanPin = customPincode.trim();
     if (!cleanName && !/^\d{6}$/.test(cleanPin)) {
-      setErrorMsg("Enter a locality name or a valid 6-digit Pune pincode.");
+      notify.warn("Invalid input", { message: "Enter a locality name or a valid 6-digit Pune pincode." });
       return;
     }
     setSaving(true);
-    setErrorMsg("");
     try {
       if (customTarget === "active") {
         if (!cleanName) {
-          setErrorMsg("Enter an area name to activate it.");
+          notify.warn("Missing locality name", { message: "Enter an area name to activate it." });
           setSaving(false);
           return;
         }
@@ -631,7 +601,7 @@ export default function AdminServiceCoverage() {
       setCustomInput("");
       setCustomPincode("");
     } catch (err) {
-      setErrorMsg(err?.message || "Could not add custom zone.");
+      reportError(err?.message || "Could not add custom zone.", "handleAddCustomZone");
     } finally {
       setSaving(false);
     }
@@ -661,7 +631,7 @@ export default function AdminServiceCoverage() {
         metadata: { pincode: pin },
       });
     } catch (err) {
-      setErrorMsg(err?.message || "Failed to remove pincode.");
+      reportError(err?.message || "Failed to remove pincode.", "handleRemoveHdPincode");
     } finally {
       setSaving(false);
     }
@@ -672,7 +642,6 @@ export default function AdminServiceCoverage() {
     e?.preventDefault?.();
     if (!hasStrictAdminAccess || saving) return;
     setSaving(true);
-    setErrorMsg("");
     try {
       const cleanRadius = Math.max(1, Math.min(50, Number(serviceRadiusKm) || 10));
       await setDoc(
@@ -703,7 +672,7 @@ export default function AdminServiceCoverage() {
         metadata: { isAcceptingOrders, instantEnabled, subscriptionsEnabled, radiusKm: cleanRadius, hdEnabled },
       });
     } catch (err) {
-      setErrorMsg(err?.message || "Failed to save global settings.");
+      reportError(err?.message || "Failed to save global settings.", "handleSaveGlobalSettings");
     } finally {
       setSaving(false);
     }
@@ -760,7 +729,7 @@ export default function AdminServiceCoverage() {
       <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
         <AdminSidebar activeTab="serviceCoverage" user={client} onLogout={logout} isMobileOpen={isMobileOpen} setIsMobileOpen={setIsMobileOpen} />
         <main className="flex min-h-screen min-w-0 flex-1 items-center justify-center p-6 lg:pl-[var(--admin-rail-w,212px)]">
-          <div className="console-card max-w-md p-8 text-center">
+          <div className="console-bento max-w-md p-8 text-center">
             <div
               className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border"
               style={{
@@ -826,10 +795,10 @@ export default function AdminServiceCoverage() {
           )}
         />
 
-        {/* Hairline KPI Hero Band */}
-        <section className="console-hero-aura console-band mt-2 border-t border-[var(--border-hairline)]">
-          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] lg:grid-cols-5 lg:divide-y-0">
-            <div className="px-4 py-3.5 lg:px-5 lg:py-4">
+        {/* Sculpted Bento KPI Summary Row */}
+        <section className="mx-auto w-full max-w-[1600px] px-4 pt-5 lg:px-6">
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <div className="console-bento px-4 py-3.5 lg:px-5 lg:py-4">
               <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-emerald-fg)" }}>
                 Active Pune Areas
               </p>
@@ -838,7 +807,7 @@ export default function AdminServiceCoverage() {
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">Live on App, Web &amp; Racks</p>
             </div>
-            <div className="px-4 py-3.5 lg:px-5 lg:py-4">
+            <div className="console-bento px-4 py-3.5 lg:px-5 lg:py-4">
               <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-amber-fg)" }}>
                 Paused · High Demand
               </p>
@@ -847,7 +816,7 @@ export default function AdminServiceCoverage() {
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">{rawHdPincodes.length} paused pincodes</p>
             </div>
-            <div className="px-4 py-3.5 lg:px-5 lg:py-4">
+            <div className="console-bento px-4 py-3.5 lg:px-5 lg:py-4">
               <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                 Off / Upcoming
               </p>
@@ -856,7 +825,7 @@ export default function AdminServiceCoverage() {
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">Ready to activate anytime</p>
             </div>
-            <div className="px-4 py-3.5 lg:px-5 lg:py-4">
+            <div className="console-bento px-4 py-3.5 lg:px-5 lg:py-4">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                   HQ Radius
@@ -877,7 +846,7 @@ export default function AdminServiceCoverage() {
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">Hard-capped server-side</p>
             </div>
-            <div className="col-span-2 px-4 py-3.5 lg:col-span-1 lg:px-5 lg:py-4">
+            <div className="console-bento col-span-2 px-4 py-3.5 lg:col-span-1 lg:px-5 lg:py-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                   Live Ordering
@@ -898,41 +867,6 @@ export default function AdminServiceCoverage() {
         </section>
 
         <div className="mx-auto w-full max-w-[1600px] space-y-5 px-4 py-5 lg:px-6">
-          {toastMsg && (
-            <div
-              className="flex items-center justify-between rounded-lg border px-3.5 py-2 text-xs font-medium"
-              style={{
-                backgroundColor: "var(--sem-emerald-bg)",
-                borderColor: "var(--sem-emerald-bd)",
-                color: "var(--sem-emerald-fg)",
-              }}
-            >
-              <span className="inline-flex items-center gap-2">
-                <FiCheckCircle size={14} /> {toastMsg}
-              </span>
-              <button type="button" onClick={() => setToastMsg("")} aria-label="Dismiss notification">
-                <FiX size={14} />
-              </button>
-            </div>
-          )}
-          {errorMsg && (
-            <div
-              className="flex items-center justify-between rounded-lg border px-3.5 py-2 text-xs font-medium"
-              style={{
-                backgroundColor: "var(--sem-rose-bg)",
-                borderColor: "var(--sem-rose-bd)",
-                color: "var(--sem-rose-fg)",
-              }}
-            >
-              <span className="inline-flex items-center gap-2">
-                <FiAlertTriangle size={14} /> {errorMsg}
-              </span>
-              <button type="button" onClick={() => setErrorMsg("")} aria-label="Dismiss error">
-                <FiX size={14} />
-              </button>
-            </div>
-          )}
-
           {/* Interactive Map Stage */}
           <div
             className={`grid gap-4 ${
@@ -947,6 +881,9 @@ export default function AdminServiceCoverage() {
                   inactiveCount={counts.inactive}
                   serviceRadiusKm={serviceRadiusKm}
                   compact={viewMode === "split"}
+                  mapTheme={mapTheme}
+                  onMapThemeChange={setMapTheme}
+                  showThemeControls={viewMode === "india"}
                   onSelectPune={() => setViewMode("pune")}
                 />
               </div>
@@ -954,7 +891,7 @@ export default function AdminServiceCoverage() {
 
             {(viewMode === "split" || viewMode === "pune") && (
               <div
-                className={`console-card flex flex-col overflow-hidden p-0 ${
+                className={`console-bento flex flex-col overflow-hidden p-0 ${
                   viewMode === "split" ? "xl:col-span-7" : ""
                 }`}
               >
@@ -974,28 +911,32 @@ export default function AdminServiceCoverage() {
                       <span className="h-2 w-2 rounded-full bg-rose-500" /> High Demand
                     </span>
                     <span className="inline-flex items-center gap-1.5 text-[var(--text-muted)]">
-                      <span className="h-2 w-2 rounded-full bg-slate-400" /> Inactive
+                      <span className="h-2 w-2 rounded-full bg-zinc-400" /> Inactive
                     </span>
                     <div className="inline-flex rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-0.5 text-[10.5px]">
-                      {Object.entries(PUNE_TILE_THEMES).map(([k, cfg]) => (
+                      {MAP_THEME_OPTIONS.map((opt) => (
                         <button
-                          key={k}
+                          key={opt.id}
                           type="button"
-                          onClick={() => setMapTheme(k)}
+                          onClick={() => setMapTheme(opt.id)}
                           className={`rounded-md px-2 py-0.5 font-semibold transition-colors ${
-                            mapTheme === k
+                            mapTheme === opt.id
                               ? "bg-[var(--accent)] text-white"
                               : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                           }`}
                         >
-                          {cfg.label}
+                          {opt.label}
                         </button>
                       ))}
                     </div>
                   </div>
                 </div>
                 <div className="relative flex-1 min-h-[430px]">
-                  <div ref={mapContainerRef} className="h-full min-h-[430px] w-full z-0" />
+                  <div
+                    ref={mapContainerRef}
+                    className="h-full min-h-[430px] w-full z-0"
+                    style={{ backgroundColor: activeBasemap.bgColor }}
+                  />
 
                   {/* Selected Area Floating Quick-Control Card */}
                   {selectedArea && (
@@ -1028,7 +969,7 @@ export default function AdminServiceCoverage() {
                         {[
                           { id: "active", label: "Active", activeCls: "bg-emerald-600 text-white border-emerald-600" },
                           { id: "high_demand", label: "Pause", activeCls: "bg-amber-600 text-white border-amber-600" },
-                          { id: "inactive", label: "Off", activeCls: "bg-slate-700 text-white border-slate-700" },
+                          { id: "inactive", label: "Off", activeCls: "bg-zinc-700 text-white border-zinc-700" },
                         ].map((opt) => (
                           <button
                             key={opt.id}
@@ -1055,7 +996,7 @@ export default function AdminServiceCoverage() {
           {/* Bottom Hairline Control Deck */}
           <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
             {/* Area Directory & 3-State Toggles */}
-            <section className="console-card overflow-hidden p-0 xl:col-span-7 flex flex-col">
+            <section className="console-bento overflow-hidden p-0 xl:col-span-7 flex flex-col">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-4 py-3.5 lg:px-5">
                 <div>
                   <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
@@ -1164,7 +1105,7 @@ export default function AdminServiceCoverage() {
                                   ? "bg-emerald-500"
                                   : area.status === "high_demand"
                                     ? "bg-rose-500"
-                                    : "bg-slate-400"
+                                    : "bg-zinc-400"
                               }`}
                             />
                             <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">{area.name}</span>
@@ -1215,7 +1156,7 @@ export default function AdminServiceCoverage() {
                             onClick={() => handleSetAreaStatus(area, "inactive")}
                             className={`rounded-md px-2.5 py-1 transition-colors ${
                               area.status === "inactive"
-                                ? "bg-slate-700 text-white"
+                                ? "bg-zinc-700 text-white"
                                 : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                             }`}
                           >
@@ -1267,7 +1208,7 @@ export default function AdminServiceCoverage() {
             {/* Right Column: Live Tester + Global Availability Config */}
             <div className="space-y-5 xl:col-span-5">
               {/* Live Customer Address / Pincode Tester */}
-              <section className="console-card p-4 lg:p-5 space-y-3">
+              <section className="console-bento p-4 lg:p-5 space-y-3">
                 <div className="flex items-center gap-2">
                   <FiCompass style={{ color: "var(--accent)" }} size={15} />
                   <h2 className="font-display text-[14px] font-semibold text-[var(--text-primary)]">
@@ -1304,7 +1245,7 @@ export default function AdminServiceCoverage() {
               {/* Global Availability & High-Demand Settings Form */}
               <form
                 onSubmit={handleSaveGlobalSettings}
-                className="console-card p-4 lg:p-5 space-y-4"
+                className="console-bento p-4 lg:p-5 space-y-4"
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">

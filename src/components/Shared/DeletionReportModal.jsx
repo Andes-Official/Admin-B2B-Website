@@ -58,28 +58,27 @@ export default function DeletionReportModal({ report, onClose, onOpenAllReports,
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        className="console-font flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
-        style={{ fontFamily: "DM Sans, sans-serif" }}
       >
         {/* Header */}
-        <div className="flex items-start justify-between gap-4 border-b border-slate-100 bg-gradient-to-r from-[#112d25] to-[#1c4639] px-6 py-4 text-white">
+        <div className="flex items-start justify-between gap-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-6 py-4 text-[var(--text-primary)]">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-emerald-100">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[var(--accent-ink)]">
                 <FiShield size={11} /> Deletion Audit Report
               </span>
-              <span className="rounded-full bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-white/90">
+              <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                 {catMeta.label}
               </span>
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-200">
+              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--sem-emerald-bd)] bg-[var(--sem-emerald-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--sem-emerald-fg)]">
                 {report.synced ? <><FiCloud size={11} /> Saved to Cloud + Local</> : <><FiHardDrive size={11} /> Saved Locally</>}
               </span>
             </div>
-            <h2 className="mt-1.5 text-lg font-extrabold tracking-tight text-white">
+            <h2 className="mt-1.5 text-lg font-extrabold tracking-tight text-[var(--text-primary)]">
               {titleOverride || report.actionLabel}
             </h2>
-            <p className="mt-0.5 text-xs text-emerald-100/80">
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
               {fmtIstDateTime(report.createdAtMs)} · By {report.deletedBy?.email || report.deletedBy?.name || "Admin"} · ID:{" "}
               <span className="font-mono">{report.id}</span>
             </p>
@@ -87,7 +86,7 @@ export default function DeletionReportModal({ report, onClose, onOpenAllReports,
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl p-1.5 text-white/75 transition hover:bg-white/15 hover:text-white"
+            className="rounded-xl p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             aria-label="Close deletion report"
           >
             <FiX size={20} />

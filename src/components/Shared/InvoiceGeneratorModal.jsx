@@ -11,6 +11,7 @@ import {
 } from "react-icons/fi";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
 import { ORDER_CATEGORIES, ORDER_TYPES } from "../../constants/orders";
 import { normalizePropertyName, CANONICAL_PROPERTY_NAMES } from "../../utils/orderNormalization";
@@ -571,17 +572,27 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
     });
 
   // Generate & Download PDF
+  const { notify } = useConsoleNotice();
   const generatePDF = async () => {
     if (!invoiceNo.trim()) {
-      alert("Please enter a valid Invoice Number.");
+      notify.warn("Please enter a valid Invoice Number.", {
+        code: "ANDES-FS-400",
+        title: "Invoice number required",
+      });
       return;
     }
     if (!clientName.trim()) {
-      alert("Please provide the Client Name.");
+      notify.warn("Please provide the Client Name.", {
+        code: "ANDES-FS-400",
+        title: "Client name required",
+      });
       return;
     }
     if (lineItems.length === 0) {
-      alert("Please add at least one line item to generate the invoice.");
+      notify.warn("Please add at least one line item to generate the invoice.", {
+        code: "ANDES-FS-400",
+        title: "No line items added",
+      });
       return;
     }
 
@@ -795,7 +806,12 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
       onClose();
     } catch (err) {
       console.error("Failed to generate PDF:", err);
-      alert("An error occurred while generating PDF: " + err.message);
+      notify.error(err, {
+        code: "ANDES-UI-500",
+        title: "Failed to generate invoice PDF",
+        message: err?.message || "Unexpected error while building PDF.",
+        action: "InvoiceGeneratorModal.generatePDF",
+      });
     } finally {
       setIsGenerating(false);
     }
@@ -804,28 +820,28 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-5xl h-[94vh] max-h-[94vh] overflow-hidden flex flex-col border border-slate-200">
+    <div className="console-font fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4 bg-black/65 backdrop-blur-sm animate-fade-in">
+      <div className="bg-[var(--bg-surface)] rounded-2xl shadow-2xl w-full max-w-5xl h-[94vh] max-h-[94vh] overflow-hidden flex flex-col border border-[var(--border-hairline)]">
         {/* Header */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 bg-slate-50/70 flex-shrink-0">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)] flex-shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shadow-sm">
+            <div className="w-10 h-10 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)] flex items-center justify-center shadow-sm">
               <FiFileText size={22} />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-extrabold text-slate-900">Invoice Generator</h2>
-                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                <h2 className="text-lg font-extrabold text-[var(--text-primary)]">Invoice Generator</h2>
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent-ink)] border border-[var(--accent-border)]">
                   Interactive Live Edit
                 </span>
               </div>
-              <p className="text-xs text-slate-500">Fetch order data dynamically, edit any field or line item, and generate official PDF invoices</p>
+              <p className="text-xs text-[var(--text-muted)]">Fetch order data dynamically, edit any field or line item, and generate official PDF invoices</p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-2 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-xl transition-all cursor-pointer"
+            className="p-2 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-hover)] rounded-xl transition-all cursor-pointer"
             aria-label="Close invoice generator modal"
           >
             <FiX size={22} />
@@ -833,7 +849,7 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
         </div>
 
         {/* Scrollable Modal Body */}
-        <div className="p-6 space-y-6 overflow-y-auto flex-1 text-slate-800">
+        <div className="p-6 space-y-6 overflow-y-auto flex-1 text-[var(--text-primary)]">
           {/* Section 1: Orders Fetch Filters & Parameters */}
           <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1310,10 +1326,10 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
         </div>
 
         {/* Modal Footer Actions */}
-        <div className="p-4 sm:p-5 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
-          <div className="text-xs text-slate-500">
-            Invoice: <strong className="text-slate-800">{invoiceNo}</strong> | Entity:{" "}
-            <strong className="text-slate-800">{clientName || "Client"}</strong>
+        <div className="p-4 sm:p-5 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)] flex flex-wrap items-center justify-between gap-3 flex-shrink-0">
+          <div className="text-xs text-[var(--text-muted)]">
+            Invoice: <strong className="text-[var(--text-primary)]">{invoiceNo}</strong> | Entity:{" "}
+            <strong className="text-[var(--text-primary)]">{clientName || "Client"}</strong>
           </div>
 
           <div className="flex items-center gap-3">
@@ -1321,7 +1337,7 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
               type="button"
               onClick={onClose}
               disabled={isGenerating}
-              className="px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-200 rounded-xl transition-all cursor-pointer"
+              className="px-4 py-2 text-xs font-bold text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] rounded-xl transition-all cursor-pointer"
             >
               Cancel
             </button>
@@ -1329,7 +1345,7 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
               type="button"
               onClick={generatePDF}
               disabled={isGenerating}
-              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold text-white bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 rounded-xl transition-all shadow-sm hover:shadow cursor-pointer disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-extrabold text-white bg-[#1390f1] hover:bg-[#0d7ad1] rounded-xl transition-all shadow-sm hover:shadow cursor-pointer disabled:opacity-50"
             >
               {isGenerating ? (
                 <>Generating PDF...</>

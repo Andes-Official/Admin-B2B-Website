@@ -133,8 +133,8 @@ export default function PrintSettingsModal({ open, onClose }) {
                   onClick={() => applyPreset(p)}
                   className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
                     active
-                      ? "border-[#112d25] bg-[#112d25] text-white"
-                      : "border-slate-200 bg-slate-50 text-slate-700 hover:border-slate-300"
+                      ? "border-[#1390f1] bg-[#1390f1] text-white"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
                   }`}
                 >
                   {p.label}
@@ -200,8 +200,9 @@ export default function PrintSettingsModal({ open, onClose }) {
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center rounded-xl bg-slate-100 p-4">
+          <div className="flex flex-col items-center justify-center rounded-xl bg-[var(--bg-surface-2)] p-4">
             <div
+              data-preserve-theme="true"
               className="flex flex-col items-center justify-center overflow-hidden bg-white text-center shadow-sm"
               style={{ width: boxW, height: boxH, padding: padPx, gap: Math.max(1, Math.round(metrics.gapMm * scalePxPerMm)) }}
             >
@@ -260,7 +261,7 @@ export default function PrintSettingsModal({ open, onClose }) {
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50"
+                className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
               >
                 {busy ? "Saving…" : "Save Default"}
               </button>

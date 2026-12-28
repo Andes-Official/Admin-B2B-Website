@@ -21,6 +21,7 @@ import {
   stageMeta,
 } from "../../utils/darkStore";
 import { normalizeAreaKey } from "../../utils/puneAreas";
+import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import AreaPickerPopover from "./AreaPickerPopover";
 import BagHoverPopover from "./BagHoverPopover";
 import { evaluateStaleRackBag } from "../../utils/delayClassification";
@@ -82,6 +83,7 @@ export default function FloorPlanCanvas({
   onMarkBagConflict,
   onClearBagConflict,
 }) {
+  const { notify } = useConsoleNotice();
   const racks = useMemo(() => {
     const base = layout?.racks || [];
     const codes = new Set(base.map((r) => r.code));
@@ -287,7 +289,10 @@ export default function FloorPlanCanvas({
     const nextCode = String(rawNewCode || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
     if (!nextCode || nextCode === oldCode) return;
     if (racks.some((r) => r.code === nextCode)) {
-      window.alert(`Rack "${nextCode}" already exists.`);
+      notify.warn(`Rack "${nextCode}" already exists.`, {
+        code: "ANDES-FS-409",
+        title: "Duplicate rack code",
+      });
       return;
     }
     setSaving(true);
@@ -363,7 +368,10 @@ export default function FloorPlanCanvas({
     const code = String(newRackForm.code || "").trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 3);
     if (!code) return;
     if (racks.some((r) => r.code === code)) {
-      window.alert(`Rack "${code}" already exists.`);
+      notify.warn(`Rack "${code}" already exists.`, {
+        code: "ANDES-FS-409",
+        title: "Duplicate rack code",
+      });
       return;
     }
     const newRack = {
@@ -500,7 +508,7 @@ export default function FloorPlanCanvas({
                   <button
                     type="button"
                     onClick={() => onInspectBag(item.bag)}
-                    className="rounded-lg bg-[#112d25] px-2.5 py-1 text-[10px] font-bold text-[#bceb90] hover:bg-[#1a4337]"
+                    className="rounded-lg bg-[#1390f1] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#0d7ad1]"
                   >
                     Move to New Rack
                   </button>
@@ -545,7 +553,7 @@ export default function FloorPlanCanvas({
                 <button
                   type="button"
                   onClick={() => setAddingRack((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#1a4337]"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0d7ad1]"
                 >
                   <FiPlus size={13} /> Add Rack
                 </button>
@@ -672,7 +680,7 @@ export default function FloorPlanCanvas({
                     height: `${r.h}%`,
                     backgroundColor: r.excluded ? "#fef2f2" : st.conflictCount > 0 ? "#fdf4ff" : pm.bg,
                     borderColor: isSelected
-                      ? "#112d25"
+                      ? "#1390f1"
                       : r.excluded
                         ? "#ef4444"
                         : st.conflictCount > 0
@@ -680,7 +688,7 @@ export default function FloorPlanCanvas({
                           : pm.border,
                   }}
                   className={`absolute flex flex-col items-center justify-center rounded-xl border-2 ${isCrate ? "border-dashed" : ""} px-1 transition-all ${
-                    isSelected ? "z-20 ring-4 ring-[#bceb90] shadow-lg scale-[1.03]" : "z-10 hover:shadow-md"
+                    isSelected ? "z-20 ring-4 ring-[#1390f1]/45 shadow-lg scale-[1.03]" : "z-10 hover:shadow-md"
                   }`}
                 >
                   <div className="flex items-center gap-1">
@@ -736,8 +744,8 @@ export default function FloorPlanCanvas({
                   }}
                   className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
                     activeRack?.code === r.code
-                      ? "border-[#112d25] bg-[#112d25] text-white"
-                      : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                      ? "border-[#1390f1] bg-[#1390f1] text-white"
+                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
                   }`}
                 >
                   <span className="h-2 w-2 rounded-full" style={{ backgroundColor: r.excluded ? "#ef4444" : pm.color }} />
@@ -1054,7 +1062,7 @@ export default function FloorPlanCanvas({
                             onClick={() => setSelectedSlotId(slot.slotId)}
                             className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
                               isSelected
-                                ? "border-[#112d25] bg-[#112d25] text-white shadow-md"
+                                ? "border-[#1390f1] bg-[#1390f1] text-white shadow-md"
                                 : hasConflict
                                   ? "border-2 border-fuchsia-500 bg-fuchsia-50 text-fuchsia-950"
                                   : isBlocked
@@ -1088,7 +1096,7 @@ export default function FloorPlanCanvas({
                                   {slotBags.length}/{cap} · Shared
                                 </span>
                               ) : (
-                                <span className={`text-[10px] font-bold ${isSelected ? "text-[#bceb90]" : "text-slate-500"}`}>
+                                <span className={`text-[10px] font-bold ${isSelected ? "text-white/90" : "text-[var(--text-muted)]"}`}>
                                   {slotBags.length}/{cap}
                                 </span>
                               )}
@@ -1437,7 +1445,7 @@ export default function FloorPlanCanvas({
                     setSaving(false);
                   }
                 }}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#112d25] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
               >
                 <FiCheck size={13} /> {saving ? "Moving..." : "Move Bag"}
               </button>

@@ -25,6 +25,8 @@ import {
   FiUserX,
   FiX,
 } from "react-icons/fi";
+import { useTheme } from "../../context/ThemeContext";
+import { applyLeafletEsriBasemap, MAP_THEME_OPTIONS } from "../../utils/mapThemes";
 import { db } from "../../firebase";
 import { bagDisplayCode, effectiveOrderStatus, isTerminalOrderStatus, laneMeta, resolveOrderRouteDate, stageMeta, todayIstStr } from "../../utils/darkStore";
 import { canonicalAreaForOrder, fullAddressForOrder } from "../Shared/RiderAssignModal";
@@ -161,8 +163,11 @@ function fmtAgo(ms, nowMs) {
 }
 
 function WorkerGpsLeafletMap({ trail = [] }) {
+  const { isDark } = useTheme();
+  const [mapTheme, setMapTheme] = useState("auto");
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const tileLayersRef = useRef([]);
   const layerRef = useRef(null);
 
   useEffect(() => {
@@ -170,10 +175,7 @@ function WorkerGpsLeafletMap({ trail = [] }) {
     if (!el || mapRef.current) return undefined;
     const center = trail.length > 0 ? [trail[trail.length - 1].lat, trail[trail.length - 1].lng] : [STORE_HQ.lat, STORE_HQ.lng];
     const map = L.map(el, { center, zoom: 15, zoomControl: true });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: "&copy; OpenStreetMap",
-      maxZoom: 19,
-    }).addTo(map);
+    applyLeafletEsriBasemap(L, map, mapTheme, isDark, tileLayersRef);
     const layer = L.layerGroup().addTo(map);
     mapRef.current = map;
     layerRef.current = layer;
@@ -182,9 +184,18 @@ function WorkerGpsLeafletMap({ trail = [] }) {
       window.clearTimeout(t);
       map.remove();
       mapRef.current = null;
+      tileLayersRef.current = [];
       layerRef.current = null;
     };
   }, []);
+
+  useEffect(() => {
+    if (!mapRef.current) return;
+    applyLeafletEsriBasemap(L, mapRef.current, mapTheme, isDark, tileLayersRef);
+    tileLayersRef.current.forEach((l) => {
+      if (typeof l.bringToBack === "function") l.bringToBack();
+    });
+  }, [mapTheme, isDark]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -194,7 +205,7 @@ function WorkerGpsLeafletMap({ trail = [] }) {
 
     const hqIcon = L.divIcon({
       className: "",
-      html: `<div style="background:#112d25;color:#bceb90;border:2px solid #fff;border-radius:999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:10px;box-shadow:0 2px 6px rgba(0,0,0,0.35);">HQ</div>`,
+      html: `<div style="background:#1390f1;color:#ffffff;border:2px solid #fff;border-radius:999px;width:28px;height:28px;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:10px;box-shadow:0 2px 6px rgba(0,0,0,0.45);">HQ</div>`,
       iconSize: [28, 28],
       iconAnchor: [14, 14],
     });
@@ -240,7 +251,27 @@ function WorkerGpsLeafletMap({ trail = [] }) {
     window.setTimeout(() => map.invalidateSize({ animate: false }), 120);
   }, [trail]);
 
-  return <div ref={containerRef} className="h-64 w-full rounded-xl border border-slate-200 overflow-hidden bg-slate-100" />;
+  return (
+    <div className="relative">
+      <div ref={containerRef} className="h-64 w-full rounded-xl border border-[var(--border-hairline)] overflow-hidden bg-[var(--bg-surface-2)]" />
+      <div className="absolute right-2 top-2 z-[400] flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]/95 p-0.5 shadow-sm backdrop-blur-sm">
+        {MAP_THEME_OPTIONS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setMapTheme(opt.id)}
+            className={`rounded-md px-1.5 py-0.5 text-[9.5px] font-bold transition ${
+              mapTheme === opt.id
+                ? "bg-[#1390f1] text-white"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 function tsToDate(val) {
@@ -1027,7 +1058,7 @@ export default function LiveActivityBoard({
               type="button"
               disabled={exporting === "pdf"}
               onClick={handleExportPdf}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-2 text-xs font-bold text-white hover:bg-[#1a4337] disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
             >
               <FiFileText size={13} /> {exporting === "pdf" ? "Generating…" : "EOD PDF Report"}
             </button>
@@ -1047,7 +1078,7 @@ export default function LiveActivityBoard({
                 type="button"
                 onClick={() => setBoardType(opt.id)}
                 className={`rounded-lg px-3 py-1.5 transition ${
-                  boardType === opt.id ? "bg-[#112d25] text-white shadow-sm" : "text-slate-600 hover:text-slate-900"
+                  boardType === opt.id ? "bg-[#1390f1] text-white shadow-sm" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                 }`}
               >
                 {opt.label}
@@ -1082,14 +1113,14 @@ export default function LiveActivityBoard({
             <button
               type="button"
               onClick={() => onDateChange?.(shiftDateIst(0))}
-              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(0) ? "bg-[#112d25] text-white" : "text-slate-600 hover:text-slate-900"}`}
+              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(0) ? "bg-[#1390f1] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
             >
               Today
             </button>
             <button
               type="button"
               onClick={() => onDateChange?.(shiftDateIst(-1))}
-              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(-1) ? "bg-[#112d25] text-white" : "text-slate-600 hover:text-slate-900"}`}
+              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(-1) ? "bg-[#1390f1] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
             >
               Yesterday
             </button>
@@ -1144,7 +1175,7 @@ export default function LiveActivityBoard({
               return (
                 <div
                   key={col.id}
-                  className="flex flex-col rounded-2xl border border-slate-200 bg-[#ebecf0] p-2.5 shadow-inner min-h-[300px]"
+                  className="flex flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 min-h-[300px]"
                 >
                   <div className={`mb-2.5 flex items-center justify-between rounded-xl border px-3 py-2 ${col.headerBg}`}>
                     <div className="flex items-center gap-2 min-w-0">
@@ -1289,7 +1320,7 @@ export default function LiveActivityBoard({
               return (
                 <div
                   key={col.id}
-                  className="flex flex-col rounded-2xl border border-slate-200 bg-[#ebecf0] p-2.5 shadow-inner min-h-[260px]"
+                  className="flex flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 min-h-[260px]"
                 >
                   <div className={`mb-2.5 flex items-center justify-between rounded-xl border px-3 py-2 ${col.headerBg}`}>
                     <div className="flex items-center gap-2 min-w-0">
@@ -1437,7 +1468,7 @@ export default function LiveActivityBoard({
                         {ev.bag_code || (matchedBag ? bagDisplayCode(matchedBag) : ev.bag_id)}
                       </span>
                       {(ev.previous_slot_id || ev.slot_id) && (
-                        <span className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#bceb90]">
+                        <span className="rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--accent-ink)]">
                           {ev.previous_slot_id && ev.slot_id
                             ? `${ev.previous_slot_id} -> ${ev.slot_id}`
                             : ev.slot_id || ev.previous_slot_id}
@@ -1491,7 +1522,7 @@ export default function LiveActivityBoard({
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 p-5">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg bg-[#112d25] p-1.5 text-[#bceb90]">
+                  <span className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] p-1.5 text-[var(--accent-ink)]">
                     {activeEntity.type === "worker" ? <FiUser size={16} /> : <FiTruck size={16} />}
                   </span>
                   <h3 className="text-base font-extrabold text-slate-900">{activeEntity.name}</h3>
@@ -1554,7 +1585,7 @@ export default function LiveActivityBoard({
                         href={`https://www.google.com/maps/dir/${activeEntity.gpsTrail.slice(-10).map((p) => `${p.lat},${p.lng}`).join("/")}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-1.5 text-[11px] font-bold text-[#bceb90]"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0d7ad1]"
                       >
                         <FiNavigation size={11} /> Full Route in Maps
                       </a>
@@ -1741,7 +1772,7 @@ export default function LiveActivityBoard({
                     <button
                       type="button"
                       onClick={() => onReopenShift(activeEntity.worker)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#112d25] px-3 py-1.5 font-bold text-[#bceb90] hover:bg-[#1a4337]"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-1.5 font-bold text-white hover:bg-[#0d7ad1]"
                     >
                       <FiRotateCcw size={12} /> Allow Re-Check-In
                     </button>
@@ -1832,7 +1863,7 @@ export default function LiveActivityBoard({
                                       key={b.id}
                                       type="button"
                                       onClick={() => onInspectBag?.(b)}
-                                      className="rounded bg-slate-900 px-1.5 py-0.5 font-mono text-[9.5px] font-black text-[#bceb90] hover:opacity-85"
+                                      className="rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[9.5px] font-black text-[var(--accent-ink)] hover:opacity-85"
                                     >
                                       {bagDisplayCode(b)}
                                     </button>

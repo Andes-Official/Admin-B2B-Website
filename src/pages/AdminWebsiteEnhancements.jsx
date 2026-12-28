@@ -29,6 +29,7 @@ import ParticleCalibrationPanel, {
 } from "../components/ParticleCalibrationPanel";
 import { SlidingTabs, StatusPill } from "../components/ui";
 import { isDeveloperWithAdminAccess, isStrictAdminUser } from "../config/adminTabs";
+import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { logStaffActivity } from "../utils/staffActivityLog";
@@ -448,8 +449,232 @@ function ToggleSwitch({ checked, disabled, onClick, label, size = "md" }) {
   );
 }
 
+const END_DATE_PRESETS = [
+  { id: "+3d", label: "+3d" },
+  { id: "+7d", label: "+7d" },
+  { id: "jan2", label: "Jan 2" },
+  { id: "jan5", label: "Jan 5" },
+  { id: "jan10", label: "Jan 10" },
+];
+
+function buildIstPreset(presetId, nowMs = Date.now()) {
+  const istOffsetMs = 5.5 * 3600000;
+  const nowIst = new Date(nowMs + istOffsetMs);
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmt = (y, m, d) => `${y}-${pad(m)}-${pad(d)}T23:59`;
+
+  if (presetId === "+3d" || presetId === "+7d") {
+    const addDays = presetId === "+3d" ? 3 : 7;
+    const target = new Date(nowIst.getTime() + addDays * 86400000);
+    const input = fmt(target.getUTCFullYear(), target.getUTCMonth() + 1, target.getUTCDate());
+    return { input, ms: istInputToMs(input) };
+  }
+
+  const dayMap = { jan2: 2, jan5: 5, jan10: 10 };
+  if (dayMap[presetId]) {
+    const targetDay = dayMap[presetId];
+    let year = nowIst.getUTCFullYear();
+    let input = fmt(year, 1, targetDay);
+    let ms = istInputToMs(input);
+    if (ms <= nowMs) {
+      year += 1;
+      input = fmt(year, 1, targetDay);
+      ms = istInputToMs(input);
+    }
+    return { input, ms };
+  }
+
+  return { input: "", ms: 0 };
+}
+
+function formatIstFull(ms) {
+  if (!ms) return "";
+  return new Date(ms).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+function AutoEndDateModal({
+  open,
+  pending,
+  value,
+  saving,
+  onChange,
+  onClose,
+  onConfirm,
+}) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape" && !saving) onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, saving, onClose]);
+
+  if (!open || !pending) return null;
+
+  const parsedMs = istInputToMs(value);
+  const validation = validateFestiveEndDate(true, parsedMs);
+  const isSetDateOnly = pending.kind === "set_date_only";
+  const presets = END_DATE_PRESETS.map((p) => ({
+    ...p,
+    ...buildIstPreset(p.id),
+  }));
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="andes-end-date-modal-title"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4"
+      style={{ backgroundColor: "var(--bg-overlay)", backdropFilter: "blur(8px)" }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      <div className="console-bento w-full max-w-md overflow-hidden p-5 sm:p-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex min-w-0 items-start gap-3">
+            <span
+              className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border"
+              style={{
+                backgroundColor: "var(--sem-amber-bg)",
+                borderColor: "var(--sem-amber-bd)",
+                color: "var(--sem-amber-fg)",
+              }}
+            >
+              <FiCalendar size={16} />
+            </span>
+            <div className="min-w-0 space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h3
+                  id="andes-end-date-modal-title"
+                  className="font-display text-[15px] font-semibold text-[var(--text-primary)]"
+                >
+                  {pending.title || "Set Production Auto-End Date"}
+                </h3>
+                <span
+                  className="inline-flex items-center rounded-md border px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-tight"
+                  style={{
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
+                  ANDES-THEME-001
+                </span>
+              </div>
+              <p className="text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                {pending.description ||
+                  "Production themes require a future auto-end date (IST) so overlays never stay stuck live."}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            aria-label="Close modal"
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] disabled:opacity-45"
+          >
+            <FiX size={14} />
+          </button>
+        </div>
+
+        <div className="mt-4 space-y-4">
+          <div className="space-y-2">
+            <span className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+              Quick Presets (23:59 IST)
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {presets.map((p) => {
+                const selected = value === p.input;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => onChange(p.input)}
+                    className={`rounded-full border px-3 py-1.5 text-[11.5px] font-semibold transition-all disabled:opacity-45 ${
+                      selected
+                        ? "border-[var(--accent)] bg-[var(--accent)] text-white shadow-[var(--accent-glow)]"
+                        : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
+                    }`}
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="andes-modal-end-date-input"
+              className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]"
+            >
+              Custom Date &amp; Time (IST)
+            </label>
+            <input
+              id="andes-modal-end-date-input"
+              type="datetime-local"
+              value={value}
+              disabled={saving}
+              onChange={(e) => onChange(e.target.value)}
+              className="console-input tabular"
+              aria-label="Custom festive auto-end date and time in IST"
+            />
+            {validation.ok ? (
+              <p className="flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: "var(--sem-emerald-fg)" }}>
+                <FiCheck size={12} className="shrink-0" />
+                <span>Auto-ends on {formatIstFull(parsedMs)} IST</span>
+              </p>
+            ) : (
+              <p className="flex items-center gap-1.5 text-[11.5px] font-medium" style={{ color: "var(--sem-amber-fg)" }}>
+                <FiAlertCircle size={12} className="shrink-0" />
+                <span>{validation.error}</span>
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-5 flex items-center justify-end gap-2 border-t border-[var(--border-hairline)] pt-4">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="console-btn-secondary"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={saving || !validation.ok}
+            onClick={() => onConfirm(parsedMs)}
+            className="console-btn-primary"
+          >
+            {saving
+              ? "Saving…"
+              : isSetDateOnly
+              ? "Save End Date"
+              : "Save Date & Activate Theme"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function AdminWebsiteEnhancements() {
   const { client, logout, hasAdminPermissions } = useHostelAuth();
+  const { notify } = useConsoleNotice();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   const [tab, setTab] = useState("production"); // production | mobile | preview
@@ -473,13 +698,22 @@ export default function AdminWebsiteEnhancements() {
   const [schedStartInput, setSchedStartInput] = useState("");
   const [schedEndInput, setSchedEndInput] = useState("");
 
-  const [notice, setNotice] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+  // Interactive Auto-End Date Modal state
+  const [pendingActivation, setPendingActivation] = useState(null);
+  const [modalEndInput, setModalEndInput] = useState("");
 
   const isDevAdmin = isDeveloperWithAdminAccess(client);
   const canEditProduction = useMemo(() => isStrictAdminUser(client) || Boolean(hasAdminPermissions), [client, hasAdminPermissions]);
   const canEditPreview = isDevAdmin;
   const canEditActiveEnv = tab === "preview" ? canEditPreview : canEditProduction;
+
+  const openEndDateModal = (pending) => {
+    const currentProdMs = Number(configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0);
+    const currentValid = validateFestiveEndDate(true, currentProdMs).ok;
+    const prefill = currentValid ? msToIstInput(currentProdMs) : buildIstPreset("+7d").input;
+    setModalEndInput(prefill);
+    setPendingActivation(pending);
+  };
 
   useEffect(() => {
     const u1 = onSnapshot(
@@ -498,10 +732,13 @@ export default function AdminWebsiteEnhancements() {
           setSchedEndInput(msToIstInput(s.endAtMs));
         }
         setLoading(false);
-        setErrorMsg("");
       },
-      () => {
-        setErrorMsg("Could not load live settings. Refresh to try again.");
+      (err) => {
+        notify.error(err, {
+          code: "ANDES-FS-500",
+          title: "Could not load live theme settings",
+          action: "website_enhancements_snapshot",
+        });
         setLoading(false);
       }
     );
@@ -547,19 +784,100 @@ export default function AdminWebsiteEnhancements() {
     return () => { u1(); u2(); u3(); u4(); };
   }, []);
 
-  useEffect(() => {
-    if (!notice) return undefined;
-    const t = window.setTimeout(() => setNotice(""), 3500);
-    return () => window.clearTimeout(t);
-  }, [notice]);
-
   const actorEmail = String(client?.email || "").trim();
   const actorName = String(client?.name || client?.displayName || actorEmail.split("@")[0] || "Admin").trim();
 
-  const saveEnvState = async (targetEnv, nextFields, { changeKey, summary, actionName = "website_enhancements_update" }) => {
-    if (savingKey) return;
-    if (targetEnv === "preview" && !canEditPreview) return;
-    if (targetEnv === "production" && !canEditProduction) return;
+  const saveProductionEndDateOnly = async (chosenMs) => {
+    if (!canEditProduction) {
+      notify.error("Admin permissions required to update Production end date.", {
+        code: "ANDES-FS-403",
+        title: "Permission required",
+        action: "website_enhancements_end_date",
+      });
+      return false;
+    }
+    const check = validateFestiveEndDate(true, chosenMs);
+    if (!check.ok) {
+      notify.warn("Set a valid future end date", {
+        code: "ANDES-THEME-001",
+        message: check.error,
+      });
+      return false;
+    }
+    const nowMs = Date.now();
+    const clean = { ...pickWritableFields(configs.production), end_at_ms: chosenMs };
+    setSavingKey("prod_end_date");
+    try {
+      await setDoc(
+        doc(db, "store_settings", "config"),
+        {
+          website_enhancements: {
+            production: {
+              ...clean,
+              updated_at: serverTimestamp(),
+              updated_at_ms: nowMs,
+              updated_by_email: actorEmail,
+              updated_by_name: actorName,
+            },
+          },
+          festive_schedule: { endAtMs: chosenMs },
+        },
+        { merge: true }
+      );
+      setConfigs((prev) => ({
+        ...prev,
+        production: { ...prev.production, end_at_ms: chosenMs, updatedAt: nowMs, updatedBy: actorName || actorEmail },
+      }));
+      setSchedule((prev) => ({ ...prev, endAtMs: chosenMs }));
+      setSchedEndInput(msToIstInput(chosenMs));
+      await logStaffActivity({
+        action: "website_enhancements_end_date_update",
+        portal: "b2b",
+        category: "settings",
+        role: client?.role || "",
+        emailOverride: actorEmail,
+        nameOverride: actorName,
+        details: `Updated Production festive auto-end date to ${formatIstFull(chosenMs)} IST`,
+        metadata: { environment: "production", end_at_ms: chosenMs },
+      });
+      notify.success("Auto-End Date saved", {
+        message: `Production theme will auto-end on ${formatIstFull(chosenMs)} IST.`,
+      });
+      return true;
+    } catch (err) {
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: "Could not save Auto-End Date",
+        action: "website_enhancements_end_date",
+      });
+      return false;
+    } finally {
+      setSavingKey("");
+    }
+  };
+
+  const saveEnvState = async (
+    targetEnv,
+    nextFields,
+    { changeKey, summary, actionName = "website_enhancements_update", overrideEndMs = 0 }
+  ) => {
+    if (savingKey) return false;
+    if (targetEnv === "preview" && !canEditPreview) {
+      notify.error("Developer role + Admin permissions required for Preview.", {
+        code: "ANDES-THEME-403",
+        title: "Preview access restricted",
+        action: "website_enhancements_preview_guard",
+      });
+      return false;
+    }
+    if (targetEnv === "production" && !canEditProduction) {
+      notify.error("Admin permissions required to edit Production settings.", {
+        code: "ANDES-FS-403",
+        title: "Permission required",
+        action: "website_enhancements_prod_guard",
+      });
+      return false;
+    }
     const prevSnapshot = configs[targetEnv];
     const clean = pickWritableFields(nextFields);
     const turningOnTheme =
@@ -567,15 +885,38 @@ export default function AdminWebsiteEnhancements() {
       clean.active_seasonal_theme !== "none";
     const switchingBetweenThemes =
       String(changeKey || "").startsWith("theme_") && clean.active_seasonal_theme !== "none";
-    if (turningOnTheme || switchingBetweenThemes) {
-      const effectiveEndMs = Number(clean.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0);
+    const syncingToProd = changeKey === "sync_preview_to_prod" && clean.active_seasonal_theme !== "none";
+
+    // Preview theme switching is completely unlocked; enforce Auto-End Date for Production ONLY.
+    let syncedProdEndMs = 0;
+    if (targetEnv === "production" && (turningOnTheme || switchingBetweenThemes || syncingToProd)) {
+      const effectiveEndMs = Number(
+        overrideEndMs || clean.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0
+      );
       const check = validateFestiveEndDate(true, effectiveEndMs);
       if (!check.ok) {
-        setErrorMsg(check.error);
-        return;
+        const pending = {
+          kind: "env",
+          title: `Activate ${THEME_LABELS[clean.active_seasonal_theme] || "Theme"} on Production`,
+          description: `Choose when ${ENV_META.production.domain} should automatically turn off ${THEME_LABELS[clean.active_seasonal_theme] || "this festive theme"}.`,
+          targetEnv,
+          nextFields: clean,
+          changeKey,
+          summary,
+          actionName,
+        };
+        openEndDateModal(pending);
+        notify.warn("Auto-End Date required for Production", {
+          code: "ANDES-THEME-001",
+          message: check.error,
+          cta: { label: "Set End Date", onClick: () => openEndDateModal(pending) },
+        });
+        return false;
       }
       clean.end_at_ms = effectiveEndMs;
+      if (overrideEndMs) syncedProdEndMs = overrideEndMs;
     }
+
     const nowMs = Date.now();
     const payload = { ...clean, updated_at: serverTimestamp(), updated_at_ms: nowMs, updated_by_email: actorEmail, updated_by_name: actorName };
     const writeBody = targetEnv === "production"
@@ -587,15 +928,33 @@ export default function AdminWebsiteEnhancements() {
         }
       : { preview: payload };
     setSavingKey(changeKey);
-    setErrorMsg("");
     setConfigs((prev) => ({ ...prev, [targetEnv]: { ...clean, updatedAt: nowMs, updatedBy: actorName || actorEmail } }));
     try {
-      await setDoc(doc(db, "store_settings", "config"), { website_enhancements: writeBody }, { merge: true });
+      const docPayload = { website_enhancements: writeBody };
+      if (syncedProdEndMs) {
+        docPayload.festive_schedule = { endAtMs: syncedProdEndMs };
+      }
+      await setDoc(doc(db, "store_settings", "config"), docPayload, { merge: true });
+      if (syncedProdEndMs) {
+        setSchedule((prev) => ({ ...prev, endAtMs: syncedProdEndMs }));
+        setSchedEndInput(msToIstInput(syncedProdEndMs));
+      }
       await logStaffActivity({ action: actionName, portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: summary, metadata: { environment: targetEnv, changeKey, ...clean } });
-      setNotice(summary);
+      notify.success(summary, syncedProdEndMs ? { message: `Auto-end date set to ${formatIstFull(syncedProdEndMs)} IST.` } : undefined);
+      return true;
     } catch (err) {
       setConfigs((prev) => ({ ...prev, [targetEnv]: prevSnapshot }));
-      setErrorMsg(err?.code === "permission-denied" ? (targetEnv === "preview" ? "Developer role + Admin permissions required for Preview." : "Admin permissions required.") : "Could not save that change.");
+      const isDenied = err?.code === "permission-denied";
+      notify.error(err, {
+        code: isDenied ? (targetEnv === "preview" ? "ANDES-THEME-403" : "ANDES-FS-403") : "ANDES-FS-500",
+        title: isDenied
+          ? targetEnv === "preview"
+            ? "Developer role + Admin permissions required for Preview."
+            : "Admin permissions required."
+          : "Could not save theme change.",
+        action: actionName,
+      });
+      return false;
     } finally {
       setSavingKey("");
     }
@@ -604,13 +963,16 @@ export default function AdminWebsiteEnhancements() {
   const saveMobileLayout = async (patch, summary, key = "mobile_layout") => {
     if (!canEditProduction) return;
     setSavingKey(key);
-    setErrorMsg("");
     try {
       await setDoc(doc(db, "home_config", "layout"), { ...patch, updatedAt: serverTimestamp() }, { merge: true });
       await logStaffActivity({ action: "mobile_home_config_update", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: summary });
-      setNotice(summary);
+      notify.success(summary);
     } catch (err) {
-      setErrorMsg(err?.code === "permission-denied" ? "Admin permissions required to edit mobile app themes." : err?.message || "Could not save mobile app theme.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: err?.code === "permission-denied" ? "Admin permissions required to edit mobile app themes." : "Could not save mobile app theme.",
+        action: "mobile_home_config_update",
+      });
     } finally {
       setSavingKey("");
     }
@@ -620,7 +982,6 @@ export default function AdminWebsiteEnhancements() {
     e?.preventDefault();
     if (!canEditProduction) return;
     setSavingKey("fest_banner");
-    setErrorMsg("");
     try {
       await setDoc(doc(db, "home_config", "festBanner"), {
         visible: Boolean(festBanner.visible),
@@ -629,9 +990,13 @@ export default function AdminWebsiteEnhancements() {
         ctaText: String(festBanner.ctaText || "").trim(),
       }, { merge: true });
       await logStaffActivity({ action: "mobile_fest_banner_update", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Updated mobile Fest Banner (visible: ${festBanner.visible})` });
-      setNotice("Mobile Fest Banner updated live.");
+      notify.success("Mobile Fest Banner updated live.");
     } catch (err) {
-      setErrorMsg(err?.message || "Could not save Fest Banner.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: "Could not save Fest Banner.",
+        action: "mobile_fest_banner_update",
+      });
     } finally {
       setSavingKey("");
     }
@@ -641,7 +1006,6 @@ export default function AdminWebsiteEnhancements() {
     e?.preventDefault();
     if (!canEditProduction) return;
     setSavingKey("scratch_card");
-    setErrorMsg("");
     try {
       await setDoc(doc(db, "home_config", "scratchCard"), {
         enabled: Boolean(scratchCard.enabled),
@@ -649,9 +1013,13 @@ export default function AdminWebsiteEnhancements() {
         subtitle: String(scratchCard.subtitle || "").trim(),
       }, { merge: true });
       await logStaffActivity({ action: "mobile_scratch_card_update", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Updated Scratch & Win (enabled: ${scratchCard.enabled})` });
-      setNotice("Mobile Scratch & Win updated live.");
+      notify.success("Mobile Scratch & Win updated live.");
     } catch (err) {
-      setErrorMsg(err?.message || "Could not save Scratch & Win.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: "Could not save Scratch & Win.",
+        action: "mobile_scratch_card_update",
+      });
     } finally {
       setSavingKey("");
     }
@@ -661,50 +1029,79 @@ export default function AdminWebsiteEnhancements() {
   const previewThemeOn = configs.preview.active_seasonal_theme !== "none";
   const allPlatformsOn = prodThemeOn && Boolean(mobileFestive.enabled);
 
-  const handleOneSwitchAll = async () => {
-    if (!canEditProduction || savingKey) return;
-    const nextOn = !allPlatformsOn;
+  const handleOneSwitchAll = async (overrideEndMs = 0) => {
+    if (!canEditProduction || savingKey) return false;
+    const nextOn = overrideEndMs ? true : !allPlatformsOn;
     const nextTheme = nextOn ? "winter_christmas" : "none";
-    const effectiveEndMs = Number(configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0);
+    const effectiveEndMs = Number(
+      overrideEndMs || configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0
+    );
     if (nextOn) {
       const check = validateFestiveEndDate(true, effectiveEndMs);
       if (!check.ok) {
-        setErrorMsg(check.error);
-        return;
+        const pending = {
+          kind: "one_switch",
+          title: "Turn ON All Platforms",
+          description: "Pick an auto-end date (IST) before enabling festive themes across Website Production and Mobile App.",
+        };
+        openEndDateModal(pending);
+        notify.warn("Auto-End Date required for Production", {
+          code: "ANDES-THEME-001",
+          message: check.error,
+          cta: { label: "Set End Date", onClick: () => openEndDateModal(pending) },
+        });
+        return false;
       }
     }
     setSavingKey("all_switch");
-    setErrorMsg("");
     try {
+      const docPayload = {
+        website_enhancements: {
+          winter_christmas_enabled: nextTheme === "winter_christmas",
+          new_year_enabled: false,
+          active_seasonal_theme: nextTheme,
+          production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextTheme === "winter_christmas", new_year_enabled: false, active_seasonal_theme: nextTheme, ...(nextOn ? { end_at_ms: effectiveEndMs } : {}), updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+        },
+        ...(nextOn && overrideEndMs ? { festive_schedule: { endAtMs: effectiveEndMs } } : {}),
+      };
       await Promise.all([
-        setDoc(doc(db, "store_settings", "config"), {
-          website_enhancements: {
-            winter_christmas_enabled: nextTheme === "winter_christmas",
-            new_year_enabled: false,
-            active_seasonal_theme: nextTheme,
-            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextTheme === "winter_christmas", new_year_enabled: false, active_seasonal_theme: nextTheme, ...(nextOn ? { end_at_ms: effectiveEndMs } : {}), updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
-          },
-        }, { merge: true }),
+        setDoc(doc(db, "store_settings", "config"), docPayload, { merge: true }),
         setDoc(doc(db, "home_config", "layout"), {
           theme: { festive: { enabled: nextOn } },
           updatedAt: serverTimestamp(),
         }, { merge: true }),
       ]);
+      if (nextOn && overrideEndMs) {
+        setSchedule((prev) => ({ ...prev, endAtMs: effectiveEndMs }));
+        setSchedEndInput(msToIstInput(effectiveEndMs));
+        setConfigs((prev) => ({ ...prev, production: { ...prev.production, end_at_ms: effectiveEndMs } }));
+      }
       setMobileFestive((prev) => ({ ...prev, enabled: nextOn }));
       await logStaffActivity({ action: "all_platforms_festive_switch", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Turned ${nextOn ? "ON" : "OFF"} festive themes across Website & Mobile App` });
-      setNotice(`Turned ${nextOn ? "ON" : "OFF"} festive themes across Website & Mobile App.`);
+      if (nextOn) {
+        notify.success("Turned ON festive themes across Website & Mobile App.", {
+          message: `Auto-end date: ${formatIstFull(effectiveEndMs)} IST.`,
+        });
+      } else {
+        notify.info("Turned OFF festive themes across Website & Mobile App.");
+      }
+      return true;
     } catch (err) {
-      setErrorMsg(err?.message || "Could not toggle all platforms.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: "Could not toggle all platforms.",
+        action: "all_platforms_festive_switch",
+      });
+      return false;
     } finally {
       setSavingKey("");
     }
   };
 
-  const applyPresetAll = async (presetKey) => {
-    if (!canEditProduction || savingKey) return;
+  const applyPresetAll = async (presetKey, overrideEndMs = 0) => {
+    if (!canEditProduction || savingKey) return false;
     if (presetKey === "off") {
       setSavingKey("preset_off");
-      setErrorMsg("");
       try {
         await Promise.all([
           setDoc(doc(db, "store_settings", "config"), {
@@ -720,56 +1117,104 @@ export default function AdminWebsiteEnhancements() {
         ]);
         setMobileFestive((p) => ({ ...p, enabled: false }));
         setFestBanner((b) => ({ ...b, visible: false }));
-        setNotice("Turned off all festive overlays across Website & Mobile App.");
+        notify.info("Turned off all festive overlays across Website & Mobile App.");
+        return true;
       } catch (err) {
-        setErrorMsg(err?.message || "Could not turn off festive themes.");
+        notify.error(err, {
+          code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+          title: "Could not turn off festive themes.",
+          action: "festive_preset_off",
+        });
+        return false;
       } finally {
         setSavingKey("");
       }
-      return;
     }
     const preset = MOBILE_PRESETS[presetKey];
-    if (!preset) return;
-    const effectiveEndMs = Number(configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0);
+    if (!preset) return false;
+    const effectiveEndMs = Number(
+      overrideEndMs || configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0
+    );
     const check = validateFestiveEndDate(true, effectiveEndMs);
     if (!check.ok) {
-      setErrorMsg(check.error);
-      return;
+      const pending = {
+        kind: "preset",
+        presetKey,
+        title: `Activate ${preset.label} Preset`,
+        description: `Choose an auto-end date (IST) before applying the ${preset.label} preset${preset.websiteOn ? " across Website Production & Mobile App" : " on Mobile App"}.`,
+      };
+      openEndDateModal(pending);
+      notify.warn("Auto-End Date required for preset", {
+        code: "ANDES-THEME-001",
+        message: check.error,
+        cta: { label: "Set End Date", onClick: () => openEndDateModal(pending) },
+      });
+      return false;
     }
     setSavingKey(`preset_${presetKey}`);
-    setErrorMsg("");
     const targetWebTheme = preset.websiteTheme || "winter_christmas";
     try {
+      const webPayload = {
+        ...(preset.websiteOn
+          ? {
+              website_enhancements: {
+                winter_christmas_enabled: targetWebTheme === "winter_christmas",
+                new_year_enabled: targetWebTheme === "new_year",
+                active_seasonal_theme: targetWebTheme,
+                production: { ...pickWritableFields(configs.production), winter_christmas_enabled: targetWebTheme === "winter_christmas", new_year_enabled: targetWebTheme === "new_year", active_seasonal_theme: targetWebTheme, end_at_ms: effectiveEndMs, updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+              },
+            }
+          : {}),
+        ...(overrideEndMs ? { festive_schedule: { endAtMs: effectiveEndMs } } : {}),
+      };
       await Promise.all([
         setDoc(doc(db, "home_config", "layout"), { theme: { festive: preset.festive }, updatedAt: serverTimestamp() }, { merge: true }),
-        ...(preset.websiteOn ? [setDoc(doc(db, "store_settings", "config"), {
-          website_enhancements: {
-            winter_christmas_enabled: targetWebTheme === "winter_christmas",
-            new_year_enabled: targetWebTheme === "new_year",
-            active_seasonal_theme: targetWebTheme,
-            production: { ...pickWritableFields(configs.production), winter_christmas_enabled: targetWebTheme === "winter_christmas", new_year_enabled: targetWebTheme === "new_year", active_seasonal_theme: targetWebTheme, end_at_ms: effectiveEndMs, updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
-          },
-        }, { merge: true })] : []),
+        ...(Object.keys(webPayload).length > 0
+          ? [setDoc(doc(db, "store_settings", "config"), webPayload, { merge: true })]
+          : []),
       ]);
+      if (overrideEndMs) {
+        setSchedule((prev) => ({ ...prev, endAtMs: effectiveEndMs }));
+        setSchedEndInput(msToIstInput(effectiveEndMs));
+        setConfigs((prev) => ({ ...prev, production: { ...prev.production, end_at_ms: effectiveEndMs } }));
+      }
       setMobileFestive(preset.festive);
       await logStaffActivity({ action: "festive_preset_applied", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Applied ${preset.label} preset${preset.websiteOn ? " (Website + Mobile)" : " (Mobile App)"}` });
-      setNotice(`Applied ${preset.label} preset${preset.websiteOn ? " across Website & Mobile App" : " on Mobile App"}.`);
+      notify.success(`Applied ${preset.label} preset${preset.websiteOn ? " across Website & Mobile App" : " on Mobile App"}.`, {
+        message: `Auto-end date: ${formatIstFull(effectiveEndMs)} IST.`,
+      });
+      return true;
     } catch (err) {
-      setErrorMsg(err?.message || "Could not apply preset.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: "Could not apply preset.",
+        action: "festive_preset_applied",
+      });
+      return false;
     } finally {
       setSavingKey("");
     }
   };
 
-  const saveSchedule = async (e) => {
+  const saveSchedule = async (e, overrideEndMs = 0) => {
     e?.preventDefault();
-    if (!canEditProduction) return;
-    const endMs = istInputToMs(schedEndInput);
+    if (!canEditProduction) return false;
+    const endMs = Number(overrideEndMs || istInputToMs(schedEndInput));
     if (schedule.enabled) {
       const check = validateFestiveEndDate(true, endMs);
       if (!check.ok) {
-        setErrorMsg(check.error);
-        return;
+        const pending = {
+          kind: "schedule",
+          title: "Set Auto-Schedule End Date",
+          description: "Choose a future end date (IST) before enabling the festive auto-schedule.",
+        };
+        openEndDateModal(pending);
+        notify.warn("Auto-End Date required for schedule", {
+          code: "ANDES-THEME-001",
+          message: check.error,
+          cta: { label: "Set End Date", onClick: () => openEndDateModal(pending) },
+        });
+        return false;
       }
     }
     const payload = {
@@ -786,15 +1231,50 @@ export default function AdminWebsiteEnhancements() {
       updatedBy: actorName || actorEmail,
     };
     setSavingKey("schedule");
-    setErrorMsg("");
     try {
       await setDoc(doc(db, "store_settings", "config"), { festive_schedule: payload }, { merge: true });
+      if (overrideEndMs) {
+        setSchedule((prev) => ({ ...prev, endAtMs: overrideEndMs }));
+        setSchedEndInput(msToIstInput(overrideEndMs));
+        setConfigs((prev) => ({ ...prev, production: { ...prev.production, end_at_ms: overrideEndMs } }));
+      }
       await logStaffActivity({ action: "festive_schedule_saved", portal: "b2b", category: "settings", role: client?.role || "", emailOverride: actorEmail, nameOverride: actorName, details: `Saved festive auto-schedule (enabled: ${payload.enabled}, preset: ${payload.mobilePreset})` });
-      setNotice(payload.enabled ? "Auto-schedule saved! Syncs automatically every 15 minutes." : "Auto-schedule paused.");
+      notify.success(payload.enabled ? "Auto-schedule saved! Syncs automatically every 15 minutes." : "Auto-schedule paused.");
+      return true;
     } catch (err) {
-      setErrorMsg(err?.message || "Could not save auto-schedule.");
+      notify.error(err, {
+        code: err?.code === "permission-denied" ? "ANDES-FS-403" : "ANDES-FS-500",
+        title: "Could not save auto-schedule.",
+        action: "festive_schedule_saved",
+      });
+      return false;
     } finally {
       setSavingKey("");
+    }
+  };
+
+  const handleConfirmEndDateModal = async (chosenMs) => {
+    if (!pendingActivation) return;
+    const action = pendingActivation;
+    let ok = false;
+    if (action.kind === "set_date_only") {
+      ok = await saveProductionEndDateOnly(chosenMs);
+    } else if (action.kind === "env") {
+      ok = await saveEnvState(action.targetEnv, { ...action.nextFields, end_at_ms: chosenMs }, {
+        changeKey: action.changeKey,
+        summary: action.summary,
+        actionName: action.actionName,
+        overrideEndMs: chosenMs,
+      });
+    } else if (action.kind === "one_switch") {
+      ok = await handleOneSwitchAll(chosenMs);
+    } else if (action.kind === "preset") {
+      ok = await applyPresetAll(action.presetKey, chosenMs);
+    } else if (action.kind === "schedule") {
+      ok = await saveSchedule(null, chosenMs);
+    }
+    if (ok) {
+      setPendingActivation(null);
     }
   };
 
@@ -818,10 +1298,8 @@ export default function AdminWebsiteEnhancements() {
   const labelCls = "mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]";
 
   const prodEndMs = Number(configs.production.end_at_ms || schedule.endAtMs || 0);
-  const previewEndMs = Number(configs.preview.end_at_ms || schedule.endAtMs || 0);
   const prodEndCheck = prodThemeOn ? validateFestiveEndDate(true, prodEndMs) : { ok: true };
-  const previewEndCheck = previewThemeOn ? validateFestiveEndDate(true, previewEndMs) : { ok: true };
-  const hasEndDateWarning = !prodEndCheck.ok || !previewEndCheck.ok;
+  const hasEndDateWarning = !prodEndCheck.ok;
 
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
@@ -873,13 +1351,13 @@ export default function AdminWebsiteEnhancements() {
               </div>
               <div className="flex items-center gap-2.5">
                 <span className="text-[12px] font-semibold text-[var(--text-primary)]">{allPlatformsOn ? "All ON" : "Off / Mixed"}</span>
-                <ToggleSwitch checked={allPlatformsOn} disabled={loading || Boolean(savingKey) || !canEditProduction} onClick={handleOneSwitchAll} label="Toggle festive mode across all platforms" />
+                <ToggleSwitch checked={allPlatformsOn} disabled={loading || Boolean(savingKey) || !canEditProduction} onClick={() => handleOneSwitchAll()} label="Toggle festive mode across all platforms" />
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 border-t border-[var(--border-hairline)] pt-3">
               <label className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
-                Mandatory Auto-End Date (IST)
+                Production Auto-End Date (IST)
               </label>
               <input
                 type="datetime-local"
@@ -889,16 +1367,16 @@ export default function AdminWebsiteEnhancements() {
                   setSchedEndInput(val);
                   const ms = istInputToMs(val);
                   setConfigs((prev) => ({
+                    ...prev,
                     production: { ...prev.production, end_at_ms: ms },
-                    preview: { ...prev.preview, end_at_ms: ms },
                   }));
                 }}
-                disabled={!canEditProduction && !canEditPreview}
+                disabled={!canEditProduction}
                 className="console-input tabular w-auto py-1.5 px-3 text-[12px]"
-                aria-label="Mandatory festive auto-end date and time"
+                aria-label="Production festive auto-end date and time"
               />
               <span className="text-[11.5px] text-[var(--text-muted)]">
-                Required before turning ON any festive theme or preset.
+                Required for Production &amp; presets only. Preview switches are unrestricted.
               </span>
             </div>
 
@@ -938,7 +1416,7 @@ export default function AdminWebsiteEnhancements() {
             <SlidingTabs
               layoutId="website-env-tabs"
               activeId={tab}
-              onChange={(k) => { setTab(k); setErrorMsg(""); }}
+              onChange={(k) => setTab(k)}
               tabs={[
                 { id: "production", label: "Production", icon: !canEditProduction ? FiLock : undefined },
                 { id: "mobile", label: "Mobile App", icon: !canEditProduction ? FiLock : FiSmartphone },
@@ -981,43 +1459,38 @@ export default function AdminWebsiteEnhancements() {
                 color: "var(--sem-amber-fg)",
               }}
             >
-              <span className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <FiAlertCircle size={15} className="shrink-0" />
-                <span>
-                  {!prodEndCheck.ok
-                    ? `Production theme active with invalid end date: ${prodEndCheck.error}`
-                    : `Preview theme active with invalid end date: ${previewEndCheck.error}`}
+                <span
+                  className="inline-flex shrink-0 items-center rounded-md border px-2 py-0.5 font-mono text-[10.5px] font-bold tracking-tight"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }}
+                >
+                  ANDES-THEME-001
                 </span>
-              </span>
-              <span className="text-[11px] opacity-90">Set a future Auto-End Date (IST) above.</span>
-            </div>
-          )}
-
-          {errorMsg && (
-            <div
-              className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium"
-              style={{
-                backgroundColor: "var(--sem-rose-bg)",
-                borderColor: "var(--sem-rose-bd)",
-                color: "var(--sem-rose-fg)",
-              }}
-            >
-              <FiAlertCircle size={14} className="shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          {notice && (
-            <div
-              className="flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] font-medium"
-              style={{
-                backgroundColor: "var(--sem-emerald-bg)",
-                borderColor: "var(--sem-emerald-bd)",
-                color: "var(--sem-emerald-fg)",
-              }}
-            >
-              <FiCheck size={14} className="shrink-0" />
-              <span>{notice}</span>
+                <span>
+                  Production theme is active without a valid future end date: {prodEndCheck.error}
+                </span>
+              </div>
+              {canEditProduction && (
+                <button
+                  type="button"
+                  disabled={Boolean(savingKey)}
+                  onClick={() =>
+                    openEndDateModal({
+                      kind: "set_date_only",
+                      title: "Set Production Auto-End Date",
+                      description: `Choose a valid future end date (IST) so ${ENV_META.production.domain} automatically disables the active festive theme.`,
+                    })
+                  }
+                  className="console-btn-primary h-8 shrink-0 px-3 text-[11.5px]"
+                >
+                  <FiCalendar size={12} /> Set End Date
+                </button>
+              )}
             </div>
           )}
 
@@ -1288,54 +1761,51 @@ export default function AdminWebsiteEnhancements() {
                 )}
               </section>
 
-              {/* Wrap ParticleCalibrationPanel preview stage to preserve intentional festive visual fidelity */}
-              <div data-preserve-theme="true">
-                <ParticleCalibrationPanel
-                  activeTheme={activeTheme}
-                  nyStyle={activeConfig.ny_style || "champagne_gold"}
-                  domain={activeMeta.domain}
-                  savedSnow={activeConfig.snow_calibration}
-                  savedNy={activeConfig.ny_calibration}
-                  savedNySnowEnabled={activeConfig.ny_snow_enabled !== false}
-                  savedNySnowPct={activeConfig.ny_snow_pct ?? 45}
-                  savedDailySchedule={activeConfig.ny_daily_schedule}
-                  canEdit={canEditActiveEnv}
-                  saving={Boolean(savingKey)}
-                  onSave={(modeKey, nextCal, matchedPreset) => {
-                    const isSnowCal = modeKey === "snow";
-                    const calField = isSnowCal ? "snow_calibration" : "ny_calibration";
-                    const intField = isSnowCal ? "snow_intensity" : "ny_intensity";
-                    const patch = {
-                      ...activeConfig,
-                      [calField]: nextCal,
-                      ...(matchedPreset ? { [intField]: matchedPreset } : {}),
-                    };
-                    const detail = isSnowCal
-                      ? `Calibrated snowflakes (${nextCal.count} desktop / ${nextCal.mobile_count} mobile, ${nextCal.speed}x speed) on ${activeMeta.domain}`
-                      : `Calibrated confetti (${nextCal.confetti_count} desktop / ${nextCal.mobile_confetti_count} mobile / ${nextCal.bubbles_count} bubbles) on ${activeMeta.domain}`;
-                    saveEnvState(activeEnv, patch, {
-                      changeKey: calField,
-                      actionName: "website_particle_calibration_update",
-                      summary: detail,
-                    });
-                  }}
-                  onSaveSchedule={({ ny_snow_pct, ny_daily_schedule }) => {
-                    const patch = {
-                      ...activeConfig,
-                      ny_snow_pct,
-                      ny_daily_schedule,
-                    };
-                    const detail = ny_daily_schedule.enabled
-                      ? `Enabled Daily Snow -> NY ramp (${ny_daily_schedule.days.length} days) on ${activeMeta.domain}`
-                      : `Set manual New Year snow blend to ${ny_snow_pct}% on ${activeMeta.domain}`;
-                    saveEnvState(activeEnv, patch, {
-                      changeKey: "ny_daily_schedule",
-                      actionName: "website_ny_daily_schedule_update",
-                      summary: detail,
-                    });
-                  }}
-                />
-              </div>
+              <ParticleCalibrationPanel
+                activeTheme={activeTheme}
+                nyStyle={activeConfig.ny_style || "champagne_gold"}
+                domain={activeMeta.domain}
+                savedSnow={activeConfig.snow_calibration}
+                savedNy={activeConfig.ny_calibration}
+                savedNySnowEnabled={activeConfig.ny_snow_enabled !== false}
+                savedNySnowPct={activeConfig.ny_snow_pct ?? 45}
+                savedDailySchedule={activeConfig.ny_daily_schedule}
+                canEdit={canEditActiveEnv}
+                saving={Boolean(savingKey)}
+                onSave={(modeKey, nextCal, matchedPreset) => {
+                  const isSnowCal = modeKey === "snow";
+                  const calField = isSnowCal ? "snow_calibration" : "ny_calibration";
+                  const intField = isSnowCal ? "snow_intensity" : "ny_intensity";
+                  const patch = {
+                    ...activeConfig,
+                    [calField]: nextCal,
+                    ...(matchedPreset ? { [intField]: matchedPreset } : {}),
+                  };
+                  const detail = isSnowCal
+                    ? `Calibrated snowflakes (${nextCal.count} desktop / ${nextCal.mobile_count} mobile, ${nextCal.speed}x speed) on ${activeMeta.domain}`
+                    : `Calibrated confetti (${nextCal.confetti_count} desktop / ${nextCal.mobile_confetti_count} mobile / ${nextCal.bubbles_count} bubbles) on ${activeMeta.domain}`;
+                  saveEnvState(activeEnv, patch, {
+                    changeKey: calField,
+                    actionName: "website_particle_calibration_update",
+                    summary: detail,
+                  });
+                }}
+                onSaveSchedule={({ ny_snow_pct, ny_daily_schedule }) => {
+                  const patch = {
+                    ...activeConfig,
+                    ny_snow_pct,
+                    ny_daily_schedule,
+                  };
+                  const detail = ny_daily_schedule.enabled
+                    ? `Enabled Daily Snow -> NY ramp (${ny_daily_schedule.days.length} days) on ${activeMeta.domain}`
+                    : `Set manual New Year snow blend to ${ny_snow_pct}% on ${activeMeta.domain}`;
+                  saveEnvState(activeEnv, patch, {
+                    changeKey: "ny_daily_schedule",
+                    actionName: "website_ny_daily_schedule_update",
+                    summary: detail,
+                  });
+                }}
+              />
             </div>
           )}
 
@@ -1646,6 +2116,15 @@ export default function AdminWebsiteEnhancements() {
           </section>
         </div>
       </main>
+      <AutoEndDateModal
+        open={Boolean(pendingActivation)}
+        pending={pendingActivation}
+        value={modalEndInput}
+        saving={Boolean(savingKey)}
+        onChange={setModalEndInput}
+        onClose={() => !savingKey && setPendingActivation(null)}
+        onConfirm={handleConfirmEndDateModal}
+      />
     </div>
   );
 }
