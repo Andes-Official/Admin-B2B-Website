@@ -1449,3 +1449,212 @@ export function resolveWorkerSchedule(worker = {}) {
     primaryRole,
   };
 }
+
+function canonicalBagBillBucket(raw) {
+  const s = String(raw || "")
+    .replace(/_(regular|instant|premium|express|deal)$/i, "")
+    .replace(/[_-]+/g, " ")
+    .toLowerCase()
+    .trim();
+  if (!s) return "";
+  if ((s.includes("wash") && s.includes("iron")) || s.includes("wash_iron")) return "Wash & Iron";
+  if ((s.includes("wash") && (s.includes("fold") || s.includes("dry"))) || s.includes("wash_fold")) {
+    return "Wash & Fold";
+  }
+  if (s.includes("shoe") || s.includes("sneaker") || s.includes("croc") || s.includes("sandal") || s.includes("bag")) {
+    return "Shoes & Bags";
+  }
+  if (s.includes("iron") || s.includes("press") || s.includes("steam")) return "Iron Only";
+  if (
+    s.includes("dry clean") ||
+    s.includes("dryclean") ||
+    s.includes("shirt") ||
+    s.includes("pant") ||
+    s.includes("jeans") ||
+    s.includes("saree") ||
+    s.includes("blazer") ||
+    s.includes("suit") ||
+    s.includes("kurta") ||
+    s.includes("blanket") ||
+    s.includes("curtain") ||
+    s.includes("jacket")
+  ) {
+    return "Dry Clean";
+  }
+  return "";
+}
+
+/**
+ * Detects silent divergence between linked physical jute bags (plus an optional
+ * unsaved modal override) and the billed order fields so bag overrides never
+ * hide unbilled services, weight gaps, piece gaps, or locked bags after delivery.
+ */
+export function detectOrderBagBillMismatch(orderDoc, linkedBags = [], formOverride = null) {
+  if (!orderDoc || typeof orderDoc !== "object") {
+    return { hasMismatch: false, issues: [] };
+  }
+  const issues = [];
+  const rawStatus = String(formOverride?.orderStatus || orderDoc.status || "").toLowerCase().trim();
+  const rawZone = String(formOverride?.orderZoneStatus || orderDoc.zoneStatus || "").toLowerCase().trim();
+  const isDelivered =
+    orderDoc.isDelivered === true ||
+    rawStatus === "delivered" ||
+    rawStatus === "completed" ||
+    rawZone === "delivered" ||
+    rawZone === "completed";
+  const isCancelled = rawStatus.includes("cancel") || rawZone.includes("cancel");
+  const isRewash = orderDoc.isRewash === true || orderDoc.rewash === true;
+
+  const activeBagList = (Array.isArray(linkedBags) ? linkedBags : []).map((b) => {
+    const isTarget =
+      formOverride?.bagId &&
+      String(b?.id || "").trim() === String(formOverride.bagId).trim();
+    if (!isTarget) return b;
+    return {
+      ...b,
+      status: formOverride.status ?? b.status,
+      bag_stage: formOverride.bag_stage ?? b.bag_stage,
+      service_lane: formOverride.service_lane ?? b.service_lane,
+      service: formOverride.current_service || formOverride.service || b.service,
+      slot_id: formOverride.slot_id ?? b.slot_id,
+      clothCount:
+        formOverride.cloth_count !== undefined && formOverride.cloth_count !== ""
+          ? Number(formOverride.cloth_count)
+          : b.clothCount,
+    };
+  });
+
+  // If the modal is editing a bag that is not yet in linkedBags, include it
+  if (
+    formOverride?.bagId &&
+    String(formOverride.status || "").toLowerCase() !== "unassigned" &&
+    !activeBagList.some((b) => String(b?.id || "").trim() === String(formOverride.bagId).trim())
+  ) {
+    activeBagList.push({
+      id: formOverride.bagId,
+      displayCode: formOverride.bagCode || formOverride.bagId,
+      status: formOverride.status || "at_store",
+      bag_stage: formOverride.bag_stage || "",
+      service_lane: formOverride.service_lane || "",
+      service: formOverride.current_service || "",
+      slot_id: formOverride.slot_id || "",
+      clothCount:
+        formOverride.cloth_count !== undefined && formOverride.cloth_count !== ""
+          ? Number(formOverride.cloth_count)
+          : null,
+    });
+  }
+
+  // 1. Delivered order with locked bags
+  if (isDelivered) {
+    const lockedBags = activeBagList.filter(
+      (b) => String(b?.status || "").toLowerCase() !== "unassigned"
+    );
+    if (lockedBags.length > 0) {
+      const rackList = lockedBags.filter((b) => String(b?.slot_id || "").trim());
+      issues.push({
+        code: "delivered_stuck_bags",
+        severity: "critical",
+        title: `${lockedBags.length} bag${lockedBags.length === 1 ? "" : "s"} still locked after delivery`,
+        detail:
+          rackList.length > 0
+            ? `${rackList.length} still on rack (${rackList.map((b) => `${b.displayCode || b.id}: ${b.slot_id}`).join(", ")}).`
+            : `Locked bags: ${lockedBags.map((b) => b.displayCode || b.id).join(", ")}.`,
+      });
+    }
+  }
+
+  if (isCancelled || isRewash) {
+    return { hasMismatch: issues.length > 0, issues };
+  }
+
+  // 2. Bag service lanes vs billed order services
+  const bagServices = new Set();
+  for (const b of activeBagList) {
+    if (String(b?.status || "").toLowerCase() === "unassigned") continue;
+    const cat =
+      canonicalBagBillBucket(b?.service_lane) ||
+      canonicalBagBillBucket(b?.service) ||
+      canonicalBagBillBucket(b?.current_service);
+    if (cat) bagServices.add(cat);
+  }
+
+  const billedServices = new Set();
+  const collectBilled = (name) => {
+    const cat = canonicalBagBillBucket(name);
+    if (cat) billedServices.add(cat);
+  };
+  if (orderDoc.services && typeof orderDoc.services === "object" && !Array.isArray(orderDoc.services)) {
+    Object.entries(orderDoc.services).forEach(([k, v]) => {
+      if (Number(v) > 0 || v === true) collectBilled(k);
+    });
+  } else if (Array.isArray(orderDoc.services)) {
+    orderDoc.services.forEach((s) =>
+      collectBilled(typeof s === "string" ? s : s?.serviceName || s?.name || s?.service)
+    );
+  }
+  if (orderDoc.perKgDetails && typeof orderDoc.perKgDetails === "object") {
+    Object.entries(orderDoc.perKgDetails).forEach(([k, v]) => {
+      if (Number(v?.weight ?? v?.kg ?? 0) > 0 || Number(v?.count ?? 0) > 0) collectBilled(k);
+    });
+  }
+  if (Array.isArray(orderDoc.breakdown?.perKg?.items)) {
+    orderDoc.breakdown.perKg.items.forEach((it) => collectBilled(it?.name));
+  }
+  if (Array.isArray(orderDoc.breakdown?.perPiece?.items)) {
+    orderDoc.breakdown.perPiece.items.forEach((it) => collectBilled(it?.name));
+  }
+
+  const missingFromBill = [...bagServices].filter((s) => !billedServices.has(s));
+  if (missingFromBill.length > 0 && billedServices.size > 0) {
+    issues.push({
+      code: "service_mismatch",
+      severity: "critical",
+      title: `Bag service not billed: ${missingFromBill.join(", ")}`,
+      detail: `Bags hold ${[...bagServices].join(", ")}, but bill only lists ${[...billedServices].join(", ")}.`,
+    });
+  }
+
+  // 3. Recorded weight vs billed per-kg weight
+  const recordedKg = Math.max(
+    toNum(orderDoc.clothesWeightKg),
+    toNum(orderDoc.weight)
+  );
+  let billedKg = 0;
+  if (Array.isArray(orderDoc.breakdown?.perKg?.items) && orderDoc.breakdown.perKg.items.length > 0) {
+    billedKg = orderDoc.breakdown.perKg.items.reduce(
+      (sum, it) => sum + toNum(it?.weight ?? it?.kg),
+      0
+    );
+  } else if (orderDoc.perKgDetails && typeof orderDoc.perKgDetails === "object") {
+    billedKg = Object.values(orderDoc.perKgDetails).reduce(
+      (sum, v) => sum + toNum(v?.weight ?? v?.kg),
+      0
+    );
+  }
+  if (recordedKg > 0 && billedKg > 0 && Math.abs(recordedKg - billedKg) > 0.2) {
+    const gap = roundKg(recordedKg - billedKg);
+    issues.push({
+      code: "weight_mismatch",
+      severity: "critical",
+      title: `Weight mismatch: ${roundKg(recordedKg)} kg weighed vs ${roundKg(billedKg)} kg billed`,
+      detail: `${Math.abs(gap)} kg ${gap > 0 ? "unbilled" : "over-billed"} in breakdown.`,
+    });
+  }
+
+  // 4. Verified bag piece count vs order clothesCount
+  const bagPieces = activeBagList
+    .filter((b) => String(b?.status || "").toLowerCase() !== "unassigned")
+    .reduce((sum, b) => sum + (Number(b?.clothCount) > 0 ? Number(b.clothCount) : 0), 0);
+  const orderPieces = Math.round(toNum(orderDoc.clothesCount ?? orderDoc.clothes));
+  if (bagPieces > 0 && orderPieces > 0 && bagPieces !== orderPieces) {
+    issues.push({
+      code: "piece_mismatch",
+      severity: "warning",
+      title: `Piece count mismatch: ${bagPieces} pcs in bags vs ${orderPieces} pcs on order`,
+      detail: `Check counts per bag before settling final bill.`,
+    });
+  }
+
+  return { hasMismatch: issues.length > 0, issues };
+}
