@@ -143,3 +143,25 @@ body {
     font-size: 16px !important;
   }
 }
+
+@media (max-width: 1023px) {
+  html[data-pwa-banner="open"] .admin-preview-badge,
+  html[data-pwa-banner="open"] .admin-deploy-banner {
+    bottom: calc(146px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* Standalone PWA native polish */
+@media (display-mode: standalone) {
+  html,
+  body {
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  header,
+  nav,
+  button {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}

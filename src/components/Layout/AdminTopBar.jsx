@@ -82,7 +82,8 @@ export default function AdminTopBar({
   };
 
   return (
-    <header className="sticky top-0 z-40 flex h-12 items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] px-4 backdrop-blur-md lg:px-6 console-font">
+    <header className="sticky top-0 z-40 border-b border-[var(--border-hairline)] bg-[var(--bg-topbar)] pt-[env(safe-area-inset-top,0px)] backdrop-blur-md console-font">
+      <div className="flex h-12 items-center justify-between gap-2 px-4 lg:px-6">
       {/* Left: Mobile menu + Breadcrumb Title */}
       <div className="flex min-w-0 items-center gap-2.5">
         <button
@@ -267,6 +268,7 @@ export default function AdminTopBar({
             />
           </div>
         )}
+      </div>
       </div>
       <AdminLogicGuideDrawer open={guideOpen} onClose={() => setGuideOpen(false)} />
     </header>

@@ -13,6 +13,7 @@ import Login from "./pages/Login";
 import ConsoleNoticeHost from "./components/Shared/ConsoleNoticeHost";
 import DeployUpdateBanner from "./components/Shared/DeployUpdateBanner";
 import PreviewEnvBadge from "./components/Shared/PreviewEnvBadge";
+import PwaStatusHost from "./components/Shared/PwaStatusHost";
 import ScreenLockOverlay from "./components/Shared/ScreenLockOverlay";
 import SectionErrorBoundary from "./components/Shared/SectionErrorBoundary";
 import { CommandPalette, ConsoleSkeleton } from "./components/ui";
@@ -227,6 +228,9 @@ export default function App() {
                   <ScreenLockOverlay />
                 </SectionErrorBoundary>
                 <ConsoleNoticeHost />
+                <SectionErrorBoundary section="pwa-status" title="App status could not load">
+                  <PwaStatusHost />
+                </SectionErrorBoundary>
                 <DeployUpdateBanner />
                 <PreviewEnvBadge />
                 </StoreProvider>

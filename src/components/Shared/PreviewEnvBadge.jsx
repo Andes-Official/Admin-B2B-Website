@@ -21,7 +21,7 @@ export default function PreviewEnvBadge() {
 
   return (
     <div
-      className="console-font fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] right-3 z-[45] flex flex-col items-end gap-2 lg:bottom-4 lg:right-4"
+      className="admin-preview-badge console-font fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] right-3 z-[45] flex flex-col items-end gap-2 lg:bottom-4 lg:right-4"
       aria-live="polite"
     >
       {open && (

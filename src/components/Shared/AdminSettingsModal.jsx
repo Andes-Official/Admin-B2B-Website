@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   FiAlertTriangle,
   FiCheckCircle,
+  FiDownload,
   FiEye,
   FiEyeOff,
   FiKey,
@@ -14,8 +15,10 @@ import {
   FiMap,
   FiRotateCcw,
   FiSettings,
+  FiShare,
   FiShield,
   FiSliders,
+  FiSmartphone,
   FiTrash2,
   FiX,
 } from "react-icons/fi";
@@ -39,6 +42,7 @@ import {
   saveProfileQrPrintDims,
 } from "../../utils/qrPrintSettings";
 import { StatusPill } from "../ui";
+import { getPwaSnapshot, promptPwaInstall, subscribePwa } from "../../utils/pwa";
 
 const changeOwnPasswordFn = httpsCallable(functions, "changeOwnPassword", { timeout: 60000 });
 const MODAL_EASE = [0.22, 0.8, 0.2, 1];
@@ -110,6 +114,9 @@ export default function AdminSettingsModal({ open, onClose }) {
   const [pinNotice, setPinNotice] = useState("");
   const [pinError, setPinError] = useState("");
   const [savedLocks, setSavedLocks] = useState([]);
+  const [pwaSnap, setPwaSnap] = useState(() => getPwaSnapshot());
+
+  useEffect(() => subscribePwa(setPwaSnap), []);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -484,6 +491,46 @@ export default function AdminSettingsModal({ open, onClose }) {
                         }`}
                       />
                     </button>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-4">
+                  <div className="flex items-start justify-between gap-4">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]">
+                          <FiSmartphone size={11} />
+                        </span>
+                        <h4 className="font-semibold text-[var(--text-primary)]">
+                          Mobile App (PWA)
+                        </h4>
+                      </div>
+                      <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-secondary)]">
+                        {pwaSnap.installed
+                          ? "Installed and running in standalone app mode."
+                          : pwaSnap.canInstall
+                            ? "Install Andes Admin on your phone or tablet home screen for full-screen access."
+                            : pwaSnap.ios
+                              ? "In Safari, tap Share and choose Add to Home Screen."
+                              : "Use your browser menu and tap Install app or Add to Home screen."}
+                      </p>
+                    </div>
+                    {pwaSnap.installed ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)]">
+                        <FiCheckCircle size={12} /> Installed
+                      </span>
+                    ) : pwaSnap.canInstall ? (
+                      <button
+                        type="button"
+                        onClick={() => promptPwaInstall()}
+                        className="console-btn-primary shrink-0"
+                      >
+                        <FiDownload size={12} /> Install
+                      </button>
+                    ) : pwaSnap.ios ? (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-medium text-[var(--text-muted)]">
+                        <FiShare size={12} /> Share
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <div className="flex justify-end border-t border-[var(--border-hairline)] pt-3.5">

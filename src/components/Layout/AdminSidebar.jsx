@@ -133,7 +133,7 @@ export default function AdminSidebar({
       )}
 
       <aside
-        className={`fixed left-0 top-0 z-50 flex h-screen flex-col border-r border-[var(--border-sidebar)] bg-[var(--bg-sidebar)] text-[var(--text-sidebar)] transition-[width,transform] duration-200 ease-out console-font w-[212px] ${
+        className={`fixed left-0 top-0 z-50 flex h-[100dvh] lg:h-screen flex-col border-r border-[var(--border-sidebar)] bg-[var(--bg-sidebar)] pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)] lg:pt-0 lg:pb-0 text-[var(--text-sidebar)] transition-[width,transform] duration-200 ease-out console-font w-[212px] ${
           railCollapsed ? "lg:w-[56px]" : "lg:w-[212px]"
         } ${isMobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
         aria-label="Admin navigation"

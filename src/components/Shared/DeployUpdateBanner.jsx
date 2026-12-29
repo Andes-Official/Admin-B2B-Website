@@ -68,7 +68,7 @@ export default function DeployUpdateBanner() {
     <div
       role="status"
       title={buildTooltip}
-      className="console-font fixed bottom-4 left-1/2 z-[120] flex w-[calc(100%-24px)] max-w-xl -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#121214] px-4 py-3 text-white shadow-[0_20px_54px_rgba(0,0,0,0.65)]"
+      className="admin-deploy-banner console-font fixed bottom-[calc(76px+env(safe-area-inset-bottom,0px))] lg:bottom-4 left-1/2 z-[120] flex w-[calc(100%-24px)] max-w-xl -translate-x-1/2 items-center justify-between gap-3 rounded-2xl border border-white/15 bg-[#121214] px-4 py-3 text-white shadow-[0_20px_54px_rgba(0,0,0,0.65)]"
     >
       <div className="min-w-0 text-[12px] leading-snug">
         <div className="flex items-center gap-2 font-semibold text-white">
