@@ -107,7 +107,7 @@ export default function Login() {
               boxShadow: "0 0 28px rgba(19, 144, 241, 0.22)",
             }}
           >
-            <AndesLogo size={36} />
+            <AndesLogo size={36} stopPropagation />
           </div>
           <div className="flex flex-col leading-tight">
             <span className="font-display text-[20px] font-bold tracking-[-0.02em] text-white">
@@ -182,7 +182,7 @@ export default function Login() {
           {/* Mobile Brand Header */}
           <div className="mb-8 flex items-center justify-center gap-3 lg:hidden">
             <div className="flex h-11 w-11 items-center justify-center rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] console-surface-sheen">
-              <AndesLogo size={36} />
+              <AndesLogo size={36} stopPropagation />
             </div>
             <div className="flex flex-col leading-tight">
               <span className="font-display text-[20px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">

@@ -35,7 +35,7 @@ import {
 import { auth, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
-import { DangerZoneModal, MetricFormulaEye, RollingNumber, SlideOverDrawer, SlidingTabs, StatusPill } from "../components/ui";
+import { DangerZoneModal, EChartCard, MetricFormulaEye, RollingNumber, SlideOverDrawer, SlidingTabs, StatusPill } from "../components/ui";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";
@@ -364,6 +364,377 @@ function ledgerRows(w, transactions, includeEmpty = true) {
     t.byAdmin || "",
     t.reversed ? "yes" : "",
   ]);
+}
+
+const WALLET_TIER_BUCKETS = [
+  { id: "t1", label: "₹1–99", min: 1, max: 99 },
+  { id: "t2", label: "₹100–299", min: 100, max: 299 },
+  { id: "t3", label: "₹300–499", min: 300, max: 499 },
+  { id: "t4", label: "₹500–999", min: 500, max: 999 },
+  { id: "t5", label: "₹1k–2.5k", min: 1000, max: 2499 },
+  { id: "t6", label: "₹2.5k+", min: 2500, max: null },
+];
+
+function WalletIntelligenceDeck({
+  wallets,
+  stats,
+  sourcesLoaded,
+  analyzingSources,
+  onAnalyzeSources,
+  onSelectTier,
+  onSelectSource,
+  onSelectWallet,
+}) {
+  const [open, setOpen] = useState(true);
+  const [rightMode, setRightMode] = useState("top"); // "top" | "health"
+
+  const [isDark, setIsDark] = useState(() => (
+    typeof document !== "undefined" &&
+    (document.documentElement.classList.contains("dark") ||
+      document.documentElement.getAttribute("data-theme") === "dark")
+  ));
+  useEffect(() => {
+    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return undefined;
+    const sync = () => {
+      setIsDark(
+        document.documentElement.classList.contains("dark") ||
+          document.documentElement.getAttribute("data-theme") === "dark",
+      );
+    };
+    sync();
+    const obs = new MutationObserver(sync);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
+    return () => obs.disconnect();
+  }, []);
+
+  const tierStats = useMemo(() => {
+    const out = WALLET_TIER_BUCKETS.map((b) => ({ ...b, count: 0, total: 0 }));
+    for (const w of wallets || []) {
+      const bal = Number(w.balance) || 0;
+      if (bal <= 0) continue;
+      const bucket = out.find((b) => bal >= b.min && (b.max === null || bal <= b.max));
+      if (bucket) {
+        bucket.count += 1;
+        bucket.total += bal;
+      }
+    }
+    return out;
+  }, [wallets]);
+
+  const tierChartOption = useMemo(() => {
+    if (!tierStats.some((t) => t.count > 0)) return null;
+    return {
+      grid: { left: 10, right: 14, top: 34, bottom: 26, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const t = tierStats[idx];
+          if (!t) return "";
+          return `<b>${t.label}</b><br/>${t.count.toLocaleString("en-IN")} wallets<br/>Liability: <b>${inr(t.total)}</b><br/><span style="opacity:0.7;font-size:10.5px;">Click bar to filter range</span>`;
+        },
+      },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 8 },
+      xAxis: { type: "category", data: tierStats.map((t) => t.label) },
+      yAxis: [
+        { type: "value", minInterval: 1, splitNumber: 3 },
+        {
+          type: "value",
+          splitNumber: 3,
+          axisLabel: { formatter: (v) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`) },
+          splitLine: { show: false },
+        },
+      ],
+      series: [
+        {
+          name: "Wallets",
+          type: "bar",
+          barMaxWidth: 26,
+          data: tierStats.map((t) => t.count),
+          itemStyle: { color: isDark ? "#2ea0ff" : "#1390f1", borderRadius: [5, 5, 0, 0] },
+        },
+        {
+          name: "Liability ₹",
+          type: "line",
+          yAxisIndex: 1,
+          smooth: 0.35,
+          symbolSize: 6,
+          data: tierStats.map((t) => Math.round(t.total)),
+          lineStyle: { width: 2.2, color: isDark ? "#34d399" : "#10b981" },
+          itemStyle: { color: isDark ? "#34d399" : "#10b981" },
+        },
+      ],
+    };
+  }, [tierStats, isDark]);
+
+  const sourceChartOption = useMemo(() => {
+    const surface = isDark ? "#121214" : "#ffffff";
+    if (sourcesLoaded) {
+      const slices = [
+        { name: "Own Money", value: Math.round(stats.ownMoney), filterKey: "own", color: isDark ? "#34d399" : "#10b981" },
+        { name: "5% Cashback", value: Math.round(stats.cashback), filterKey: "cashback", color: isDark ? "#fbbf24" : "#f59e0b" },
+        { name: "Schemes", value: Math.round(stats.schemes), filterKey: "schemes", color: isDark ? "#a78bfa" : "#7c3aed" },
+        { name: "Referrals", value: Math.round(stats.referral), filterKey: "referral", color: isDark ? "#38bdf8" : "#0ea5e9" },
+        { name: "Refunds", value: Math.round(stats.refund), filterKey: "refund", color: isDark ? "#2ea0ff" : "#1390f1" },
+        { name: "Admin", value: Math.round(stats.adminCredit), filterKey: "admin", color: isDark ? "#94a3b8" : "#64748b" },
+      ].filter((s) => s.value > 0);
+      if (!slices.length) return null;
+      return {
+        tooltip: {
+          trigger: "item",
+          formatter: (p) => `<b>${p.name}</b><br/>${inr(p.value)} (${p.percent}%)<br/><span style="opacity:0.7;font-size:10.5px;">Click to filter</span>`,
+        },
+        legend: { bottom: 0, itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10.5 } },
+        series: [
+          {
+            name: "Money Source",
+            type: "pie",
+            roseType: "area",
+            radius: ["24%", "68%"],
+            center: ["50%", "42%"],
+            itemStyle: { borderRadius: 5, borderColor: surface, borderWidth: 2 },
+            label: { show: false },
+            data: slices.map((s) => ({ value: s.value, name: s.name, filterKey: s.filterKey, itemStyle: { color: s.color } })),
+          },
+        ],
+      };
+    }
+
+    const emptyCount = Math.max(0, stats.count - stats.withMoney);
+    const heldCount = (wallets || []).filter((w) => Number(w.held) > 0).length;
+    const freeActive = Math.max(0, stats.withMoney - heldCount);
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => `<b>${p.name}</b>: ${p.value.toLocaleString("en-IN")} wallets (${p.percent}%)`,
+      },
+      legend: { bottom: 0, itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10.5 } },
+      series: [
+        {
+          name: "Wallet Status",
+          type: "pie",
+          radius: ["48%", "74%"],
+          center: ["50%", "42%"],
+          itemStyle: { borderColor: surface, borderWidth: 2 },
+          label: { show: false },
+          data: [
+            { name: "Funded (Spendable)", value: freeActive, itemStyle: { color: isDark ? "#34d399" : "#10b981" } },
+            { name: "With Held Balance", value: heldCount, itemStyle: { color: isDark ? "#fbbf24" : "#f59e0b" } },
+            { name: "Empty (₹0)", value: emptyCount, itemStyle: { color: isDark ? "#27272a" : "#e4e4e7" } },
+          ].filter((s) => s.value > 0),
+        },
+      ],
+    };
+  }, [sourcesLoaded, stats, wallets, isDark]);
+
+  const topFunded = useMemo(
+    () =>
+      [...(wallets || [])]
+        .filter((w) => Number(w.balance) > 0)
+        .sort((a, b) => (Number(b.balance) || 0) - (Number(a.balance) || 0))
+        .slice(0, 10),
+    [wallets]
+  );
+
+  const healthMetrics = useMemo(() => {
+    const list = wallets || [];
+    let named = 0;
+    let phone = 0;
+    let email = 0;
+    let plan = 0;
+    let shared = 0;
+    let mismatch = 0;
+    for (const w of list) {
+      if (hasRealName(w.name)) named += 1;
+      if (hasRealPhone(w.mobile)) phone += 1;
+      if (hasRealEmail(w.email)) email += 1;
+      if (w.subscriptionActive) plan += 1;
+      if (w.isSharedAccount || w.altNames?.length > 0) shared += 1;
+      if (w.breakdown?.hasLedgerMismatch) mismatch += 1;
+    }
+    return [
+      { label: "Named", val: named, color: isDark ? "#2ea0ff" : "#1390f1" },
+      { label: "Real Phone", val: phone, color: isDark ? "#34d399" : "#10b981" },
+      { label: "Real Email", val: email, color: isDark ? "#38bdf8" : "#0ea5e9" },
+      { label: "Active Plan", val: plan, color: isDark ? "#a78bfa" : "#7c3aed" },
+      { label: "Multi-Name", val: shared, color: isDark ? "#fbbf24" : "#f59e0b" },
+      { label: "Mismatch", val: mismatch, color: isDark ? "#fb7185" : "#e11d48" },
+    ];
+  }, [wallets, isDark]);
+
+  const rightChartOption = useMemo(() => {
+    if (rightMode === "health") {
+      return {
+        grid: { left: 10, right: 20, top: 10, bottom: 16, containLabel: true },
+        tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+        xAxis: { type: "value", minInterval: 1 },
+        yAxis: { type: "category", data: [...healthMetrics].reverse().map((m) => m.label) },
+        series: [
+          {
+            name: "Wallets",
+            type: "bar",
+            barMaxWidth: 16,
+            data: [...healthMetrics].reverse().map((m) => ({ value: m.val, itemStyle: { color: m.color, borderRadius: [0, 4, 4, 0] } })),
+          },
+        ],
+      };
+    }
+    if (!topFunded.length) return null;
+    const rev = [...topFunded].reverse();
+    return {
+      grid: { left: 8, right: 26, top: 10, bottom: 16, containLabel: true },
+      tooltip: {
+        trigger: "axis",
+        axisPointer: { type: "shadow" },
+        formatter: (params) => {
+          const idx = params?.[0]?.dataIndex ?? 0;
+          const w = rev[idx];
+          if (!w) return "";
+          return `<b>${w.name || "(no name)"}</b><br/>Balance: <b>${inr(w.balance)}</b><br/><span style="opacity:0.7;font-size:10.5px;">Click bar to open ledger</span>`;
+        },
+      },
+      xAxis: { type: "value", axisLabel: { formatter: (v) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`) } },
+      yAxis: {
+        type: "category",
+        data: rev.map((w) => {
+          const nm = w.name || w.uid.slice(0, 6);
+          return nm.length > 14 ? `${nm.slice(0, 13)}…` : nm;
+        }),
+      },
+      series: [
+        {
+          name: "Balance",
+          type: "bar",
+          barMaxWidth: 14,
+          data: rev.map((w) => ({ value: Number(w.balance) || 0, uid: w.uid })),
+          itemStyle: {
+            borderRadius: [0, 4, 4, 0],
+            color: {
+              type: "linear",
+              x: 0,
+              y: 0,
+              x2: 1,
+              y2: 0,
+              colorStops: [
+                { offset: 0, color: isDark ? "#2563eb" : "#38bdf8" },
+                { offset: 1, color: isDark ? "#38bdf8" : "#1390f1" },
+              ],
+            },
+          },
+        },
+      ],
+    };
+  }, [rightMode, healthMetrics, topFunded, isDark]);
+
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <FiPieChart size={14} className="text-[var(--accent)]" />
+          <h3 className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+            Wallet Intelligence Visuals
+          </h3>
+          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+            0 extra reads
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          className="console-btn-secondary !px-2.5 !py-1 !text-[11px]"
+        >
+          {open ? "Hide charts" : "Show charts"}
+        </button>
+      </div>
+
+      {open && (
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+          <div className="min-w-0 lg:col-span-4">
+            <EChartCard
+              title="Balance tier distribution"
+              subtitle="Click any bar to filter by balance range"
+              option={tierChartOption}
+              height={235}
+              empty={!tierChartOption}
+              emptyText="No funded wallets to bucket."
+              onChartClick={(p) => {
+                const tier = tierStats[p?.dataIndex];
+                if (tier) onSelectTier(tier);
+              }}
+            />
+          </div>
+
+          <div className="min-w-0 lg:col-span-4">
+            <EChartCard
+              title={sourcesLoaded ? "Money source composition" : "Wallet status split"}
+              subtitle={sourcesLoaded ? "Click a slice to filter by source" : "Funded vs held vs empty wallets"}
+              actions={
+                !sourcesLoaded && stats.withMoney > 0 ? (
+                  <button
+                    type="button"
+                    disabled={analyzingSources}
+                    onClick={onAnalyzeSources}
+                    className="console-btn-secondary !px-2 !py-1 !text-[10.5px]"
+                  >
+                    {analyzingSources ? "Analyzing…" : "Analyze"}
+                  </button>
+                ) : null
+              }
+              option={sourceChartOption}
+              height={235}
+              empty={!sourceChartOption}
+              emptyText="No wallet data yet."
+              onChartClick={(p) => {
+                const key = p?.data?.filterKey;
+                if (key) onSelectSource(key);
+              }}
+            />
+          </div>
+
+          <div className="min-w-0 lg:col-span-4">
+            <EChartCard
+              title={rightMode === "top" ? "Top 10 funded wallets" : "Account health matrix"}
+              subtitle={rightMode === "top" ? "Click a bar to open wallet ledger" : "Profile completeness & anomaly flags"}
+              actions={
+                <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5">
+                  {[
+                    { id: "top", label: "Top 10" },
+                    { id: "health", label: "Health" },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setRightMode(tab.id)}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                        rightMode === tab.id
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+              }
+              option={rightChartOption}
+              height={235}
+              empty={!rightChartOption}
+              emptyText="No funded wallets to rank."
+              onChartClick={(p) => {
+                if (rightMode !== "top") return;
+                const uid = p?.data?.uid;
+                if (uid) {
+                  const hit = (wallets || []).find((w) => w.uid === uid);
+                  if (hit) onSelectWallet(hit);
+                }
+              }}
+            />
+          </div>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* ---------------- small UI pieces ---------------- */
@@ -985,11 +1356,16 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
     let live = true;
     const cached = historyCache.get(wallet.uid);
     if (cached && Number(cached.wallet?.balance) === Number(wallet.balance)) {
-      setData(cached);
+      Promise.resolve().then(() => {
+        if (live) setData(cached);
+      });
       return () => { live = false; };
     }
-    setData(null);
-    setError("");
+    Promise.resolve().then(() => {
+      if (!live) return;
+      setData(null);
+      setError("");
+    });
     call("adminWalletHistory", { uid: wallet.uid })
       .then((r) => {
         if (!live) return;
@@ -1050,6 +1426,56 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
     downloadCsv(`wallet_${slug}_${stamp()}.csv`, [LEDGER_HEAD, ...ledgerRows(current, rowsToExport)]);
     toast("success", `Downloaded ${rowsToExport.length} transaction${rowsToExport.length === 1 ? "" : "s"} for ${current.name || current.uid}.`);
   };
+
+  const cashflowOption = useMemo(() => {
+    if (!transactions || transactions.length < 2) return null;
+    const chron = [...transactions]
+      .filter((t) => !t.reversed)
+      .sort((a, b) => (a.timestampMs || 0) - (b.timestampMs || 0));
+    if (chron.length < 2) return null;
+    let cumCredit = 0;
+    let cumDebit = 0;
+    const labels = [];
+    const creditsSeries = [];
+    const debitsSeries = [];
+    for (const t of chron) {
+      const amt = Math.abs(Number(t.amount) || 0);
+      if (String(t.type || "").toLowerCase() === "debit") cumDebit += amt;
+      else cumCredit += amt;
+      labels.push(t.timestampMs ? fmtShortDate(t.timestampMs) : "•");
+      creditsSeries.push(Math.round(cumCredit * 100) / 100);
+      debitsSeries.push(Math.round(cumDebit * 100) / 100);
+    }
+    return {
+      grid: { left: 10, right: 16, top: 18, bottom: 26, containLabel: true },
+      tooltip: { trigger: "axis", valueFormatter: (v) => inr(v) },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 8 },
+      xAxis: { type: "category", data: labels, boundaryGap: false },
+      yAxis: { type: "value", axisLabel: { formatter: (v) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`) } },
+      series: [
+        {
+          name: "Cumulative Credits",
+          type: "line",
+          smooth: 0.3,
+          showSymbol: chron.length <= 12,
+          data: creditsSeries,
+          lineStyle: { width: 2.1, color: "#10b981" },
+          itemStyle: { color: "#10b981" },
+          areaStyle: { color: "rgba(16,185,129,0.12)" },
+        },
+        {
+          name: "Cumulative Debits",
+          type: "line",
+          smooth: 0.3,
+          showSymbol: chron.length <= 12,
+          data: debitsSeries,
+          lineStyle: { width: 2.1, color: "#f43f5e" },
+          itemStyle: { color: "#f43f5e" },
+          areaStyle: { color: "rgba(244,63,94,0.10)" },
+        },
+      ],
+    };
+  }, [transactions]);
 
   const hasTxFilter = txSearch.trim() !== "" || txType !== "all" || txSource !== "all";
   const spendable = current.spendable !== undefined
@@ -1159,9 +1585,10 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
           </div>
         </div>
 
-        {/* Money Source Breakdown Strip */}
+            {/* Money Source Breakdown Strip */}
         {data && (
-          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             {[
               { label: "Own Money", val: breakdown.ownMoney, color: "var(--sem-emerald-fg)", formula: "Σ non-reversed credit entries where source = topup (PhonePe/Zoho)" },
               { label: "5% Cashback", val: breakdown.cashback, color: "var(--sem-amber-fg)", formula: "Σ non-reversed credit entries where source = cashback" },
@@ -1183,6 +1610,15 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
                 <div className="tabular mt-0.5 text-[14px] font-bold" style={{ color: item.color }}>{inr(item.val)}</div>
               </div>
             ))}
+            </div>
+            {cashflowOption && (
+              <EChartCard
+                title="Balance & cashflow timeline"
+                subtitle="Cumulative non-reversed credits vs debits across this wallet's ledger"
+                option={cashflowOption}
+                height={185}
+              />
+            )}
           </div>
         )}
 
@@ -2245,6 +2681,11 @@ export default function AdminWallets() {
     setAnalyzingSources(false);
   }, [wallets, analyzingSources, showToast]);
 
+  const maxLoadedBalance = useMemo(
+    () => Math.max(...(wallets || []).map((w) => Number(w.balance) || 0), 1),
+    [wallets]
+  );
+
   const filtered = useMemo(
     () => applyWalletFilters(wallets, { search: deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy }),
     [wallets, deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy]
@@ -2746,6 +3187,25 @@ export default function AdminWallets() {
                 })}
               </div>
             )}
+
+            <WalletIntelligenceDeck
+              wallets={wallets}
+              stats={stats}
+              sourcesLoaded={sourcesLoaded}
+              analyzingSources={analyzingSources}
+              onAnalyzeSources={analyzeMoneySources}
+              onSelectTier={(tier) => {
+                setBalanceFilter("money");
+                setMinBalance(String(tier.min));
+                setMaxBalance(tier.max !== null ? String(tier.max) : "");
+                setShown(PAGE);
+              }}
+              onSelectSource={(key) => {
+                setSourceFilter((cur) => (cur === key ? "all" : key));
+                setShown(PAGE);
+              }}
+              onSelectWallet={(w) => setViewing(w)}
+            />
           </section>
         )}
 
@@ -2787,7 +3247,30 @@ export default function AdminWallets() {
             <>
               {/* Filter, Sort & Action Toolbar */}
               <div className="console-card space-y-3 p-4">
-                <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 border-b border-[var(--border-hairline)] pb-3">
+                    {[
+                      { id: "all", label: "All" },
+                      { id: "money", label: "With Money" },
+                      { id: "zero", label: "Empty ₹0" },
+                      { id: "held", label: "Held" },
+                      { id: "plan", label: "Active Plan" },
+                      { id: "multiname", label: "Shared" },
+                    ].map((seg) => (
+                      <button
+                        key={seg.id}
+                        type="button"
+                        onClick={() => { setBalanceFilter(seg.id); setShown(PAGE); }}
+                        className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                          balanceFilter === seg.id
+                            ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                            : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                        }`}
+                      >
+                        {seg.label}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
                   <div ref={searchWrapRef} className="relative min-w-[230px] flex-1">
                     <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={14} />
                     <input
@@ -3047,41 +3530,46 @@ export default function AdminWallets() {
                               <input type="checkbox" checked={selected.has(w.uid)} onChange={() => toggle(w.uid)} aria-label={`Select ${w.name || w.uid}`} />
                             </td>
                             <td>
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-semibold text-[var(--text-primary)]">
-                                  {w.name || <span className="font-normal text-[var(--text-subtle)]">(no name)</span>}
-                                </span>
-                                {w.isSharedAccount && <StatusPill tone="amber" label="Shared / Rider" size="xs" />}
-                                {w.altNames?.length > 0 && (
-                                  <span
-                                    className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold"
-                                    style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
-                                    title={`Also known as: ${w.altNames.join(", ")}`}
-                                  >
-                                    +{w.altNames.length} name{w.altNames.length === 1 ? "" : "s"}
-                                  </span>
-                                )}
-                                {w.subscriptionActive && <StatusPill tone="violet" label={w.subscriptionLabel || "Plan"} size="xs" />}
-                                {w.studentEmail && <StatusPill tone="blue" label="Student" size="xs" />}
-                              </div>
-                              <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[var(--text-muted)]">
-                                <span>
-                                  {[
-                                    w.email ? (isStrictAdmin && revealedPii.has(w.uid) ? w.email : maskEmail(w.email)) : "",
-                                    w.uid,
-                                  ].filter(Boolean).join(" · ")}
-                                </span>
-                                {isStrictAdmin && (w.email || w.mobile) && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => { e.stopPropagation(); toggleRevealPii(w.uid); }}
-                                    aria-label={revealedPii.has(w.uid) ? "Mask contact info" : "Reveal contact info"}
-                                    title={revealedPii.has(w.uid) ? "Hide contact info" : "Reveal contact info (Admin)"}
-                                    className="inline-flex items-center rounded px-1 py-0.5 text-[var(--text-subtle)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
-                                  >
-                                    {revealedPii.has(w.uid) ? <FiEyeOff size={10} /> : <FiEye size={10} />}
-                                  </button>
-                                )}
+                              <div className="flex items-start gap-2.5">
+                                <CustomerAvatar userId={w.uid || ""} phone={w.mobile || ""} name={w.name || ""} size={30} />
+                                <div className="min-w-0">
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    <span className="font-semibold text-[var(--text-primary)]">
+                                      {w.name || <span className="font-normal text-[var(--text-subtle)]">(no name)</span>}
+                                    </span>
+                                    {w.isSharedAccount && <StatusPill tone="amber" label="Shared / Rider" size="xs" />}
+                                    {w.altNames?.length > 0 && (
+                                      <span
+                                        className="rounded-full border px-1.5 py-0.5 text-[10px] font-semibold"
+                                        style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}
+                                        title={`Also known as: ${w.altNames.join(", ")}`}
+                                      >
+                                        +{w.altNames.length} name{w.altNames.length === 1 ? "" : "s"}
+                                      </span>
+                                    )}
+                                    {w.subscriptionActive && <StatusPill tone="violet" label={w.subscriptionLabel || "Plan"} size="xs" />}
+                                    {w.studentEmail && <StatusPill tone="blue" label="Student" size="xs" />}
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[var(--text-muted)]">
+                                    <span>
+                                      {[
+                                        w.email ? (isStrictAdmin && revealedPii.has(w.uid) ? w.email : maskEmail(w.email)) : "",
+                                        w.uid,
+                                      ].filter(Boolean).join(" · ")}
+                                    </span>
+                                    {isStrictAdmin && (w.email || w.mobile) && (
+                                      <button
+                                        type="button"
+                                        onClick={(e) => { e.stopPropagation(); toggleRevealPii(w.uid); }}
+                                        aria-label={revealedPii.has(w.uid) ? "Mask contact info" : "Reveal contact info"}
+                                        title={revealedPii.has(w.uid) ? "Hide contact info" : "Reveal contact info (Admin)"}
+                                        className="inline-flex items-center rounded px-1 py-0.5 text-[var(--text-subtle)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+                                      >
+                                        {revealedPii.has(w.uid) ? <FiEyeOff size={10} /> : <FiEye size={10} />}
+                                      </button>
+                                    )}
+                                  </div>
+                                </div>
                               </div>
                             </td>
                             <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
@@ -3094,6 +3582,32 @@ export default function AdminWallets() {
                               >
                                 {inr(w.balance)}
                               </div>
+                              {w.balance > 0 && (
+                                <div className="ml-auto mt-1 flex h-1.5 w-24 overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
+                                  {bd ? (
+                                    (() => {
+                                      const own = Math.max(0, Number(bd.ownMoney) || 0);
+                                      const promo = Math.max(0, (Number(bd.cashback) || 0) + (Number(bd.schemes) || 0) + (Number(bd.referral) || 0));
+                                      const other = Math.max(0, (Number(bd.refund) || 0) + (Number(bd.adminCredit) || 0));
+                                      const denom = Math.max(own + promo + other, 1);
+                                      return (
+                                        <>
+                                          {own > 0 && <div style={{ width: `${(own / denom) * 100}%`, backgroundColor: "#10b981" }} />}
+                                          {promo > 0 && <div style={{ width: `${(promo / denom) * 100}%`, backgroundColor: "#a78bfa" }} />}
+                                          {other > 0 && <div style={{ width: `${(other / denom) * 100}%`, backgroundColor: "#2ea0ff" }} />}
+                                        </>
+                                      );
+                                    })()
+                                  ) : (
+                                    <div
+                                      style={{
+                                        width: `${Math.max(4, Math.min(100, (Number(w.balance) / maxLoadedBalance) * 100))}%`,
+                                        backgroundColor: "#10b981",
+                                      }}
+                                    />
+                                  )}
+                                </div>
+                              )}
                               {hasHeld && (
                                 <div className="tabular text-[10.5px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
                                   Held {inr(w.held)}
@@ -3200,7 +3714,7 @@ export default function AdminWallets() {
                         Bulk wallet clearing requires typed confirmation, a ≥15-character audit reason, and Firebase Admin password re-authentication.
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         disabled={selectedWallets.filter((w) => Number(w.balance) > 0).length === 0}

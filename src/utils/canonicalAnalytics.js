@@ -992,6 +992,46 @@ export function computeCanonicalAnalytics({
   }
   const dailySeries = Array.from(dailyMap.values());
 
+  // 24-hour IST intraday series (for 1d view & intraday pacing)
+  let untimedCount = 0;
+  const hourlyMap = new Map(
+    Array.from({ length: 24 }, (_, hour) => [
+      hour,
+      {
+        hour,
+        label: `${String(hour).padStart(2, "0")}:00`,
+        day: `${end} · ${String(hour).padStart(2, "0")}:00 IST`,
+        placed: 0,
+        delivered: 0,
+        cancelled: 0,
+        netRevenue: 0,
+        weightKg: 0,
+      },
+    ])
+  );
+  for (const r of periodRows) {
+    if (!r.createdHasTime) {
+      untimedCount += 1;
+      continue;
+    }
+    const h = msToIstHour(r.createdMs);
+    const slot = h !== null ? hourlyMap.get(h) : null;
+    if (!slot) {
+      untimedCount += 1;
+      continue;
+    }
+    slot.placed += 1;
+    if (r.isDelivered) {
+      slot.delivered += 1;
+      slot.netRevenue += r.net;
+      slot.weightKg = round1(slot.weightKg + r.weightKg);
+    } else if (r.isCancelled) {
+      slot.cancelled += 1;
+    }
+  }
+  const hourlySeries = Array.from(hourlyMap.values());
+  const hourlyHasData = hourlySeries.some((h) => h.placed > 0 || h.delivered > 0);
+
   // 14-day moving average forecast with damped weekend multiplier
   const trailLen = Math.min(14, dailySeries.length);
   const trailing = dailySeries.slice(-trailLen);
@@ -1527,6 +1567,8 @@ export function computeCanonicalAnalytics({
       repeatSharePct: roundPct(repeatCustomers, activeB2cCustomersSet.size),
     },
     dailySeries,
+    hourlySeries,
+    hourlyMeta: { untimedCount, hasTimedData: hourlyHasData },
     forecast7d,
     channels,
     cancellations,

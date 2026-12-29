@@ -32,6 +32,8 @@ import {
 } from "../utils/canonicalAnalytics";
 
 const PERIOD_OPTIONS = [
+  { value: "1", label: "1d" },
+  { value: "3", label: "3d" },
   { value: "7", label: "7d" },
   { value: "30", label: "30d" },
   { value: "60", label: "60d" },
@@ -126,31 +128,79 @@ function ExecutiveRevenueTab({ data, isDark }) {
 
   const revenueAreaOption = useMemo(() => {
     if (!dailySeries.length) return null;
+    const revVals = dailySeries.map((d) => Number(d.netRevenue) || 0);
+    const ordVals = dailySeries.map((d) => Number(d.delivered) || 0);
+    let peakIdx = 0;
+    for (let i = 1; i < revVals.length; i++) {
+      if (revVals[i] > revVals[peakIdx]) peakIdx = i;
+    }
+    const peakVal = revVals[peakIdx] || 0;
+    const avgVal = revVals.length ? Math.round(revVals.reduce((s, v) => s + v, 0) / revVals.length) : 0;
+    const peakAlign = dailySeries.length <= 2 ? "center" : peakIdx <= 1 ? "left" : peakIdx >= dailySeries.length - 2 ? "right" : "center";
+
     return {
+      grid: { left: 10, right: 16, top: 38, bottom: dailySeries.length > 14 ? 48 : 30, containLabel: true },
       tooltip: {
         trigger: "axis",
-        valueFormatter: (val) => inr(val),
       },
+      legend: { bottom: dailySeries.length > 14 ? 22 : 0, itemWidth: 10, itemHeight: 8 },
+      ...(dailySeries.length > 14
+        ? {
+            dataZoom: [
+              { type: "inside", throttle: 40 },
+              {
+                type: "slider",
+                height: 14,
+                bottom: 4,
+                borderColor: pal.border,
+                fillerColor: pal.accentFillTop,
+                handleSize: 12,
+                showDetail: false,
+              },
+            ],
+          }
+        : {}),
       xAxis: {
         type: "category",
         data: dailySeries.map((d) => d.label),
-        boundaryGap: false,
+        boundaryGap: dailySeries.length <= 2,
       },
-      yAxis: {
-        type: "value",
-        axisLabel: {
-          formatter: (v) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`),
+      yAxis: [
+        {
+          type: "value",
+          max: (val) => (val.max > 0 ? Math.ceil(val.max * 1.22) : 1000),
+          axisLabel: {
+            formatter: (v) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`),
+          },
         },
-      },
+        {
+          type: "value",
+          minInterval: 1,
+          max: (val) => (val.max > 0 ? Math.ceil(val.max * 2.1) : 5),
+          axisLabel: { show: false },
+          splitLine: { show: false },
+        },
+      ],
       series: [
+        {
+          name: "Delivered Orders",
+          type: "bar",
+          yAxisIndex: 1,
+          barMaxWidth: 14,
+          data: ordVals,
+          itemStyle: {
+            color: isDark ? "rgba(167,139,250,0.28)" : "rgba(124,58,237,0.18)",
+            borderRadius: [3, 3, 0, 0],
+          },
+        },
         {
           name: "Net Revenue",
           type: "line",
-          smooth: 0.42,
-          showSymbol: false,
+          smooth: 0.4,
+          showSymbol: dailySeries.length <= 7,
           symbol: "circle",
           symbolSize: 6,
-          data: dailySeries.map((d) => d.netRevenue),
+          data: revVals,
           lineStyle: {
             width: 2.25,
             color: pal.accent,
@@ -170,10 +220,50 @@ function ExecutiveRevenueTab({ data, isDark }) {
               ],
             },
           },
+          markLine:
+            dailySeries.length >= 3 && avgVal > 0
+              ? {
+                  symbol: "none",
+                  silent: true,
+                  lineStyle: { color: pal.muted, type: "dashed", width: 1, opacity: 0.55 },
+                  label: {
+                    show: true,
+                    position: "insideEndTop",
+                    formatter: () => `Avg ${inr(avgVal)}`,
+                    color: pal.muted,
+                    fontSize: 10,
+                  },
+                  data: [{ yAxis: avgVal }],
+                }
+              : undefined,
+          markPoint:
+            peakVal > 0 && dailySeries.length >= 2
+              ? {
+                  symbol: "circle",
+                  symbolSize: 8,
+                  label: {
+                    show: true,
+                    position: "top",
+                    distance: 8,
+                    align: peakAlign,
+                    formatter: () => `Peak ${inr(peakVal)}`,
+                    color: pal.accent,
+                    backgroundColor: pal.surface,
+                    borderColor: pal.accent,
+                    borderWidth: 1,
+                    borderRadius: 999,
+                    padding: [2, 7],
+                    fontSize: 10,
+                    fontWeight: 600,
+                  },
+                  itemStyle: { color: pal.accent, borderColor: pal.surface, borderWidth: 2 },
+                  data: [{ coord: [peakIdx, peakVal] }],
+                }
+              : undefined,
         },
       ],
     };
-  }, [dailySeries, pal]);
+  }, [dailySeries, pal, isDark]);
 
   const waterfallOption = useMemo(() => {
     const gross = kpis.grossRevenue;
@@ -241,28 +331,83 @@ function ExecutiveRevenueTab({ data, isDark }) {
   const segmentOption = useMemo(() => {
     const total = kpis.b2cRevenue + kpis.b2bRevenue;
     if (total <= 0) return null;
+    const chPalette = [pal.accent, pal.emerald, pal.violet, pal.amber, "#38bdf8", pal.rose, pal.slate];
+    const outerChannels = channels
+      .filter((c) => c.netRevenue > 0)
+      .map((c, idx) => ({
+        value: c.netRevenue,
+        name: c.channel,
+        itemStyle: { color: chPalette[idx % chPalette.length] },
+      }));
     return {
       tooltip: {
         trigger: "item",
-        formatter: (p) => `${p.name}: <b>${inr(p.value)}</b> (${p.percent}%)`,
+        formatter: (p) => `${p.seriesName} · ${p.name}: <b>${inr(p.value)}</b> (${p.percent}%)`,
       },
-      legend: { bottom: 0, left: "center" },
+      legend: { bottom: 0, left: "center", itemWidth: 8, itemHeight: 8, textStyle: { fontSize: 10.5 } },
       series: [
         {
           name: "Segment",
           type: "pie",
-          radius: ["54%", "78%"],
-          center: ["50%", "44%"],
+          radius: ["0%", "40%"],
+          center: ["50%", "42%"],
           itemStyle: { borderColor: pal.surface, borderWidth: 2 },
           label: { show: false },
           data: [
             { value: kpis.b2cRevenue, name: "Consumer (B2C)", itemStyle: { color: pal.accent } },
             { value: kpis.b2bRevenue, name: "Institutional (B2B)", itemStyle: { color: pal.emerald } },
-          ],
+          ].filter((x) => x.value > 0),
+        },
+        {
+          name: "Channel",
+          type: "pie",
+          radius: ["52%", "74%"],
+          center: ["50%", "42%"],
+          itemStyle: { borderColor: pal.surface, borderWidth: 2, borderRadius: 4 },
+          label: { show: false },
+          data: outerChannels,
         },
       ],
     };
-  }, [kpis.b2cRevenue, kpis.b2bRevenue, pal]);
+  }, [kpis.b2cRevenue, kpis.b2bRevenue, channels, pal]);
+
+  const collectionGaugeOption = useMemo(() => {
+    const pct = Math.max(0, Math.min(100, Number(kpis.paidSharePct) || 0));
+    const gaugeColor = pct >= 85 ? pal.emerald : pct >= 60 ? pal.amber : pal.rose;
+    return {
+      tooltip: {
+        formatter: () => `Paid share: <b>${pct.toFixed(1)}%</b><br/>Unpaid delivered: <b>${inr(kpis.unpaidDeliveredAmount)}</b>`,
+      },
+      series: [
+        {
+          name: "Collection Health",
+          type: "gauge",
+          startAngle: 205,
+          endAngle: -25,
+          min: 0,
+          max: 100,
+          radius: "88%",
+          center: ["50%", "58%"],
+          progress: { show: true, roundCap: true, width: 14, itemStyle: { color: gaugeColor } },
+          axisLine: { roundCap: true, lineStyle: { width: 14, color: [[1, isDark ? "rgba(255,255,255,0.08)" : "rgba(9,9,11,0.08)"]] } },
+          pointer: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          axisLabel: { show: false },
+          title: { show: true, offsetCenter: [0, "24%"], fontSize: 11, color: pal.muted },
+          detail: {
+            valueAnimation: true,
+            offsetCenter: [0, "-8%"],
+            fontSize: 28,
+            fontWeight: 700,
+            color: pal.text,
+            formatter: (v) => `${v.toFixed(0)}%`,
+          },
+          data: [{ value: pct, name: `${kpis.unpaidDeliveredCount} unpaid (${inr(kpis.unpaidDeliveredAmount)})` }],
+        },
+      ],
+    };
+  }, [kpis.paidSharePct, kpis.unpaidDeliveredAmount, kpis.unpaidDeliveredCount, pal, isDark]);
 
   const estCostTotal = Math.max(0, kpis.netRevenue - waterfall.netMargin);
   const paidDeliveredCount = Math.round((kpis.paidSharePct / 100) * kpis.ordersDelivered);
@@ -403,14 +548,22 @@ function ExecutiveRevenueTab({ data, isDark }) {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        <div className="min-w-0 lg:col-span-4">
+        <div className="min-w-0 lg:col-span-4 space-y-4">
           <EChartCard
             title="B2C vs B2B revenue mix"
-            subtitle="Delivered net revenue split"
+            subtitle="Dual-ring split: segment (inner) & 7 channels (outer)"
             option={segmentOption}
-            height={280}
+            height={250}
             empty={kpis.b2cRevenue + kpis.b2bRevenue === 0}
             emptyText="No revenue split available."
+          />
+          <EChartCard
+            title="Collection health gauge"
+            subtitle="Share of delivered orders marked paid"
+            option={collectionGaugeOption}
+            height={210}
+            empty={kpis.ordersDelivered === 0}
+            emptyText="No delivered orders to evaluate paid share."
           />
         </div>
         <section className="console-card min-w-0 overflow-hidden lg:col-span-8">
@@ -596,6 +749,50 @@ function OrdersLeakageTab({ data, isDark }) {
     };
   }, [cancellations, pal]);
 
+  const polarClockOption = useMemo(() => {
+    const byHour = Array.from({ length: 24 }, () => 0);
+    for (const [h, , c] of heatmap.data || []) {
+      if (h >= 0 && h < 24) byHour[h] += Number(c) || 0;
+    }
+    const maxHour = Math.max(...byHour, 0);
+    if (maxHour === 0) return null;
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => `${heatmap.hourLabels[p.dataIndex]}:00 IST — <b>${p.value}</b> orders`,
+      },
+      polar: { radius: ["22%", "78%"] },
+      angleAxis: {
+        type: "category",
+        data: heatmap.hourLabels.map((h) => `${h}h`),
+        startAngle: 90,
+        axisLine: { lineStyle: { color: pal.border } },
+        axisLabel: { interval: 2, color: pal.muted, fontSize: 10 },
+      },
+      radiusAxis: {
+        splitNumber: 2,
+        axisLine: { show: false },
+        axisTick: { show: false },
+        axisLabel: { show: false },
+        splitLine: { lineStyle: { color: pal.border, type: "dashed" } },
+      },
+      series: [
+        {
+          name: "Orders by IST hour",
+          type: "bar",
+          coordinateSystem: "polar",
+          roundCap: true,
+          data: byHour.map((v) => ({
+            value: v,
+            itemStyle: {
+              color: v === maxHour ? pal.accent : v >= maxHour * 0.5 ? pal.heatMid : pal.heatLow,
+            },
+          })),
+        },
+      ],
+    };
+  }, [heatmap, pal]);
+
   const forecastTotalOrders = forecast7d.reduce((s, f) => s + (Number(f.predictedOrders) || 0), 0);
   const forecastTotalRev = forecast7d.reduce((s, f) => s + (Number(f.predictedRevenue) || 0), 0);
 
@@ -707,25 +904,86 @@ function OrdersLeakageTab({ data, isDark }) {
         </div>
       </div>
 
-      <EChartCard
-        title="24×7 demand heatmap (IST)"
-        subtitle={
-          heatmap.missingHourCount > 0
-            ? `Hour-by-day order creation density · ${heatmap.missingHourCount} order(s) without exact clock timestamp omitted`
-            : "Hour-by-day order creation density in Asia/Kolkata (+05:30)"
-        }
-        option={heatmapOption}
-        height={270}
-        empty={heatmap.max === 0}
-        emptyText="No timestamped orders available for the hourly heatmap."
-      />
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-8">
+          <EChartCard
+            title="24×7 demand heatmap (IST)"
+            subtitle={
+              heatmap.missingHourCount > 0
+                ? `Hour-by-day order creation density · ${heatmap.missingHourCount} order(s) without exact clock timestamp omitted`
+                : "Hour-by-day order creation density in Asia/Kolkata (+05:30)"
+            }
+            option={heatmapOption}
+            height={275}
+            empty={heatmap.max === 0}
+            emptyText="No timestamped orders available for the hourly heatmap."
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-4">
+          <EChartCard
+            title="24h demand clock (IST)"
+            subtitle="Peak booking hours across the day"
+            option={polarClockOption}
+            height={275}
+            empty={!polarClockOption}
+            emptyText="No timestamped orders available for the clock chart."
+          />
+        </div>
+      </div>
     </div>
   );
 }
 
 function CustomersCohortsTab({ data, isDark }) {
+  const navigate = useNavigate();
   const pal = chartPalette(isDark);
   const { kpis, cohorts, sources, subscriptions } = data;
+
+  const cachedWalletPulse = useMemo(() => {
+    try {
+      const raw =
+        (typeof sessionStorage !== "undefined" && sessionStorage.getItem("andes_b2b_wallets_cache_v2")) ||
+        (typeof localStorage !== "undefined" && localStorage.getItem("andes_b2b_wallets_cache_v2"));
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.wallets) ? parsed.wallets : null;
+      if (!list || !list.length) return null;
+      let funded = 0;
+      let totalBal = 0;
+      let totalHeld = 0;
+      for (const w of list) {
+        const b = Number(w?.balance) || 0;
+        if (b > 0) funded += 1;
+        totalBal += b;
+        totalHeld += Number(w?.held) || 0;
+      }
+      return { count: list.length, funded, totalBal: Math.round(totalBal), totalHeld: Math.round(totalHeld) };
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const cohortCurveOption = useMemo(() => {
+    const active = cohorts.filter((c) => c.size > 0);
+    if (!active.length) return null;
+    const linePalette = [pal.accent, pal.emerald, pal.violet, pal.amber];
+    return {
+      tooltip: { trigger: "axis", valueFormatter: (v) => (v === null || v === undefined ? "—" : `${v}%`) },
+      legend: { bottom: 0, itemWidth: 10, itemHeight: 8 },
+      xAxis: { type: "category", data: ["Month 0", "Month +1", "Month +2", "Month +3"] },
+      yAxis: { type: "value", min: 0, max: 100, axisLabel: { formatter: "{value}%" } },
+      series: active.map((c, idx) => ({
+        name: `${c.label} (${c.size})`,
+        type: "line",
+        smooth: 0.3,
+        symbolSize: 6,
+        connectNulls: false,
+        data: c.cells.map((cell) => (cell.pct === null ? null : Number(cell.pct.toFixed(1)))),
+        lineStyle: { width: 2.2, color: linePalette[idx % linePalette.length] },
+        itemStyle: { color: linePalette[idx % linePalette.length] },
+      })),
+    };
+  }, [cohorts, pal]);
 
   const sourceOption = useMemo(() => {
     const top = sources.slice(0, 8);
@@ -874,6 +1132,81 @@ function CustomersCohortsTab({ data, isDark }) {
       </section>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-7">
+          <EChartCard
+            title="Cohort retention decay curves"
+            subtitle="Month-over-month return percentage by acquisition cohort"
+            option={cohortCurveOption}
+            height={265}
+            empty={!cohortCurveOption}
+            emptyText="No cohorts with delivered customers in this range."
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-5">
+          {cachedWalletPulse ? (
+            <section className="console-bento flex h-full flex-col justify-between p-5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                    Cached wallet liability pulse
+                  </span>
+                  <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-muted)]">
+                    0 extra reads
+                  </span>
+                </div>
+                <p className="tabular font-display mt-3 text-[34px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                  {inr(cachedWalletPulse.totalBal)}
+                </p>
+                <p className="tabular mt-2 text-[12px] text-[var(--text-secondary)]">
+                  {cachedWalletPulse.funded.toLocaleString("en-IN")} funded of {cachedWalletPulse.count.toLocaleString("en-IN")} cached wallets
+                  {cachedWalletPulse.totalHeld > 0 ? ` · ${inr(cachedWalletPulse.totalHeld)} held` : ""}
+                </p>
+                <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
+                  <div
+                    className="h-full rounded-full"
+                    style={{
+                      width: `${Math.round((cachedWalletPulse.funded / Math.max(1, cachedWalletPulse.count)) * 100)}%`,
+                      background: "linear-gradient(90deg, #10b981, #34d399)",
+                    }}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/admin/wallets")}
+                className="console-btn-secondary mt-5 w-full justify-between"
+              >
+                <span>Open Customer Wallets &amp; Visuals</span>
+                <FiArrowUpRight size={14} />
+              </button>
+            </section>
+          ) : (
+            <section className="console-bento flex h-full flex-col justify-between p-5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                  Wallet liability pulse
+                </p>
+                <p className="mt-2 text-[13px] font-semibold text-[var(--text-primary)]">
+                  No cached wallet snapshot yet
+                </p>
+                <p className="mt-1.5 text-[12px] leading-relaxed text-[var(--text-muted)]">
+                  Open Customer Wallets once to load wallet balances and unlock balance-tier, source-mix, and top-funded charts with zero extra database reads here.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => navigate("/admin/wallets")}
+                className="console-btn-secondary mt-5 w-full justify-between"
+              >
+                <span>Go to Customer Wallets</span>
+                <FiArrowUpRight size={14} />
+              </button>
+            </section>
+          )}
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         <div className="min-w-0 lg:col-span-6">
           <EChartCard
             title="Acquisition sources"
@@ -998,6 +1331,44 @@ function ServicesOpsTab({ data, isDark }) {
     };
   }, [cx.byRootCause, pal]);
 
+  const portfolioOption = useMemo(() => {
+    const active = services.filter((s) => s.delivered > 0 || s.revenue > 0);
+    if (!active.length) return null;
+    const maxRev = Math.max(...active.map((s) => s.revenue), 1);
+    return {
+      tooltip: {
+        trigger: "item",
+        formatter: (p) => {
+          const d = p.data;
+          return `<b>${d.service}</b><br/>Delivered: ${d.value[0]} orders<br/>Margin: ${d.value[1].toFixed(1)}%<br/>Revenue: ${inr(d.revenue)}`;
+        },
+      },
+      xAxis: { type: "value", name: "Orders", nameLocation: "middle", nameGap: 24, minInterval: 1 },
+      yAxis: { type: "value", name: "Margin %", axisLabel: { formatter: "{value}%" } },
+      series: [
+        {
+          name: "Services",
+          type: "scatter",
+          symbolSize: (val) => {
+            const rev = Number(val?.[2]) || 0;
+            return Math.max(14, Math.min(48, 12 + Math.sqrt(rev / maxRev) * 34));
+          },
+          data: active.map((s) => ({
+            value: [s.delivered, Number(s.marginPct.toFixed(1)), s.revenue],
+            service: s.service,
+            revenue: s.revenue,
+            itemStyle: {
+              color: s.marginPct >= 52 ? pal.emerald : s.marginPct >= 40 ? pal.accent : pal.amber,
+              opacity: 0.85,
+              borderColor: pal.surface,
+              borderWidth: 1.5,
+            },
+          })),
+        },
+      ],
+    };
+  }, [services, pal]);
+
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-4">
@@ -1072,6 +1443,15 @@ function ServicesOpsTab({ data, isDark }) {
           />
         </div>
       </div>
+
+      <EChartCard
+        title="Service portfolio matrix"
+        subtitle="Delivered volume vs margin % (bubble size = net revenue)"
+        option={portfolioOption}
+        height={280}
+        empty={!portfolioOption}
+        emptyText="No delivered services available to plot."
+      />
 
       <section className="console-card overflow-hidden">
         <div className="flex items-start justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
@@ -1171,6 +1551,70 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
       ],
     };
   }, [zones, pal]);
+
+  const zoneTreemapOption = useMemo(() => {
+    const active = zones.filter((z) => z.placed > 0);
+    if (!active.length) return null;
+    const colors = [pal.accent, pal.emerald, pal.violet, pal.amber, "#38bdf8", "#0d9488", pal.rose, pal.slate];
+    return {
+      tooltip: {
+        formatter: (p) => {
+          const d = p.data;
+          if (!d || !d.name) return "";
+          return `<b>${d.name}</b><br/>Placed: ${d.value} orders<br/>Delivered: ${d.delivered} · Revenue: ${inr(d.revenue)}<br/>Cancel rate: ${d.cancelRatePct}%`;
+        },
+      },
+      series: [
+        {
+          name: "Pune zones",
+          type: "treemap",
+          roam: false,
+          nodeClick: false,
+          breadcrumb: { show: false },
+          itemStyle: { borderColor: pal.surface, borderWidth: 2, gapWidth: 2 },
+          label: { show: true, formatter: "{b}\n{c}", fontSize: 11, fontWeight: 600, color: "#ffffff" },
+          data: active.slice(0, 14).map((z, idx) => ({
+            name: z.zone,
+            value: z.placed,
+            delivered: z.delivered,
+            revenue: z.revenue,
+            cancelRatePct: z.cancelRatePct,
+            itemStyle: { color: colors[idx % colors.length] },
+          })),
+        },
+      ],
+    };
+  }, [zones, pal]);
+
+  const riderVolumeOption = useMemo(() => {
+    const top = riders.slice(0, 12);
+    if (!top.length) return null;
+    return {
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" } },
+      legend: { bottom: 0 },
+      grid: { left: 10, right: 16, top: 16, bottom: 34, containLabel: true },
+      xAxis: { type: "category", data: top.map((r) => (r.name.length > 12 ? `${r.name.slice(0, 11)}…` : r.name)) },
+      yAxis: { type: "value", minInterval: 1 },
+      series: [
+        {
+          name: "Delivered",
+          type: "bar",
+          stack: "r",
+          barMaxWidth: 24,
+          data: top.map((r) => r.delivered),
+          itemStyle: { color: pal.emerald },
+        },
+        {
+          name: "Open",
+          type: "bar",
+          stack: "r",
+          barMaxWidth: 24,
+          data: top.map((r) => r.open),
+          itemStyle: { color: pal.accent, borderRadius: [4, 4, 0, 0] },
+        },
+      ],
+    };
+  }, [riders, pal]);
 
   const totalSlaSamples = riders.reduce((s, r) => s + (Number(r.slaSampleSize) || 0), 0);
   const totalSlaOnTime = riders.reduce((s, r) => s + (Number(r.onTimeCount) || 0), 0);
@@ -1292,6 +1736,29 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
         })}
       </div>
 
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+        <div className="min-w-0 lg:col-span-6">
+          <EChartCard
+            title="Pune zone demand treemap"
+            subtitle="Tile size scales by orders placed across top active areas"
+            option={zoneTreemapOption}
+            height={285}
+            empty={!zoneTreemapOption}
+            emptyText="No zone demand recorded in this window."
+          />
+        </div>
+        <div className="min-w-0 lg:col-span-6">
+          <EChartCard
+            title="Rider volume breakdown"
+            subtitle="Delivered vs currently open orders per rider"
+            option={riderVolumeOption}
+            height={285}
+            empty={!riderVolumeOption}
+            emptyText="No rider orders in this window."
+          />
+        </div>
+      </div>
+
       <EChartCard
         title="Pune zone demand vs cancellation hotspots"
         subtitle="Top active zones showing total placed, cancelled, and outside-area cancellations"
@@ -1385,8 +1852,13 @@ function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
   const pageSize = 25;
 
   useEffect(() => {
-    setQuickFilter(initialFilter);
-    setPage(0);
+    let active = true;
+    Promise.resolve().then(() => {
+      if (!active) return;
+      setQuickFilter(initialFilter);
+      setPage(0);
+    });
+    return () => { active = false; };
   }, [initialFilter]);
 
   const filtered = useMemo(() => {

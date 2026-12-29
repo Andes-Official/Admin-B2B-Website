@@ -34,6 +34,8 @@ function shiftIstDays(dateStr, deltaDays) {
 }
 
 const PERIOD_PRESETS = [
+  { id: "1d", label: "1d" },
+  { id: "3d", label: "3d" },
   { id: "7d", label: "7d" },
   { id: "30d", label: "30d" },
   { id: "mtd", label: "MTD" },
@@ -98,7 +100,7 @@ function SeverityDot({ tone = "blue" }) {
   );
 }
 
-function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
+function RevenueHeroSpline({ series = [], isDark, mode = "combo", isIntraday = false, onHoverDay }) {
   const ref = useRef(null);
   const chartRef = useRef(null);
   const seriesRef = useRef(series);
@@ -116,14 +118,23 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
     if (!series.length) return null;
     const labels = series.map((d) => d.label);
     const values = series.map((d) => Number(d.netRevenue) || 0);
+    const orderCounts = series.map((d) => Number(d.placed) || 0);
     let peakIdx = 0;
     for (let i = 1; i < values.length; i++) {
       if (values[i] > values[peakIdx]) peakIdx = i;
     }
     const peakVal = values[peakIdx] || 0;
+    const avgVal = values.length > 0 ? Math.round(values.reduce((s, v) => s + v, 0) / values.length) : 0;
+
+    let maxOrdersIdx = 0;
+    for (let i = 1; i < orderCounts.length; i++) {
+      if (orderCounts[i] > orderCounts[maxOrdersIdx]) maxOrdersIdx = i;
+    }
+    const peakOrders = orderCounts[maxOrdersIdx] || 0;
 
     const lineColor = isDark ? "#4f9bf2" : "#1390f1";
-    const fillTop = isDark ? "rgba(79,155,242,0.16)" : "rgba(19,144,241,0.14)";
+    const barColor = isDark ? "rgba(79,155,242,0.22)" : "rgba(19,144,241,0.16)";
+    const fillTop = isDark ? "rgba(79,155,242,0.22)" : "rgba(19,144,241,0.18)";
     const fillBottom = isDark ? "rgba(79,155,242,0.0)" : "rgba(19,144,241,0.0)";
     const gridColor = isDark ? "rgba(255,255,255,0.055)" : "rgba(9,9,11,0.055)";
     const axisMuted = isDark ? "#9399a6" : "#71717a";
@@ -131,11 +142,238 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
     const tooltipBd = isDark ? "rgba(255,255,255,0.12)" : "rgba(9,9,11,0.10)";
     const tooltipText = isDark ? "#e3e6ed" : "#09090b";
     const dotBorder = isDark ? "#181a20" : "#ffffff";
+    const pillBg = isDark ? "rgba(24,26,32,0.94)" : "rgba(255,255,255,0.96)";
+    const pillBd = isDark ? "rgba(79,155,242,0.4)" : "rgba(19,144,241,0.32)";
+
+    const peakLabelAlign =
+      series.length <= 2
+        ? "center"
+        : peakIdx <= 1
+          ? "left"
+          : peakIdx >= values.length - 2
+            ? "right"
+            : "center";
+    const ordersPeakAlign =
+      series.length <= 2
+        ? "center"
+        : maxOrdersIdx <= 1
+          ? "left"
+          : maxOrdersIdx >= orderCounts.length - 2
+            ? "right"
+            : "center";
+
+    const showOnlyOrders = mode === "orders";
+    const showCombo = mode === "combo";
+    const showSingleBar = series.length === 1;
+
+    const echartsSeries = [];
+    if (showCombo && !showSingleBar) {
+      echartsSeries.push({
+        name: "Placed orders",
+        type: "bar",
+        yAxisIndex: 1,
+        barMaxWidth: isIntraday ? 10 : 18,
+        data: orderCounts,
+        itemStyle: {
+          color: barColor,
+          borderRadius: [4, 4, 0, 0],
+        },
+        emphasis: {
+          itemStyle: { color: isDark ? "rgba(79,155,242,0.38)" : "rgba(19,144,241,0.28)" },
+        },
+        z: 1,
+      });
+    }
+
+    if (showOnlyOrders) {
+      echartsSeries.push({
+        name: "Placed orders",
+        type: "bar",
+        barMaxWidth: isIntraday ? 14 : 34,
+        data: orderCounts,
+        itemStyle: {
+          color: {
+            type: "linear",
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: [
+              { offset: 0, color: isDark ? "#38bdf8" : "#1390f1" },
+              { offset: 1, color: isDark ? "rgba(56,189,248,0.35)" : "rgba(19,144,241,0.45)" },
+            ],
+          },
+          borderRadius: [6, 6, 0, 0],
+        },
+        markPoint:
+          peakOrders > 0
+            ? {
+                symbol: "circle",
+                symbolSize: 8,
+                label: {
+                  show: true,
+                  position: "top",
+                  distance: 8,
+                  align: ordersPeakAlign,
+                  formatter: () => `Peak ${peakOrders} orders`,
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  fontFamily: "Inter, system-ui, sans-serif",
+                  color: isDark ? "#7cc4ff" : "#0b6cb8",
+                  backgroundColor: pillBg,
+                  borderColor: pillBd,
+                  borderWidth: 1,
+                  borderRadius: 999,
+                  padding: [3, 8],
+                },
+                itemStyle: { color: lineColor, borderColor: dotBorder, borderWidth: 2 },
+                data: [{ coord: [maxOrdersIdx, peakOrders] }],
+              }
+            : undefined,
+      });
+    } else {
+      echartsSeries.push({
+        name: "Net revenue",
+        type: showSingleBar ? "bar" : "line",
+        smooth: showSingleBar ? undefined : 0.38,
+        barMaxWidth: showSingleBar ? 54 : undefined,
+        showSymbol: series.length <= 7,
+        symbol: "circle",
+        symbolSize: series.length <= 7 ? 8 : 7,
+        data: values,
+        z: 3,
+        lineStyle: showSingleBar ? undefined : { width: 2.35, color: lineColor },
+        itemStyle: showSingleBar
+          ? {
+              color: {
+                type: "linear",
+                x: 0,
+                y: 0,
+                x2: 0,
+                y2: 1,
+                colorStops: [
+                  { offset: 0, color: lineColor },
+                  { offset: 1, color: fillTop },
+                ],
+              },
+              borderRadius: [8, 8, 0, 0],
+            }
+          : {
+              color: lineColor,
+              borderColor: dotBorder,
+              borderWidth: 2,
+            },
+        areaStyle: showSingleBar
+          ? undefined
+          : {
+              color: {
+                type: "linear",
+                x: 0,
+                y: 0,
+                x2: 0,
+                y2: 1,
+                colorStops: [
+                  { offset: 0, color: fillTop },
+                  { offset: 1, color: fillBottom },
+                ],
+              },
+            },
+        markLine:
+          !showSingleBar && series.length >= 3 && avgVal > 0
+            ? {
+                symbol: "none",
+                silent: true,
+                lineStyle: {
+                  color: isDark ? "rgba(255,255,255,0.2)" : "rgba(9,9,11,0.18)",
+                  type: "dashed",
+                  width: 1,
+                },
+                label: {
+                  show: true,
+                  position: "insideEndTop",
+                  formatter: () => `Avg ${inr(avgVal)}`,
+                  fontSize: 10,
+                  fontWeight: 600,
+                  color: axisMuted,
+                  fontFamily: "Inter, system-ui, sans-serif",
+                },
+                data: [{ yAxis: avgVal }],
+              }
+            : undefined,
+        markPoint:
+          peakVal > 0 && !showSingleBar
+            ? {
+                symbol: "circle",
+                symbolSize: 9,
+                label: {
+                  show: true,
+                  position: "top",
+                  distance: 10,
+                  align: peakLabelAlign,
+                  formatter: () => `Peak ${inr(peakVal)}`,
+                  fontSize: 10.5,
+                  fontWeight: 600,
+                  fontFamily: "Inter, system-ui, sans-serif",
+                  color: isDark ? "#7cc4ff" : "#0b6cb8",
+                  backgroundColor: pillBg,
+                  borderColor: pillBd,
+                  borderWidth: 1,
+                  borderRadius: 999,
+                  padding: [3, 8],
+                },
+                itemStyle: {
+                  color: lineColor,
+                  borderColor: dotBorder,
+                  borderWidth: 2,
+                },
+                data: [{ coord: [peakIdx, peakVal] }],
+              }
+            : undefined,
+      });
+    }
+
+    const yAxes = showOnlyOrders
+      ? {
+          type: "value",
+          splitNumber: 3,
+          minInterval: 1,
+          max: (val) => (val.max > 0 ? Math.ceil(val.max * 1.24) : 4),
+          axisLine: { show: false },
+          axisTick: { show: false },
+          axisLabel: { color: axisMuted, fontSize: 11, fontFamily: "Inter, system-ui, sans-serif" },
+          splitLine: { lineStyle: { color: gridColor, type: "solid" } },
+        }
+      : [
+          {
+            type: "value",
+            splitNumber: 3,
+            max: (val) => (val.max > 0 ? Math.ceil(val.max * 1.22) : 1000),
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: {
+              color: axisMuted,
+              fontSize: 11,
+              fontFamily: "Inter, system-ui, sans-serif",
+              formatter: (v) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`),
+            },
+            splitLine: { lineStyle: { color: gridColor, type: "solid" } },
+          },
+          {
+            type: "value",
+            show: showCombo && !showSingleBar,
+            minInterval: 1,
+            max: (val) => (val.max > 0 ? Math.ceil(val.max * 2.2) : 5),
+            axisLine: { show: false },
+            axisTick: { show: false },
+            axisLabel: { show: false },
+            splitLine: { show: false },
+          },
+        ];
 
     return {
       animationDuration: 420,
       animationEasing: "cubicOut",
-      grid: { left: 4, right: 12, top: 24, bottom: 22, containLabel: true },
+      grid: { left: 8, right: 16, top: 38, bottom: 24, containLabel: true },
       tooltip: {
         trigger: "axis",
         backgroundColor: tooltipBg,
@@ -151,7 +389,7 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
           ? "border-radius: 12px; box-shadow: 0 14px 36px rgba(0,0,0,0.62);"
           : "border-radius: 12px; box-shadow: 0 12px 28px rgba(9,9,11,0.12);",
         axisPointer: {
-          type: "line",
+          type: showOnlyOrders ? "shadow" : "line",
           lineStyle: {
             color: isDark ? "rgba(46,160,255,0.45)" : "rgba(19,144,241,0.38)",
             width: 1,
@@ -173,7 +411,7 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
       },
       xAxis: {
         type: "category",
-        boundaryGap: false,
+        boundaryGap: showSingleBar || showOnlyOrders || showCombo,
         data: labels,
         axisLine: { show: false },
         axisTick: { show: false },
@@ -182,80 +420,13 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
           fontSize: 11,
           fontFamily: "Inter, system-ui, sans-serif",
           margin: 10,
-          interval: series.length <= 10 ? 0 : "auto",
+          interval: isIntraday ? 3 : series.length <= 10 ? 0 : "auto",
         },
       },
-      yAxis: {
-        type: "value",
-        splitNumber: 3,
-        axisLine: { show: false },
-        axisTick: { show: false },
-        axisLabel: {
-          color: axisMuted,
-          fontSize: 11,
-          fontFamily: "Inter, system-ui, sans-serif",
-          formatter: (v) => (v >= 1000 ? `₹${Math.round(v / 1000)}k` : `₹${v}`),
-        },
-        splitLine: { lineStyle: { color: gridColor, type: "solid" } },
-      },
-      series: [
-        {
-          name: "Net revenue",
-          type: "line",
-          smooth: 0.42,
-          showSymbol: false,
-          symbol: "circle",
-          symbolSize: 8,
-          data: values,
-          lineStyle: {
-            width: 2.25,
-            color: lineColor,
-          },
-          itemStyle: {
-            color: lineColor,
-            borderColor: dotBorder,
-            borderWidth: 2,
-          },
-          areaStyle: {
-            color: {
-              type: "linear",
-              x: 0,
-              y: 0,
-              x2: 0,
-              y2: 1,
-              colorStops: [
-                { offset: 0, color: fillTop },
-                { offset: 1, color: fillBottom },
-              ],
-            },
-          },
-          markPoint:
-            peakVal > 0
-              ? {
-                  symbol: "circle",
-                  symbolSize: 8,
-                  label: {
-                    show: true,
-                    position: "top",
-                    distance: 7,
-                    formatter: () => `Peak ${inr(peakVal)}`,
-                    fontSize: 10.5,
-                    fontWeight: 600,
-                    fontFamily: "Inter, system-ui, sans-serif",
-                    color: isDark ? "#60b8ff" : "#0b6cb8",
-                  },
-                  itemStyle: {
-                    color: lineColor,
-                    borderColor: dotBorder,
-                    borderWidth: 2,
-                  },
-                  data: [{ coord: [peakIdx, peakVal] }],
-                }
-              : undefined,
-        },
-      ],
+      yAxis: yAxes,
+      series: echartsSeries,
     };
-  }, [series, isDark]);
+  }, [series, isDark, mode, isIntraday]);
 
   useEffect(() => {
     const el = ref.current;
@@ -311,7 +482,7 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
 
   if (!series.length) {
     return (
-      <div className="flex h-[230px] items-center justify-center rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/50 text-[12.5px] text-[var(--text-muted)]">
+      <div className="flex h-[240px] items-center justify-center rounded-xl border border-dashed border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/50 text-[12.5px] text-[var(--text-muted)]">
         No daily revenue points recorded in this period.
       </div>
     );
@@ -320,11 +491,106 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
   return (
     <div
       ref={ref}
-      className="h-[230px] w-full"
+      className="h-[240px] w-full"
       role="img"
-      aria-label="Daily net revenue trend chart"
+      aria-label={isIntraday ? "Hourly intraday net revenue chart" : "Daily net revenue trend chart"}
     />
   );
+}
+
+function ChannelRoseChart({ channels = [], isDark, selectedChannel, onSelectChannel }) {
+  const ref = useRef(null);
+  const chartRef = useRef(null);
+  const onSelectRef = useRef(onSelectChannel);
+  useEffect(() => { onSelectRef.current = onSelectChannel; }, [onSelectChannel]);
+
+  const option = useMemo(() => {
+    const active = channels.filter((c) => Number(c.netRevenue) > 0 || Number(c.placed) > 0);
+    if (!active.length) return null;
+    const palette = isDark
+      ? ["#38bdf8", "#4f9bf2", "#34d399", "#a78bfa", "#fbbf24", "#fb7185", "#94a3b8"]
+      : ["#0ea5e9", "#1390f1", "#10b981", "#7c3aed", "#f59e0b", "#e11d48", "#64748b"];
+    const surface = isDark ? "#121214" : "#ffffff";
+    const textMuted = isDark ? "#9399a6" : "#52525b";
+    const tooltipBg = isDark ? "#181a20" : "#ffffff";
+    const tooltipBd = isDark ? "rgba(255,255,255,0.12)" : "rgba(9,9,11,0.10)";
+    const tooltipText = isDark ? "#e3e6ed" : "#09090b";
+
+    return {
+      tooltip: {
+        trigger: "item",
+        backgroundColor: tooltipBg,
+        borderColor: tooltipBd,
+        borderWidth: 1,
+        textStyle: { color: tooltipText, fontSize: 12, fontFamily: "Inter, system-ui, sans-serif" },
+        formatter: (p) => `<b>${p.name}</b><br/>${inr(p.value)} · ${p.data.sharePct}% share<br/>${p.data.placed} orders`,
+      },
+      legend: {
+        bottom: 0,
+        left: "center",
+        itemWidth: 8,
+        itemHeight: 8,
+        textStyle: { color: textMuted, fontSize: 10.5 },
+      },
+      series: [
+        {
+          name: "Channel revenue",
+          type: "pie",
+          roseType: "area",
+          radius: ["22%", "68%"],
+          center: ["50%", "42%"],
+          itemStyle: { borderRadius: 6, borderColor: surface, borderWidth: 2 },
+          label: { show: false },
+          data: active.map((c, idx) => ({
+            value: Math.max(1, Number(c.netRevenue) || 0),
+            name: c.channel,
+            placed: c.placed,
+            sharePct: c.sharePct,
+            itemStyle: {
+              color: palette[idx % palette.length],
+              opacity: selectedChannel && selectedChannel !== c.channel ? 0.55 : 1,
+            },
+          })),
+        },
+      ],
+    };
+  }, [channels, isDark, selectedChannel]);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !option) return undefined;
+    let chart = chartRef.current;
+    if (!chart || chart.isDisposed()) {
+      chart = echarts.init(el, undefined, { renderer: "canvas" });
+      chartRef.current = chart;
+    }
+    chart.setOption(option, { notMerge: true });
+    chart.off("click");
+    chart.on("click", (params) => {
+      if (params?.name) onSelectRef.current?.(params.name);
+    });
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
+      if (chartRef.current && !chartRef.current.isDisposed()) chartRef.current.resize();
+    }) : null;
+    ro?.observe(el);
+    return () => { ro?.disconnect(); };
+  }, [option]);
+
+  useEffect(() => () => {
+    if (chartRef.current && !chartRef.current.isDisposed()) {
+      chartRef.current.dispose();
+      chartRef.current = null;
+    }
+  }, []);
+
+  if (!option) {
+    return (
+      <div className="flex h-[240px] items-center justify-center text-[12px] text-[var(--text-muted)]">
+        No channel revenue recorded in this window.
+      </div>
+    );
+  }
+  return <div ref={ref} className="h-[245px] w-full" role="img" aria-label="7-channel revenue rose chart" />;
 }
 
 function MiniSparkline({ values = [], color = "#1390f1" }) {
@@ -782,6 +1048,8 @@ export default function AdminOverviewTab({
   const [selected, setSelected] = useState(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [hoveredDay, setHoveredDay] = useState(null);
+  const [chartMode, setChartMode] = useState("combo");
+  const [channelView, setChannelView] = useState("bars");
 
   const handleHoverDay = useCallback((pt) => {
     setHoveredDay((prev) => {
@@ -798,6 +1066,8 @@ export default function AdminOverviewTab({
     const monthStart = getMonthStartString();
     if (dateFrom === monthStart && dateTo === today) return "mtd";
     const span = Math.max(1, dayDiffIst(dateFrom, dateTo) + 1);
+    if (span === 1 && dateTo === today) return "1d";
+    if (span === 3 && dateTo === today) return "3d";
     if (span === 7 && dateTo === today) return "7d";
     if (span === 30 && dateTo === today) return "30d";
     if (span === 90 && dateTo === today) return "90d";
@@ -808,6 +1078,12 @@ export default function AdminOverviewTab({
     const today = getTodayString();
     if (periodOverride === "all") {
       return { periodDays: "all", customFrom: null, customTo: null };
+    }
+    if (periodOverride === "1d") {
+      return { periodDays: 1, customFrom: today, customTo: today };
+    }
+    if (periodOverride === "3d") {
+      return { periodDays: 3, customFrom: shiftIstDays(today, -2), customTo: today };
     }
     if (periodOverride === "7d") {
       return { periodDays: 7, customFrom: shiftIstDays(today, -6), customTo: today };
@@ -855,7 +1131,9 @@ export default function AdminOverviewTab({
     [orders, catalog, analyticsArgs, activeStoreId]
   );
 
-  const { kpis, stores, channels, exceptions, dailySeries, cx, meta } = data;
+  const { kpis, stores, channels, exceptions, dailySeries, hourlySeries = [], hourlyMeta = {}, cx, meta } = data;
+  const useIntraday = meta.spanDays === 1 && Boolean(hourlyMeta?.hasTimedData);
+  const activeChartSeries = useIntraday ? hourlySeries : dailySeries;
 
   const visibleChannels = useMemo(
     () =>
@@ -879,7 +1157,13 @@ export default function AdminOverviewTab({
     }
     setPeriodOverride(presetId);
     if (typeof setDateFrom === "function" && typeof setDateTo === "function") {
-      if (presetId === "7d") {
+      if (presetId === "1d") {
+        setDateFrom(today);
+        setDateTo(today);
+      } else if (presetId === "3d") {
+        setDateFrom(shiftIstDays(today, -2));
+        setDateTo(today);
+      } else if (presetId === "7d") {
         setDateFrom(shiftIstDays(today, -6));
         setDateTo(today);
       } else if (presetId === "30d") {
@@ -1067,34 +1351,64 @@ export default function AdminOverviewTab({
             )}
           </div>
 
-          {/* Inline yield pills */}
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-              <span className="tabular font-semibold text-[var(--text-primary)]">{inr(kpis.revPerKg)}/kg</span>
-              <span>yield</span>
-              <MetricFormulaEye
-                title="Revenue per kg"
-                formula="Net revenue ÷ Delivered weight (kg)"
-                calculation={`${inr(kpis.netRevenue)} ÷ ${kpis.deliveredWeightKg.toFixed(1)} kg = ${inr(kpis.revPerKg)}/kg`}
-                source="IST window · non-test delivered orders"
-                note="Uses summed billed/actual kg across delivered orders in scope."
-              />
-            </span>
-            <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-              {kpis.deliveredWeightKg.toFixed(1)} kg delivered
-            </span>
-            <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-              {kpis.deliveryRatePct}% completion
-            </span>
-            <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-              {kpis.paidSharePct}% paid
-            </span>
+          {/* Inline yield pills + chart mode switcher */}
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+                <span className="tabular font-semibold text-[var(--text-primary)]">{inr(kpis.revPerKg)}/kg</span>
+                <span>yield</span>
+                <MetricFormulaEye
+                  title="Revenue per kg"
+                  formula="Net revenue ÷ Delivered weight (kg)"
+                  calculation={`${inr(kpis.netRevenue)} ÷ ${kpis.deliveredWeightKg.toFixed(1)} kg = ${inr(kpis.revPerKg)}/kg`}
+                  source="IST window · non-test delivered orders"
+                  note="Uses summed billed/actual kg across delivered orders in scope."
+                />
+              </span>
+              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+                {kpis.deliveredWeightKg.toFixed(1)} kg delivered
+              </span>
+              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+                {kpis.deliveryRatePct}% completion
+              </span>
+              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+                {kpis.paidSharePct}% paid
+              </span>
+              {useIntraday && (
+                <span className="tabular rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--accent-ink)]">
+                  Hourly IST
+                </span>
+              )}
+            </div>
+
+            <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5" role="group" aria-label="Chart series mode">
+              {[
+                { id: "combo", label: "Combo" },
+                { id: "revenue", label: "Revenue" },
+                { id: "orders", label: "Orders" },
+              ].map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setChartMode(m.id)}
+                  className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                    chartMode === m.id
+                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
+                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="mt-4 flex-1">
+          <div className="mt-3 flex-1">
             <RevenueHeroSpline
-              series={dailySeries}
+              series={activeChartSeries}
               isDark={isDark}
+              mode={chartMode}
+              isIntraday={useIntraday}
               onHoverDay={handleHoverDay}
             />
           </div>
@@ -1148,14 +1462,14 @@ export default function AdminOverviewTab({
                 <MiniSparkline values={placedSparkValues} color={isDark ? "#2ea0ff" : "#1390f1"} />
               </div>
               <span
-                className="tabular inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold"
+                className="tabular inline-flex whitespace-nowrap items-center rounded-full border px-2 py-0.5 text-[10.5px] font-semibold"
                 style={{
                   borderColor: "var(--accent-border)",
                   backgroundColor: "var(--accent-soft)",
                   color: "var(--accent-ink)",
                 }}
               >
-                {kpis.deliveryRatePct}% deliv
+                {kpis.deliveryRatePct}% delivered
               </span>
             </div>
           </div>
@@ -1509,65 +1823,94 @@ export default function AdminOverviewTab({
                   />
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => navigate("/admin/analytics")}
-                className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--accent-ink)] hover:underline"
-              >
-                Full analytics
-                <FiArrowRight size={11} />
-              </button>
+              <div className="flex items-center gap-2">
+                <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5" role="group" aria-label="Channel view mode">
+                  {["bars", "chart"].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => setChannelView(v)}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-semibold capitalize transition-colors ${
+                        channelView === v
+                          ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
+                          : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => navigate("/admin/analytics")}
+                  className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[var(--accent-ink)] hover:underline"
+                >
+                  Full analytics
+                  <FiArrowRight size={11} />
+                </button>
+              </div>
             </div>
 
-            <div className="divide-y divide-[var(--border-hairline)]">
-              {visibleChannels.map((ch) => {
-                const pctBar = Math.max(
-                  ch.netRevenue > 0 ? 4 : 0,
-                  Math.round((ch.netRevenue / maxChannelRev) * 100)
-                );
-                const rowSelected = isSelected("channel", ch.channel);
-                return (
-                  <button
-                    key={ch.channel}
-                    type="button"
-                    onClick={() => selectItem({ kind: "channel", id: ch.channel })}
-                    className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors lg:px-5 ${
-                      rowSelected
-                        ? "bg-[var(--accent-soft)]/55 shadow-[inset_3px_0_0_var(--accent)]"
-                        : "hover:bg-[var(--bg-surface-hover)]"
-                    }`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
-                          {ch.channel}
-                        </span>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="tabular text-[11px] text-[var(--text-muted)]">
-                            {ch.placed} orders
+            {channelView === "chart" ? (
+              <div className="px-4 py-3.5 lg:px-5">
+                <ChannelRoseChart
+                  channels={visibleChannels}
+                  isDark={isDark}
+                  selectedChannel={effectiveSelection?.kind === "channel" ? effectiveSelection.id : ""}
+                  onSelectChannel={(chName) => selectItem({ kind: "channel", id: chName })}
+                />
+              </div>
+            ) : (
+              <div className="divide-y divide-[var(--border-hairline)]">
+                {visibleChannels.map((ch) => {
+                  const pctBar = Math.max(
+                    ch.netRevenue > 0 ? 4 : 0,
+                    Math.round((ch.netRevenue / maxChannelRev) * 100)
+                  );
+                  const rowSelected = isSelected("channel", ch.channel);
+                  return (
+                    <button
+                      key={ch.channel}
+                      type="button"
+                      onClick={() => selectItem({ kind: "channel", id: ch.channel })}
+                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors lg:px-5 ${
+                        rowSelected
+                          ? "bg-[var(--accent-soft)]/55 shadow-[inset_3px_0_0_var(--accent)]"
+                          : "hover:bg-[var(--bg-surface-hover)]"
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">
+                            {ch.channel}
                           </span>
-                          <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
-                            {ch.sharePct}%
-                          </span>
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <span className="tabular text-[11px] text-[var(--text-muted)]">
+                              {ch.placed} orders
+                            </span>
+                            <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                              {ch.sharePct}%
+                            </span>
+                          </div>
+                        </div>
+                        <div className="mt-2 h-[5px] w-full overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
+                          <div
+                            className="h-full rounded-full transition-all duration-300"
+                            style={{
+                              width: `${pctBar}%`,
+                              background: "linear-gradient(90deg, #1390f1, #2ea0ff)",
+                            }}
+                          />
                         </div>
                       </div>
-                      <div className="mt-2 h-[5px] w-full overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${pctBar}%`,
-                            background: "linear-gradient(90deg, #1390f1, #2ea0ff)",
-                          }}
-                        />
-                      </div>
-                    </div>
-                    <span className="tabular w-[78px] shrink-0 text-right text-[12.5px] font-bold text-[var(--text-primary)]">
-                      {inr(ch.netRevenue)}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                      <span className="tabular w-[78px] shrink-0 text-right text-[12.5px] font-bold text-[var(--text-primary)]">
+                        {inr(ch.netRevenue)}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 

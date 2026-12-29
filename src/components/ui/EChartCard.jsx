@@ -119,9 +119,14 @@ export default function EChartCard({
   actions = null,
   ariaLabel,
   className = "",
+  onChartClick = null,
 }) {
   const containerRef = useRef(null);
   const chartRef = useRef(null);
+  const onChartClickRef = useRef(onChartClick);
+  useEffect(() => {
+    onChartClickRef.current = onChartClick;
+  }, [onChartClick]);
   const [isDark, setIsDark] = useState(() => readIsDark());
 
   // Observe html.dark / data-theme mutations so ECharts adapts instantly
@@ -151,6 +156,12 @@ export default function EChartCard({
     }
 
     chart.setOption(themedOption, { notMerge: true, lazyUpdate: false });
+    if (typeof chart.off === "function") chart.off("click");
+    if (typeof chart.on === "function") {
+      chart.on("click", (params) => {
+        onChartClickRef.current?.(params);
+      });
+    }
 
     const ro =
       typeof ResizeObserver !== "undefined"
