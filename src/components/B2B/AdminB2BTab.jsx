@@ -302,9 +302,9 @@ export default function AdminB2BTab() {
 
   return (
     <div className="space-y-5 pb-12 console-font">
-      {/* 1. Sculpted Bento KPI Band */}
+      {/* 1. Calm Monochrome Bento KPI Band */}
       <div className="grid grid-cols-2 gap-3.5 lg:grid-cols-5">
-        <div className="console-bento console-hero-aura col-span-2 lg:col-span-1 flex flex-col justify-between p-4 sm:p-5">
+        <div className="console-bento col-span-2 lg:col-span-1 flex flex-col justify-between p-4 sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
@@ -321,15 +321,15 @@ export default function AdminB2BTab() {
             <span
               className="console-medallion"
               style={{
-                backgroundColor: "var(--sem-emerald-bg)",
-                borderColor: "var(--sem-emerald-bd)",
-                color: "var(--sem-emerald-fg)",
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
               }}
             >
               <FaIndianRupeeSign size={12.5} />
             </span>
           </div>
-          <div className="font-display mt-3 text-[24px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--accent-ink)" }}>
+          <div className="font-display mt-3 text-[24px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
             <RollingNumber value={Math.round(kpis.totalRevenue)} prefix="₹" formatINR decimals={0} />
           </div>
           <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
@@ -339,7 +339,7 @@ export default function AdminB2BTab() {
           </div>
         </div>
 
-        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+        <div className="console-bento flex flex-col justify-between p-4 sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
@@ -355,9 +355,9 @@ export default function AdminB2BTab() {
             <span
               className="console-medallion"
               style={{
-                backgroundColor: "var(--accent-soft)",
-                borderColor: "var(--accent-border)",
-                color: "var(--accent-ink)",
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
               }}
             >
               <FiBriefcase size={13} />
@@ -366,12 +366,12 @@ export default function AdminB2BTab() {
           <div className="font-display mt-3 text-[22px] font-bold leading-none tracking-[-0.025em]" style={{ color: "var(--text-primary)" }}>
             <RollingNumber value={kpis.totalBatches} decimals={0} />
           </div>
-          <div className="tabular mt-1.5 text-[11px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+          <div className="tabular mt-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
             {kpis.verifiedBatches} verified
           </div>
         </div>
 
-        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+        <div className="console-bento flex flex-col justify-between p-4 sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
@@ -387,9 +387,9 @@ export default function AdminB2BTab() {
             <span
               className="console-medallion"
               style={{
-                backgroundColor: "var(--sem-violet-bg)",
-                borderColor: "var(--sem-violet-bd)",
-                color: "var(--sem-violet-fg)",
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
               }}
             >
               <FaWeightHanging size={12} />
@@ -403,7 +403,7 @@ export default function AdminB2BTab() {
           </div>
         </div>
 
-        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+        <div className="console-bento flex flex-col justify-between p-4 sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
               Total Clothes
@@ -411,9 +411,9 @@ export default function AdminB2BTab() {
             <span
               className="console-medallion"
               style={{
-                backgroundColor: "var(--sem-slate-bg)",
-                borderColor: "var(--sem-slate-bd)",
-                color: "var(--sem-slate-fg)",
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
               }}
             >
               <FiLayers size={13} />
@@ -427,7 +427,7 @@ export default function AdminB2BTab() {
           </div>
         </div>
 
-        <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
+        <div className="console-bento flex flex-col justify-between p-4 sm:p-5">
           <div className="flex items-start justify-between gap-2">
             <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
               Students Handled
@@ -435,9 +435,9 @@ export default function AdminB2BTab() {
             <span
               className="console-medallion"
               style={{
-                backgroundColor: "var(--sem-amber-bg)",
-                borderColor: "var(--sem-amber-bd)",
-                color: "var(--sem-amber-fg)",
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
               }}
             >
               <FiUsers size={13} />
@@ -455,7 +455,7 @@ export default function AdminB2BTab() {
       {/* 2. Filter & Controls Toolbar */}
       <div className="console-card space-y-3.5 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="console-seg-group flex-wrap">
             {[
               { id: "today", label: "Today" },
               { id: "yesterday", label: "Yesterday" },
@@ -469,21 +469,7 @@ export default function AdminB2BTab() {
                   key={p.id}
                   type="button"
                   onClick={() => handlePresetChange(p.id)}
-                  className="rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition-colors"
-                  style={
-                    active
-                      ? {
-                          backgroundColor: "var(--accent)",
-                          borderColor: "transparent",
-                          color: "#ffffff",
-                          boxShadow: "var(--accent-glow)",
-                        }
-                      : {
-                          backgroundColor: "var(--bg-surface-2)",
-                          borderColor: "var(--border-hairline)",
-                          color: "var(--text-secondary)",
-                        }
-                  }
+                  className={`console-seg-btn ${active ? "is-active" : ""}`}
                 >
                   {p.label}
                 </button>
@@ -602,7 +588,7 @@ export default function AdminB2BTab() {
               Showing <span className="tabular" style={{ color: "var(--accent-ink)" }}>{filteredEntries.length}</span> B2B batches
             </div>
             <div className="flex items-center gap-1.5 text-[11.5px]" style={{ color: "var(--text-muted)" }}>
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <span className="inline-block h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--sem-emerald-fg)" }} />
               Live synced from Manager Portal
             </div>
           </div>
@@ -657,24 +643,17 @@ export default function AdminB2BTab() {
                       <td>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
-                            className="inline-block h-2 w-2 shrink-0 rounded-full"
+                            className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                             style={{
-                              backgroundColor: isOne8 ? "#f59e0b" : isHostel99 ? "#8b5cf6" : "var(--accent)",
+                              backgroundColor: isOne8 ? "var(--sem-amber-fg)" : isHostel99 ? "var(--sem-violet-fg)" : "var(--text-subtle)",
                             }}
                           />
                           <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
                             {isHostel99 ? "Hostel 99" : e.client}
                           </span>
                           {isHostel99 && (
-                            <span
-                              className="inline-flex items-center rounded border px-1.5 py-[1px] text-[9.5px] font-semibold uppercase tracking-[0.03em]"
-                              style={{
-                                backgroundColor: "var(--sem-violet-bg)",
-                                borderColor: "var(--sem-violet-bd)",
-                                color: "var(--sem-violet-fg)",
-                              }}
-                            >
-                              Fixed ₹28k/mo
+                            <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                              · Fixed ₹28k/mo
                             </span>
                           )}
                         </div>
@@ -701,8 +680,11 @@ export default function AdminB2BTab() {
 
                       <td className="max-w-xs">
                         {Array.isArray(e.items) && e.items.length > 0 ? (
-                          <div className="flex flex-wrap gap-1">
-                            {e.items.map((it, idx) => (
+                          <div
+                            className="flex flex-wrap items-center gap-1"
+                            title={e.items.map((it) => `${it.name}: ${it.qty}`).join(", ")}
+                          >
+                            {e.items.slice(0, 3).map((it, idx) => (
                               <span
                                 key={idx}
                                 className="tabular inline-flex items-center rounded-md border px-1.5 py-[1px] text-[10.5px] font-medium"
@@ -715,27 +697,22 @@ export default function AdminB2BTab() {
                                 {it.name}: <strong className="ml-1" style={{ color: "var(--text-primary)" }}>{it.qty}</strong>
                               </span>
                             ))}
+                            {e.items.length > 3 && (
+                              <span
+                                className="tabular inline-flex items-center rounded-md px-1.5 py-[1px] text-[10.5px] font-medium"
+                                style={{ color: "var(--text-muted)" }}
+                              >
+                                +{e.items.length - 3} more
+                              </span>
+                            )}
                           </div>
                         ) : (
-                          <span className="text-[11px] italic" style={{ color: "var(--text-subtle)" }}>Bulk laundry</span>
+                          <span className="text-[11px]" style={{ color: "var(--text-subtle)" }}>Bulk laundry</span>
                         )}
                       </td>
 
-                      <td className="text-center whitespace-nowrap">
-                        {e.students ? (
-                          <span
-                            className="tabular inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold"
-                            style={{
-                              backgroundColor: "var(--sem-amber-bg)",
-                              borderColor: "var(--sem-amber-bd)",
-                              color: "var(--sem-amber-fg)",
-                            }}
-                          >
-                            <FiUsers size={10} /> {e.students}
-                          </span>
-                        ) : (
-                          <span style={{ color: "var(--text-subtle)" }}>—</span>
-                        )}
+                      <td className="tabular text-center whitespace-nowrap text-[12.5px] font-medium" style={{ color: e.students ? "var(--text-primary)" : "var(--text-subtle)" }}>
+                        {e.students ? e.students : "—"}
                       </td>
 
                       <td className="tabular text-right whitespace-nowrap">
@@ -746,17 +723,17 @@ export default function AdminB2BTab() {
                           })}
                         </div>
                         {isOne8 && (
-                          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-amber-fg)" }}>
-                            One8 Rates
+                          <div className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                            One8 rates
                           </div>
                         )}
                         {isZolo && (
-                          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--accent-ink)" }}>
-                            Zolo Rates
+                          <div className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                            Zolo rates
                           </div>
                         )}
                         {isHostel99 && (
-                          <div className="text-[10px] font-semibold" style={{ color: "var(--sem-violet-fg)" }}>
+                          <div className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
                             {e.h99BatchesOnDate > 1
                               ? `₹28k ÷ ${daysInMonth}d ÷ ${e.h99BatchesOnDate} batches`
                               : `₹28,000 ÷ ${daysInMonth} days`}
@@ -824,8 +801,8 @@ export default function AdminB2BTab() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span
-                          className="h-2 w-2 rounded-full"
-                          style={{ backgroundColor: isOne8 ? "#f59e0b" : isHostel99 ? "#8b5cf6" : "var(--accent)" }}
+                          className="h-1.5 w-1.5 rounded-full"
+                          style={{ backgroundColor: isOne8 ? "var(--sem-amber-fg)" : isHostel99 ? "var(--sem-violet-fg)" : "var(--text-subtle)" }}
                         />
                         <span className="text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                           {isHostel99 ? "Hostel 99" : e.client}
@@ -867,14 +844,17 @@ export default function AdminB2BTab() {
                       {e.kg ? `${e.kg} kg` : "—"} · {e.clothes ? `${e.clothes} pcs` : "—"}
                       {e.students ? ` · ${e.students} students` : ""}
                     </span>
-                    <span className="text-[10.5px] font-semibold" style={{ color: isOne8 ? "var(--sem-amber-fg)" : isZolo ? "var(--accent-ink)" : isHostel99 ? "var(--sem-violet-fg)" : "var(--text-muted)" }}>
-                      {isOne8 ? "One8" : isZolo ? "Zolo" : isHostel99 ? "Fixed ₹28k/mo" : "Standard"}
+                    <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
+                      {isOne8 ? "One8 rates" : isZolo ? "Zolo rates" : isHostel99 ? "Fixed ₹28k/mo" : "Standard"}
                     </span>
                   </div>
 
                   {Array.isArray(e.items) && e.items.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {e.items.slice(0, 6).map((it, idx) => (
+                    <div
+                      className="flex flex-wrap items-center gap-1"
+                      title={e.items.map((it) => `${it.name}: ${it.qty}`).join(", ")}
+                    >
+                      {e.items.slice(0, 3).map((it, idx) => (
                         <span
                           key={idx}
                           className="tabular rounded border px-1.5 py-[1px] text-[10.5px]"
@@ -884,12 +864,12 @@ export default function AdminB2BTab() {
                             color: "var(--text-secondary)",
                           }}
                         >
-                          {it.name}: <strong>{it.qty}</strong>
+                          {it.name}: <strong style={{ color: "var(--text-primary)" }}>{it.qty}</strong>
                         </span>
                       ))}
-                      {e.items.length > 6 && (
-                        <span className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
-                          +{e.items.length - 6} more
+                      {e.items.length > 3 && (
+                        <span className="tabular text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                          +{e.items.length - 3} more
                         </span>
                       )}
                     </div>
@@ -933,6 +913,9 @@ export default function AdminB2BTab() {
           onClick={() => setSelectedPhoto(null)}
         >
           <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Challan / Batch Photo Proof"
             className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border"
             style={{
               backgroundColor: "var(--bg-surface)",
@@ -1114,6 +1097,9 @@ function B2BPropertiesModal({ onClose, canDelete = true }) {
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="B2B properties"
         className="relative my-auto flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
@@ -1225,11 +1211,6 @@ function B2BPropertiesModal({ onClose, canDelete = true }) {
                     type="button"
                     onClick={() => setForm({ id: p.id, name: p.name, area: p.area || "", location: p.location || "" })}
                     className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
-                    style={{
-                      backgroundColor: "var(--accent-soft)",
-                      borderColor: "var(--accent-border)",
-                      color: "var(--accent-ink)",
-                    }}
                   >
                     Edit
                   </button>
@@ -1367,6 +1348,9 @@ function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSu
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Add B2B entry"
         className="relative my-auto flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
@@ -1678,6 +1662,9 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
       onClick={onClose}
     >
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit B2B Entry"
         className="relative my-auto flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border"
         style={{
           backgroundColor: "var(--bg-surface)",
@@ -1819,11 +1806,6 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
                   updateItems([...form.items, ...toAdd]);
                 }}
                 className="console-btn-secondary px-2.5 py-1 text-[11px]"
-                style={{
-                  backgroundColor: "var(--accent-soft)",
-                  borderColor: "var(--accent-border)",
-                  color: "var(--accent-ink)",
-                }}
               >
                 + Pre-fill Catalogue
               </button>

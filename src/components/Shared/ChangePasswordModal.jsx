@@ -92,50 +92,83 @@ export default function ChangePasswordModal({ open, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[85] flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
       onClick={() => !busy && onClose?.()}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Change Password"
+        className="w-full max-w-md overflow-hidden rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-hairline)",
+          boxShadow: "var(--shadow-lg)",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-4">
+        <div
+          className="flex items-center justify-between border-b px-5 py-4"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
-              <FiKey size={18} />
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <FiKey size={16} />
             </span>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Change Password</h3>
-              <p className="text-[11px] font-medium text-slate-500">{client?.email || auth.currentUser?.email || ""}</p>
+              <h3 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                Change Password
+              </h3>
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {client?.email || auth.currentUser?.email || ""}
+              </p>
             </div>
           </div>
           <button
             type="button"
             disabled={busy}
             onClick={() => onClose?.()}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-40"
+            className="console-btn-secondary h-8 w-8 p-0 disabled:opacity-40"
           >
-            <FiX size={18} />
+            <FiX size={16} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-5">
-          <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-medium text-amber-950">
-            <FiAlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={16} />
+          <div
+            className="flex items-start gap-2.5 rounded-xl border p-3 text-xs"
+            style={{
+              backgroundColor: "var(--sem-amber-bg)",
+              borderColor: "var(--sem-amber-bd)",
+              color: "var(--sem-amber-fg)",
+            }}
+          >
+            <FiAlertTriangle className="mt-0.5 shrink-0" size={15} />
             <div>
-              <p className="font-bold text-amber-900">All active sessions will be signed out</p>
-              <p className="mt-0.5 text-[11px] leading-relaxed text-amber-800">
+              <p className="font-semibold">All active sessions will be signed out</p>
+              <p className="mt-0.5 text-[11px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                 Changing your password immediately signs you out of every open Admin Portal, Manager Dashboard, and connected app session. You will need to sign in again with your new password.
               </p>
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
               Current Password
             </label>
             <div className="relative">
-              <FiLock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+              <FiLock className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" size={14} style={{ color: "var(--text-muted)" }} />
               <input
                 type={showCurrent ? "text" : "password"}
                 autoComplete="current-password"
@@ -143,12 +176,13 @@ export default function ChangePasswordModal({ open, onClose }) {
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Enter current password"
-                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-10 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600"
+                className="console-input py-2.5 pl-9 pr-10 text-xs"
               />
               <button
                 type="button"
                 onClick={() => setShowCurrent((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2"
+                style={{ color: "var(--text-muted)" }}
                 tabIndex={-1}
               >
                 {showCurrent ? <FiEyeOff size={15} /> : <FiEye size={15} />}
@@ -157,11 +191,11 @@ export default function ChangePasswordModal({ open, onClose }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
               New Password
             </label>
             <div className="relative">
-              <FiKey className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" size={14} />
+              <FiKey className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" size={14} style={{ color: "var(--text-muted)" }} />
               <input
                 type={showNew ? "text" : "password"}
                 autoComplete="new-password"
@@ -170,12 +204,13 @@ export default function ChangePasswordModal({ open, onClose }) {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="At least 6 characters"
-                className="w-full rounded-xl border border-slate-200 bg-white py-2.5 pl-9 pr-10 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600"
+                className="console-input py-2.5 pl-9 pr-10 text-xs"
               />
               <button
                 type="button"
                 onClick={() => setShowNew((v) => !v)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                className="absolute right-3 top-1/2 -translate-y-1/2"
+                style={{ color: "var(--text-muted)" }}
                 tabIndex={-1}
               >
                 {showNew ? <FiEyeOff size={15} /> : <FiEye size={15} />}
@@ -184,7 +219,7 @@ export default function ChangePasswordModal({ open, onClose }) {
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
               Confirm New Password
             </label>
             <input
@@ -195,12 +230,19 @@ export default function ChangePasswordModal({ open, onClose }) {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Re-enter new password"
-              className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-medium text-slate-800 outline-none focus:border-emerald-600"
+              className="console-input py-2.5 text-xs"
             />
           </div>
 
           {error && (
-            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+            <p
+              className="rounded-lg border px-3 py-2 text-xs font-semibold"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
               {error}
             </p>
           )}
@@ -210,14 +252,14 @@ export default function ChangePasswordModal({ open, onClose }) {
               type="button"
               disabled={busy}
               onClick={() => onClose?.()}
-              className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+              className="console-btn-secondary px-3.5 py-2 text-xs disabled:opacity-40"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={busy}
-              className="rounded-xl bg-emerald-700 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+              className="console-btn-primary px-4 py-2 text-xs disabled:opacity-50"
             >
               {busy ? "Updating & signing out…" : "Update Password"}
             </button>

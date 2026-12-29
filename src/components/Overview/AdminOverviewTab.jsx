@@ -47,7 +47,7 @@ function getToneStyles(tone = "blue") {
       bg: "var(--sem-rose-bg)",
       fg: "var(--sem-rose-fg)",
       bd: "var(--sem-rose-bd)",
-      dot: "#f43f5e",
+      dot: "var(--sem-rose-fg)",
     };
   }
   if (tone === "warning" || tone === "amber") {
@@ -55,7 +55,7 @@ function getToneStyles(tone = "blue") {
       bg: "var(--sem-amber-bg)",
       fg: "var(--sem-amber-fg)",
       bd: "var(--sem-amber-bd)",
-      dot: "#f59e0b",
+      dot: "var(--sem-amber-fg)",
     };
   }
   if (tone === "emerald") {
@@ -63,7 +63,7 @@ function getToneStyles(tone = "blue") {
       bg: "var(--sem-emerald-bg)",
       fg: "var(--sem-emerald-fg)",
       bd: "var(--sem-emerald-bd)",
-      dot: "#10b981",
+      dot: "var(--sem-emerald-fg)",
     };
   }
   return {
@@ -122,15 +122,15 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
     }
     const peakVal = values[peakIdx] || 0;
 
-    const lineColor = isDark ? "#2ea0ff" : "#1390f1";
-    const fillTop = isDark ? "rgba(46,160,255,0.22)" : "rgba(19,144,241,0.16)";
-    const fillBottom = isDark ? "rgba(46,160,255,0.0)" : "rgba(19,144,241,0.0)";
-    const gridColor = isDark ? "rgba(255,255,255,0.06)" : "rgba(9,9,11,0.055)";
-    const axisMuted = isDark ? "#a1a1aa" : "#71717a";
-    const tooltipBg = isDark ? "#121214" : "#ffffff";
-    const tooltipBd = isDark ? "rgba(255,255,255,0.14)" : "rgba(9,9,11,0.10)";
-    const tooltipText = isDark ? "#ffffff" : "#09090b";
-    const dotBorder = isDark ? "#121214" : "#ffffff";
+    const lineColor = isDark ? "#4f9bf2" : "#1390f1";
+    const fillTop = isDark ? "rgba(79,155,242,0.16)" : "rgba(19,144,241,0.14)";
+    const fillBottom = isDark ? "rgba(79,155,242,0.0)" : "rgba(19,144,241,0.0)";
+    const gridColor = isDark ? "rgba(255,255,255,0.055)" : "rgba(9,9,11,0.055)";
+    const axisMuted = isDark ? "#9399a6" : "#71717a";
+    const tooltipBg = isDark ? "#181a20" : "#ffffff";
+    const tooltipBd = isDark ? "rgba(255,255,255,0.12)" : "rgba(9,9,11,0.10)";
+    const tooltipText = isDark ? "#e3e6ed" : "#09090b";
+    const dotBorder = isDark ? "#181a20" : "#ffffff";
 
     return {
       animationDuration: 420,
@@ -208,9 +208,8 @@ function RevenueHeroSpline({ series = [], isDark, onHoverDay }) {
           symbolSize: 8,
           data: values,
           lineStyle: {
-            width: 2.75,
+            width: 2.25,
             color: lineColor,
-            ...(isDark ? { shadowColor: "rgba(46,160,255,0.34)", shadowBlur: 14 } : {}),
           },
           itemStyle: {
             color: lineColor,

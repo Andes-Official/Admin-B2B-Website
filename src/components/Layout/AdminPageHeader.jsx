@@ -72,7 +72,7 @@ export default function AdminPageHeader({
                     onClick={() => setActiveStoreId(opt.id)}
                     className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-[3.5px] text-[11.5px] font-medium transition-all whitespace-nowrap ${
                       active
-                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)] dark:bg-[#222226] dark:ring-white/15"
+                        ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)] ring-1 ring-inset ring-[var(--border-hairline)] dark:bg-[var(--bg-elevated)] dark:ring-white/10"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >

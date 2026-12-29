@@ -464,30 +464,39 @@ export default function BagStickerManager({
     <div className="space-y-4">
       {/* KPI Filter Pills */}
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
-        {FILTERS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            onClick={() => setFilter(f.id)}
-            className={`rounded-2xl border p-3 text-left transition ${
-              filter === f.id
-                ? "border-[#1390f1] bg-[#1390f1] text-white shadow-sm"
-                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)]"
-            }`}
-          >
-            <div className="text-xl font-black">{counts[f.id]}</div>
-            <div className={`text-[11px] font-bold ${filter === f.id ? "text-white/85" : "text-[var(--text-muted)]"}`}>
-              {f.label}
-            </div>
-          </button>
-        ))}
+        {FILTERS.map((f) => {
+          const active = filter === f.id;
+          return (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setFilter(f.id)}
+              className="console-card p-3 text-left transition-colors"
+              style={
+                active
+                  ? {
+                      backgroundColor: "var(--accent-soft)",
+                      borderColor: "var(--accent)",
+                    }
+                  : undefined
+              }
+            >
+              <div className="tabular font-display text-[20px] font-bold leading-none" style={{ color: active ? "var(--accent-ink)" : "var(--text-primary)" }}>
+                {counts[f.id]}
+              </div>
+              <div className="mt-1 text-[11px] font-medium" style={{ color: active ? "var(--text-primary)" : "var(--text-muted)" }}>
+                {f.label}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       {/* Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm">
+      <div className="console-card flex flex-wrap items-center justify-between gap-2.5 p-3.5">
         <form onSubmit={handleScanOrSearchSubmit} className="flex min-w-[260px] flex-1 items-center gap-2">
           <div className="relative flex-1">
-            <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-emerald-700" size={14} />
+            <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" size={14} style={{ color: "var(--text-muted)" }} />
             <input
               ref={searchInputRef}
               value={search}
@@ -500,7 +509,7 @@ export default function BagStickerManager({
                 }
               }}
               placeholder="Scanner Ready — scan QR or type Bag ID, order #, customer, slot & press Enter..."
-              className="w-full rounded-xl border-2 border-emerald-200 bg-slate-50 py-2 pl-9 pr-16 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600 focus:bg-white"
+              className="console-input py-2 pl-9 pr-16 text-xs font-medium"
             />
             {search && (
               <button
@@ -510,17 +519,25 @@ export default function BagStickerManager({
                   setScannedBagId("");
                   focusScannerInput(false);
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-300"
+                className="console-btn-secondary absolute right-2 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px]"
               >
                 Clear
               </button>
             )}
           </div>
           {canEdit && (
-            <label className="hidden sm:inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[11px] font-bold text-emerald-900">
+            <label
+              className="hidden sm:inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-2 text-[11px] font-medium"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
+              }}
+            >
               <input
                 type="checkbox"
                 checked={scanAutoPaste}
+                className="accent-[var(--accent)]"
                 onChange={(e) => {
                   setScanAutoPaste(e.target.checked);
                   focusScannerInput(false);
@@ -539,11 +556,16 @@ export default function BagStickerManager({
               setDimsErr("");
               setShowDimSettings((v) => !v);
             }}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold transition ${
+            className="console-btn-secondary px-3 py-2 text-xs"
+            style={
               showDimSettings
-                ? "border-[#1390f1] bg-[#1390f1] text-white"
-                : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            }`}
+                ? {
+                    backgroundColor: "var(--accent-soft)",
+                    borderColor: "var(--accent)",
+                    color: "var(--accent-ink)",
+                  }
+                : undefined
+            }
           >
             <FiSliders size={13} /> {printDims.widthMm}×{printDims.heightMm} mm
           </button>
@@ -551,7 +573,12 @@ export default function BagStickerManager({
             <button
               type="button"
               onClick={() => openStickerStudioFor((bags || []).filter((b) => selectedIds.has(b.id)))}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-indigo-700"
+              className="console-btn-secondary px-3.5 py-2 text-xs"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent-border)",
+                color: "var(--accent-ink)",
+              }}
             >
               <FiPrinter size={13} /> Print Selected ({selectedIds.size})
             </button>
@@ -562,7 +589,7 @@ export default function BagStickerManager({
                 type="button"
                 disabled={busyId === "__quick1"}
                 onClick={handleQuickCreateAndPrintOne}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                className="console-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
                 title="1-click create one new 4-char bag and open print sheet immediately"
               >
                 <FiZap size={13} /> {busyId === "__quick1" ? "Printing..." : "+ Create & Print 1 QR"}
@@ -570,7 +597,7 @@ export default function BagStickerManager({
               <button
                 type="button"
                 onClick={() => setAddOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
+                className="console-btn-primary px-3.5 py-2 text-xs"
               >
                 <FiPlus size={14} /> Batch Bags
               </button>
@@ -845,12 +872,12 @@ export default function BagStickerManager({
       )}
 
       {/* Bag Table */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="overflow-x-auto pb-16">
-          <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-extrabold uppercase tracking-wider text-slate-500">
+      <div className="console-card overflow-hidden">
+        <div className="overflow-x-auto pb-16 console-scroll">
+          <table className="console-table min-w-[760px]">
+            <thead>
               <tr>
-                <th className="w-9 px-3 py-3">
+                <th className="w-9">
                   <input
                     type="checkbox"
                     checked={filtered.length > 0 && filtered.every((b) => selectedIds.has(b.id))}
@@ -860,13 +887,13 @@ export default function BagStickerManager({
                     }}
                   />
                 </th>
-                <th className="px-3 py-3">Bag ID &amp; 4-Char QR</th>
-                <th className="px-3 py-3">Status &amp; Slot</th>
-                <th className="px-3 py-3">Current Order / Lane</th>
-                <th className="px-3 py-3 text-right">Actions (On-Demand QR)</th>
+                <th>Bag ID &amp; 4-Char QR</th>
+                <th>Status &amp; Slot</th>
+                <th>Current Order / Lane</th>
+                <th className="!text-right">Actions (On-Demand QR)</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-8 text-center text-slate-400">
@@ -1172,23 +1199,23 @@ export default function BagStickerManager({
         const qrPx = Math.max(24, Math.round(metrics.qrMm * scale));
         const codePx = Math.max(10, Math.round(metrics.fontPt * 0.3528 * scale));
         return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-            <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl">
-              <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }}>
+            <div role="dialog" aria-modal="true" aria-label="Thermal QR Print Preview" className="w-full max-w-md rounded-2xl border p-5" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}>
+              <div className="flex items-start justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
                 <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
+                  <h3 className="font-display text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
                     {printDims.widthMm} × {printDims.heightMm} mm Thermal QR Print ({stickerModalBags.length} label{stickerModalBags.length === 1 ? "" : "s"})
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                     Borderless {printDims.widthMm} × {printDims.heightMm} mm label ({printDims.marginMm} mm margin), QR code and bag code only.
                   </p>
                 </div>
-                <button type="button" onClick={() => setStickerModalBags(null)} className="text-slate-400 hover:text-slate-700">
+                <button type="button" onClick={() => setStickerModalBags(null)} style={{ color: "var(--text-muted)" }}>
                   <FiX size={18} />
                 </button>
               </div>
 
-              <div className="mt-4 flex flex-col items-center justify-center rounded-xl bg-slate-100 p-5">
+              <div className="mt-4 flex flex-col items-center justify-center rounded-xl p-5" style={{ backgroundColor: "var(--bg-surface-2)" }}>
                 {/* Live Borderless Label Preview */}
                 <div
                   data-preserve-theme="true"
@@ -1253,8 +1280,8 @@ export default function BagStickerManager({
 
       {/* Add New Bag(s) Modal */}
       {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <form onSubmit={handleCreateBagsSubmit} className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl space-y-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }}>
+          <form role="dialog" aria-modal="true" aria-label="Add New Jute Bags" onSubmit={handleCreateBagsSubmit} className="w-full max-w-sm rounded-2xl border p-5 space-y-3" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-slate-900">Add New Jute Bag(s)</h3>
               <button type="button" onClick={() => setAddOpen(false)} className="text-slate-400 hover:text-slate-700"><FiX size={16} /></button>

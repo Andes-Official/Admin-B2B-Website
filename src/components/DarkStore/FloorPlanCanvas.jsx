@@ -17,11 +17,13 @@ import {
   bagIsInCirculation,
   laneMeta,
   purposeMeta,
+  purposeStyle,
   RACK_PURPOSES,
   stageMeta,
 } from "../../utils/darkStore";
 import { normalizeAreaKey } from "../../utils/puneAreas";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
+import { useTheme } from "../../context/ThemeContext";
 import AreaPickerPopover from "./AreaPickerPopover";
 import BagHoverPopover from "./BagHoverPopover";
 import { evaluateStaleRackBag } from "../../utils/delayClassification";
@@ -84,6 +86,8 @@ export default function FloorPlanCanvas({
   onClearBagConflict,
 }) {
   const { notify } = useConsoleNotice();
+  const { isDark } = useTheme();
+  const pStyle = (id) => ({ ...purposeMeta(id), ...purposeStyle(id, isDark) });
   const racks = useMemo(() => {
     const base = layout?.racks || [];
     const codes = new Set(base.map((r) => r.code));
@@ -429,15 +433,15 @@ export default function FloorPlanCanvas({
     <div className="space-y-4">
       {conflictBags.length > 0 && (
         <div
-          className="rounded-2xl border-2 p-3.5 shadow-sm"
-          style={{ backgroundColor: "#fdf4ff", borderColor: "#e879f9" }}
+          className="rounded-xl border p-3.5"
+          style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)" }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-extrabold" style={{ color: "#a21caf" }}>
-              <FiAlertTriangle size={15} />
+            <div className="flex items-center gap-2 text-[12.5px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
+              <FiAlertTriangle size={14} />
               {conflictBags.length} Conflicted Bag{conflictBags.length === 1 ? "" : "s"} Need Resolution
             </div>
-            <span className="text-[11px] font-semibold" style={{ color: "#86198f" }}>
+            <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
               Missing physically on rack or mismatched with an order. Inspect to clear, mark delivered, or reassign.
             </span>
           </div>
@@ -445,34 +449,33 @@ export default function FloorPlanCanvas({
             {conflictBags.map((cb) => (
               <div
                 key={cb.id}
-                className="flex flex-wrap items-center gap-1.5 rounded-xl border bg-white px-2.5 py-1.5 text-xs"
-                style={{ borderColor: "#e879f9" }}
+                className="flex flex-wrap items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs"
+                style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--sem-rose-bd)" }}
               >
-                <span className="font-mono font-black" style={{ color: "#a21caf" }}>
+                <span className="font-mono font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
                   {bagDisplayCode(cb)}
                 </span>
                 {(cb.conflict_slot_id || cb.slot_id) && (
                   <span
-                    className="rounded px-1.5 py-0.5 font-mono text-[10px] font-bold"
-                    style={{ backgroundColor: "#fdf4ff", color: "#a21caf" }}
+                    className="rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold"
+                    style={{ backgroundColor: "var(--sem-rose-bg)", color: "var(--sem-rose-fg)" }}
                   >
                     {cb.conflict_slot_id || cb.slot_id}
                   </span>
                 )}
                 {(cb.conflict_order_number || cb.conflict_order_id || cb.current_order_id) && (
-                  <span className="text-[10.5px] font-bold text-slate-700">
+                  <span className="text-[10.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                     #{cb.conflict_order_number || cb.conflict_order_id || cb.current_order_id}
                   </span>
                 )}
                 {cb.conflict_customer_name && (
-                  <span className="text-[10.5px] text-slate-500">· {cb.conflict_customer_name}</span>
+                  <span className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>· {cb.conflict_customer_name}</span>
                 )}
                 {onInspectBag && (
                   <button
                     type="button"
                     onClick={() => onInspectBag(cb)}
-                    className="ml-1 rounded-lg px-2 py-0.5 text-[10px] font-extrabold text-white"
-                    style={{ backgroundColor: "#a21caf" }}
+                    className="console-btn-danger ml-1 px-2 py-0.5 text-[10.5px]"
                   >
                     Inspect
                   </button>
@@ -484,13 +487,16 @@ export default function FloorPlanCanvas({
       )}
 
       {archivedBagsToRelocate.length > 0 ? (
-        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 shadow-sm">
+        <div
+          className="rounded-xl border p-3.5"
+          style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)" }}
+        >
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2 text-xs font-extrabold text-amber-950">
-              <FiAlertTriangle size={15} className="text-amber-700" />
+            <div className="flex items-center gap-2 text-[12.5px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+              <FiAlertTriangle size={14} />
               {archivedBagsToRelocate.length} bag{archivedBagsToRelocate.length === 1 ? "" : "s"} still linked to archived old racks
             </div>
-            <span className="text-[11px] font-semibold text-amber-800">
+            <span className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
               Move them onto active Racks A–J so floor workers and riders can scan them cleanly.
             </span>
           </div>
@@ -498,17 +504,21 @@ export default function FloorPlanCanvas({
             {archivedBagsToRelocate.map((item) => (
               <div
                 key={`${item.slotId}-${item.bagId}`}
-                className="flex items-center gap-2 rounded-xl border border-amber-300 bg-white px-2.5 py-1.5 text-xs"
+                className="flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs"
+                style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--sem-amber-bd)" }}
               >
-                <span className="font-mono font-black text-slate-900">{bagDisplayCode(item.bag)}</span>
-                <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                <span className="font-mono font-semibold" style={{ color: "var(--text-primary)" }}>{bagDisplayCode(item.bag)}</span>
+                <span
+                  className="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                  style={{ backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }}
+                >
                   Old Rack {item.slotId}
                 </span>
                 {onInspectBag && (
                   <button
                     type="button"
                     onClick={() => onInspectBag(item.bag)}
-                    className="rounded-lg bg-[#1390f1] px-2.5 py-1 text-[10px] font-bold text-white hover:bg-[#0d7ad1]"
+                    className="console-btn-primary px-2.5 py-1 text-[10.5px]"
                   >
                     Move to New Rack
                   </button>
@@ -518,22 +528,38 @@ export default function FloorPlanCanvas({
           </div>
         </div>
       ) : archivedCount > 0 ? (
-        <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-white/80 px-3.5 py-2 text-[11px] font-semibold text-slate-500">
+        <div
+          className="flex items-center justify-between rounded-xl border px-3.5 py-2 text-[11px] font-medium"
+          style={{
+            backgroundColor: "var(--bg-surface-2)",
+            borderColor: "var(--border-hairline)",
+            color: "var(--text-muted)",
+          }}
+        >
           <span>{archivedCount} legacy AB racks archived · empty (0 active orders)</span>
-          <span className="rounded bg-slate-100 px-2 py-0.5 font-bold text-slate-600">Archive intact</span>
+          <span
+            className="rounded border px-2 py-0.5 font-semibold"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            Archive intact
+          </span>
         </div>
       ) : null}
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
       {/* LEFT: Visual Ground Floor B2C Map matching physical diagram */}
       <div className="xl:col-span-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="console-card p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-extrabold text-slate-900">
+              <h2 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
                 {layout?.floorLabel || `Ground Floor · B2C Section (${racks.length} Rack Units · ${activeSlots.length} Racks)`}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                 Click any rack to inspect shelves (1–4 + U) and live bags
               </p>
             </div>
@@ -544,7 +570,7 @@ export default function FloorPlanCanvas({
                     type="button"
                     onClick={onApplyBlueprint}
                     disabled={saving}
-                    className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+                    className="console-btn-secondary px-2.5 py-1.5 text-[11px]"
                     title="Reset/sync 10-rack B2C blueprint (A–J, Door, no Desk)"
                   >
                     <FiRefreshCw size={12} /> 10-Rack A–J Blueprint
@@ -553,7 +579,7 @@ export default function FloorPlanCanvas({
                 <button
                   type="button"
                   onClick={() => setAddingRack((v) => !v)}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#0d7ad1]"
+                  className="console-btn-primary px-3 py-1.5 text-xs"
                 >
                   <FiPlus size={13} /> Add Rack
                 </button>
@@ -562,31 +588,40 @@ export default function FloorPlanCanvas({
           </div>
 
           {addingRack && canEditLayout && (
-            <form onSubmit={handleAddRack} className="mb-3 rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 space-y-2">
+            <form
+              onSubmit={handleAddRack}
+              className="mb-3 space-y-2 rounded-xl border p-3"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-strong)",
+              }}
+            >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-900">New Rack (15 sections: 1–4 + U, columns 1–3)</span>
-                <button type="button" onClick={() => setAddingRack(false)} className="text-slate-400 hover:text-slate-700"><FiX size={14} /></button>
+                <span className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
+                  New Rack (15 sections: 1–4 + U, columns 1–3)
+                </span>
+                <button type="button" onClick={() => setAddingRack(false)} style={{ color: "var(--text-muted)" }}><FiX size={14} /></button>
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <input
                   value={newRackForm.code}
                   onChange={(e) => setNewRackForm((p) => ({ ...p, code: e.target.value.toUpperCase() }))}
                   placeholder="Letter (G)"
-                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold"
+                  className="console-input py-1.5 text-xs font-semibold uppercase"
                   required
                 />
                 <input
                   value={newRackForm.name}
                   onChange={(e) => setNewRackForm((p) => ({ ...p, name: e.target.value }))}
                   placeholder="Rack name"
-                  className="col-span-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs"
+                  className="console-input col-span-2 py-1.5 text-xs"
                 />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <select
                   value={newRackForm.purpose}
                   onChange={(e) => setNewRackForm((p) => ({ ...p, purpose: e.target.value }))}
-                  className="rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-xs"
+                  className="console-input py-1.5 text-xs"
                 >
                   {RACK_PURPOSES.map((p) => (
                     <option key={p.id} value={p.id}>{p.label}</option>
@@ -595,7 +630,7 @@ export default function FloorPlanCanvas({
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-50"
+                  className="console-btn-primary py-1.5 text-xs disabled:opacity-50"
                 >
                   {saving ? "Creating..." : "Create Rack (15 sections)"}
                 </button>
@@ -605,16 +640,20 @@ export default function FloorPlanCanvas({
 
           {/* Floor Canvas */}
           <div
-            className="relative w-full overflow-hidden rounded-2xl border-2 border-slate-800 bg-slate-50"
-            style={{ aspectRatio: "3 / 4", minHeight: 480 }}
+            className="relative w-full overflow-hidden rounded-xl border"
+            style={{
+              aspectRatio: "3 / 4",
+              minHeight: 480,
+              backgroundColor: "var(--bg-canvas)",
+              borderColor: "var(--border-strong)",
+            }}
           >
-            {/* Subtle floor grid */}
+            {/* Subtle floor dot grid */}
             <div
-              className="pointer-events-none absolute inset-0 opacity-40"
+              className="pointer-events-none absolute inset-0"
               style={{
-                backgroundImage:
-                  "linear-gradient(to right, #cbd5e1 1px, transparent 1px), linear-gradient(to bottom, #cbd5e1 1px, transparent 1px)",
-                backgroundSize: "24px 24px",
+                backgroundImage: "radial-gradient(circle, var(--border-strong) 1px, transparent 1px)",
+                backgroundSize: "20px 20px",
               }}
             />
 
@@ -625,6 +664,36 @@ export default function FloorPlanCanvas({
               const isDesk = lm.kind === "desk";
               const isDoor = lm.kind === "door";
               const isLShape = lm.shape === "l_top_right";
+              const lmStyle = isEntrance
+                ? {
+                    backgroundColor: "var(--sem-emerald-bg)",
+                    borderColor: "var(--sem-emerald-bd)",
+                    color: "var(--sem-emerald-fg)",
+                  }
+                : isDoor
+                  ? {
+                      backgroundColor: "var(--sem-amber-bg)",
+                      borderColor: "var(--sem-amber-bd)",
+                      color: "var(--sem-amber-fg)",
+                      borderStyle: "dashed",
+                    }
+                  : isMachine
+                    ? {
+                        backgroundColor: "var(--accent-soft)",
+                        borderColor: "var(--accent-border)",
+                        color: "var(--accent-ink)",
+                      }
+                    : isDesk
+                      ? {
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-strong)",
+                          color: "var(--text-secondary)",
+                        }
+                      : {
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        };
               return (
                 <div
                   key={lm.id}
@@ -633,24 +702,15 @@ export default function FloorPlanCanvas({
                     top: `${lm.y}%`,
                     width: `${lm.w}%`,
                     height: `${lm.h}%`,
+                    ...lmStyle,
                     ...(isLShape
                       ? { clipPath: "polygon(0 0, 100% 0, 100% 100%, 66% 100%, 66% 45%, 0 45%)" }
                       : {}),
                   }}
-                  className={`absolute flex flex-col ${isLShape ? "items-end justify-start pt-2 pr-2" : "items-center justify-center"} rounded-xl border px-1.5 text-center select-none ${
-                    isEntrance
-                      ? "border-emerald-600 bg-emerald-700 text-white shadow-sm"
-                      : isDoor
-                        ? "border-dashed border-2 border-amber-500 bg-amber-50/95 text-amber-900"
-                        : isMachine
-                          ? "border-sky-300 bg-sky-50/95 text-sky-900"
-                          : isDesk
-                            ? "border-slate-300 bg-slate-200/90 text-slate-800"
-                            : "border-indigo-200 bg-indigo-50/90 text-indigo-900"
-                  }`}
+                  className={`absolute flex flex-col ${isLShape ? "items-end justify-start pt-2 pr-2" : "items-center justify-center"} rounded-lg border px-1.5 text-center select-none`}
                 >
-                  <span className="text-[10px] font-extrabold leading-tight tracking-tight">
-                    {isDoor ? "🚪 " : ""}{lm.label}
+                  <span className="text-[10px] font-semibold leading-tight tracking-tight">
+                    {lm.label}
                   </span>
                 </div>
               );
@@ -659,7 +719,7 @@ export default function FloorPlanCanvas({
             {/* Clickable Racks & Crates */}
             {racks.map((r) => {
               const st = rackStats[r.code] || { used: 0, cap: 30, blockedSlots: 0 };
-              const pm = purposeMeta(r.purpose);
+              const pm = pStyle(r.purpose);
               const isSelected = activeRack?.code === r.code;
               const isCrate = isCrateRack(r);
               const pct = st.cap > 0 ? Math.min(100, Math.round((st.used / st.cap) * 100)) : 0;
@@ -678,49 +738,64 @@ export default function FloorPlanCanvas({
                     top: `${r.y}%`,
                     width: `${r.w}%`,
                     height: `${r.h}%`,
-                    backgroundColor: r.excluded ? "#fef2f2" : st.conflictCount > 0 ? "#fdf4ff" : pm.bg,
+                    backgroundColor: r.excluded
+                      ? "var(--sem-rose-bg)"
+                      : st.conflictCount > 0
+                        ? "var(--sem-violet-bg)"
+                        : pm.bg,
                     borderColor: isSelected
-                      ? "#1390f1"
+                      ? "var(--accent)"
                       : r.excluded
-                        ? "#ef4444"
+                        ? "var(--sem-rose-bd)"
                         : st.conflictCount > 0
-                          ? "#c026d3"
+                          ? "var(--sem-violet-bd)"
                           : pm.border,
+                    boxShadow: isSelected ? "0 0 0 2px var(--accent-soft)" : undefined,
                   }}
-                  className={`absolute flex flex-col items-center justify-center rounded-xl border-2 ${isCrate ? "border-dashed" : ""} px-1 transition-all ${
-                    isSelected ? "z-20 ring-4 ring-[#1390f1]/45 shadow-lg scale-[1.03]" : "z-10 hover:shadow-md"
-                  }`}
+                  className={`absolute flex flex-col items-center justify-center rounded-lg border ${isSelected ? "border-2 z-20" : isCrate ? "border-dashed z-10" : "z-10"} px-1 transition-all`}
                 >
                   <div className="flex items-center gap-1">
                     <span
-                      className={`${isCrate ? "text-[11px]" : "text-sm"} font-black leading-none`}
-                      style={{ color: r.excluded ? "#b91c1c" : st.conflictCount > 0 ? "#a21caf" : pm.color }}
+                      className={`${isCrate ? "text-[11px]" : "text-sm"} font-bold leading-none`}
+                      style={{
+                        color: r.excluded
+                          ? "var(--sem-rose-fg)"
+                          : st.conflictCount > 0
+                            ? "var(--sem-violet-fg)"
+                            : pm.color,
+                      }}
                     >
                       {isCrate ? (r.code === "CR2" ? "Crate 2" : r.code === "CR1" ? "Crate 1" : r.name) : r.code}
                     </span>
                     {r.excluded && (
-                      <span className="rounded bg-red-600 px-1 py-0.5 text-[8px] font-black uppercase text-white">
+                      <span
+                        className="rounded px-1 py-0.5 text-[8px] font-bold uppercase"
+                        style={{ backgroundColor: "var(--sem-rose-fg)", color: "var(--bg-canvas)" }}
+                      >
                         OFF
                       </span>
                     )}
                     {!r.excluded && st.conflictCount > 0 && (
                       <span
-                        className="rounded px-1 py-0.5 text-[8px] font-black uppercase text-white"
-                        style={{ backgroundColor: "#a21caf" }}
+                        className="rounded px-1 py-0.5 text-[8px] font-bold uppercase"
+                        style={{ backgroundColor: "var(--sem-violet-fg)", color: "var(--bg-canvas)" }}
                       >
                         {st.conflictCount} CF
                       </span>
                     )}
                   </div>
-                  <span className="mt-0.5 text-[9px] font-bold text-slate-700 leading-none">
+                  <span className="tabular mt-0.5 text-[9px] font-semibold leading-none" style={{ color: "var(--text-secondary)" }}>
                     {isCrate ? `${r.code} · ${st.used}/${st.cap}` : `${st.used}/${st.cap} bags`}
                   </span>
-                  <div className="mt-1 h-1 w-4/5 overflow-hidden rounded-full bg-white/80">
+                  <div
+                    className="mt-1 h-1 w-4/5 overflow-hidden rounded-full"
+                    style={{ backgroundColor: isDark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)" }}
+                  >
                     <div
                       className="h-full rounded-full transition-all"
                       style={{
                         width: `${pct}%`,
-                        backgroundColor: r.excluded ? "#ef4444" : pct >= 85 ? "#dc2626" : pm.color,
+                        backgroundColor: r.excluded || pct >= 85 ? "var(--sem-rose-fg)" : pm.color,
                       }}
                     />
                   </div>
@@ -732,7 +807,8 @@ export default function FloorPlanCanvas({
           {/* Legend */}
           <div className="mt-3 flex flex-wrap gap-1.5">
             {racks.map((r) => {
-              const pm = purposeMeta(r.purpose);
+              const pm = pStyle(r.purpose);
+              const isAct = activeRack?.code === r.code;
               return (
                 <button
                   key={r.code}
@@ -742,13 +818,22 @@ export default function FloorPlanCanvas({
                     setSelectedRackCode(r.code);
                     setSelectedSlotId(null);
                   }}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-bold transition ${
-                    activeRack?.code === r.code
-                      ? "border-[#1390f1] bg-[#1390f1] text-white"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-                  }`}
+                  className="inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors"
+                  style={
+                    isAct
+                      ? {
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent)",
+                          color: "var(--accent-ink)",
+                        }
+                      : {
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }
+                  }
                 >
-                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: r.excluded ? "#ef4444" : pm.color }} />
+                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: r.excluded ? "var(--sem-rose-fg)" : pm.color }} />
                   {r.code}: {pm.label.split(" (")[0]}
                 </button>
               );
@@ -760,27 +845,41 @@ export default function FloorPlanCanvas({
       {/* RIGHT: Selected Rack Shelf Matrix (U, 4, 3, 2, 1 x Sections 1, 2, 3) + Slot Inspector */}
       <div className="space-y-4 xl:col-span-7">
         {activeRack && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3">
+          <div className="console-card p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   <span
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-xl text-sm font-black text-white"
-                    style={{ backgroundColor: activeRack.excluded ? "#dc2626" : purposeMeta(activeRack.purpose).color }}
+                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg border text-sm font-bold"
+                    style={{
+                      backgroundColor: activeRack.excluded ? "var(--sem-rose-bg)" : pStyle(activeRack.purpose).bg,
+                      borderColor: activeRack.excluded ? "var(--sem-rose-bd)" : pStyle(activeRack.purpose).border,
+                      color: activeRack.excluded ? "var(--sem-rose-fg)" : pStyle(activeRack.purpose).color,
+                    }}
                   >
                     {activeRack.code}
                   </span>
                   <div>
-                    <h3 className="text-base font-extrabold text-slate-900">{activeRack.name || activeRack.label || `Rack ${activeRack.code}`}</h3>
-                    <p className="text-xs text-slate-500">
-                      Main: <strong>{purposeMeta(activeRack.purpose).label}</strong> · Top (U):{" "}
-                      <strong>{purposeMeta(activeRack.upperPurpose || activeRack.purpose).label}</strong>
+                    <h3 className="font-display text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                      {activeRack.name || activeRack.label || `Rack ${activeRack.code}`}
+                    </h3>
+                    <p className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+                      Main: <strong style={{ color: "var(--text-secondary)" }}>{purposeMeta(activeRack.purpose).label}</strong> · Top (U):{" "}
+                      <strong style={{ color: "var(--text-secondary)" }}>{purposeMeta(activeRack.upperPurpose || activeRack.purpose).label}</strong>
                     </p>
                     {Array.isArray(activeRack.areas) && activeRack.areas.length > 0 && (
                       <div className="mt-1 flex flex-wrap items-center gap-1">
-                        <span className="text-[10px] font-bold uppercase text-emerald-800">Rack Areas:</span>
+                        <span className="text-[10px] font-semibold uppercase" style={{ color: "var(--text-muted)" }}>Rack Areas:</span>
                         {activeRack.areas.map((a) => (
-                          <span key={a} className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200">
+                          <span
+                            key={a}
+                            className="rounded border px-1.5 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: "var(--bg-surface-2)",
+                              borderColor: "var(--border-hairline)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
                             {a}
                           </span>
                         ))}
@@ -789,7 +888,14 @@ export default function FloorPlanCanvas({
                   </div>
                 </div>
                 {activeRack.excluded && (
-                  <p className="mt-2 inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 text-xs font-bold text-red-700">
+                  <p
+                    className="mt-2 inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs font-semibold"
+                    style={{
+                      backgroundColor: "var(--sem-rose-bg)",
+                      borderColor: "var(--sem-rose-bd)",
+                      color: "var(--sem-rose-fg)",
+                    }}
+                  >
                     <FiSlash size={12} /> Temporarily excluded from placement
                     {activeRack.excludeReason ? ` · ${activeRack.excludeReason}` : ""}
                   </p>
@@ -809,14 +915,14 @@ export default function FloorPlanCanvas({
                         initialAreas: Array.isArray(activeRack.areas) ? activeRack.areas : [],
                       })
                     }
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                    className="console-btn-secondary px-3 py-1.5 text-xs"
                   >
                     <FiMapPin size={13} /> Rack Areas ({Array.isArray(activeRack.areas) ? activeRack.areas.length : 0})
                   </button>
                   <button
                     type="button"
                     onClick={() => setEditingRack((v) => !v)}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                    className="console-btn-secondary px-3 py-1.5 text-xs"
                   >
                     <FiEdit2 size={13} /> {editingRack ? "Done Editing" : "Edit Rack / Shelves"}
                   </button>
@@ -832,11 +938,20 @@ export default function FloorPlanCanvas({
                       }
                       handleRackFieldChange(activeRack.code, { excluded: next, excludeReason: reason });
                     }}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                    className="console-btn-secondary px-3 py-1.5 text-xs"
+                    style={
                       activeRack.excluded
-                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
-                        : "border border-red-200 bg-red-50 text-red-700 hover:bg-red-100"
-                    }`}
+                        ? {
+                            backgroundColor: "var(--sem-emerald-bg)",
+                            borderColor: "var(--sem-emerald-bd)",
+                            color: "var(--sem-emerald-fg)",
+                          }
+                        : {
+                            backgroundColor: "var(--sem-rose-bg)",
+                            borderColor: "var(--sem-rose-bd)",
+                            color: "var(--sem-rose-fg)",
+                          }
+                    }
                   >
                     <FiSlash size={13} /> {activeRack.excluded ? "Re-enable Rack" : "Exclude Rack"}
                   </button>
@@ -846,19 +961,25 @@ export default function FloorPlanCanvas({
 
             {/* Inline Rack Editor */}
             {editingRack && canEditLayout && (
-              <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-3">
+              <div
+                className="mt-3 space-y-3 rounded-xl border p-3"
+                style={{
+                  backgroundColor: "var(--bg-surface-2)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-4">
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-500">Rack Code / Alphabet</label>
+                    <label className="block text-[10px] font-semibold uppercase" style={{ color: "var(--text-muted)" }}>Rack Code / Alphabet</label>
                     <input
                       key={`code-${activeRack.code}`}
                       defaultValue={activeRack.code}
                       onBlur={(e) => handleRenameRackCode(activeRack.code, e.target.value)}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-black uppercase"
+                      className="console-input mt-1 py-1.5 text-xs font-semibold uppercase"
                     />
                   </div>
                   <div className="sm:col-span-3">
-                    <label className="block text-[10px] font-bold uppercase text-slate-500">Rack Name</label>
+                    <label className="block text-[10px] font-semibold uppercase" style={{ color: "var(--text-muted)" }}>Rack Name</label>
                     <input
                       key={`name-${activeRack.code}`}
                       defaultValue={activeRack.name || activeRack.label || `Rack ${activeRack.code}`}
@@ -868,17 +989,17 @@ export default function FloorPlanCanvas({
                           handleRackFieldChange(activeRack.code, { name: v, label: v });
                         }
                       }}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      className="console-input mt-1 py-1.5 text-xs"
                     />
                   </div>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-500">Default Purpose (Shelves 1–4)</label>
+                    <label className="block text-[10px] font-semibold uppercase" style={{ color: "var(--text-muted)" }}>Default Purpose (Shelves 1–4)</label>
                     <select
                       value={activeRack.purpose}
                       onChange={(e) => handleRackFieldChange(activeRack.code, { purpose: e.target.value, syncShelfPurposes: true })}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      className="console-input mt-1 py-1.5 text-xs"
                     >
                       {RACK_PURPOSES.map((p) => (
                         <option key={p.id} value={p.id}>{p.label}</option>
@@ -886,11 +1007,11 @@ export default function FloorPlanCanvas({
                     </select>
                   </div>
                   <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-500">Upper Shelf (U) Purpose</label>
+                    <label className="block text-[10px] font-semibold uppercase" style={{ color: "var(--text-muted)" }}>Upper Shelf (U) Purpose</label>
                     <select
                       value={activeRack.upperPurpose || activeRack.purpose}
                       onChange={(e) => handleRackFieldChange(activeRack.code, { upperPurpose: e.target.value, syncUpperPurpose: true })}
-                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold"
+                      className="console-input mt-1 py-1.5 text-xs"
                     >
                       {RACK_PURPOSES.map((p) => (
                         <option key={p.id} value={p.id}>{p.label}</option>
@@ -914,21 +1035,40 @@ export default function FloorPlanCanvas({
                 const crateBags = bagsBySlot.get(activeRack.code) || [];
                 return (
                   <div className="mt-4 space-y-3">
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs font-bold text-slate-700">
-                      Free / Unassigned bags go in <span className="font-mono text-slate-900">Crate 1 (CR1)</span> or{" "}
-                      <span className="font-mono text-slate-900">Crate 2 (CR2)</span> — not Racks A–J.
+                    <div
+                      className="rounded-xl border px-3.5 py-2.5 text-xs font-medium"
+                      style={{
+                        backgroundColor: "var(--bg-surface-2)",
+                        borderColor: "var(--border-hairline)",
+                        color: "var(--text-secondary)",
+                      }}
+                    >
+                      Free / Unassigned bags go in <span className="font-mono font-semibold" style={{ color: "var(--text-primary)" }}>Crate 1 (CR1)</span> or{" "}
+                      <span className="font-mono font-semibold" style={{ color: "var(--text-primary)" }}>Crate 2 (CR2)</span>, not Racks A–J.
                     </div>
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-white p-3">
-                      <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                        <span className="font-mono text-xs font-black text-slate-900">
+                    <div
+                      className="rounded-xl border border-dashed p-3"
+                      style={{
+                        backgroundColor: "var(--bg-surface)",
+                        borderColor: "var(--border-strong)",
+                      }}
+                    >
+                      <div className="flex items-center justify-between border-b pb-2" style={{ borderColor: "var(--border-hairline)" }}>
+                        <span className="font-mono text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
                           {activeRack.name || `Crate (${activeRack.code})`}
                         </span>
-                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
+                        <span
+                          className="tabular rounded px-2 py-0.5 text-[11px] font-semibold"
+                          style={{
+                            backgroundColor: "var(--bg-surface-2)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
                           {crateBags.length}/{crateSlot.capacity ?? 25} empty bags
                         </span>
                       </div>
                       {crateBags.length === 0 ? (
-                        <p className="py-4 text-center text-xs text-slate-400">
+                        <p className="py-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
                           No unassigned bags placed in {activeRack.code} yet.
                         </p>
                       ) : (
@@ -939,7 +1079,7 @@ export default function FloorPlanCanvas({
                               type="button"
                               onClick={() => onInspectBag && onInspectBag(b)}
                               {...bindBagHover(b)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 font-mono text-xs font-black text-slate-800 hover:border-slate-400"
+                              className="console-btn-secondary px-2.5 py-1 font-mono text-xs font-semibold"
                             >
                               {bagDisplayCode(b)}
                             </button>
@@ -971,32 +1111,51 @@ export default function FloorPlanCanvas({
                   );
                 });
                 const shelfPurpose = rowSlots[0]?.purpose || activeRack.purpose;
+                const sp = pStyle(shelfPurpose);
                 const shelfAreas = rowSlots[0]?.areas || [];
                 const allShelfExcluded = rowSlots.every((s) => s.excluded);
 
                 return (
                   <div
                     key={shelf}
-                    className={`rounded-xl border p-2.5 ${
-                      allShelfExcluded ? "border-red-200 bg-red-50/40" : "border-slate-200 bg-slate-50/60"
-                    }`}
+                    className="rounded-xl border p-2.5"
+                    style={
+                      allShelfExcluded
+                        ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)" }
+                        : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)" }
+                    }
                   >
                     <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] font-black text-white">
+                        <span
+                          className="rounded-md border px-2 py-0.5 text-[10.5px] font-semibold"
+                          style={{
+                            backgroundColor: "var(--bg-surface)",
+                            borderColor: "var(--border-strong)",
+                            color: "var(--text-primary)",
+                          }}
+                        >
                           {shelf === "U" ? "TOP (U)" : `Shelf ${shelf}`}
                         </span>
                         <span
-                          className="rounded-md px-2 py-0.5 text-[11px] font-bold"
+                          className="rounded-md border px-2 py-0.5 text-[10.5px] font-semibold"
                           style={{
-                            backgroundColor: purposeMeta(shelfPurpose).bg,
-                            color: purposeMeta(shelfPurpose).color,
+                            backgroundColor: sp.bg,
+                            borderColor: sp.border,
+                            color: sp.color,
                           }}
                         >
-                          {purposeMeta(shelfPurpose).label.split(" (")[0]}
+                          {sp.label.split(" (")[0]}
                         </span>
                         {shelfAreas.length > 0 && (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                          <span
+                            className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: "var(--bg-surface)",
+                              borderColor: "var(--border-hairline)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
                             <FiMapPin size={10} /> {shelfAreas.join(", ")}
                           </span>
                         )}
@@ -1007,7 +1166,7 @@ export default function FloorPlanCanvas({
                           <select
                             value={shelfPurpose}
                             onChange={(e) => handleUpdateShelfOverride(activeRack.code, shelf, { purpose: e.target.value })}
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold"
+                            className="console-input w-auto py-1 text-[11px]"
                           >
                             {RACK_PURPOSES.map((p) => (
                               <option key={p.id} value={p.id}>{p.label.split(" (")[0]}</option>
@@ -1031,14 +1190,14 @@ export default function FloorPlanCanvas({
                                 initialAreas: effectiveShelfAreas,
                               });
                             }}
-                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                            className="console-btn-secondary px-2 py-1 text-[11px]"
                           >
                             Shelf Areas ({shelfAreas.length > 0 ? shelfAreas.length : (activeRack.areas?.length || 0)})
                           </button>
                           <button
                             type="button"
                             onClick={() => handleToggleShelfExclude(activeRack.code, shelf)}
-                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-bold text-slate-600 hover:bg-red-50 hover:text-red-700"
+                            className="console-btn-secondary px-2 py-1 text-[11px]"
                           >
                             {allShelfExcluded ? "Unblock Shelf" : "Exclude Shelf"}
                           </button>
@@ -1055,55 +1214,76 @@ export default function FloorPlanCanvas({
                         const isMaxed = !isBlocked && slotBags.length >= 3;
                         const isShared = !isBlocked && slotBags.length > cap && !isMaxed;
                         const hasConflict = slotBags.some((b) => Boolean(b?.conflict_flag));
+                        const tileStyle = isSelected
+                          ? {
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent)",
+                              color: "var(--text-primary)",
+                            }
+                          : hasConflict
+                            ? {
+                                backgroundColor: "var(--sem-violet-bg)",
+                                borderColor: "var(--sem-violet-bd)",
+                                color: "var(--sem-violet-fg)",
+                              }
+                            : isBlocked || isMaxed
+                              ? {
+                                  backgroundColor: "var(--sem-rose-bg)",
+                                  borderColor: "var(--sem-rose-bd)",
+                                  color: "var(--sem-rose-fg)",
+                                }
+                              : slotBags.length >= cap
+                                ? {
+                                    backgroundColor: "var(--sem-amber-bg)",
+                                    borderColor: "var(--sem-amber-bd)",
+                                    color: "var(--text-primary)",
+                                  }
+                                : {
+                                    backgroundColor: "var(--bg-surface)",
+                                    borderColor: "var(--border-hairline)",
+                                    color: "var(--text-primary)",
+                                  };
                         return (
                           <button
                             key={slot.slotId}
                             type="button"
                             onClick={() => setSelectedSlotId(slot.slotId)}
-                            className={`flex flex-col items-start rounded-xl border p-2.5 text-left transition ${
-                              isSelected
-                                ? "border-[#1390f1] bg-[#1390f1] text-white shadow-md"
-                                : hasConflict
-                                  ? "border-2 border-fuchsia-500 bg-fuchsia-50 text-fuchsia-950"
-                                  : isBlocked
-                                    ? "border-red-200 bg-red-50 text-red-800"
-                                    : isMaxed
-                                      ? "border-rose-300 bg-rose-50 text-slate-900"
-                                      : slotBags.length >= cap
-                                        ? "border-amber-300 bg-amber-50 text-slate-900"
-                                        : slotBags.length > 0
-                                          ? "border-emerald-200 bg-white text-slate-900 hover:border-emerald-400"
-                                          : "border-slate-200 bg-white text-slate-600 hover:border-slate-400"
-                            }`}
+                            style={tileStyle}
+                            className={`flex flex-col items-start rounded-lg border ${hasConflict || isSelected ? "border-2" : ""} p-2.5 text-left transition-colors`}
                           >
                             <div className="flex w-full items-center justify-between gap-1">
-                              <span className="font-mono text-xs font-black">{slot.slotId}</span>
+                              <span className="font-mono text-xs font-semibold">{slot.slotId}</span>
                               {hasConflict ? (
                                 <span
-                                  className="rounded px-1.5 py-0.5 text-[9px] font-black uppercase text-white"
-                                  style={{ backgroundColor: "#a21caf" }}
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-bold uppercase"
+                                  style={{ backgroundColor: "var(--sem-violet-fg)", color: "var(--bg-canvas)" }}
                                 >
                                   Conflict · {slotBags.length}/{cap}
                                 </span>
                               ) : isBlocked ? (
-                                <span className="rounded bg-red-600 px-1.5 py-0.5 text-[9px] font-black text-white">OFF</span>
+                                <span
+                                  className="rounded px-1.5 py-0.5 text-[9px] font-bold"
+                                  style={{ backgroundColor: "var(--sem-rose-fg)", color: "var(--bg-canvas)" }}
+                                >
+                                  OFF
+                                </span>
                               ) : isMaxed ? (
-                                <span className={`text-[10px] font-black ${isSelected ? "text-rose-200" : "text-rose-700"}`}>
+                                <span className="tabular text-[10px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>
                                   {slotBags.length}/3 · Full
                                 </span>
                               ) : isShared ? (
-                                <span className={`text-[10px] font-black ${isSelected ? "text-amber-300" : "text-amber-700"}`}>
+                                <span className="tabular text-[10px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
                                   {slotBags.length}/{cap} · Shared
                                 </span>
                               ) : (
-                                <span className={`text-[10px] font-bold ${isSelected ? "text-white/90" : "text-[var(--text-muted)]"}`}>
+                                <span className="tabular text-[10px] font-medium" style={{ color: isSelected ? "var(--accent-ink)" : "var(--text-muted)" }}>
                                   {slotBags.length}/{cap}
                                 </span>
                               )}
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1">
                               {slotBags.length === 0 ? (
-                                <span className={`text-[10px] ${isSelected ? "text-slate-300" : "text-slate-400"}`}>
+                                <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>
                                   {isBlocked ? slot.excludeReason || "Excluded" : "Empty"}
                                 </span>
                               ) : (
@@ -1111,29 +1291,41 @@ export default function FloorPlanCanvas({
                                   const oid = String(b?.current_order_id || "").trim();
                                   const linkedOrd = oid ? ordersByIdMap.get(oid) || null : null;
                                   const staleInfo = evaluateStaleRackBag(b, linkedOrd);
+                                  const chipStyle = b.conflict_flag
+                                    ? {
+                                        backgroundColor: "var(--sem-violet-bg)",
+                                        borderColor: "var(--sem-violet-bd)",
+                                        color: "var(--sem-violet-fg)",
+                                      }
+                                    : staleInfo.isStale
+                                      ? {
+                                          backgroundColor: "var(--sem-amber-bg)",
+                                          borderColor: "var(--sem-amber-bd)",
+                                          color: "var(--sem-amber-fg)",
+                                        }
+                                      : b.priority_pinned
+                                        ? {
+                                            backgroundColor: "var(--sem-rose-bg)",
+                                            borderColor: "var(--sem-rose-bd)",
+                                            color: "var(--sem-rose-fg)",
+                                          }
+                                        : {
+                                            backgroundColor: "var(--bg-elevated)",
+                                            borderColor: "var(--border-strong)",
+                                            color: "var(--text-primary)",
+                                          };
                                   return (
                                     <span
                                       key={b.id}
                                       {...bindBagHover(b)}
-                                      className={`inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-mono text-[10px] font-extrabold ${
-                                        b.conflict_flag
-                                          ? "bg-fuchsia-700 text-white"
-                                          : staleInfo.isStale
-                                            ? "bg-amber-600 text-white"
-                                            : b.priority_pinned
-                                              ? "bg-rose-600 text-white"
-                                              : isSelected
-                                                ? "bg-white/20 text-white"
-                                                : "bg-slate-900 text-white"
-                                      }`}
+                                      style={chipStyle}
+                                      className="inline-flex items-center gap-0.5 rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold"
                                     >
                                       {b.conflict_flag && <FiAlertTriangle size={9} />}
                                       {!b.conflict_flag && b.priority_pinned && <FiStar size={9} />}
                                       {bagDisplayCode(b)}
                                       {staleInfo.isStale && (
-                                        <span className="ml-0.5 rounded bg-amber-950/70 px-1 text-[8px] font-black text-amber-100">
-                                          24h+
-                                        </span>
+                                        <span className="ml-0.5 text-[8.5px] font-bold opacity-85">24h+</span>
                                       )}
                                     </span>
                                   );
@@ -1154,17 +1346,24 @@ export default function FloorPlanCanvas({
 
         {/* Selected Slot Detail Panel */}
         {selectedSlot && (
-          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div className="console-card p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
               <div>
-                <h4 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-                  <FiLayers size={15} className="text-emerald-700" />
+                <h4 className="font-display flex items-center gap-2 text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                  <FiLayers size={14} style={{ color: "var(--text-muted)" }} />
                   Rack <span className="font-mono">{selectedSlot.slotId}</span>
-                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-600">
+                  <span
+                    className="tabular rounded-md border px-2 py-0.5 text-[11px] font-medium"
+                    style={{
+                      backgroundColor: "var(--bg-surface-2)",
+                      borderColor: "var(--border-hairline)",
+                      color: "var(--text-secondary)",
+                    }}
+                  >
                     {selectedSlotBags.length}/{selectedSlot.capacity ?? 1} bags
                   </span>
                 </h4>
-                <p className="text-xs text-slate-500">
+                <p className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
                   {purposeMeta(selectedSlot.purpose).label}
                   {selectedSlot.areas?.length ? ` · Areas: ${selectedSlot.areas.join(", ")}` : ""}
                 </p>
@@ -1184,18 +1383,27 @@ export default function FloorPlanCanvas({
                         }
                         onUpdateSlot(selectedSlot.slotId, { excluded: next, excludeReason: reason });
                       }}
-                      className={`inline-flex items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-bold ${
+                      className="console-btn-secondary px-3 py-1.5 text-xs"
+                      style={
                         selectedSlot.excluded
-                          ? "bg-emerald-600 text-white"
-                          : "border border-red-200 bg-red-50 text-red-700"
-                      }`}
+                          ? {
+                              backgroundColor: "var(--sem-emerald-bg)",
+                              borderColor: "var(--sem-emerald-bd)",
+                              color: "var(--sem-emerald-fg)",
+                            }
+                          : {
+                              backgroundColor: "var(--sem-rose-bg)",
+                              borderColor: "var(--sem-rose-bd)",
+                              color: "var(--sem-rose-fg)",
+                            }
+                      }
                     >
                       <FiSlash size={12} /> {selectedSlot.excluded ? "Re-enable Rack" : "Exclude Rack"}
                     </button>
                     <select
                       value={selectedSlot.purpose}
                       onChange={(e) => onUpdateSlot(selectedSlot.slotId, { purpose: e.target.value })}
-                      className="rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700"
+                      className="console-input w-auto py-1.5 text-xs"
                     >
                       {RACK_PURPOSES.map((p) => (
                         <option key={p.id} value={p.id}>{p.label.split(" (")[0]}</option>
@@ -1214,7 +1422,7 @@ export default function FloorPlanCanvas({
                           initialAreas: Array.isArray(selectedSlot.areas) ? selectedSlot.areas : [],
                         })
                       }
-                      className="inline-flex items-center gap-1 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                      className="console-btn-secondary px-3 py-1.5 text-xs"
                     >
                       <FiMapPin size={12} /> Rack Areas ({selectedSlot.areas?.length || 0})
                     </button>
@@ -1224,7 +1432,7 @@ export default function FloorPlanCanvas({
             </div>
 
             {selectedSlotBags.length === 0 ? (
-              <p className="py-5 text-center text-xs font-medium text-slate-400">
+              <p className="py-5 text-center text-xs" style={{ color: "var(--text-muted)" }}>
                 No bags currently in rack {selectedSlot.slotId}.
               </p>
             ) : (
@@ -1240,56 +1448,90 @@ export default function FloorPlanCanvas({
                       key={b.id}
                       onClick={() => onInspectBag?.(b)}
                       {...bindBagHover(b)}
-                      style={b.conflict_flag ? { backgroundColor: "#fdf4ff", borderColor: "#e879f9" } : undefined}
-                      className={`flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border p-3 ${
+                      style={
                         b.conflict_flag
-                          ? "border-2"
+                          ? { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)" }
                           : staleInfo.isStale
-                            ? "border-amber-400 bg-amber-50/70 hover:border-amber-500"
-                            : "border-slate-200 bg-slate-50 hover:border-emerald-300"
-                      }`}
+                            ? { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)" }
+                            : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)" }
+                      }
+                      className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-xl border p-3 transition-colors"
                     >
                       <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-black text-slate-900">{bagDisplayCode(b)}</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{bagDisplayCode(b)}</span>
                           {staleInfo.isStale && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-600 px-2 py-0.5 text-[10px] font-black uppercase text-white">
+                            <span
+                              className="rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase"
+                              style={{
+                                backgroundColor: "var(--sem-amber-bg)",
+                                borderColor: "var(--sem-amber-bd)",
+                                color: "var(--sem-amber-fg)",
+                              }}
+                            >
                               24h+ ({staleInfo.dwellLabel})
                             </span>
                           )}
                           {b.conflict_flag && (
                             <span
-                              className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-black uppercase text-white"
-                              style={{ backgroundColor: "#a21caf" }}
+                              className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold uppercase"
+                              style={{
+                                backgroundColor: "var(--sem-violet-bg)",
+                                borderColor: "var(--sem-violet-bd)",
+                                color: "var(--sem-violet-fg)",
+                              }}
                             >
-                              <FiAlertTriangle size={10} /> CONFLICT
+                              <FiAlertTriangle size={10} /> Conflict
                             </span>
                           )}
                           <span
-                            className="rounded-md px-2 py-0.5 text-[10px] font-bold text-white"
-                            style={{ backgroundColor: lm.color }}
+                            className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: "var(--bg-surface)",
+                              borderColor: "var(--border-hairline)",
+                              color: "var(--text-secondary)",
+                            }}
                           >
+                            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: lm.color }} />
                             {lm.label}
                           </span>
                           <span
-                            className="rounded-md bg-white px-2 py-0.5 text-[10px] font-bold border border-slate-200"
-                            style={{ color: sm.color }}
+                            className="rounded-md border px-2 py-0.5 text-[10px] font-medium"
+                            style={{
+                              backgroundColor: "var(--bg-surface)",
+                              borderColor: "var(--border-hairline)",
+                              color: "var(--text-secondary)",
+                            }}
                           >
                             {sm.label}
                           </span>
                           {b.priority_pinned && (
-                            <span className="rounded-md bg-rose-600 px-2 py-0.5 text-[10px] font-black text-white">
-                              PINNED {b.priority_pin_note ? `· ${b.priority_pin_note}` : ""}
+                            <span
+                              className="rounded-md border px-2 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                backgroundColor: "var(--sem-rose-bg)",
+                                borderColor: "var(--sem-rose-bd)",
+                                color: "var(--sem-rose-fg)",
+                              }}
+                            >
+                              Pinned {b.priority_pin_note ? `· ${b.priority_pin_note}` : ""}
                             </span>
                           )}
                           {b.assigned_worker_name && (
-                            <span className="rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-bold text-blue-800">
+                            <span
+                              className="rounded-md border px-2 py-0.5 text-[10px] font-medium"
+                              style={{
+                                backgroundColor: "var(--accent-soft)",
+                                borderColor: "var(--accent-border)",
+                                color: "var(--accent-ink)",
+                              }}
+                            >
                               {b.assigned_worker_name}
                             </span>
                           )}
                         </div>
-                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-slate-600">
-                          <strong>{b.current_customer_name || "Customer"}</strong>
+                        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                          <strong style={{ color: "var(--text-primary)" }}>{b.current_customer_name || "Customer"}</strong>
                           {b.current_order_id ? (
                             <button
                               type="button"
@@ -1297,12 +1539,20 @@ export default function FloorPlanCanvas({
                                 e.stopPropagation();
                                 onInspectBag?.(b);
                               }}
-                              className="inline-flex items-center gap-1 rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-emerald-800 hover:bg-emerald-100"
+                              className="inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[10.5px] font-semibold"
+                              style={{
+                                backgroundColor: "var(--bg-surface)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-primary)",
+                              }}
                               title="Click for order contents & linked bags"
                             >
                               {b.order_number ? `Order #${b.order_number}` : "Order"}
                               {(orderBagCounts.get(String(b.current_order_id).trim()) || 0) > 1 && (
-                                <span className="rounded bg-indigo-600 px-1 text-[9px] font-black text-white">
+                                <span
+                                  className="rounded px-1 text-[9px] font-semibold"
+                                  style={{ backgroundColor: "var(--accent-soft)", color: "var(--accent-ink)" }}
+                                >
                                   {orderBagCounts.get(String(b.current_order_id).trim())} bags
                                 </span>
                               )}
@@ -1313,7 +1563,7 @@ export default function FloorPlanCanvas({
                           {b.current_service ? `· ${b.current_service}` : ""}
                         </p>
                         {b.conflict_flag && b.conflict_reason && (
-                          <p className="mt-1 text-[11px] font-bold" style={{ color: "#a21caf" }}>
+                          <p className="mt-1 text-[11px] font-semibold" style={{ color: "var(--sem-violet-fg)" }}>
                             Conflict: {b.conflict_reason}
                           </p>
                         )}
@@ -1324,7 +1574,7 @@ export default function FloorPlanCanvas({
                           <button
                             type="button"
                             onClick={() => onInspectBag(b)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+                            className="console-btn-secondary px-2.5 py-1.5 text-xs"
                           >
                             <FiEdit2 size={12} /> {canEditOrders ? "Edit" : "Inspect"}
                           </button>
@@ -1335,7 +1585,12 @@ export default function FloorPlanCanvas({
                               <button
                                 type="button"
                                 onClick={() => onMarkOrderDelivered(b)}
-                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800"
+                                className="console-btn-secondary px-2.5 py-1.5 text-xs"
+                                style={{
+                                  backgroundColor: "var(--sem-emerald-bg)",
+                                  borderColor: "var(--sem-emerald-bd)",
+                                  color: "var(--sem-emerald-fg)",
+                                }}
                               >
                                 <FiCheck size={12} /> Mark Delivered
                               </button>
@@ -1345,8 +1600,12 @@ export default function FloorPlanCanvas({
                                   <button
                                     type="button"
                                     onClick={() => onClearBagConflict(b)}
-                                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
-                                    style={{ borderColor: "#e879f9", backgroundColor: "#fdf4ff", color: "#a21caf" }}
+                                    className="console-btn-secondary px-2.5 py-1.5 text-xs"
+                                    style={{
+                                      borderColor: "var(--sem-violet-bd)",
+                                      backgroundColor: "var(--sem-violet-bg)",
+                                      color: "var(--sem-violet-fg)",
+                                    }}
                                   >
                                     Clear Conflict
                                   </button>
@@ -1355,8 +1614,12 @@ export default function FloorPlanCanvas({
                                   <button
                                     type="button"
                                     onClick={() => onMarkBagConflict(b)}
-                                    className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold"
-                                    style={{ borderColor: "#e879f9", backgroundColor: "#fdf4ff", color: "#a21caf" }}
+                                    className="console-btn-secondary px-2.5 py-1.5 text-xs"
+                                    style={{
+                                      borderColor: "var(--sem-violet-bd)",
+                                      backgroundColor: "var(--sem-violet-bg)",
+                                      color: "var(--sem-violet-fg)",
+                                    }}
                                   >
                                     <FiAlertTriangle size={12} /> Conflict
                                   </button>
@@ -1367,7 +1630,7 @@ export default function FloorPlanCanvas({
                                 setMoveBagModal(b);
                                 setMoveTargetSlot(selectedSlot.slotId);
                               }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100"
+                              className="console-btn-secondary px-2.5 py-1.5 text-xs"
                             >
                               <FiMove size={12} /> Move
                             </button>
@@ -1381,11 +1644,20 @@ export default function FloorPlanCanvas({
                                   setPinNoteText(b.priority_pin_note || "");
                                 }
                               }}
-                              className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                              className="console-btn-secondary px-2.5 py-1.5 text-xs"
+                              style={
                                 b.priority_pinned
-                                  ? "bg-rose-100 text-rose-700 hover:bg-rose-200"
-                                  : "bg-amber-500 text-white hover:bg-amber-600"
-                              }`}
+                                  ? {
+                                      backgroundColor: "var(--sem-rose-bg)",
+                                      borderColor: "var(--sem-rose-bd)",
+                                      color: "var(--sem-rose-fg)",
+                                    }
+                                  : {
+                                      backgroundColor: "var(--sem-amber-bg)",
+                                      borderColor: "var(--sem-amber-bd)",
+                                      color: "var(--sem-amber-fg)",
+                                    }
+                              }
                             >
                               <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin Priority"}
                             </button>
@@ -1404,23 +1676,32 @@ export default function FloorPlanCanvas({
       {/* Move Bag Modal */}
       {moveBagModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !saving && setMoveBagModal(null)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Move Bag"
+            className="w-full max-w-sm rounded-2xl border p-5"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+              boxShadow: "var(--shadow-lg)",
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="font-display text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
               Move Bag <span className="font-mono">{bagDisplayCode(moveBagModal)}</span>
             </h3>
-            <p className="mt-1 text-xs text-slate-500">Enter or choose destination rack (e.g. A12, D23, F11)</p>
+            <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Enter or choose destination rack (e.g. A12, D23, F11)</p>
             <input
               disabled={saving}
               value={moveTargetSlot}
               onChange={(e) => setMoveTargetSlot(e.target.value.toUpperCase())}
               placeholder="e.g. A12"
-              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 font-mono text-sm font-black uppercase disabled:bg-slate-100"
+              className="console-input mt-3 py-2 font-mono text-sm font-semibold uppercase disabled:opacity-60"
               autoFocus
             />
             <div className="mt-4 flex justify-end gap-2">
@@ -1428,7 +1709,7 @@ export default function FloorPlanCanvas({
                 type="button"
                 disabled={saving}
                 onClick={() => setMoveBagModal(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 disabled:opacity-50"
+                className="console-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -1445,7 +1726,7 @@ export default function FloorPlanCanvas({
                     setSaving(false);
                   }
                 }}
-                className="inline-flex items-center gap-1 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
+                className="console-btn-primary px-4 py-2 text-xs disabled:opacity-50"
               >
                 <FiCheck size={13} /> {saving ? "Moving..." : "Move Bag"}
               </button>
@@ -1457,17 +1738,26 @@ export default function FloorPlanCanvas({
       {/* Pin Priority Modal */}
       {pinNoteModal && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => !saving && setPinNoteModal(null)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl bg-white p-5 shadow-2xl"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pin Priority"
+            className="w-full max-w-sm rounded-2xl border p-5"
+            style={{
+              backgroundColor: "var(--bg-surface)",
+              borderColor: "var(--border-hairline)",
+              boxShadow: "var(--shadow-lg)",
+            }}
             onClick={(e) => e.stopPropagation()}
           >
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="font-display text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
               Pin Priority · <span className="font-mono">{bagDisplayCode(pinNoteModal)}</span>
             </h3>
-            <p className="mt-1 text-xs text-slate-500">
+            <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
               Jumps straight to the top of the worker&apos;s Android queue.
             </p>
             <input
@@ -1475,7 +1765,7 @@ export default function FloorPlanCanvas({
               value={pinNoteText}
               onChange={(e) => setPinNoteText(e.target.value)}
               placeholder="e.g. 8 sarees — iron first"
-              className="mt-3 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold disabled:bg-slate-100"
+              className="console-input mt-3 py-2 text-xs disabled:opacity-60"
               autoFocus
             />
             <div className="mt-4 flex justify-end gap-2">
@@ -1483,7 +1773,7 @@ export default function FloorPlanCanvas({
                 type="button"
                 disabled={saving}
                 onClick={() => setPinNoteModal(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 disabled:opacity-50"
+                className="console-btn-secondary px-3.5 py-2 text-xs disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -1500,7 +1790,7 @@ export default function FloorPlanCanvas({
                     setSaving(false);
                   }
                 }}
-                className="inline-flex items-center gap-1 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
+                className="console-btn-danger px-4 py-2 text-xs disabled:opacity-50"
               >
                 <FiStar size={13} /> {saving ? "Pinning..." : "Pin to Top"}
               </button>

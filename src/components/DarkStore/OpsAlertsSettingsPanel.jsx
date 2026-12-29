@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
-  FiCheckCircle,
   FiMessageCircle,
   FiSave,
   FiSend,
@@ -11,6 +10,7 @@ import {
 } from "react-icons/fi";
 import { db, functions } from "../../firebase";
 import { logStaffActivity } from "../../utils/staffActivityLog";
+import { StatusPill } from "../ui";
 
 const DEFAULT_SLA_CONFIG = {
   enabled: true,
@@ -154,25 +154,39 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="console-card p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <FiSliders size={15} className="text-emerald-700" />
+            <h2 className="font-display flex items-center gap-2 text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+              <FiSliders size={14} style={{ color: "var(--text-muted)" }} />
               Operations &amp; Alerts Settings
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
               Configure Rider Daily Order Cap, SLA Auto-Priority &amp; WhatsApp Apology messages, and Telegram Conflict Alerts.
             </p>
           </div>
           {!canEdit && (
-            <span className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-500">
+            <span
+              className="rounded-lg border px-2.5 py-1 text-[11px] font-medium"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-muted)",
+              }}
+            >
               View Only
             </span>
           )}
         </div>
         {errMsg && (
-          <div className="mt-3 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700">
+          <div
+            className="mt-3 rounded-xl border px-3 py-2 text-xs font-semibold"
+            style={{
+              backgroundColor: "var(--sem-rose-bg)",
+              borderColor: "var(--sem-rose-bd)",
+              color: "var(--sem-rose-fg)",
+            }}
+          >
             {errMsg}
           </div>
         )}
@@ -180,24 +194,28 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {/* Rider Daily Order Cap + SLA Apology */}
-        <form
-          onSubmit={handleSaveOpsConfig}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-        >
-          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
-            <span className="rounded-xl bg-emerald-50 p-2 text-emerald-700">
-              <FiShield size={15} />
+        <form onSubmit={handleSaveOpsConfig} className="console-card space-y-4 p-5">
+          <div className="flex items-center gap-2.5 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--bg-surface-2)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <FiShield size={14} />
             </span>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">
+              <h3 className="font-display text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                 Rider Daily Cap &amp; SLA Auto-Priority
               </h3>
-              <p className="text-[11px] text-slate-500">Stored in store_settings/config</p>
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Stored in store_settings/config</p>
             </div>
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+            <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
               Rider Daily Order Cap
             </label>
             <input
@@ -207,37 +225,43 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
               disabled={!canEdit || savingOps}
               value={cap}
               onChange={(e) => setCap(e.target.value)}
-              className="w-36 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-sm font-black text-slate-900 disabled:opacity-60"
+              className="console-input tabular w-36 py-2 font-mono text-sm font-semibold disabled:opacity-60"
             />
-            <p className="mt-1 text-[11px] text-slate-500">
-              Default is <strong>20</strong> open orders per rider per day. Enforced by auto-assign and manual assign callables.
+            <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
+              Default is <strong style={{ color: "var(--text-primary)" }}>20</strong> open orders per rider per day. Enforced by auto-assign and manual assign callables.
             </p>
           </div>
 
-          <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5">
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-slate-800">
+          <div
+            className="space-y-2.5 rounded-xl border p-3.5"
+            style={{
+              backgroundColor: "var(--bg-surface-2)",
+              borderColor: "var(--border-hairline)",
+            }}
+          >
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
               <span>Enable SLA Auto-Priority Escalation</span>
               <input
                 type="checkbox"
                 disabled={!canEdit || savingOps}
                 checked={Boolean(slaCfg.enabled)}
                 onChange={(e) => setSlaCfg((prev) => ({ ...prev, enabled: e.target.checked }))}
-                className="h-4 w-4 accent-emerald-700"
+                className="h-4 w-4 accent-[var(--accent)]"
               />
             </label>
-            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-bold text-slate-800">
+            <label className="flex cursor-pointer items-center justify-between gap-2 text-xs font-semibold" style={{ color: "var(--text-primary)" }}>
               <span>Send WhatsApp SLA Apology Automatically</span>
               <input
                 type="checkbox"
                 disabled={!canEdit || savingOps || !slaCfg.enabled}
                 checked={Boolean(slaCfg.whatsAppEnabled)}
                 onChange={(e) => setSlaCfg((prev) => ({ ...prev, whatsAppEnabled: e.target.checked }))}
-                className="h-4 w-4 accent-emerald-700"
+                className="h-4 w-4 accent-[var(--accent)]"
               />
             </label>
 
             <div>
-              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
                 Meta WhatsApp Template Name (Optional)
               </label>
               <input
@@ -246,12 +270,12 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
                 value={slaCfg.metaTemplateName || ""}
                 onChange={(e) => setSlaCfg((prev) => ({ ...prev, metaTemplateName: e.target.value }))}
                 placeholder="e.g. sla_delay_apology_v1"
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 font-mono text-xs text-slate-800 disabled:opacity-60"
+                className="console-input py-2 font-mono text-xs disabled:opacity-60"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-[10.5px] font-bold uppercase text-slate-500">
+              <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
                 Apology Message Template
               </label>
               <textarea
@@ -260,7 +284,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
                 value={slaCfg.messageTemplate || ""}
                 onChange={(e) => setSlaCfg((prev) => ({ ...prev, messageTemplate: e.target.value }))}
                 placeholder="Use {{name}} and {{orderNumber}} placeholders..."
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs text-slate-800 disabled:opacity-60"
+                className="console-input py-2 text-xs disabled:opacity-60"
               />
             </div>
           </div>
@@ -269,7 +293,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
             <button
               type="submit"
               disabled={savingOps}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
+              className="console-btn-primary px-4 py-2 text-xs disabled:opacity-50"
             >
               <FiSave size={13} /> {savingOps ? "Saving..." : "Save Cap & SLA Settings"}
             </button>
@@ -277,52 +301,51 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
         </form>
 
         {/* Telegram Conflict Alerts */}
-        <form
-          onSubmit={handleSaveTelegram}
-          className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-        >
-          <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <div className="flex items-center gap-2">
-              <span className="rounded-xl bg-sky-50 p-2 text-sky-700">
-                <FiMessageCircle size={15} />
+        <form onSubmit={handleSaveTelegram} className="console-card space-y-4 p-5">
+          <div className="flex items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
+            <div className="flex items-center gap-2.5">
+              <span
+                className="console-medallion"
+                style={{
+                  backgroundColor: "var(--bg-surface-2)",
+                  borderColor: "var(--border-hairline)",
+                  color: "var(--text-secondary)",
+                }}
+              >
+                <FiMessageCircle size={14} />
               </span>
               <div>
-                <h3 className="text-sm font-extrabold text-slate-900">
+                <h3 className="font-display text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                   Telegram Conflict Alerts
                 </h3>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                   Token is stored server-side only (via adminSaveTelegramBotConfig)
                 </p>
               </div>
             </div>
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                tgHasToken ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-              }`}
-            >
-              {tgHasToken ? (
-                <>
-                  <FiCheckCircle size={10} /> Token Set
-                </>
-              ) : (
-                "No Token"
-              )}
-            </span>
+            <StatusPill tone={tgHasToken ? "emerald" : "amber"} label={tgHasToken ? "Token Set" : "No Token"} size="xs" />
           </div>
 
-          <label className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs font-bold text-slate-800">
+          <label
+            className="flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs font-semibold"
+            style={{
+              backgroundColor: "var(--bg-surface-2)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-primary)",
+            }}
+          >
             <span>Enable Telegram Alerts</span>
             <input
               type="checkbox"
               disabled={!canEdit || savingTg}
               checked={tgEnabled}
               onChange={(e) => setTgEnabled(e.target.checked)}
-              className="h-4 w-4 accent-sky-700"
+              className="h-4 w-4 accent-[var(--accent)]"
             />
           </label>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+            <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
               Telegram Chat IDs (comma or space separated)
             </label>
             <input
@@ -331,12 +354,12 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
               value={tgChatIdsText}
               onChange={(e) => setTgChatIdsText(e.target.value)}
               placeholder="e.g. -1001234567890, 987654321"
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 disabled:opacity-60"
+              className="console-input py-2 font-mono text-xs disabled:opacity-60"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-[11px] font-bold uppercase text-slate-500">
+            <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
               Bot Token {tgHasToken ? "(leave blank to keep existing)" : "(required)"}
             </label>
             <input
@@ -346,21 +369,28 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
               value={tgBotTokenInput}
               onChange={(e) => setTgBotTokenInput(e.target.value)}
               placeholder={tgHasToken ? "••••••••••••••••••" : "Paste Telegram bot token"}
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-mono text-xs text-slate-800 disabled:opacity-60"
+              className="console-input py-2 font-mono text-xs disabled:opacity-60"
             />
-            <p className="mt-1 text-[10.5px] text-slate-500">
+            <p className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
               Never readable from client Firestore — only `hasToken` is exposed in store_settings/telegram_alerts.
             </p>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs font-semibold text-slate-700">
+          <div
+            className="space-y-2 rounded-xl border p-3 text-xs font-medium"
+            style={{
+              backgroundColor: "var(--bg-surface-2)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-secondary)",
+            }}
+          >
             <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 disabled={!canEdit || savingTg}
                 checked={tgIncludeBagHistory}
                 onChange={(e) => setTgIncludeBagHistory(e.target.checked)}
-                className="accent-sky-700"
+                className="accent-[var(--accent)]"
               />
               <span>Include recent bag history in alert payload</span>
             </label>
@@ -370,7 +400,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
                 disabled={!canEdit || savingTg}
                 checked={tgIncludeOrderHistory}
                 onChange={(e) => setTgIncludeOrderHistory(e.target.checked)}
-                className="accent-sky-700"
+                className="accent-[var(--accent)]"
               />
               <span>Include order status history in alert payload</span>
             </label>
@@ -381,7 +411,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
               <button
                 type="submit"
                 disabled={savingTg}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-sky-700 px-4 py-2 text-xs font-extrabold text-white hover:bg-sky-800 disabled:opacity-50"
+                className="console-btn-primary px-4 py-2 text-xs disabled:opacity-50"
               >
                 <FiSave size={13} /> {savingTg ? "Saving..." : "Save Telegram Config"}
               </button>
@@ -389,7 +419,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
                 type="button"
                 disabled={testingTg || !tgHasToken}
                 onClick={handleTestTelegram}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-extrabold text-sky-900 hover:bg-sky-100 disabled:opacity-45"
+                className="console-btn-secondary px-4 py-2 text-xs disabled:opacity-45"
               >
                 <FiSend size={13} /> {testingTg ? "Sending..." : "Send Test Alert"}
               </button>

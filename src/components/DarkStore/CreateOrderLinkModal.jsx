@@ -1147,13 +1147,17 @@ const validateCustomerName = (raw) => {
       onMouseDown={(e) => e.stopPropagation()}
     >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label="Create and Link Order"
         onSubmit={handleSubmit}
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.target?.tagName === "INPUT") {
             e.preventDefault();
           }
         }}
-        className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
+        className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border p-5 console-scroll"
+        style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
@@ -1214,13 +1218,10 @@ const validateCustomerName = (raw) => {
                         setAssignedRiderId("");
                       } else if (selectedBags.length === 0) setInitialOrderStatus("pending");
                     }}
-                    className={`rounded-xl border p-2 text-left transition ${
-                      active
-                        ? "border-[#1390f1] bg-[#1390f1] text-white"
-                        : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
-                    }`}
+                    className="console-btn-secondary rounded-xl p-2 text-left justify-start"
+                    style={active ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-ink)" } : undefined}
                   >
-                    <div className="text-xs font-extrabold">{opt.label}</div>
+                    <div className="text-xs font-semibold">{opt.label}</div>
                   </button>
                 );
               })}
@@ -1239,11 +1240,8 @@ const validateCustomerName = (raw) => {
                     key={st.id}
                     type="button"
                     onClick={() => setInitialOrderStatus(st.id)}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-bold ${
-                      active
-                        ? "border-emerald-700 bg-emerald-700 text-white"
-                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                    }`}
+                    className="console-btn-secondary rounded-lg px-2.5 py-1.5 text-xs justify-center"
+                    style={active ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-ink)" } : undefined}
                   >
                     {st.label}
                   </button>

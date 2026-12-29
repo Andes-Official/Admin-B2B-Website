@@ -72,29 +72,40 @@ export default function DestructiveConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
       onClick={() => !busy && onClose?.()}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className="w-full max-w-md overflow-hidden rounded-2xl border"
+        style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div
-          className={`flex items-start justify-between gap-3 border-b px-5 py-4 ${
-            isWarning ? "border-amber-200 bg-amber-50/80" : "border-red-200 bg-red-50/80"
-          }`}
+          className="flex items-start justify-between gap-3 border-b px-5 py-4"
+          style={
+            isWarning
+              ? { borderColor: "var(--sem-amber-bd)", backgroundColor: "var(--sem-amber-bg)" }
+              : { borderColor: "var(--sem-rose-bd)", backgroundColor: "var(--sem-rose-bg)" }
+          }
         >
           <div className="flex items-start gap-2.5">
             <span
-              className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl ${
-                isWarning ? "bg-amber-100 text-amber-800" : "bg-red-100 text-red-700"
-              }`}
+              className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border"
+              style={
+                isWarning
+                  ? { backgroundColor: "var(--bg-surface)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
+                  : { backgroundColor: "var(--bg-surface)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }
+              }
             >
               {isWarning ? <FiShield size={16} /> : <FiAlertTriangle size={16} />}
             </span>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">{title}</h3>
-              <p className="text-[11px] font-medium text-slate-600">
+              <h3 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>{title}</h3>
+              <p className="text-[11px]" style={{ color: "var(--text-secondary)" }}>
                 {subtitle} · Step {step} of {needsStep2 ? 2 : 1}
               </p>
             </div>
@@ -103,7 +114,8 @@ export default function DestructiveConfirmModal({
             type="button"
             disabled={busy}
             onClick={() => onClose?.()}
-            className="rounded-lg p-1 text-slate-400 hover:bg-white/70 hover:text-slate-700 disabled:opacity-40"
+            className="rounded-lg p-1 transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40"
+            style={{ color: "var(--text-muted)" }}
           >
             <FiX size={16} />
           </button>

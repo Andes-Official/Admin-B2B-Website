@@ -41,13 +41,13 @@ function applyThemeToOption(option, isDark) {
   if (!option || typeof option !== "object") return null;
   const themeColors = isDark
     ? {
-        text: "#ffffff",
-        muted: "#a1a1aa",
-        border: "rgba(255,255,255,0.12)",
-        gridLine: "rgba(255,255,255,0.06)",
-        tooltipBg: "#121214",
-        tooltipBorder: "rgba(255,255,255,0.14)",
-        tooltipText: "#ffffff",
+        text: "#e3e6ed",
+        muted: "#9399a6",
+        border: "rgba(255,255,255,0.08)",
+        gridLine: "rgba(255,255,255,0.055)",
+        tooltipBg: "#181a20",
+        tooltipBorder: "rgba(255,255,255,0.12)",
+        tooltipText: "#e3e6ed",
       }
     : {
         text: "#09090b",

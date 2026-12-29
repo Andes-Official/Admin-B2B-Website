@@ -151,18 +151,18 @@ export default function AreaPickerPopover({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-900/60 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="my-auto w-full max-w-4xl rounded-2xl bg-white shadow-2xl border border-slate-200" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} className="my-auto w-full max-w-4xl rounded-2xl border overflow-hidden" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-surface-2)" }}>
           <div>
-            <h3 className="flex items-center gap-2 text-base font-extrabold text-slate-900">
-              <FiMapPin className="text-emerald-700" size={16} />
+            <h3 className="font-display flex items-center gap-2 text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
+              <FiMapPin style={{ color: "var(--text-muted)" }} size={15} />
               {title}
             </h3>
-            {subtitle && <p className="mt-0.5 text-xs font-medium text-slate-500">{subtitle}</p>}
+            {subtitle && <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>{subtitle}</p>}
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-            <FiX size={18} />
+          <button type="button" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+            <FiX size={16} />
           </button>
         </div>
 
@@ -292,11 +292,11 @@ export default function AreaPickerPopover({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/70 px-5 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t px-5 py-3" style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-surface-2)" }}>
           <button
             type="button"
             onClick={() => setSelected([])}
-            className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-100"
+            className="console-btn-secondary px-3 py-1.5 text-xs"
           >
             Clear All
           </button>
@@ -304,7 +304,7 @@ export default function AreaPickerPopover({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100"
+              className="console-btn-secondary px-4 py-2 text-xs"
             >
               Cancel
             </button>
@@ -320,7 +320,7 @@ export default function AreaPickerPopover({
                   setSaving(false);
                 }
               }}
-              className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#0d7ad1] disabled:opacity-50 shadow-sm"
+              className="console-btn-primary px-4 py-2 text-xs disabled:opacity-50"
             >
               {saving ? "Saving..." : `Save Areas (${selected.length})`}
             </button>

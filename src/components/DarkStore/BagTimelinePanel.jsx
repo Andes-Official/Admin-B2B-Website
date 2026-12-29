@@ -254,26 +254,26 @@ export default function BagTimelinePanel({
   if (!bag) return null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3">
+    <div className="rounded-xl border p-3.5 space-y-3" style={{ backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)" }}>
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
         className="flex w-full items-center justify-between gap-2 text-left"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-800">
-            <FiClock size={13} className="text-emerald-700" /> Bag Timeline &amp; History
+          <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--text-primary)" }}>
+            <FiClock size={12.5} style={{ color: "var(--text-muted)" }} /> Bag Timeline &amp; History
           </span>
-          <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600">
+          <span className="rounded-full border px-2 py-0.5 text-[10px] font-medium" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", color: "var(--text-secondary)" }}>
             {historyRows.length} event{historyRows.length === 1 ? "" : "s"}
           </span>
           {milestones.length > 0 && (
-            <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+            <span className="rounded-full border px-2 py-0.5 text-[10px] font-medium" style={{ backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }}>
               {milestones.length} milestone{milestones.length === 1 ? "" : "s"}
             </span>
           )}
         </div>
-        <span className="text-[11px] font-bold text-slate-500">{expanded ? "Hide" : "Show"}</span>
+        <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>{expanded ? "Hide" : "Show"}</span>
       </button>
 
       {expanded && (

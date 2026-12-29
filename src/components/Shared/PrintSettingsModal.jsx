@@ -86,21 +86,45 @@ export default function PrintSettingsModal({ open, onClose }) {
 
   return (
     <div
-      className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[85] flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
       onClick={() => !busy && onClose?.()}
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Default QR Print Settings"
+        className="w-full max-w-md overflow-hidden rounded-2xl border"
+        style={{
+          backgroundColor: "var(--bg-surface)",
+          borderColor: "var(--border-hairline)",
+          boxShadow: "var(--shadow-lg)",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50 px-5 py-4">
+        <div
+          className="flex items-center justify-between border-b px-5 py-4"
+          style={{
+            borderColor: "var(--border-hairline)",
+            backgroundColor: "var(--bg-surface-2)",
+          }}
+        >
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800">
-              <FiSliders size={18} />
+            <span
+              className="console-medallion"
+              style={{
+                backgroundColor: "var(--bg-surface)",
+                borderColor: "var(--border-hairline)",
+                color: "var(--text-secondary)",
+              }}
+            >
+              <FiSliders size={16} />
             </span>
             <div>
-              <h3 className="text-sm font-extrabold text-slate-900">Default QR Print Settings</h3>
-              <p className="text-[11px] font-medium text-slate-500">
+              <h3 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                Default QR Print Settings
+              </h3>
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
                 {profileEmail ? `Saved for ${profileEmail}` : "Saved to your profile"}
               </p>
             </div>
@@ -109,15 +133,15 @@ export default function PrintSettingsModal({ open, onClose }) {
             type="button"
             disabled={busy}
             onClick={() => onClose?.()}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 disabled:opacity-40"
+            className="console-btn-secondary h-8 w-8 p-0 disabled:opacity-40"
           >
-            <FiX size={18} />
+            <FiX size={16} />
           </button>
         </div>
 
         <form onSubmit={handleSave} className="space-y-4 p-5">
-          <p className="text-xs leading-relaxed text-slate-600">
-            Default printer size is <span className="font-bold text-slate-900">60 × 60 mm</span> (1 mm margin). Any change you save stays on your profile across logins and portals.
+          <p className="text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            Default printer size is <span className="font-semibold" style={{ color: "var(--text-primary)" }}>60 × 60 mm</span> (1 mm margin). Any change you save stays on your profile across logins and portals.
           </p>
 
           <div className="flex flex-wrap gap-1.5">
@@ -131,11 +155,16 @@ export default function PrintSettingsModal({ open, onClose }) {
                   key={p.label}
                   type="button"
                   onClick={() => applyPreset(p)}
-                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
+                  className="console-btn-secondary px-2.5 py-1 text-[11px]"
+                  style={
                     active
-                      ? "border-[#1390f1] bg-[#1390f1] text-white"
-                      : "border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:border-[var(--border-strong)]"
-                  }`}
+                      ? {
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent)",
+                          color: "var(--accent-ink)",
+                        }
+                      : undefined
+                  }
                 >
                   {p.label}
                 </button>
@@ -145,7 +174,7 @@ export default function PrintSettingsModal({ open, onClose }) {
 
           <div className="grid grid-cols-3 gap-2.5">
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
                 Width (mm)
               </label>
               <input
@@ -158,12 +187,12 @@ export default function PrintSettingsModal({ open, onClose }) {
                   setWidthMm(e.target.value);
                   setSavedNotice("");
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+                className="console-input tabular py-2 text-xs font-semibold"
                 required
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
                 Height (mm)
               </label>
               <input
@@ -176,12 +205,12 @@ export default function PrintSettingsModal({ open, onClose }) {
                   setHeightMm(e.target.value);
                   setSavedNotice("");
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+                className="console-input tabular py-2 text-xs font-semibold"
                 required
               />
             </div>
             <div>
-              <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+              <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
                 Margin (mm)
               </label>
               <input
@@ -194,13 +223,13 @@ export default function PrintSettingsModal({ open, onClose }) {
                   setMarginMm(e.target.value);
                   setSavedNotice("");
                 }}
-                className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+                className="console-input tabular py-2 text-xs font-semibold"
                 required
               />
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center rounded-xl bg-[var(--bg-surface-2)] p-4">
+          <div className="flex flex-col items-center justify-center rounded-xl p-4" style={{ backgroundColor: "var(--bg-surface-2)" }}>
             <div
               data-preserve-theme="true"
               className="flex flex-col items-center justify-center overflow-hidden bg-white text-center shadow-sm"
@@ -222,20 +251,34 @@ export default function PrintSettingsModal({ open, onClose }) {
                 A7K2
               </div>
             </div>
-            <p className="mt-2 text-[11px] font-semibold text-slate-500">
+            <p className="mt-2 text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
               Preview: {previewDims.widthMm} × {previewDims.heightMm} mm (QR {metrics.qrMm} mm, no borders)
             </p>
           </div>
 
           {savedNotice && (
-            <p className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
+            <p
+              className="flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold"
+              style={{
+                backgroundColor: "var(--sem-emerald-bg)",
+                borderColor: "var(--sem-emerald-bd)",
+                color: "var(--sem-emerald-fg)",
+              }}
+            >
               <FiCheckCircle size={14} className="shrink-0" />
               <span>{savedNotice}</span>
             </p>
           )}
 
           {error && (
-            <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+            <p
+              className="rounded-lg border px-3 py-2 text-xs font-semibold"
+              style={{
+                backgroundColor: "var(--sem-rose-bg)",
+                borderColor: "var(--sem-rose-bd)",
+                color: "var(--sem-rose-fg)",
+              }}
+            >
               {error}
             </p>
           )}
@@ -245,7 +288,7 @@ export default function PrintSettingsModal({ open, onClose }) {
               type="button"
               disabled={busy}
               onClick={() => applyPreset(DEFAULT_QR_PRINT_DIMS)}
-              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+              className="console-btn-secondary px-3 py-2 text-xs disabled:opacity-40"
             >
               <FiRotateCcw size={13} /> Reset 60×60
             </button>
@@ -254,14 +297,14 @@ export default function PrintSettingsModal({ open, onClose }) {
                 type="button"
                 disabled={busy}
                 onClick={() => onClose?.()}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-40"
+                className="console-btn-secondary px-3.5 py-2 text-xs disabled:opacity-40"
               >
                 Close
               </button>
               <button
                 type="submit"
                 disabled={busy}
-                className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
+                className="console-btn-primary px-4 py-2 text-xs disabled:opacity-50"
               >
                 {busy ? "Saving…" : "Save Default"}
               </button>

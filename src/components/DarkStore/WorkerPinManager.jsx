@@ -68,6 +68,16 @@ function fmtTime(val) {
   return d.toLocaleTimeString("en-IN", { timeZone: "Asia/Kolkata", hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
+function getInitials(name) {
+  const parts = String(name || "?")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (!parts.length) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
 function fmtDuration(mins) {
   const m = Math.max(0, Math.round(Number(mins) || 0));
   const h = Math.floor(m / 60);
@@ -299,20 +309,20 @@ export default function WorkerPinManager({
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <div className="console-card flex flex-wrap items-center justify-between gap-2 p-4">
         <div>
-          <h3 className="text-sm font-extrabold text-slate-900">
+          <h3 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
             Store Floor Workers, 4-Digit Passcodes &amp; Live Shift Attendance
           </h3>
-          <p className="text-xs text-slate-500">
-            Internal ID (<span className="font-mono">name@andes.co.in</span>) + 4-digit passcode (zero OTP SMS cost). Tracks check-in, 1-hour break, and check-out straight into Salary Management.
+          <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
+            Internal ID (<span className="font-mono">name@andes.co.in</span>) + 4-digit passcode (zero OTP SMS cost). Tracks check-in, break, and check-out straight into Salary Management.
           </p>
         </div>
         {canEdit && (
           <button
             type="button"
             onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
+            className="console-btn-primary px-3.5 py-2 text-xs"
           >
             <FiPlus size={14} /> Add Worker
           </button>
@@ -376,74 +386,116 @@ export default function WorkerPinManager({
               ? Number(shift?.worked_minutes || 0) + Math.max(0, currentSessionMins - activeBreakMins)
               : Number(shift?.worked_minutes || 0);
 
+          const statusDotColor = reopened
+            ? "var(--accent-ink)"
+            : onBreak
+              ? breakOverdue
+                ? "var(--sem-rose-fg)"
+                : "var(--sem-amber-fg)"
+              : betweenBlocks
+                ? "var(--sem-violet-fg)"
+                : checkedIn
+                  ? "var(--sem-emerald-fg)"
+                  : "var(--text-subtle)";
+
+          const statusLabel = reopened
+            ? "Re-check-in allowed"
+            : onBreak && betweenBlocks
+              ? `Between shifts break · ${breakMins}m`
+              : betweenBlocks
+                ? `Between shifts · Block ${(Number(shift?.active_block_index) || 0) + 1}`
+                : onBreak
+                  ? `On break · ${breakMins}m${breakOverdue ? ` (over ${breakAllowance}m)` : ""}`
+                  : checkedIn
+                    ? `Working · ${fmtDuration(elapsedSinceCheckInMins)}`
+                    : checkedOut
+                      ? "Checked out"
+                      : "Not checked in";
+
           return (
             <div
               key={w.id}
               onClick={() => setQueueWorker(w)}
-              className="cursor-pointer rounded-2xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-emerald-400"
+              className="console-card cursor-pointer p-4 transition-colors hover:border-[var(--border-strong)]"
             >
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-extrabold text-slate-900">{w.name}</span>
-                    {(w.linked_staff_email || w.linked_staff_uid) && (
-                      <span
-                        className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800"
-                        title={`Linked staff login: ${w.linked_staff_email || w.linked_staff_uid}`}
-                      >
-                        Staff Linked
-                      </span>
-                    )}
-                    {w.status === "inactive" && (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-500">Inactive</span>
-                    )}
-                    {reopened ? (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-extrabold text-blue-800">
-                        Re-Check-In Allowed
-                      </span>
-                    ) : onBreak && betweenBlocks ? (
-                      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${breakOverdue ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
-                        <FiCoffee size={10} /> Between Shifts Break ({breakMins}m)
-                      </span>
-                    ) : betweenBlocks ? (
-                      <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-extrabold text-indigo-800">
-                        Between Shifts (Block {(Number(shift?.active_block_index) || 0) + 1} · {fmtDuration(elapsedSinceCheckInMins)})
-                      </span>
-                    ) : onBreak ? (
-                      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-extrabold ${breakOverdue ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"}`}>
-                        <FiCoffee size={10} /> On Break ({breakMins}m{breakOverdue ? ` · OVER ${breakAllowance}m` : ""} · {fmtDuration(elapsedSinceCheckInMins)} on shift)
-                      </span>
-                    ) : checkedIn ? (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-extrabold text-emerald-800">
-                        <FiUserCheck size={10} /> Working Now · {fmtDuration(elapsedSinceCheckInMins)}
-                      </span>
-                    ) : checkedOut ? (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">
-                        Checked Out
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
-                        Not Checked In
-                      </span>
-                    )}
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
-                    <span>{internalId}</span>
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        navigator.clipboard?.writeText(internalId);
-                        const btn = e.currentTarget;
-                        btn.textContent = "Copied";
-                        window.setTimeout(() => {
-                          btn.textContent = "Copy";
-                        }, 1200);
+              <div className="flex flex-wrap items-start justify-between gap-2.5">
+                <div className="flex min-w-0 items-start gap-3">
+                  <div className="relative shrink-0">
+                    <div
+                      className="flex h-[34px] w-[34px] items-center justify-center rounded-full border text-[11.5px] font-semibold"
+                      style={{
+                        backgroundColor: "var(--bg-surface-2)",
+                        borderColor: "var(--border-hairline)",
+                        color: "var(--text-primary)",
                       }}
-                      className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-sans text-[10px] font-bold text-slate-600 hover:bg-slate-100"
-                      title="Copy worker internal login ID"
                     >
-                      Copy
-                    </button>
+                      {getInitials(w.name)}
+                    </div>
+                    <span
+                      className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2"
+                      style={{
+                        backgroundColor: statusDotColor,
+                        borderColor: "var(--bg-surface)",
+                      }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>{w.name}</span>
+                      {(w.linked_staff_email || w.linked_staff_uid) && (
+                        <span
+                          className="rounded-md border px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: "var(--bg-surface-2)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--text-secondary)",
+                          }}
+                          title={`Linked staff login: ${w.linked_staff_email || w.linked_staff_uid}`}
+                        >
+                          Staff linked
+                        </span>
+                      )}
+                      {w.status === "inactive" && (
+                        <span
+                          className="rounded-md border px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: "var(--bg-surface-2)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--text-muted)",
+                          }}
+                        >
+                          Inactive
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      <span className="inline-flex items-center gap-1 font-medium" style={{ color: onBreak && breakOverdue ? "var(--sem-rose-fg)" : "var(--text-secondary)" }}>
+                        {statusLabel}
+                      </span>
+                      <span>·</span>
+                      <span className="font-mono">{internalId}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          navigator.clipboard?.writeText(internalId);
+                          const btn = e.currentTarget;
+                          btn.textContent = "Copied";
+                          window.setTimeout(() => {
+                            btn.textContent = "Copy";
+                          }, 1200);
+                        }}
+                        className="rounded border px-1.5 py-0.2 font-sans text-[10px] font-medium transition-colors hover:border-[var(--border-strong)]"
+                        style={{
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }}
+                        title="Copy worker internal login ID"
+                      >
+                        Copy
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -451,7 +503,7 @@ export default function WorkerPinManager({
                   <button
                     type="button"
                     onClick={() => setQueueWorker(w)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                    className="console-btn-secondary px-2 py-1 text-[11px]"
                     title="View assigned & queued bags/orders"
                   >
                     Queue ({(activeBagsByWorker.get(w.id)?.assigned?.length || 0)})
@@ -459,7 +511,7 @@ export default function WorkerPinManager({
                   <button
                     type="button"
                     onClick={() => setHistoryWorker(w)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                    className="console-btn-secondary px-2 py-1 text-[11px]"
                     title="View work hours & shift history"
                   >
                     <FiFileText size={11} /> History
@@ -469,7 +521,7 @@ export default function WorkerPinManager({
                       <button
                         type="button"
                         onClick={() => setEditingWorker({ ...w, store_role: storeRole, roles: workerRoles, internal_email: internalId, _isLiveCheckedIn: hasLiveShift })}
-                        className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[11px] font-bold text-indigo-800 hover:bg-indigo-100"
+                        className="console-btn-secondary px-2 py-1 text-[11px]"
                         title="Edit profile, roles, break & multi-shift blocks"
                       >
                         <FiEdit3 size={11} /> Edit
@@ -477,7 +529,7 @@ export default function WorkerPinManager({
                       <button
                         type="button"
                         onClick={() => setBreakModalWorker({ ...w, store_role: storeRole, roles: workerRoles, internal_email: internalId })}
-                        className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
+                        className="console-btn-secondary px-2 py-1 text-[11px]"
                         title="Edit break time, time period window & grace policy"
                       >
                         <FiCoffee size={11} /> Break
@@ -504,11 +556,7 @@ export default function WorkerPinManager({
                             setBusyId("");
                           }
                         }}
-                        className={`rounded-lg border px-2 py-1 text-[11px] font-bold ${
-                          String(w.status || "active").toLowerCase() === "inactive"
-                            ? "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                            : "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                        }`}
+                        className="console-btn-secondary px-2 py-1 text-[11px]"
                       >
                         {String(w.status || "active").toLowerCase() === "inactive"
                           ? "Reactivate"
@@ -540,7 +588,7 @@ export default function WorkerPinManager({
                             role_updated_at: new Date().toISOString(),
                           });
                         }}
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-700"
+                        className="console-input w-auto py-1 text-[11px]"
                       >
                         {STORE_ROLES.map((r) => (
                           <option key={r.id} value={r.id}>{r.label.split(" (")[0]}</option>
@@ -550,7 +598,7 @@ export default function WorkerPinManager({
                         <button
                           type="button"
                           onClick={() => setDeleteTarget(w)}
-                          className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"
+                          className="console-btn-secondary p-1.5 hover:border-[var(--sem-rose-bd)] hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)]"
                           title="Delete worker"
                         >
                           <FiTrash2 size={12} />
@@ -562,7 +610,14 @@ export default function WorkerPinManager({
               </div>
 
               {signOutWarning && (
-                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-900">
+                <div
+                  className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-[11px]"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
                   <div>
                     <strong>Signed Out While Checked In:</strong>{" "}
                     <span>
@@ -573,7 +628,7 @@ export default function WorkerPinManager({
                     <button
                       type="button"
                       onClick={() => onDismissSignOutWarning(w)}
-                      className="rounded-lg border border-rose-300 bg-white px-2 py-0.5 text-[10px] font-bold text-rose-800 hover:bg-rose-100"
+                      className="console-btn-secondary px-2 py-0.5 text-[10px]"
                     >
                       Dismiss
                     </button>
@@ -582,18 +637,28 @@ export default function WorkerPinManager({
               )}
 
               {/* 4-Digit Passcode Row */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
+              <div
+                className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2"
+                style={{
+                  backgroundColor: "var(--bg-surface-2)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
                 <div className="flex items-center gap-2">
-                  <FiKey size={13} className="text-emerald-700" />
-                  <span className="text-[11px] font-bold text-slate-600">4-Digit PIN:</span>
-                  <span className="font-mono text-sm font-black tracking-widest text-slate-900">
+                  <FiKey size={12.5} style={{ color: "var(--text-muted)" }} />
+                  <span className="text-[11px] font-medium" style={{ color: "var(--text-secondary)" }}>4-Digit PIN:</span>
+                  <span className="font-mono text-[13.5px] font-semibold tracking-widest" style={{ color: "var(--text-primary)" }}>
                     {pin ? (shown ? pin : "••••") : "Not set"}
                   </span>
                   {pin && (
                     <button
                       type="button"
-                      onClick={() => toggleReveal(w.id)}
-                      className="text-slate-400 hover:text-slate-700"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleReveal(w.id);
+                      }}
+                      className="transition-colors hover:text-[var(--text-primary)]"
+                      style={{ color: "var(--text-muted)" }}
                       title={shown ? "Hide PIN" : "Show PIN"}
                     >
                       {shown ? <FiEyeOff size={13} /> : <FiEye size={13} />}
@@ -602,13 +667,13 @@ export default function WorkerPinManager({
                 </div>
 
                 {canChangePin && (
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
                     {canEdit && checkedOut && onReopenShift && (
                       <button
                         type="button"
                         disabled={busyId === w.id}
                         onClick={() => onReopenShift(w)}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#1390f1] px-2.5 py-1 text-[11px] font-bold text-white hover:bg-[#0d7ad1]"
+                        className="console-btn-primary px-2.5 py-1 text-[11px]"
                       >
                         <FiRotateCcw size={11} /> Allow Re-Check-In
                       </button>
@@ -623,7 +688,7 @@ export default function WorkerPinManager({
                           isCheckedIn: hasLiveShift,
                         })
                       }
-                      className="inline-flex items-center gap-1 rounded-lg bg-white border border-slate-200 px-2.5 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+                      className="console-btn-secondary px-2.5 py-1 text-[11px]"
                     >
                       <FiRefreshCw size={11} /> {pin ? "Reset PIN" : "Set PIN"}
                     </button>
@@ -631,28 +696,33 @@ export default function WorkerPinManager({
                 )}
               </div>
 
-              {/* Today's Shift Summary */}
-              <div className="mt-3 grid grid-cols-4 gap-2 text-center text-[11px]">
-                <div className="rounded-lg bg-slate-50 p-2">
-                  <div className="text-[9px] font-bold uppercase text-slate-400">Check In</div>
-                  <div className="mt-0.5 font-bold text-slate-800">{fmtTime(shift?.first_check_in_at || shift?.check_in_at)}</div>
+              {/* Today's Shift Summary (Monochrome 4-cell strip) */}
+              <div className="console-kpi-strip mt-3 grid-cols-4">
+                <div className="console-kpi-cell px-2 py-2 text-center">
+                  <div className="text-[9.5px] font-medium uppercase" style={{ color: "var(--text-muted)" }}>Check In</div>
+                  <div className="tabular mt-0.5 text-[11.5px] font-semibold" style={{ color: "var(--text-primary)" }}>{fmtTime(shift?.first_check_in_at || shift?.check_in_at)}</div>
                   {hasLiveShift && elapsedSinceCheckInMins > 0 && (
-                    <div className="text-[9.5px] font-extrabold text-emerald-700">{fmtDuration(elapsedSinceCheckInMins)} ago</div>
+                    <div className="tabular text-[9.5px]" style={{ color: "var(--text-muted)" }}>{fmtDuration(elapsedSinceCheckInMins)} ago</div>
                   )}
                   {shift?.check_in_location?.lat != null && (
                     <a
                       href={shift.check_in_location.mapsUrl || `https://www.google.com/maps?q=${shift.check_in_location.lat},${shift.check_in_location.lng}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium hover:underline"
+                      style={{ color: "var(--accent-ink)" }}
                     >
                       <FiMapPin size={9} /> Map
                     </a>
                   )}
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2">
-                  <div className="text-[9px] font-bold uppercase text-slate-400">Break</div>
-                  <div className={`mt-0.5 font-bold ${breakOverdue ? "text-red-600" : isNoBreak ? "text-slate-500" : "text-slate-800"}`}>
+                <div className="console-kpi-cell px-2 py-2 text-center">
+                  <div className="text-[9.5px] font-medium uppercase" style={{ color: "var(--text-muted)" }}>Break</div>
+                  <div
+                    className="tabular mt-0.5 text-[11.5px] font-semibold"
+                    style={{ color: breakOverdue ? "var(--sem-rose-fg)" : isNoBreak ? "var(--text-muted)" : "var(--text-primary)" }}
+                  >
                     {isNoBreak
                       ? "No breaks"
                       : shift?.break_start_at
@@ -660,53 +730,77 @@ export default function WorkerPinManager({
                         : "—"}
                   </div>
                 </div>
-                <div className="rounded-lg bg-slate-50 p-2">
-                  <div className="text-[9px] font-bold uppercase text-slate-400">Check Out</div>
-                  <div className="mt-0.5 font-bold text-slate-800">{fmtTime(shift?.check_out_at)}</div>
+                <div className="console-kpi-cell px-2 py-2 text-center">
+                  <div className="text-[9.5px] font-medium uppercase" style={{ color: "var(--text-muted)" }}>Check Out</div>
+                  <div className="tabular mt-0.5 text-[11.5px] font-semibold" style={{ color: "var(--text-primary)" }}>{fmtTime(shift?.check_out_at)}</div>
                   {shift?.check_out_location?.lat != null && (
                     <a
                       href={shift.check_out_location.mapsUrl || `https://www.google.com/maps?q=${shift.check_out_location.lat},${shift.check_out_location.lng}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-bold text-emerald-700 hover:underline"
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-0.5 inline-flex items-center gap-0.5 text-[10px] font-medium hover:underline"
+                      style={{ color: "var(--accent-ink)" }}
                     >
                       <FiMapPin size={9} /> Map
                     </a>
                   )}
                 </div>
-                <div className="rounded-lg bg-emerald-50 p-2">
-                  <div className="text-[9px] font-bold uppercase text-emerald-700">Bags / Hrs</div>
-                  <div className="mt-0.5 font-extrabold text-emerald-900">
+                <div className="console-kpi-cell px-2 py-2 text-center">
+                  <div className="text-[9.5px] font-medium uppercase" style={{ color: "var(--text-muted)" }}>Bags / Hrs</div>
+                  <div className="tabular mt-0.5 text-[11.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                     {shift?.bags_processed || 0} · {fmtDuration(liveWorkedMins)}
                   </div>
-                  {hasLiveShift && <div className="text-[9px] font-bold text-emerald-700">live net</div>}
+                  {hasLiveShift && <div className="text-[9.5px]" style={{ color: "var(--text-muted)" }}>live net</div>}
                 </div>
               </div>
 
               {(workerRoles.length > 1 || w.shift_start || w.shift_end || schedule.isMultiShift) && (
-                <div className="mt-2 space-y-1.5 text-[11px] text-slate-500">
+                <div className="mt-2.5 space-y-1.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
                   {workerRoles.length > 1 && (
                     <div className="flex flex-wrap items-center gap-1">
-                      <span className="text-[10px] font-bold uppercase text-slate-400">Roles:</span>
+                      <span className="text-[10px] font-medium uppercase" style={{ color: "var(--text-subtle)" }}>Roles:</span>
                       {workerRoles.map((rId) => (
-                        <span key={rId} className="rounded-md border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                        <span
+                          key={rId}
+                          className="rounded-md border px-1.5 py-0.5 text-[10px] font-medium"
+                          style={{
+                            backgroundColor: "var(--bg-surface-2)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--text-secondary)",
+                          }}
+                        >
                           {STORE_ROLES.find((r) => r.id === rId)?.label.split(" (")[0] || rId}
                         </span>
                       ))}
                     </div>
                   )}
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 font-bold text-slate-700">
-                      <FiClock size={11} className="text-emerald-700" />
+                    <span className="inline-flex items-center gap-1 font-medium" style={{ color: "var(--text-secondary)" }}>
+                      <FiClock size={11} style={{ color: "var(--text-muted)" }} />
                       Shift: {schedule.overviewRangeLabel}
                       {schedule.isMultiShift && (
-                        <span className="ml-1 rounded-full bg-indigo-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-indigo-800">
+                        <span
+                          className="ml-1 rounded-md border px-1.5 py-0.5 text-[9.5px] font-semibold"
+                          style={{
+                            backgroundColor: "var(--accent-soft)",
+                            borderColor: "var(--accent-border)",
+                            color: "var(--accent-ink)",
+                          }}
+                        >
                           {schedule.shiftCount} Shifts
                         </span>
                       )}
                     </span>
                     {!schedule.isMultiShift && (
-                      <span className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold ${isNoBreak ? "border-slate-300 bg-slate-100 text-slate-600" : "border-amber-200 bg-amber-50 text-amber-900"}`}>
+                      <span
+                        className="inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-medium"
+                        style={{
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
                         <FiCoffee size={10} /> {breakSummary}
                       </span>
                     )}
@@ -714,13 +808,33 @@ export default function WorkerPinManager({
                   {schedule.isMultiShift && (
                     <div className="flex flex-col gap-1">
                       {schedule.shifts.map((s) => (
-                        <div key={s.id} className="flex flex-wrap items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 px-2 py-1 text-[10.5px] font-bold text-indigo-950">
-                          <span className="rounded bg-indigo-700 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
+                        <div
+                          key={s.id}
+                          className="flex flex-wrap items-center gap-1.5 rounded-lg border px-2 py-1 text-[10.5px] font-medium"
+                          style={{
+                            backgroundColor: "var(--bg-surface-2)",
+                            borderColor: "var(--border-hairline)",
+                            color: "var(--text-primary)",
+                          }}
+                        >
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[9px] font-semibold uppercase"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              color: "var(--accent-ink)",
+                            }}
+                          >
                             Shift {s.number}
                           </span>
                           <span>{s.label}</span>
-                          <span className="text-indigo-700">({formatHhmm12(s.start)} – {formatHhmm12(s.end)})</span>
-                          <span className={`ml-auto rounded px-1.5 py-0.5 text-[9.5px] font-extrabold ${s.noBreak ? "bg-slate-200 text-slate-700" : "bg-amber-100 text-amber-900"}`}>
+                          <span style={{ color: "var(--text-muted)" }}>({formatHhmm12(s.start)} – {formatHhmm12(s.end)})</span>
+                          <span
+                            className="ml-auto rounded px-1.5 py-0.5 text-[9.5px]"
+                            style={{
+                              backgroundColor: "var(--bg-surface)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
                             {s.breakText}
                           </span>
                         </div>
@@ -732,16 +846,16 @@ export default function WorkerPinManager({
                     return (
                       <div className="flex flex-wrap gap-1 pt-0.5">
                         {!fp.canOverrideRackSlot && (
-                          <span className="rounded border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">Slot Override Locked</span>
+                          <span className="rounded border px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}>Slot Override Locked</span>
                         )}
                         {fp.canViewLegacyBacklog && (
-                          <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-bold text-amber-800">Legacy Queue Visible</span>
+                          <span className="rounded border px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }}>Legacy Queue Visible</span>
                         )}
                         {!fp.canEditPieceCount && (
-                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Piece Edit Locked</span>
+                          <span className="rounded border px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}>Piece Edit Locked</span>
                         )}
                         {!fp.canSelfCheckIn && (
-                          <span className="rounded border border-slate-200 bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Self Check-In Disabled</span>
+                          <span className="rounded border px-1.5 py-0.5 text-[10px] font-medium" style={{ backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}>Self Check-In Disabled</span>
                         )}
                       </div>
                     );
@@ -753,18 +867,25 @@ export default function WorkerPinManager({
         })}
       </div>
 
-      {/* Live Worker Activity moved to dedicated Trello-style tab */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 shadow-sm">
+      {/* Live Worker Activity moved to dedicated Kanban board tab */}
+      <div className="console-card flex flex-wrap items-center justify-between gap-3 p-4">
         <div className="flex items-center gap-2.5">
-          <span className="rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-2 text-[var(--accent-ink)]">
-            <FiActivity size={16} />
+          <span
+            className="console-medallion"
+            style={{
+              backgroundColor: "var(--bg-surface-2)",
+              borderColor: "var(--border-hairline)",
+              color: "var(--text-secondary)",
+            }}
+          >
+            <FiActivity size={15} />
           </span>
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
+            <h3 className="font-display text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
               Live Worker &amp; Rider Activity Board ({activityLogs.length} events today)
             </h3>
-            <p className="text-xs text-slate-600">
-              Moved to its own dedicated Trello-style board tab with live floor status columns, completed vs pending breakdown, and End-of-Day export.
+            <p className="text-[12px]" style={{ color: "var(--text-muted)" }}>
+              Dedicated board tab with live floor status columns, completed vs pending breakdown, and End-of-Day export.
             </p>
           </div>
         </div>
@@ -772,7 +893,7 @@ export default function WorkerPinManager({
           <button
             type="button"
             onClick={onOpenLiveBoard}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
+            className="console-btn-primary px-4 py-2 text-xs"
           >
             Open Live Activity Board
           </button>
@@ -781,8 +902,8 @@ export default function WorkerPinManager({
 
       {/* Add Worker Modal */}
       {addOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-sm">
-          <form onSubmit={handleAdd} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-3">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }}>
+          <form role="dialog" aria-modal="true" aria-label="Add Store Floor Worker" onSubmit={handleAdd} className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-5 space-y-3 console-scroll" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}>
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-extrabold text-slate-900">Add Store Floor Worker</h3>
               <button type="button" onClick={() => setAddOpen(false)} className="text-slate-400 hover:text-slate-700"><FiX size={16} /></button>
@@ -1066,8 +1187,11 @@ export default function WorkerPinManager({
       />
 
       {pinResetTarget && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" onClick={() => busyId !== pinResetTarget.worker.id && setPinResetTarget(null)}>
+        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={() => busyId !== pinResetTarget.worker.id && setPinResetTarget(null)}>
           <form
+            role="dialog"
+            aria-modal="true"
+            aria-label="Reset 4-Digit Worker PIN"
             onSubmit={async (e) => {
               e.preventDefault();
               const cleanPin = String(pinResetTarget.nextPin || "").trim();
@@ -1153,8 +1277,8 @@ export default function WorkerPinManager({
       )}
 
       {roleChangeConfirm && (
-        <div className="fixed inset-0 z-[85] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm" onClick={() => busyId !== roleChangeConfirm.worker.id && setRoleChangeConfirm(null)}>
-          <div onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl bg-white p-5 shadow-2xl space-y-3.5">
+        <div className="fixed inset-0 z-[85] flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={() => busyId !== roleChangeConfirm.worker.id && setRoleChangeConfirm(null)}>
+          <div role="dialog" aria-modal="true" aria-label="Change Role While Checked In" onClick={(e) => e.stopPropagation()} className="w-full max-w-md rounded-2xl border p-5 space-y-3.5" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}>
             <div className="flex items-start justify-between gap-2">
               <div>
                 <h3 className="text-sm font-extrabold text-slate-900">Change Role While Checked In?</h3>
@@ -1485,8 +1609,8 @@ function EditWorkerModal({ worker, onClose, onSave }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={() => !saving && onClose()}>
-      <form onSubmit={handleSubmit} className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={() => !saving && onClose()}>
+      <form role="dialog" aria-modal="true" aria-label="Edit Worker Profile" onSubmit={handleSubmit} className="max-h-[90vh] w-full max-w-xl overflow-y-auto rounded-2xl border p-5 space-y-4 console-scroll" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-sm font-extrabold text-slate-900">Edit Worker Profile &amp; Schedule</h3>
@@ -1716,8 +1840,8 @@ function WorkerActiveQueueModal({ worker, assignedBags = [], roleQueueBags = [],
   };
 
   return (
-    <div className="fixed inset-0 z-[82] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[82] flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Worker Active Queue" className="max-h-[90vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border p-5 console-scroll" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-base font-extrabold text-slate-900">
@@ -1892,8 +2016,8 @@ function WorkerHistoryModal({ worker, canEdit = false, user = null, onClose }) {
   }, [shifts]);
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={onClose}>
-      <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl space-y-4" onClick={(e) => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[80] flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="Worker Work Hours History" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl border p-5 space-y-4 console-scroll" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }} onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center justify-between border-b border-slate-100 pb-3">
           <div>
             <h3 className="text-base font-extrabold text-slate-900">{worker.name} · Work Hours &amp; Shift History</h3>

@@ -501,148 +501,129 @@ export default function DelayedOnHoldPanel({
         <button
           type="button"
           onClick={() => { setTab("delayed"); setCategoryFilter("pickup_delay"); }}
-          className={`rounded-2xl border p-3 text-left transition ${
-            tab === "delayed" && categoryFilter === "pickup_delay"
-              ? "border-rose-500 bg-rose-50 ring-1 ring-rose-400"
-              : "border-rose-200 bg-white hover:bg-rose-50/40"
-          }`}
+          className="console-card p-3.5 text-left transition-colors"
+          style={tab === "delayed" && categoryFilter === "pickup_delay" ? { backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)" } : undefined}
         >
-          <div className="text-[10px] font-black uppercase tracking-wider text-rose-700">Pickup Delayed (P0)</div>
-          <div className="mt-0.5 text-2xl font-black text-rose-800">{stats.pickupDelay}</div>
-          <div className="text-[10px] text-rose-600">Always sorted on top</div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-rose-fg)" }}>Pickup Delayed (P0)</div>
+          <div className="tabular font-display mt-1 text-[22px] font-bold leading-none" style={{ color: "var(--text-primary)" }}>{stats.pickupDelay}</div>
+          <div className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>Always sorted on top</div>
         </button>
         <button
           type="button"
           onClick={() => { setTab("delayed"); setCategoryFilter("processing_delay"); }}
-          className={`rounded-2xl border p-3 text-left transition ${
-            tab === "delayed" && categoryFilter === "processing_delay"
-              ? "border-amber-500 bg-amber-50 ring-1 ring-amber-400"
-              : "border-amber-200 bg-white hover:bg-amber-50/40"
-          }`}
+          className="console-card p-3.5 text-left transition-colors"
+          style={tab === "delayed" && categoryFilter === "processing_delay" ? { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)" } : undefined}
         >
-          <div className="text-[10px] font-black uppercase tracking-wider text-amber-700">Processing Delayed</div>
-          <div className="mt-0.5 text-2xl font-black text-amber-800">{stats.processingDelay}</div>
-          <div className="text-[10px] text-amber-600">Store / machine SLA</div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-amber-fg)" }}>Processing Delayed</div>
+          <div className="tabular font-display mt-1 text-[22px] font-bold leading-none" style={{ color: "var(--text-primary)" }}>{stats.processingDelay}</div>
+          <div className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>Store / machine SLA</div>
         </button>
         <button
           type="button"
           onClick={() => { setTab("delayed"); setCategoryFilter("delivery_delay"); }}
-          className={`rounded-2xl border p-3 text-left transition ${
-            tab === "delayed" && categoryFilter === "delivery_delay"
-              ? "border-orange-500 bg-orange-50 ring-1 ring-orange-400"
-              : "border-orange-200 bg-white hover:bg-orange-50/40"
-          }`}
+          className="console-card p-3.5 text-left transition-colors"
+          style={tab === "delayed" && categoryFilter === "delivery_delay" ? { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)" } : undefined}
         >
-          <div className="text-[10px] font-black uppercase tracking-wider text-orange-700">Delivery Delayed</div>
-          <div className="mt-0.5 text-2xl font-black text-orange-800">{stats.deliveryDelay}</div>
-          <div className="text-[10px] text-orange-600">Ready / dispatch late</div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-amber-fg)" }}>Delivery Delayed</div>
+          <div className="tabular font-display mt-1 text-[22px] font-bold leading-none" style={{ color: "var(--text-primary)" }}>{stats.deliveryDelay}</div>
+          <div className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>Ready / dispatch late</div>
         </button>
         <button
           type="button"
           onClick={() => { setTab("delayed"); setCategoryFilter("customer_hold"); }}
-          className={`rounded-2xl border p-3 text-left transition ${
-            tab === "delayed" && categoryFilter === "customer_hold"
-              ? "border-indigo-500 bg-indigo-50 ring-1 ring-indigo-400"
-              : "border-indigo-200 bg-white hover:bg-indigo-50/40"
-          }`}
+          className="console-card p-3.5 text-left transition-colors"
+          style={tab === "delayed" && categoryFilter === "customer_hold" ? { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)" } : undefined}
         >
-          <div className="text-[10px] font-black uppercase tracking-wider text-indigo-700">Customer / Ext. Hold</div>
-          <div className="mt-0.5 text-2xl font-black text-indigo-800">{stats.customerHold}</div>
-          <div className="text-[10px] text-indigo-600">Resched / Denied / Hold</div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-violet-fg)" }}>Customer / Ext. Hold</div>
+          <div className="tabular font-display mt-1 text-[22px] font-bold leading-none" style={{ color: "var(--text-primary)" }}>{stats.customerHold}</div>
+          <div className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>Resched / Denied / Hold</div>
         </button>
         <button
           type="button"
           onClick={() => { setTab("delayed"); setCategoryFilter("all"); }}
-          className="col-span-2 rounded-2xl border border-[#1390f1]/30 bg-[#1390f1] p-3 text-left text-white shadow-sm sm:col-span-1"
+          className="console-card col-span-2 p-3.5 text-left transition-colors sm:col-span-1"
+          style={tab === "delayed" && categoryFilter === "all" ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)" } : undefined}
         >
-          <div className="text-[10px] font-black uppercase tracking-wider text-white/85">Ops Delayed Total</div>
-          <div className="mt-0.5 text-2xl font-black">{stats.opsDelayed}</div>
-          <div className="text-[10px] text-white/75">Excludes customer holds</div>
+          <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--accent-ink)" }}>Ops Delayed Total</div>
+          <div className="tabular font-display mt-1 text-[22px] font-bold leading-none" style={{ color: "var(--text-primary)" }}>{stats.opsDelayed}</div>
+          <div className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>Excludes customer holds</div>
         </button>
       </div>
 
-      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-3.5 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap gap-2">
+      <div className="console-card flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="console-seg-group flex-wrap">
           <button
             type="button"
             onClick={() => setTab("delayed")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-              tab === "delayed"
-                ? "bg-[#1390f1] text-white"
-                : "border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            }`}
+            className={`console-seg-btn inline-flex items-center gap-1.5 ${tab === "delayed" ? "is-active" : ""}`}
           >
-            <FiAlertTriangle size={13} /> All Delayed &amp; Holds ({delayedOrders.length})
+            <FiAlertTriangle size={12.5} /> All Delayed &amp; Holds ({delayedOrders.length})
           </button>
           <button
             type="button"
             onClick={() => setTab("denied")}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-extrabold transition ${
-              tab === "denied"
-                ? "bg-[#1390f1] text-white"
-                : "border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-            }`}
+            className={`console-seg-btn inline-flex items-center gap-1.5 ${tab === "denied" ? "is-active" : ""}`}
           >
-            <FiUserX size={13} /> Customer / Rider Holds ({deniedOrders.length})
+            <FiUserX size={12.5} /> Customer / Rider Holds ({deniedOrders.length})
           </button>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 sm:flex-none">
-            <FiSearch className="absolute left-3 top-2.5 text-slate-400" size={14} />
+            <FiSearch className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2" size={13.5} style={{ color: "var(--text-muted)" }} />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Order #, name, phone, bag, rack..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2 pl-8 pr-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 sm:w-56"
+              className="console-input py-1.5 pl-8 pr-3 text-xs sm:w-56"
             />
           </div>
           <button
             type="button"
             onClick={() => setReloadTick((n) => n + 1)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            className="console-btn-secondary px-3 py-1.5 text-xs"
           >
-            <FiRefreshCw size={13} /> Refresh
+            <FiRefreshCw size={12.5} /> Refresh
           </button>
         </div>
       </div>
 
       {tab === "delayed" && (
         <div className="flex flex-wrap gap-1.5">
-          {DELAY_CATEGORY_FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setCategoryFilter(f.id)}
-              className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
-                categoryFilter === f.id
-                  ? "border-[#1390f1] bg-[#1390f1] text-white"
-                  : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+          {DELAY_CATEGORY_FILTERS.map((f) => {
+            const active = categoryFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setCategoryFilter(f.id)}
+                className="console-btn-secondary rounded-full px-3 py-1 text-[11.5px]"
+                style={active ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-ink)" } : undefined}
+              >
+                {f.label}
+              </button>
+            );
+          })}
         </div>
       )}
 
       {tab === "denied" && (
         <div className="flex flex-wrap gap-1.5">
-          {HOLD_FILTERS.map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setHoldFilter(f.id)}
-              className={`rounded-full border px-3 py-1.5 text-xs font-bold transition ${
-                holdFilter === f.id
-                  ? "border-indigo-700 bg-indigo-700 text-white"
-                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
+          {HOLD_FILTERS.map((f) => {
+            const active = holdFilter === f.id;
+            return (
+              <button
+                key={f.id}
+                type="button"
+                onClick={() => setHoldFilter(f.id)}
+                className="console-btn-secondary rounded-full px-3 py-1 text-[11.5px]"
+                style={active ? { backgroundColor: "var(--accent-soft)", borderColor: "var(--accent)", color: "var(--accent-ink)" } : undefined}
+              >
+                {f.label}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -902,19 +883,19 @@ export default function DelayedOnHoldPanel({
       )}
 
       {confirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-md rounded-2xl bg-white p-5 shadow-xl">
-            <h3 className="text-base font-extrabold text-slate-900">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }}>
+          <div role="dialog" aria-modal="true" aria-label={confirmModal.title} className="w-full max-w-md rounded-2xl border p-5" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}>
+            <h3 className="font-display text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
               {confirmModal.title}
             </h3>
-            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+            <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
               {confirmModal.body}
             </p>
             <div className="mt-4 flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmModal(null)}
-                className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                className="console-btn-secondary px-3.5 py-2 text-xs"
               >
                 Cancel
               </button>
@@ -923,7 +904,7 @@ export default function DelayedOnHoldPanel({
                 onClick={() =>
                   applyDisposition(confirmModal.order, confirmModal.action)
                 }
-                className="rounded-xl bg-[#1390f1] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]"
+                className="console-btn-primary px-3.5 py-2 text-xs"
               >
                 Confirm
               </button>
@@ -933,8 +914,8 @@ export default function DelayedOnHoldPanel({
       )}
 
       {contactModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }}>
+          <div role="dialog" aria-modal="true" aria-label="Contact Customer" className="w-full max-w-lg rounded-2xl border p-5" style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}>
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-base font-extrabold text-slate-900">
                 Contact {orderLabel(contactModal)} (Attempts: {attemptCountOf(contactModal)})

@@ -2053,9 +2053,9 @@ export default function AdminDarkStore() {
                     role="tab"
                     aria-selected={active}
                     onClick={() => setTab(t.id)}
-                    className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-3 text-[12.5px] font-medium transition-colors ${
+                    className={`relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-3 text-[12.5px] font-semibold transition-colors ${
                       active
-                        ? "text-[var(--text-primary)] font-semibold"
+                        ? "text-[var(--text-primary)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                     }`}
                   >
@@ -2079,10 +2079,15 @@ export default function AdminDarkStore() {
         {cancelledBagsInStore.length > 0 && (
           <div
             role="alert"
-            className="flex flex-col gap-2.5 rounded-2xl border-2 border-red-800 bg-red-600 p-4 text-white shadow-lg"
+            className="flex flex-col gap-2.5 rounded-xl border p-4"
+            style={{
+              backgroundColor: "var(--sem-rose-bg)",
+              borderColor: "var(--sem-rose-bd)",
+              color: "var(--sem-rose-fg)",
+            }}
           >
-            <div className="flex flex-wrap items-center gap-2 text-base font-black tracking-wide">
-              <FiAlertTriangle size={22} />
+            <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold">
+              <FiAlertTriangle size={16} />
               <span>
                 STOP · {cancelledBagsInStore.length} Cancelled Order Bag{cancelledBagsInStore.length === 1 ? "" : "s"} Still in Store
               </span>
@@ -2093,9 +2098,14 @@ export default function AdminDarkStore() {
                   key={cb.id}
                   type="button"
                   onClick={() => setInspectingBag(cb)}
-                  className="rounded-lg border border-red-200 bg-white px-2.5 py-1 font-mono text-xs font-black text-red-800 hover:bg-red-50"
+                  className="console-btn-secondary py-1 px-2.5 font-mono text-[11.5px] font-semibold"
+                  style={{
+                    backgroundColor: "var(--bg-surface)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
                 >
-                  {bagDisplayCode(cb)}{cb.slot_id ? ` · ${cb.slot_id}` : ""} · RELEASE
+                  {bagDisplayCode(cb)}{cb.slot_id ? ` · ${cb.slot_id}` : ""} · Release
                 </button>
               ))}
             </div>
@@ -2508,31 +2518,38 @@ export default function AdminDarkStore() {
                       className="flex cursor-pointer flex-wrap items-center justify-between gap-3 bg-[var(--bg-surface)] px-3.5 py-3 transition-colors hover:bg-[var(--bg-surface-hover)]"
                       style={
                         b.isCancelledBag
-                          ? { boxShadow: "inset 3px 0 0 #e11d48", backgroundColor: "var(--sem-rose-bg)" }
+                          ? { boxShadow: "inset 3px 0 0 var(--sem-rose-fg)", backgroundColor: "var(--sem-rose-bg)" }
                           : b.priority_pinned
-                            ? { boxShadow: "inset 3px 0 0 #f43f5e" }
+                            ? { boxShadow: "inset 3px 0 0 var(--sem-rose-fg)" }
                             : b.isDelayed
-                              ? { boxShadow: "inset 3px 0 0 #f59e0b" }
+                              ? { boxShadow: "inset 3px 0 0 var(--sem-amber-fg)" }
                               : undefined
                       }
                     >
                       {b.isCancelledBag && (
-                        <div className="flex w-full items-center gap-2 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white">
-                          <FiAlertTriangle size={14} /> CANCELLED · DO NOT PROCESS
+                        <div
+                          className="flex w-full items-center gap-2 rounded-lg border px-3 py-1.5 text-[11.5px] font-semibold"
+                          style={{
+                            backgroundColor: "var(--sem-rose-bg)",
+                            borderColor: "var(--sem-rose-bd)",
+                            color: "var(--sem-rose-fg)",
+                          }}
+                        >
+                          <FiAlertTriangle size={13} /> CANCELLED · DO NOT PROCESS
                         </div>
                       )}
                       <div className="flex items-center gap-3">
-                        <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[11.5px] font-bold text-[var(--text-primary)]">
+                        <span className="tabular flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[11.5px] font-semibold text-[var(--text-primary)]">
                           #{idx + 1}
                         </span>
                         <div>
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="font-mono text-sm font-bold text-[var(--text-primary)]">
+                            <span className="font-mono text-[13.5px] font-semibold text-[var(--text-primary)]">
                               {bagDisplayCode(b)}
                             </span>
                             {b.slot_id && (
                               <span
-                                className="rounded border px-1.5 py-0.5 font-mono text-[10px] font-bold"
+                                className="rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold"
                                 style={{
                                   backgroundColor: "var(--accent-soft)",
                                   borderColor: "var(--accent-border)",
@@ -2543,66 +2560,114 @@ export default function AdminDarkStore() {
                               </span>
                             )}
                             <span
-                              className="rounded px-2 py-0.5 text-[10px] font-bold text-white"
-                              style={{ backgroundColor: lm.color }}
+                              className="inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-[10.5px] font-medium"
+                              style={{
+                                backgroundColor: "var(--bg-surface-2)",
+                                borderColor: "var(--border-hairline)",
+                                color: "var(--text-secondary)",
+                              }}
                             >
+                              <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: lm.color }} />
                               {lm.label}
                             </span>
-                            <span className="rounded border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
+                            <span className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]">
                               {sm.label}
                             </span>
                             {b.assigned_worker_name && (
                               <span
-                                className="rounded border px-2 py-0.5 text-[10px] font-semibold"
+                                className="rounded-md border px-2 py-0.5 text-[10.5px] font-medium"
                                 style={{
-                                  backgroundColor: "var(--accent-soft)",
-                                  borderColor: "var(--accent-border)",
-                                  color: "var(--accent-ink)",
+                                  backgroundColor: "var(--bg-surface-2)",
+                                  borderColor: "var(--border-hairline)",
+                                  color: "var(--text-primary)",
                                 }}
                               >
                                 {b.assigned_worker_name}
                               </span>
                             )}
                             {b.isOverdueStartInIntake && (
-                              <span className="rounded bg-rose-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                OVERDUE START
+                              <span
+                                className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--sem-rose-bg)",
+                                  borderColor: "var(--sem-rose-bd)",
+                                  color: "var(--sem-rose-fg)",
+                                }}
+                              >
+                                Overdue start
                               </span>
                             )}
                             {b.needsSameDayStart && (
-                              <span className="rounded bg-orange-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                START TODAY
+                              <span
+                                className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--sem-amber-bg)",
+                                  borderColor: "var(--sem-amber-bd)",
+                                  color: "var(--sem-amber-fg)",
+                                }}
+                              >
+                                Start today
                               </span>
                             )}
                             {b.autoSla && (
-                              <span className="rounded bg-violet-700 px-1.5 py-0.5 text-[10px] font-bold text-white" title={b.priorityReason || "SLA Auto-Escalated"}>
-                                AUTO-SLA
+                              <span
+                                className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--sem-violet-bg)",
+                                  borderColor: "var(--sem-violet-bd)",
+                                  color: "var(--sem-violet-fg)",
+                                }}
+                                title={b.priorityReason || "SLA Auto-Escalated"}
+                              >
+                                Auto-SLA
                               </span>
                             )}
                             {b.waSent && (
-                              <span className="rounded bg-emerald-700 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                WA SENT
+                              <span
+                                className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--sem-emerald-bg)",
+                                  borderColor: "var(--sem-emerald-bd)",
+                                  color: "var(--sem-emerald-fg)",
+                                }}
+                              >
+                                WA sent
                               </span>
                             )}
                             {b.fullCheck && b.fullCheck.totalCount > 0 && (
                               <span
-                                className="rounded border px-1.5 py-0.5 text-[10px] font-bold"
+                                className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
                                 style={
                                   b.fullCheck.allReady
                                     ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
                                     : { backgroundColor: "var(--sem-amber-bg)", borderColor: "var(--sem-amber-bd)", color: "var(--sem-amber-fg)" }
                                 }
                               >
-                                FULL DELIVERY ({b.fullCheck.readyCount}/{b.fullCheck.totalCount} READY)
+                                Full delivery ({b.fullCheck.readyCount}/{b.fullCheck.totalCount} ready)
                               </span>
                             )}
                             {b.isDelayed && (
-                              <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                DELAYED ({Math.round(b.ageHours)}h / {b.slaHours}h)
+                              <span
+                                className="rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--sem-rose-bg)",
+                                  borderColor: "var(--sem-rose-bd)",
+                                  color: "var(--sem-rose-fg)",
+                                }}
+                              >
+                                Delayed ({Math.round(b.ageHours)}h / {b.slaHours}h)
                               </span>
                             )}
                             {b.priority_pinned && (
-                              <span className="rounded bg-rose-600 px-2 py-0.5 text-[10px] font-bold text-white">
-                                PINNED{b.priority_pin_note ? ` · ${b.priority_pin_note}` : ""}
+                              <span
+                                className="rounded-md border px-2 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  backgroundColor: "var(--sem-rose-bg)",
+                                  borderColor: "var(--sem-rose-bd)",
+                                  color: "var(--sem-rose-fg)",
+                                }}
+                              >
+                                Pinned{b.priority_pin_note ? ` · ${b.priority_pin_note}` : ""}
                               </span>
                             )}
                           </div>
@@ -2638,11 +2703,7 @@ export default function AdminDarkStore() {
                                 handleTogglePinBag(b, true, note.trim());
                               }
                             }}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                              b.priority_pinned
-                                ? ""
-                                : "border-amber-500/40 bg-amber-500 text-white hover:bg-amber-600"
-                            }`}
+                            className="console-btn-secondary py-1.5 px-2.5 text-xs"
                             style={
                               b.priority_pinned
                                 ? {
@@ -2650,7 +2711,11 @@ export default function AdminDarkStore() {
                                     borderColor: "var(--sem-rose-bd)",
                                     color: "var(--sem-rose-fg)",
                                   }
-                                : undefined
+                                : {
+                                    backgroundColor: "var(--sem-amber-bg)",
+                                    borderColor: "var(--sem-amber-bd)",
+                                    color: "var(--sem-amber-fg)",
+                                  }
                             }
                           >
                             <FiStar size={12} /> {b.priority_pinned ? "Unpin" : "Pin to Top"}

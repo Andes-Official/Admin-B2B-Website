@@ -357,33 +357,37 @@ export default function WorkerBreakPolicyModal({ worker, onClose, onSave }) {
   };
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm" onClick={() => !saving && onClose?.()}>
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={() => !saving && onClose?.()}>
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Edit Break Policy for ${worker.name}`}
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl space-y-4"
+        className="w-full max-w-lg rounded-2xl border p-5 space-y-4"
+        style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}
       >
-        <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+        <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
           <div>
-            <h3 className="text-sm font-extrabold text-slate-900">Edit Break Time &amp; Policy — {worker.name}</h3>
-            <p className="text-[11px] text-slate-500">
+            <h3 className="font-display text-[14.5px] font-semibold" style={{ color: "var(--text-primary)" }}>Edit Break Time &amp; Policy · {worker.name}</h3>
+            <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
               Changes sync immediately to the Store App and Live Activity Board.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700">
+          <button type="button" onClick={onClose} style={{ color: "var(--text-muted)" }}>
             <FiX size={18} />
           </button>
         </div>
 
         <BreakPolicyEditorFields value={policy} onChange={setPolicy} />
 
-        {err && <p className="rounded-lg bg-red-50 p-2 text-xs font-semibold text-red-700">{err}</p>}
+        {err && <p className="rounded-lg border p-2 text-xs font-semibold" style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}>{err}</p>}
 
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" disabled={saving} onClick={onClose} className="rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-bold text-slate-600">
+          <button type="button" disabled={saving} onClick={onClose} className="console-btn-secondary px-3.5 py-2 text-xs">
             Cancel
           </button>
-          <button type="submit" disabled={saving} className="rounded-xl bg-[#1390f1] px-4 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1]">
+          <button type="submit" disabled={saving} className="console-btn-primary px-4 py-2 text-xs">
             {saving ? "Saving..." : "Save Break Policy"}
           </button>
         </div>

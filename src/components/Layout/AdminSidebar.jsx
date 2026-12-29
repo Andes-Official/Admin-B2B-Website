@@ -227,7 +227,7 @@ export default function AdminSidebar({
                           <motion.span
                             layoutId="admin-sidebar-active-pill"
                             transition={ACTIVE_PILL_TRANSITION}
-                            className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar-elevated)] shadow-[var(--shadow-xs)] dark:border-white/[0.08] dark:bg-[#18181b] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]"
+                            className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar-elevated)] shadow-[var(--shadow-xs)] dark:border-white/[0.08] dark:bg-[var(--bg-surface-2)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
                             aria-hidden="true"
                           />
                         )}

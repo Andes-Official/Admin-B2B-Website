@@ -221,20 +221,25 @@ export default function RiderAssignModal({
 
   return (
     <div
-      className="fixed inset-0 z-[95] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[95] flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
       onClick={() => !saving && onClose?.()}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Assign Rider for order ${orderLabel}`}
+        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border"
+        style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3 border-b border-slate-100 bg-slate-50 px-5 py-4">
+        <div className="flex items-start justify-between gap-3 border-b px-5 py-4" style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-surface-2)" }}>
           <div>
-            <h3 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
-              <FiTruck size={15} className="text-emerald-700" />
+            <h3 className="font-display flex items-center gap-2 text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+              <FiTruck size={14} style={{ color: "var(--text-muted)" }} />
               Assign / Reassign Rider · #{orderLabel}
             </h3>
-            <p className="mt-0.5 text-[11px] font-semibold text-slate-500">
+            <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
               {order.customerName || order.userName || "Customer"} · {colName}
             </p>
           </div>
@@ -242,7 +247,7 @@ export default function RiderAssignModal({
             type="button"
             disabled={saving}
             onClick={() => onClose?.()}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
+            className="console-btn-secondary h-8 w-8 p-0"
           >
             <FiX size={16} />
           </button>

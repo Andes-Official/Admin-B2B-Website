@@ -54,11 +54,16 @@ export default function DeletionReportModal({ report, onClose, onOpenAllReports,
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-900/55 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 backdrop-blur-sm"
+      style={{ backgroundColor: "var(--bg-overlay)" }}
       onClick={onClose}
     >
       <div
-        className="console-font flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-2xl"
+        role="dialog"
+        aria-modal="true"
+        aria-label={titleOverride || report.actionLabel || "Deletion Audit Report"}
+        className="console-font flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+        style={{ boxShadow: "var(--shadow-lg)" }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

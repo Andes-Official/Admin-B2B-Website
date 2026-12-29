@@ -77,17 +77,17 @@ export function bagIsInCirculation(bag) {
 }
 
 export const RACK_PURPOSES = [
-  { id: "washing_intake", label: "Wash Intake (Rack A)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe" },
-  { id: "dry_clean_intake", label: "Dry Clean Intake (Rack B)", color: "#d97706", bg: "#fffbeb", border: "#fde68a" },
-  { id: "intake_overflow", label: "Wash & Dry Clean Overflow (Rack C)", color: "#475569", bg: "#f1f5f9", border: "#cbd5e1" },
-  { id: "ironing_queue", label: "Iron Finishing (Rack D)", color: "#7c3aed", bg: "#f5f3ff", border: "#ddd6fe" },
-  { id: "folding_queue", label: "Folding Queue (Rack E)", color: "#0d9488", bg: "#f0fdfa", border: "#99f6e4" },
-  { id: "dry_clean_finish", label: "Dry Clean Finish (Rack F)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d" },
-  { id: "dispatch_ready", label: "Delivery Dispatch (Area-Wise · Racks G–J)", color: "#059669", bg: "#ecfdf5", border: "#a7f3d0" },
-  { id: "shoes_intake", label: "Shoes & Bags Intake (Upper)", color: "#ea580c", bg: "#fff7ed", border: "#fed7aa" },
-  { id: "shoes_ready", label: "Shoes & Bags Ready / Sun-Dry (Upper)", color: "#c2410c", bg: "#ffedd5", border: "#fdba74" },
-  { id: "unassigned_crate", label: "Unassigned Bags Crate (Crate 1 / Crate 2)", color: "#475569", bg: "#f1f5f9", border: "#94a3b8" },
-  { id: "overflow", label: "General Overflow / Hold", color: "#475569", bg: "#f8fafc", border: "#cbd5e1" },
+  { id: "washing_intake", label: "Wash Intake (Rack A)", color: "#2563eb", bg: "#eff6ff", border: "#bfdbfe", darkColor: "#7ab0f5", darkBg: "rgba(43, 132, 234, 0.12)", darkBorder: "rgba(43, 132, 234, 0.28)" },
+  { id: "dry_clean_intake", label: "Dry Clean Intake (Rack B)", color: "#d97706", bg: "#fffbeb", border: "#fde68a", darkColor: "#e2b262", darkBg: "rgba(217, 155, 62, 0.12)", darkBorder: "rgba(217, 155, 62, 0.28)" },
+  { id: "intake_overflow", label: "Wash & Dry Clean Overflow (Rack C)", color: "#475569", bg: "#f1f5f9", border: "#cbd5e1", darkColor: "#9399a6", darkBg: "rgba(147, 153, 166, 0.1)", darkBorder: "rgba(147, 153, 166, 0.22)" },
+  { id: "ironing_queue", label: "Iron Finishing (Rack D)", color: "#7c3aed", bg: "#f5f3ff", border: "#ddd6fe", darkColor: "#b49cf2", darkBg: "rgba(148, 118, 224, 0.12)", darkBorder: "rgba(148, 118, 224, 0.28)" },
+  { id: "folding_queue", label: "Folding Queue (Rack E)", color: "#0d9488", bg: "#f0fdfa", border: "#99f6e4", darkColor: "#5fc2b8", darkBg: "rgba(45, 173, 160, 0.12)", darkBorder: "rgba(45, 173, 160, 0.28)" },
+  { id: "dry_clean_finish", label: "Dry Clean Finish (Rack F)", color: "#b45309", bg: "#fef3c7", border: "#fcd34d", darkColor: "#dba45b", darkBg: "rgba(217, 155, 62, 0.14)", darkBorder: "rgba(217, 155, 62, 0.3)" },
+  { id: "dispatch_ready", label: "Delivery Dispatch (Area-Wise · Racks G–J)", color: "#059669", bg: "#ecfdf5", border: "#a7f3d0", darkColor: "#57be93", darkBg: "rgba(56, 178, 126, 0.12)", darkBorder: "rgba(56, 178, 126, 0.28)" },
+  { id: "shoes_intake", label: "Shoes & Bags Intake (Upper)", color: "#ea580c", bg: "#fff7ed", border: "#fed7aa", darkColor: "#e69c6c", darkBg: "rgba(224, 122, 62, 0.12)", darkBorder: "rgba(224, 122, 62, 0.28)" },
+  { id: "shoes_ready", label: "Shoes & Bags Ready / Sun-Dry (Upper)", color: "#c2410c", bg: "#ffedd5", border: "#fdba74", darkColor: "#e29166", darkBg: "rgba(224, 122, 62, 0.14)", darkBorder: "rgba(224, 122, 62, 0.3)" },
+  { id: "unassigned_crate", label: "Unassigned Bags Crate (Crate 1 / Crate 2)", color: "#475569", bg: "#f1f5f9", border: "#94a3b8", darkColor: "#9399a6", darkBg: "rgba(147, 153, 166, 0.1)", darkBorder: "rgba(147, 153, 166, 0.22)" },
+  { id: "overflow", label: "General Overflow / Hold", color: "#475569", bg: "#f8fafc", border: "#cbd5e1", darkColor: "#9399a6", darkBg: "rgba(147, 153, 166, 0.08)", darkBorder: "rgba(147, 153, 166, 0.2)" },
 ];
 
 export const DEFAULT_QUEUE_POLICY = Object.freeze({
@@ -190,8 +190,20 @@ export function purposeMeta(id) {
       color: "#475569",
       bg: "#f8fafc",
       border: "#cbd5e1",
+      darkColor: "#9399a6",
+      darkBg: "rgba(147, 153, 166, 0.08)",
+      darkBorder: "rgba(147, 153, 166, 0.2)",
     }
   );
+}
+
+export function purposeStyle(id, isDark = false) {
+  const m = purposeMeta(id);
+  return {
+    color: isDark ? m.darkColor || m.color : m.color,
+    bg: isDark ? m.darkBg || m.bg : m.bg,
+    border: isDark ? m.darkBorder || m.border : m.border,
+  };
 }
 
 export const WORKFLOW_LANES = [

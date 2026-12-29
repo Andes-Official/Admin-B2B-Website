@@ -410,15 +410,15 @@ export default function InvestorMetrics() {
                   }}
                 />
                 <Legend />
-                <Bar dataKey="b2cRevenue" name="B2C Revenue" stackId="revenue" fill="#F59E0B" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="b2bRevenue" name="B2B Revenue" stackId="revenue" fill="#16654e" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="b2cRevenue" name="B2C Revenue" stackId="revenue" fill="#d99b3e" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="b2bRevenue" name="B2B Revenue" stackId="revenue" fill="#2b84ea" radius={[6, 6, 0, 0]} />
                 <Line
                   type="monotone"
                   dataKey="totalRevenue"
                   name="Total Revenue"
-                  stroke="#172c28"
-                  strokeWidth={3}
-                  dot={{ r: 3, fill: "#172c28" }}
+                  stroke="#9399a6"
+                  strokeWidth={2.5}
+                  dot={{ r: 3, fill: "#9399a6" }}
                 />
               </ComposedChart>
             </ResponsiveContainer>

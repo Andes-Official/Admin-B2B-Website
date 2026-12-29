@@ -2022,6 +2022,9 @@ export default function ManualBagOrderEditModal({
       }}
     >
       <form
+        role="dialog"
+        aria-modal="true"
+        aria-label="Inspect or Override Bag"
         onSubmit={handleSave}
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.target?.tagName === "INPUT") {
@@ -2030,14 +2033,18 @@ export default function ManualBagOrderEditModal({
         }}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl"
+        className="max-h-[92vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border p-5 console-scroll"
+        style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}
       >
         {/cancel/i.test(String(form.orderStatus || orderDoc?.status || orderDoc?.zoneStatus || "")) || orderDoc?.deleted === true ? (
-          <div className="flex items-center gap-3 rounded-xl border-2 border-red-800 bg-red-600 px-4 py-3 text-white">
-            <FiAlertTriangle size={22} className="shrink-0" />
+          <div
+            className="flex items-center gap-3 rounded-xl border px-4 py-3"
+            style={{ backgroundColor: "var(--sem-rose-bg)", borderColor: "var(--sem-rose-bd)", color: "var(--sem-rose-fg)" }}
+          >
+            <FiAlertTriangle size={18} className="shrink-0" />
             <div>
-              <div className="text-sm font-black tracking-wide">STOP · CANCELLED ORDER — DO NOT PROCESS</div>
-              <div className="text-xs font-semibold text-red-100">Do not wash, dry, iron, or pack this bag. Release or segregate it immediately.</div>
+              <div className="text-[13px] font-semibold">STOP · CANCELLED ORDER — DO NOT PROCESS</div>
+              <div className="text-xs opacity-90">Do not wash, dry, iron, or pack this bag. Release or segregate it immediately.</div>
             </div>
           </div>
         ) : null}

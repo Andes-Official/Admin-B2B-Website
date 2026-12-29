@@ -9,31 +9,31 @@ const TONE_STYLES = {
     backgroundColor: "var(--sem-emerald-bg)",
     color: "var(--sem-emerald-fg)",
     borderColor: "var(--sem-emerald-bd)",
-    dot: "#10b981",
+    dot: "var(--sem-emerald-fg)",
   },
   amber: {
     backgroundColor: "var(--sem-amber-bg)",
     color: "var(--sem-amber-fg)",
     borderColor: "var(--sem-amber-bd)",
-    dot: "#f59e0b",
+    dot: "var(--sem-amber-fg)",
   },
   rose: {
     backgroundColor: "var(--sem-rose-bg)",
     color: "var(--sem-rose-fg)",
     borderColor: "var(--sem-rose-bd)",
-    dot: "#f43f5e",
+    dot: "var(--sem-rose-fg)",
   },
   violet: {
     backgroundColor: "var(--sem-violet-bg)",
     color: "var(--sem-violet-fg)",
     borderColor: "var(--sem-violet-bd)",
-    dot: "#8b5cf6",
+    dot: "var(--sem-violet-fg)",
   },
   slate: {
     backgroundColor: "var(--sem-slate-bg)",
     color: "var(--sem-slate-fg)",
     borderColor: "var(--sem-slate-bd)",
-    dot: "#64748b",
+    dot: "var(--text-muted)",
   },
 };
 

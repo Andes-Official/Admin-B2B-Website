@@ -335,42 +335,40 @@ function workerCanHandleBag(worker, bag) {
   return false;
 }
 
+function getInitials(name) {
+  const parts = String(name || "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
 const WORKER_COLUMNS = [
   {
     id: "working",
-    title: "Currently Working",
-    subtitle: "Active on floor & processing",
-    barClass: "bg-emerald-600",
-    headerBg: "bg-emerald-50/90 border-emerald-200 text-emerald-950",
-    countBg: "bg-emerald-600 text-white",
-    icon: FiUserCheck,
+    title: "Working",
+    subtitle: "Active on floor",
+    dotColor: "var(--sem-emerald-fg)",
   },
   {
     id: "idle",
-    title: "Signed In / Idle",
-    subtitle: "On floor or between shifts",
-    barClass: "bg-blue-600",
-    headerBg: "bg-blue-50/90 border-blue-200 text-blue-950",
-    countBg: "bg-blue-600 text-white",
-    icon: FiClock,
+    title: "Signed In",
+    subtitle: "Available / between shifts",
+    dotColor: "var(--accent-ink)",
   },
   {
     id: "on_break",
     title: "On Break",
     subtitle: "Timed break active",
-    barClass: "bg-amber-500",
-    headerBg: "bg-amber-50/90 border-amber-200 text-amber-950",
-    countBg: "bg-amber-500 text-white",
-    icon: FiCoffee,
+    dotColor: "var(--sem-amber-fg)",
   },
   {
     id: "signed_out",
-    title: "Signed Out / Off Shift",
-    subtitle: "Checked out or not yet signed in",
-    barClass: "bg-slate-500",
-    headerBg: "bg-slate-100 border-slate-200 text-slate-800",
-    countBg: "bg-slate-600 text-white",
-    icon: FiUserX,
+    title: "Off Shift",
+    subtitle: "Checked out / off floor",
+    dotColor: "var(--text-muted)",
   },
 ];
 
@@ -378,38 +376,26 @@ const RIDER_COLUMNS = [
   {
     id: "pickup",
     title: "On Pickup",
-    subtitle: "Picking up from customers",
-    barClass: "bg-sky-600",
-    headerBg: "bg-sky-50/90 border-sky-200 text-sky-950",
-    countBg: "bg-sky-600 text-white",
-    icon: FiTruck,
+    subtitle: "Active pickup legs",
+    dotColor: "var(--accent-ink)",
   },
   {
     id: "delivery",
     title: "Out for Delivery",
     subtitle: "Delivering ready bags",
-    barClass: "bg-indigo-600",
-    headerBg: "bg-indigo-50/90 border-indigo-200 text-indigo-950",
-    countBg: "bg-indigo-600 text-white",
-    icon: FiPackage,
+    dotColor: "var(--sem-violet-fg)",
   },
   {
     id: "available",
-    title: "Available / On Duty",
-    subtitle: "Online & ready for legs",
-    barClass: "bg-emerald-600",
-    headerBg: "bg-emerald-50/90 border-emerald-200 text-emerald-950",
-    countBg: "bg-emerald-600 text-white",
-    icon: FiUserCheck,
+    title: "Available",
+    subtitle: "Online for assignment",
+    dotColor: "var(--sem-emerald-fg)",
   },
   {
     id: "offline",
-    title: "Off Duty / Signed Out",
-    subtitle: "No active duty session",
-    barClass: "bg-slate-500",
-    headerBg: "bg-slate-100 border-slate-200 text-slate-800",
-    countBg: "bg-slate-600 text-white",
-    icon: FiUserX,
+    title: "Off Duty",
+    subtitle: "No active session",
+    dotColor: "var(--text-muted)",
   },
 ];
 
@@ -1013,86 +999,71 @@ export default function LiveActivityBoard({
 
   return (
     <div className="space-y-4">
-      {/* Control Bar */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3">
+      {/* Calm Control Header */}
+      <div className="console-bento p-4 sm:px-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Live Worker &amp; Rider Activity Board (Trello View)
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h2 className="font-display text-[15px] font-bold tracking-[-0.015em] text-[var(--text-primary)]">
+                Live Activity
               </h2>
               {isToday ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-emerald-800">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse" /> LIVE
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: "var(--sem-emerald-fg)" }} />
+                  Live
                 </span>
               ) : (
-                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black uppercase text-amber-800">
+                <span className="text-[11px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
                   History · {selectedDate}
                 </span>
               )}
-              {loadingHistory && <span className="text-[11px] font-semibold text-slate-400">Syncing history…</span>}
+              {loadingHistory && <span className="text-[11px] text-[var(--text-muted)]">Syncing…</span>}
             </div>
-            <p className="text-xs text-slate-500">
-              Click any card to see completed orders, timestamped actions, pending/missed items, break compliance &amp; GPS logs.
+            <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+              Select any team member to review shifts, assigned queues, GPS trail, and activity log.
             </p>
           </div>
 
-          {/* EOD Report Buttons */}
           <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleExportCsv}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50"
-            >
-              <FiDownload size={13} /> EOD CSV
+            <button type="button" onClick={handleExportCsv} className="console-btn-secondary py-1.5 px-2.5 text-xs">
+              <FiDownload size={12} /> CSV
             </button>
-            <button
-              type="button"
-              disabled={exporting === "xlsx"}
-              onClick={handleExportExcel}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
-            >
-              <FiDownload size={13} /> {exporting === "xlsx" ? "Exporting…" : "EOD Excel"}
+            <button type="button" disabled={exporting === "xlsx"} onClick={handleExportExcel} className="console-btn-secondary py-1.5 px-2.5 text-xs">
+              <FiDownload size={12} /> {exporting === "xlsx" ? "Exporting…" : "Excel"}
             </button>
-            <button
-              type="button"
-              disabled={exporting === "pdf"}
-              onClick={handleExportPdf}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-2 text-xs font-bold text-white hover:bg-[#0d7ad1] disabled:opacity-50"
-            >
-              <FiFileText size={13} /> {exporting === "pdf" ? "Generating…" : "EOD PDF Report"}
+            <button type="button" disabled={exporting === "pdf"} onClick={handleExportPdf} className="console-btn-primary py-1.5 px-3 text-xs">
+              <FiFileText size={12} /> {exporting === "pdf" ? "Generating…" : "EOD PDF"}
             </button>
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
-          <div className="flex rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-xs font-bold">
+        {/* Calm Segmented Toolbar */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-[var(--border-hairline)] pt-3">
+          <div className="console-seg-group">
             {[
-              { id: "workers", label: `Store Workers (${filteredWorkers.length})` },
-              { id: "riders", label: `Delivery Riders (${filteredRiders.length})` },
-              { id: "both", label: "Both Boards" },
+              { id: "workers", label: "Workers", count: filteredWorkers.length },
+              { id: "riders", label: "Riders", count: filteredRiders.length },
+              { id: "both", label: "Both", count: null },
             ].map((opt) => (
               <button
                 key={opt.id}
                 type="button"
                 onClick={() => setBoardType(opt.id)}
-                className={`rounded-lg px-3 py-1.5 transition ${
-                  boardType === opt.id ? "bg-[#1390f1] text-white shadow-sm" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                }`}
+                className={`console-seg-btn ${boardType === opt.id ? "is-active" : ""}`}
               >
-                {opt.label}
+                <span>{opt.label}</span>
+                {opt.count != null && <span className="tabular text-[10.5px] text-[var(--text-muted)]">{opt.count}</span>}
               </button>
             ))}
           </div>
 
-          <div className="relative flex-1 min-w-[200px]">
-            <FiSearch size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="relative flex-1 min-w-[180px]">
+            <FiSearch size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-muted)]" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search worker, rider, area, status..."
-              className="w-full rounded-xl border border-slate-200 bg-slate-50 py-1.5 pl-8 pr-3 text-xs font-semibold text-slate-800 outline-none focus:border-emerald-600 focus:bg-white"
+              placeholder="Search name, role, area…"
+              className="console-input py-1.5 pl-8 pr-3 text-xs"
             />
           </div>
 
@@ -1100,7 +1071,7 @@ export default function LiveActivityBoard({
             <select
               value={roleFilter}
               onChange={(e) => setRoleFilter(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700"
+              className="console-input w-auto py-1.5 text-xs font-semibold"
             >
               <option value="all">All Roles</option>
               {workerRolesList.map((r) => (
@@ -1109,91 +1080,89 @@ export default function LiveActivityBoard({
             </select>
           )}
 
-          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5 text-[11px] font-bold">
+          <div className="console-seg-group">
             <button
               type="button"
               onClick={() => onDateChange?.(shiftDateIst(0))}
-              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(0) ? "bg-[#1390f1] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+              className={`console-seg-btn py-1 px-2.5 text-[11.5px] ${selectedDate === shiftDateIst(0) ? "is-active" : ""}`}
             >
               Today
             </button>
             <button
               type="button"
               onClick={() => onDateChange?.(shiftDateIst(-1))}
-              className={`rounded-lg px-2.5 py-1 ${selectedDate === shiftDateIst(-1) ? "bg-[#1390f1] text-white" : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"}`}
+              className={`console-seg-btn py-1 px-2.5 text-[11.5px] ${selectedDate === shiftDateIst(-1) ? "is-active" : ""}`}
             >
               Yesterday
             </button>
           </div>
 
-          <label className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">
-            <FiCalendar size={13} className="text-emerald-700" />
-            <span>Date:</span>
+          <label className="inline-flex items-center gap-1.5 rounded-[10px] border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-semibold text-[var(--text-secondary)]">
+            <FiCalendar size={12} className="text-[var(--text-muted)]" />
             <input
               type="date"
               value={selectedDate}
               onChange={(e) => e.target.value && onDateChange?.(e.target.value)}
-              className="bg-transparent font-mono text-xs font-extrabold text-slate-900 outline-none"
+              className="bg-transparent font-mono text-[11.5px] font-semibold text-[var(--text-primary)] outline-none"
             />
           </label>
         </div>
 
-        {/* Operational KPI Strip */}
-        <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-3 sm:grid-cols-3 lg:grid-cols-6">
+        {/* Unified Monochrome Summary Strip */}
+        <div className="console-kpi-strip">
           {[
-            { label: "Working Now", val: filteredWorkers.filter((c) => c.column === "working" || c.column === "idle").length, cls: "bg-emerald-50 border-emerald-200 text-emerald-900" },
-            { label: "On Break", val: filteredWorkers.filter((c) => c.column === "on_break").length, cls: "bg-amber-50 border-amber-200 text-amber-900" },
-            { label: "Off Shift", val: filteredWorkers.filter((c) => c.column === "signed_out").length, cls: "bg-slate-50 border-slate-200 text-slate-800" },
-            { label: "Worked Hours", val: fmtDuration(filteredWorkers.reduce((s, c) => s + c.workedMins, 0)), cls: "bg-indigo-50 border-indigo-200 text-indigo-900" },
-            { label: "Bags Processed", val: filteredWorkers.reduce((s, c) => s + c.bagsDone, 0), cls: "bg-sky-50 border-sky-200 text-sky-900" },
-            { label: "GPS Pings", val: filteredWorkers.reduce((s, c) => s + (c.gpsTrail?.length || 0), 0), cls: "bg-emerald-50/70 border-emerald-200 text-emerald-950" },
+            { label: "Working", val: filteredWorkers.filter((c) => c.column === "working" || c.column === "idle").length, dot: "var(--sem-emerald-fg)" },
+            { label: "On Break", val: filteredWorkers.filter((c) => c.column === "on_break").length, dot: filteredWorkers.some((c) => c.column === "on_break") ? "var(--sem-amber-fg)" : null },
+            { label: "Off Shift", val: filteredWorkers.filter((c) => c.column === "signed_out").length, dot: null },
+            { label: "Worked Hours", val: fmtDuration(filteredWorkers.reduce((s, c) => s + c.workedMins, 0)), dot: null },
+            { label: "Bags Done", val: filteredWorkers.reduce((s, c) => s + c.bagsDone, 0), dot: null },
+            { label: "GPS Pings", val: filteredWorkers.reduce((s, c) => s + (c.gpsTrail?.length || 0), 0), dot: null },
           ].map((k) => (
-            <div key={k.label} className={`rounded-xl border px-3 py-2 ${k.cls}`}>
-              <div className="text-[9.5px] font-bold uppercase tracking-wider opacity-70">{k.label}</div>
-              <div className="mt-0.5 text-base font-black">{k.val}</div>
+            <div key={k.label} className="console-kpi-cell" style={{ backgroundColor: "var(--bg-surface-2)" }}>
+              <div className="flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--text-muted)]">
+                {k.dot && <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: k.dot }} />}
+                <span>{k.label}</span>
+              </div>
+              <div className="tabular mt-0.5 text-[17px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">{k.val}</div>
             </div>
           ))}
         </div>
       </div>
 
-      {/* Store Workers Trello Kanban */}
+      {/* Store Workers Kanban */}
       {(boardType === "workers" || boardType === "both") && (
-        <div className="space-y-2">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-              Store Floor Workers Kanban ({filteredWorkers.length})
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <h3 className="text-[11.5px] font-semibold text-[var(--text-secondary)]">
+              Store Floor Workers <span className="tabular ml-1 text-[var(--text-muted)]">{filteredWorkers.length}</span>
             </h3>
-            <span className="text-[11px] font-semibold text-slate-500">
-              Total Completed Orders Today: {filteredWorkers.reduce((s, c) => s + c.ordersCompleted, 0)} · Bags Processed: {filteredWorkers.reduce((s, c) => s + c.bagsDone, 0)}
+            <span className="tabular text-[11.5px] text-[var(--text-muted)]">
+              {filteredWorkers.reduce((s, c) => s + c.ordersCompleted, 0)} orders · {filteredWorkers.reduce((s, c) => s + c.bagsDone, 0)} bags
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
             {WORKER_COLUMNS.map((col) => {
-              const ColIcon = col.icon;
               const colCards = filteredWorkers.filter((c) => c.column === col.id);
               return (
                 <div
                   key={col.id}
-                  className="flex flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 min-h-[300px]"
+                  className="flex min-h-[240px] flex-col gap-2 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-rail)] p-2.5"
                 >
-                  <div className={`mb-2.5 flex items-center justify-between rounded-xl border px-3 py-2 ${col.headerBg}`}>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <ColIcon size={14} className="shrink-0" />
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-extrabold">{col.title}</div>
-                        <div className="truncate text-[10px] opacity-75">{col.subtitle}</div>
-                      </div>
+                  <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-1 pb-2 pt-0.5" title={col.subtitle}>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: col.dotColor }} />
+                      <span className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">{col.title}</span>
                     </div>
-                    <span className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-black ${col.countBg}`}>
+                    <span className="tabular rounded-full bg-[var(--bg-surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
                       {colCards.length}
                     </span>
                   </div>
 
-                  <div className="flex-1 space-y-2">
+                  <div className="flex flex-col gap-2">
                     {colCards.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-300 bg-white/50 p-4 text-center text-[11px] font-semibold text-slate-400">
-                        No workers in {col.title}
+                      <div className="rounded-[10px] border border-dashed border-[var(--border-hairline)] py-6 text-center text-[11.5px] text-[var(--text-muted)]">
+                        No workers
                       </div>
                     ) : (
                       colCards.map((c) => {
@@ -1203,88 +1172,91 @@ export default function LiveActivityBoard({
                             key={c.id}
                             type="button"
                             onClick={() => setSelectedEntity({ type: "worker", id: c.id })}
-                            className="group relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
+                            className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)]"
                           >
-                            <div className={`absolute inset-x-0 top-0 h-1 ${col.barClass}`} />
-                            <div className="flex items-start justify-between gap-2 pt-0.5">
-                              <div className="min-w-0">
-                                <div className="truncate text-xs font-extrabold text-slate-900 group-hover:text-emerald-800">
-                                  {c.name}
+                            {/* Identity Row */}
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                <div className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[11px] font-bold tracking-[0.02em] text-[var(--text-primary)]">
+                                  {getInitials(c.name)}
+                                  <span
+                                    className="absolute -bottom-[1px] -right-[1px] h-[9px] w-[9px] rounded-full border-2 border-[var(--bg-surface)]"
+                                    style={{ backgroundColor: col.dotColor }}
+                                  />
                                 </div>
-                                <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                                  <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-                                    {c.roleLabel}
-                                  </span>
-                                  {c.isInactive && (
-                                    <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-600">Inactive</span>
-                                  )}
-                                  {c.signedOutWarn && (
-                                    <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[9.5px] font-extrabold text-rose-800">Sign-Out Warn</span>
-                                  )}
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">{c.name}</span>
+                                    {c.signedOutWarn && (
+                                      <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: "var(--sem-rose-fg)" }} title="Signed out while checked in" />
+                                    )}
+                                  </div>
+                                  <div className="truncate text-[11.5px] text-[var(--text-muted)]">
+                                    {c.roleLabel}{c.isInactive ? " · Inactive" : ""}
+                                  </div>
                                 </div>
                               </div>
-                              <span className="shrink-0 font-mono text-[10.5px] font-extrabold text-slate-600">
+                              <span className="tabular shrink-0 text-[11.5px] font-semibold text-[var(--text-secondary)]">
                                 {fmtDuration(c.workedMins)}
                               </span>
                             </div>
 
-                            {/* Multi-shift schedule + Orders & Bags Metrics */}
-                            {c.schedule && (
-                              <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[10px] font-bold text-slate-600">
-                                <FiClock size={10} className="text-indigo-600" />
-                                <span>{c.schedule.overviewRangeLabel}</span>
-                                {c.schedule.isMultiShift && (
-                                  <span className="rounded bg-indigo-100 px-1.5 py-0.2 text-[9px] font-black text-indigo-800">
-                                    {c.schedule.shiftCount} Shifts
-                                  </span>
-                                )}
-                                {(c.worker?.linked_staff_email || c.worker?.linked_staff_uid) && (
-                                  <span className="rounded bg-sky-100 px-1.5 py-0.2 text-[9px] font-black text-sky-800">
-                                    Staff Linked
-                                  </span>
-                                )}
+                            {/* Quiet Metrics Strip */}
+                            <div className="grid grid-cols-3 gap-2 rounded-[9px] bg-[var(--bg-surface-2)] px-2.5 py-2">
+                              <div>
+                                <div className="text-[10px] font-medium text-[var(--text-muted)]">Orders</div>
+                                <div className="tabular text-[13px] font-semibold text-[var(--text-primary)]">{c.ordersCompleted}</div>
                               </div>
-                            )}
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                              <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-extrabold text-emerald-800 border border-emerald-200">
-                                <FiCheckCircle size={10} /> {c.ordersCompleted} orders
-                              </span>
-                              <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 font-extrabold text-indigo-800 border border-indigo-200">
-                                <FiPackage size={10} /> {c.bagsDone} bags
-                              </span>
-                              {c.isNoBreak ? (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-0.5 font-bold text-slate-600 border border-slate-200">
-                                  No breaks
-                                </span>
-                              ) : (col.id === "on_break" || c.totalBreakMins > 0) && (
-                                <span
-                                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-extrabold border ${
-                                    c.breakOverdue
-                                      ? "bg-red-50 border-red-200 text-red-700"
-                                      : c.breakOutsideWindow
-                                        ? "bg-amber-100 border-amber-300 text-amber-900"
-                                        : "bg-amber-50 border-amber-200 text-amber-800"
-                                  }`}
+                              <div>
+                                <div className="text-[10px] font-medium text-[var(--text-muted)]">Bags</div>
+                                <div className="tabular text-[13px] font-semibold text-[var(--text-primary)]">{c.bagsDone}</div>
+                              </div>
+                              <div>
+                                <div className="text-[10px] font-medium text-[var(--text-muted)]">Break</div>
+                                <div
+                                  className="tabular text-[13px] font-semibold whitespace-nowrap"
+                                  style={{
+                                    color: c.breakOverdue
+                                      ? "var(--sem-rose-fg)"
+                                      : col.id === "on_break" || c.breakOutsideWindow
+                                        ? "var(--sem-amber-fg)"
+                                        : "var(--text-primary)",
+                                  }}
                                 >
-                                  <FiCoffee size={10} /> {c.totalBreakMins}m / {c.breakAllowance}m
-                                  {c.breakOverdue ? " OVER" : ""}
-                                </span>
-                              )}
+                                  {c.isNoBreak ? "Off" : `${c.totalBreakMins}m`}
+                                </div>
+                              </div>
                             </div>
 
-                            {c.pendingItems.length > 0 && (
-                              <div className="mt-2 flex items-center gap-1 rounded-md bg-rose-50 px-2 py-1 text-[10px] font-bold text-rose-800">
-                                <FiAlertTriangle size={10} className="shrink-0" />
-                                <span className="truncate">{c.pendingItems[0]}</span>
+                            {/* Quiet Schedule & Single Attention Line */}
+                            {(c.schedule || c.pendingItems.length > 0) && (
+                              <div className="flex flex-col gap-1">
+                                {c.schedule && (
+                                  <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--text-muted)]">
+                                    <span className="truncate">
+                                      {c.schedule.overviewRangeLabel}{c.schedule.isMultiShift ? ` · ${c.schedule.shiftCount} shifts` : ""}
+                                    </span>
+                                    {(c.worker?.linked_staff_email || c.worker?.linked_staff_uid) && (
+                                      <span className="shrink-0 text-[10px]" style={{ color: "var(--accent-ink)" }}>Linked</span>
+                                    )}
+                                  </div>
+                                )}
+                                {c.pendingItems.length > 0 && (
+                                  <div className="flex items-center gap-1.5 text-[11px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>
+                                    <span className="h-[5px] w-[5px] shrink-0 rounded-full" style={{ backgroundColor: "var(--sem-rose-fg)" }} />
+                                    <span className="truncate">{c.pendingItems[0]}</span>
+                                  </div>
+                                )}
                               </div>
                             )}
 
-                            <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5 text-[10px] text-slate-500">
+                            {/* Hairline Footer */}
+                            <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2 text-[11px] text-[var(--text-muted)]">
                               <span className="truncate">
                                 {lastEv ? `${fmtTime(lastEv.time)} · ${lastEv.title}` : c.subStatus}
                               </span>
                               {c.gpsTrail?.length > 0 && (
-                                <span className="inline-flex shrink-0 items-center gap-0.5 font-bold text-emerald-700" title="GPS trail points logged">
+                                <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-medium text-[var(--text-secondary)]">
                                   <FiMapPin size={10} /> {c.lastPingMs ? fmtAgo(c.lastPingMs, nowMs) : c.gpsTrail.length}
                                 </span>
                               )}
@@ -1301,111 +1273,109 @@ export default function LiveActivityBoard({
         </div>
       )}
 
-      {/* Delivery Riders Trello Kanban */}
+      {/* Delivery Riders Kanban */}
       {(boardType === "riders" || boardType === "both") && (
-        <div className="space-y-2 pt-2">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-600">
-              Delivery Riders Kanban ({filteredRiders.length})
+        <div className="space-y-2.5 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
+            <h3 className="text-[11.5px] font-semibold text-[var(--text-secondary)]">
+              Delivery Riders <span className="tabular ml-1 text-[var(--text-muted)]">{filteredRiders.length}</span>
             </h3>
-            <span className="text-[11px] font-semibold text-slate-500">
-              Completed Orders on {selectedDate}: {filteredRiders.reduce((s, r) => s + r.ordersCompleted, 0)} · Open Legs: {filteredRiders.reduce((s, r) => s + r.pendingCount, 0)}
+            <span className="tabular text-[11.5px] text-[var(--text-muted)]">
+              {filteredRiders.reduce((s, r) => s + r.ordersCompleted, 0)} completed · {filteredRiders.reduce((s, r) => s + r.pendingCount, 0)} open legs
             </span>
           </div>
 
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-4">
             {RIDER_COLUMNS.map((col) => {
-              const ColIcon = col.icon;
               const colCards = filteredRiders.filter((c) => c.column === col.id);
               return (
                 <div
                   key={col.id}
-                  className="flex flex-col rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-2.5 min-h-[260px]"
+                  className="flex min-h-[220px] flex-col gap-2 rounded-[14px] border border-[var(--border-hairline)] bg-[var(--bg-rail)] p-2.5"
                 >
-                  <div className={`mb-2.5 flex items-center justify-between rounded-xl border px-3 py-2 ${col.headerBg}`}>
-                    <div className="flex items-center gap-2 min-w-0">
-                      <ColIcon size={14} className="shrink-0" />
-                      <div className="min-w-0">
-                        <div className="truncate text-xs font-extrabold">{col.title}</div>
-                        <div className="truncate text-[10px] opacity-75">{col.subtitle}</div>
-                      </div>
+                  <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-1 pb-2 pt-0.5" title={col.subtitle}>
+                    <div className="flex min-w-0 items-center gap-2">
+                      <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: col.dotColor }} />
+                      <span className="truncate text-[12.5px] font-semibold text-[var(--text-primary)]">{col.title}</span>
                     </div>
-                    <span className={`ml-2 shrink-0 rounded-full px-2 py-0.5 text-[11px] font-black ${col.countBg}`}>
+                    <span className="tabular rounded-full bg-[var(--bg-surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
                       {colCards.length}
                     </span>
                   </div>
 
-                  <div className="flex-1 space-y-2">
+                  <div className="flex flex-col gap-2">
                     {colCards.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-300 bg-white/50 p-4 text-center text-[11px] font-semibold text-slate-400">
-                        No riders here
+                      <div className="rounded-[10px] border border-dashed border-[var(--border-hairline)] py-6 text-center text-[11.5px] text-[var(--text-muted)]">
+                        No riders
                       </div>
                     ) : (
-                      colCards.map((r) => (
-                        <button
-                          key={r.id}
-                          type="button"
-                          onClick={() => setSelectedEntity({ type: "rider", id: r.id })}
-                          className="group relative w-full overflow-hidden rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition hover:-translate-y-0.5 hover:border-emerald-400 hover:shadow-md"
-                        >
-                          <div className={`absolute inset-x-0 top-0 h-1 ${col.barClass}`} />
-                          <div className="flex items-start justify-between gap-2 pt-0.5">
-                            <div className="min-w-0">
-                              <div className="truncate text-xs font-extrabold text-slate-900 group-hover:text-emerald-800">
-                                {r.name}
+                      colCards.map((r) => {
+                        const loadPct = Math.min(100, Math.round((r.dailyLoad / Math.max(1, r.dailyCap)) * 100));
+                        const loadColor = r.dailyLoad >= r.dailyCap ? "var(--sem-rose-fg)" : r.dailyLoad >= Math.ceil(r.dailyCap * 0.8) ? "var(--sem-amber-fg)" : "var(--accent)";
+                        return (
+                          <button
+                            key={r.id}
+                            type="button"
+                            onClick={() => setSelectedEntity({ type: "rider", id: r.id })}
+                            className="flex w-full flex-col gap-2.5 rounded-[12px] border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-left transition-colors hover:border-[var(--border-strong)]"
+                          >
+                            <div className="flex items-center justify-between gap-2.5">
+                              <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                                <div className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[11px] font-bold text-[var(--text-primary)]">
+                                  {getInitials(r.name)}
+                                  <span
+                                    className="absolute -bottom-[1px] -right-[1px] h-[9px] w-[9px] rounded-full border-2 border-[var(--bg-surface)]"
+                                    style={{ backgroundColor: col.dotColor }}
+                                  />
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <div className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">{r.name}</div>
+                                  <div className="truncate text-[11.5px] text-[var(--text-muted)]">
+                                    {r.areas.length > 0 ? r.areas.join(", ") : "No assigned areas"}
+                                  </div>
+                                </div>
                               </div>
-                              <div className="mt-0.5 truncate text-[10px] font-semibold text-slate-500">
-                                {r.areas.length > 0 ? r.areas.join(", ") : "No assigned areas"}
+                              <span
+                                className="tabular shrink-0 text-[11px] font-semibold"
+                                style={{ color: r.dailyLoad >= r.dailyCap ? "var(--sem-rose-fg)" : "var(--text-secondary)" }}
+                              >
+                                {r.dailyLoad}/{r.dailyCap}
+                              </span>
+                            </div>
+
+                            <div className="flex flex-col gap-2 rounded-[9px] bg-[var(--bg-surface-2)] px-2.5 py-2">
+                              <div className="grid grid-cols-3 gap-2">
+                                <div>
+                                  <div className="text-[10px] font-medium text-[var(--text-muted)]">Done</div>
+                                  <div className="tabular text-[13px] font-semibold text-[var(--text-primary)]">{r.ordersCompleted}</div>
+                                </div>
+                                <div>
+                                  <div className="text-[10px] font-medium text-[var(--text-muted)]">Open</div>
+                                  <div className="tabular text-[13px] font-semibold text-[var(--text-primary)]">{r.pendingCount}</div>
+                                </div>
+                                <div>
+                                  <div className="text-[10px] font-medium text-[var(--text-muted)]">Bags out</div>
+                                  <div className="tabular text-[13px] font-semibold text-[var(--text-primary)]">{r.activeBags.length}</div>
+                                </div>
+                              </div>
+                              <div className="h-[3px] overflow-hidden rounded-full bg-[var(--border-strong)]">
+                                <div className="h-full rounded-full" style={{ width: `${loadPct}%`, backgroundColor: loadColor }} />
                               </div>
                             </div>
-                            {r.phone && <span className="shrink-0 font-mono text-[10px] text-slate-500">{r.phone}</span>}
-                          </div>
 
-                          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[10.5px]">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono font-black ${
-                                r.dailyLoad >= r.dailyCap
-                                  ? "bg-rose-50 border-rose-200 text-rose-800"
-                                  : r.dailyLoad >= Math.ceil(r.dailyCap * 0.8)
-                                    ? "bg-amber-50 border-amber-200 text-amber-800"
-                                    : "bg-slate-50 border-slate-200 text-slate-800"
-                              }`}
-                            >
-                              {r.dailyLoad} / {r.dailyCap} load
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-extrabold text-emerald-800 border border-emerald-200">
-                              <FiCheckCircle size={10} /> {r.ordersCompleted} done
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-0.5 font-extrabold text-amber-800 border border-amber-200">
-                              {r.pendingCount} pending
-                            </span>
-                            {r.activeBags.length > 0 && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 font-extrabold text-indigo-800 border border-indigo-200">
-                                {r.activeBags.length} bags out
+                            <div className="flex items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2 text-[11px] text-[var(--text-muted)]">
+                              <span className="truncate">
+                                {r.timeline[0]
+                                  ? `${fmtTime(r.timeline[0].time)} · ${r.timeline[0].title}`
+                                  : r.riderShift?.check_in_at
+                                    ? `In ${fmtTime(r.riderShift.check_in_at_ms || r.riderShift.check_in_at)}`
+                                    : r.subStatus}
                               </span>
-                            )}
-                            {r.linkedWorker && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-sky-50 border border-sky-200 px-2 py-0.5 text-[9.5px] font-extrabold text-sky-800">
-                                Worker: {r.linkedWorker.name}
-                              </span>
-                            )}
-                          </div>
-
-                          {r.riderShift && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] font-semibold text-slate-600">
-                              <FiClock size={10} className="text-emerald-700" />
-                              <span>In: <strong>{fmtTime(r.riderShift.check_in_at_ms || r.riderShift.check_in_at)}</strong></span>
-                              <span>Out: <strong>{fmtTime(r.riderShift.check_out_at_ms || r.riderShift.check_out_at)}</strong></span>
+                              {r.phone && <span className="tabular shrink-0 text-[10.5px]">{r.phone}</span>}
                             </div>
-                          )}
-
-                          <div className="mt-2 flex items-center justify-between border-t border-slate-100 pt-1.5 text-[10px] text-slate-500">
-                            <span className="truncate">
-                              {r.timeline[0] ? `${fmtTime(r.timeline[0].time)} · ${r.timeline[0].title}` : r.subStatus}
-                            </span>
-                          </div>
-                        </button>
-                      ))
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 </div>
@@ -1415,24 +1385,22 @@ export default function LiveActivityBoard({
         </div>
       )}
 
-      {/* Rack Full Overrides, Bag Swaps & QR Audit Feed */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-700">
-              Rack Full Overrides, Bag Swaps &amp; QR Audit Log ({slotAuditEvents.length})
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Tracks alternate rack placements when a shelf was full, undo actions, bag swaps/splits, and QR confirmations on {selectedDate}.
-            </p>
-          </div>
+      {/* Rack Overrides & Bag Audit Feed */}
+      <div className="console-card overflow-hidden">
+        <div className="border-b border-[var(--border-hairline)] px-4 py-3 sm:px-5">
+          <h3 className="text-[13px] font-semibold text-[var(--text-primary)]">
+            Rack Overrides &amp; Bag Audit Log <span className="tabular ml-1 text-[var(--text-muted)]">{slotAuditEvents.length}</span>
+          </h3>
+          <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+            Rack-full placements, undos, swaps, splits, and QR confirmations on {selectedDate}.
+          </p>
         </div>
         {slotAuditEvents.length === 0 ? (
-          <p className="py-3 text-center text-xs text-slate-400">
-            No rack overrides, bag swaps, or QR paste events logged on {selectedDate}.
+          <p className="px-4 py-6 text-center text-xs text-[var(--text-muted)]">
+            No rack overrides, bag swaps, or QR events logged on {selectedDate}.
           </p>
         ) : (
-          <div className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+          <div className="max-h-72 overflow-y-auto divide-y divide-[var(--border-hairline)]">
             {slotAuditEvents.slice(0, 60).map((ev) => {
               const evKey = ev.event || ev.action || "event";
               const badgeLabel = LOG_LABELS[evKey] || evKey;
@@ -1441,61 +1409,52 @@ export default function LiveActivityBoard({
               const matchedBag = (bags || []).find((b) => b.id === ev.bag_id);
               const occ = Array.isArray(ev.slot_occupancy_before) ? ev.slot_occupancy_before : [];
               return (
-                <div
-                  key={ev.id}
-                  className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs ${
-                    isUndo
-                      ? "border-amber-200 bg-amber-50/70"
-                      : isRackFull
-                        ? "border-indigo-200 bg-indigo-50/50"
-                        : "border-slate-200 bg-slate-50"
-                  }`}
-                >
+                <div key={ev.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 text-xs sm:px-5">
                   <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-black uppercase ${
-                          isUndo
-                            ? "bg-amber-600 text-white"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full"
+                        style={{
+                          backgroundColor: isUndo
+                            ? "var(--sem-violet-fg)"
                             : isRackFull
-                              ? "bg-indigo-700 text-white"
-                              : "bg-slate-800 text-white"
-                        }`}
-                      >
-                        {badgeLabel}
-                      </span>
-                      <span className="font-mono font-black text-slate-900">
+                              ? "var(--sem-amber-fg)"
+                              : "var(--accent-ink)",
+                        }}
+                      />
+                      <span className="font-semibold text-[var(--text-primary)]">{badgeLabel}</span>
+                      <span className="font-mono font-semibold text-[var(--accent-ink)]">
                         {ev.bag_code || (matchedBag ? bagDisplayCode(matchedBag) : ev.bag_id)}
                       </span>
                       {(ev.previous_slot_id || ev.slot_id) && (
-                        <span className="rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[var(--accent-ink)]">
+                        <span className="font-mono text-[11px] text-[var(--text-secondary)]">
                           {ev.previous_slot_id && ev.slot_id
-                            ? `${ev.previous_slot_id} -> ${ev.slot_id}`
+                            ? `${ev.previous_slot_id} → ${ev.slot_id}`
                             : ev.slot_id || ev.previous_slot_id}
                         </span>
                       )}
                       {occ.length > 0 && (
-                        <span className="text-[10.5px] font-semibold text-amber-800">
-                          (Target had: {occ.join(", ")})
+                        <span className="text-[11px]" style={{ color: "var(--sem-amber-fg)" }}>
+                          had {occ.join(", ")}
                         </span>
                       )}
                     </div>
-                    <div className="mt-0.5 text-[11px] text-slate-600">
-                      By <strong>{ev.worker_name || ev.actor_id || ev.by || "Staff"}</strong>
+                    <div className="mt-0.5 pl-3.5 text-[11px] text-[var(--text-muted)]">
+                      {ev.worker_name || ev.actor_id || ev.by || "Staff"}
                       {ev.actor_app ? ` (${ev.actor_app})` : ""}
-                      {ev.order_id ? ` · Order #${ev.order_id}` : ""}
+                      {ev.order_id ? ` · #${ev.order_id}` : ""}
                       {ev.reason ? ` · ${ev.reason}` : ""}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="font-mono text-[10.5px] font-bold text-slate-500">
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="tabular font-mono text-[11px] text-[var(--text-muted)]">
                       {fmtTime(ev.timestamp || ev.at)}
                     </span>
                     {onInspectBag && (matchedBag || ev.bag_id) && (
                       <button
                         type="button"
                         onClick={() => onInspectBag(matchedBag || { id: ev.bag_id, current_order_id: ev.order_id || "" })}
-                        className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[10.5px] font-bold text-slate-700 hover:bg-slate-100"
+                        className="console-btn-secondary py-1 px-2 text-[11px]"
                       >
                         Inspect
                       </button>
@@ -1508,75 +1467,118 @@ export default function LiveActivityBoard({
         )}
       </div>
 
-      {/* Detail Drawer / Modal when clicking any Worker or Rider card */}
-      {activeEntity && (
+      {/* Team Member Slide-Over Inspector Drawer */}
+      {activeEntity && (() => {
+        const colList = activeEntity.type === "worker" ? WORKER_COLUMNS : RIDER_COLUMNS;
+        const entityCol = colList.find((c) => c.id === activeEntity.column);
+        const dotColor = entityCol?.dotColor || "var(--text-muted)";
+        return (
         <div
-          className="fixed inset-0 z-[80] flex items-center justify-end bg-slate-900/55 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeEntity.name}
+          className="fixed inset-0 z-[80] flex items-center justify-end backdrop-blur-sm"
+          style={{ backgroundColor: "var(--bg-overlay)" }}
           onClick={() => setSelectedEntity(null)}
         >
           <div
-            className="flex h-full w-full max-w-xl flex-col bg-white shadow-2xl"
+            className="flex h-full w-full max-w-[520px] flex-col border-l border-[var(--border-strong)]"
+            style={{ backgroundColor: "var(--bg-rail)", boxShadow: "var(--shadow-lg)" }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-3 border-b border-slate-200 bg-slate-50 p-5">
-              <div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)] p-1.5 text-[var(--accent-ink)]">
-                    {activeEntity.type === "worker" ? <FiUser size={16} /> : <FiTruck size={16} />}
-                  </span>
-                  <h3 className="text-base font-extrabold text-slate-900">{activeEntity.name}</h3>
-                  <span className="rounded-full bg-slate-200 px-2.5 py-0.5 text-[10px] font-extrabold text-slate-700">
-                    {activeEntity.type === "worker" ? activeEntity.roleLabel : "Delivery Rider"}
-                  </span>
+            <div className="flex flex-col gap-3 border-b border-[var(--border-hairline)] px-5 pb-3.5 pt-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="relative grid h-[42px] w-[42px] shrink-0 place-items-center rounded-full border border-[var(--border-strong)] bg-[var(--bg-surface-2)] text-[14px] font-bold text-[var(--text-primary)]">
+                    {getInitials(activeEntity.name)}
+                    <span
+                      className="absolute bottom-0 right-0 h-[11px] w-[11px] rounded-full border-2 border-[var(--bg-rail)]"
+                      style={{ backgroundColor: dotColor }}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <h3 className="font-display truncate text-[16px] font-bold tracking-[-0.02em] text-[var(--text-primary)]">
+                      {activeEntity.name}
+                    </h3>
+                    <p className="mt-0.5 text-xs text-[var(--text-muted)]">
+                      {activeEntity.type === "worker" ? activeEntity.roleLabel : "Delivery Rider"} ·{" "}
+                      <span className="text-[var(--text-secondary)]">{activeEntity.subStatus}</span>
+                      {activeEntity.type === "rider" && activeEntity.areas.length > 0 ? ` · ${activeEntity.areas.join(", ")}` : ""}
+                    </p>
+                  </div>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  {activeEntity.type === "worker"
-                    ? `${activeEntity.subStatus} · Break Policy: ${activeEntity.breakPolicyText}`
-                    : `${activeEntity.subStatus}${activeEntity.areas.length ? ` · Areas: ${activeEntity.areas.join(", ")}` : ""}`}
-                </p>
+                <button
+                  type="button"
+                  onClick={() => setSelectedEntity(null)}
+                  className="console-btn-secondary h-8 w-8 p-0"
+                  aria-label="Close"
+                >
+                  <FiX size={15} />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedEntity(null)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700"
-              >
-                <FiX size={18} />
-              </button>
+
+              {activeEntity.type === "worker" && canEdit && (onEditWorkerBreak || (isToday && activeEntity.column === "signed_out" && activeEntity.shift?.check_out_at && onReopenShift) || (activeEntity.signedOutWarn && onDismissSignOutWarning)) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {onEditWorkerBreak && (
+                    <button type="button" onClick={() => onEditWorkerBreak(activeEntity.worker)} className="console-btn-secondary py-1.5 px-2.5 text-[11.5px]">
+                      <FiCoffee size={12} /> Break Policy
+                    </button>
+                  )}
+                  {isToday && activeEntity.column === "signed_out" && activeEntity.shift?.check_out_at && onReopenShift && (
+                    <button type="button" onClick={() => onReopenShift(activeEntity.worker)} className="console-btn-primary py-1.5 px-2.5 text-[11.5px]">
+                      <FiRotateCcw size={12} /> Allow Re-Check-In
+                    </button>
+                  )}
+                  {activeEntity.signedOutWarn && onDismissSignOutWarning && (
+                    <button
+                      type="button"
+                      onClick={() => onDismissSignOutWarning(activeEntity.worker)}
+                      className="console-btn-secondary py-1.5 px-2.5 text-[11.5px]"
+                      style={{ color: "var(--sem-rose-fg)", borderColor: "var(--sem-rose-bd)" }}
+                    >
+                      Dismiss Sign-Out Warning
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
 
-            {/* Worker Drawer Tabs */}
+            {/* Underline Tabs */}
             {activeEntity.type === "worker" && (
-              <div className="flex border-b border-slate-200 bg-white px-5 pt-2 gap-1 text-xs font-bold">
+              <div className="flex gap-1 border-b border-[var(--border-hairline)] px-5">
                 {[
-                  { id: "overview", label: "Overview & Timeline" },
-                  { id: "location", label: `Location Map (${activeEntity.gpsTrail?.length || 0})` },
-                  { id: "history", label: "Past History (30d)" },
-                ].map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setDrawerTab(t.id)}
-                    className={`border-b-2 px-3 py-2 transition ${
-                      drawerTab === t.id
-                        ? "border-emerald-700 text-emerald-900"
-                        : "border-transparent text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
+                  { id: "overview", label: "Overview" },
+                  { id: "location", label: `Location (${activeEntity.gpsTrail?.length || 0})` },
+                  { id: "history", label: "30-Day History" },
+                ].map((t) => {
+                  const active = drawerTab === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setDrawerTab(t.id)}
+                      className={`-mb-px border-b-2 px-2.5 py-2.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? "border-[var(--accent)] text-[var(--text-primary)]"
+                          : "border-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
               </div>
             )}
 
             {/* Body */}
-            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+            <div className="flex-1 space-y-4 overflow-y-auto bg-[var(--bg-canvas)] p-5 text-xs">
               {activeEntity.type === "worker" && drawerTab === "location" ? (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <h4 className="font-extrabold text-slate-900">GPS Trail · {selectedDate}</h4>
-                      <p className="text-[11px] text-slate-500">
+                      <h4 className="font-semibold text-[13px] text-[var(--text-primary)]">GPS Trail · {selectedDate}</h4>
+                      <p className="text-[11px] text-[var(--text-muted)]">
                         Check-in, breaks, check-out &amp; 15-min background pings relative to {STORE_HQ.label}.
                       </p>
                     </div>
@@ -1585,9 +1587,9 @@ export default function LiveActivityBoard({
                         href={`https://www.google.com/maps/dir/${activeEntity.gpsTrail.slice(-10).map((p) => `${p.lat},${p.lng}`).join("/")}`}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#0d7ad1]"
+                        className="console-btn-secondary py-1.5 px-2.5 text-[11px]"
                       >
-                        <FiNavigation size={11} /> Full Route in Maps
+                        <FiNavigation size={11} /> Full Route
                       </a>
                     )}
                   </div>
@@ -1595,74 +1597,55 @@ export default function LiveActivityBoard({
                   <WorkerGpsLeafletMap trail={activeEntity.gpsTrail || []} />
 
                   {(activeEntity.gpsTrail?.length || 0) === 0 ? (
-                    <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center text-xs text-slate-500">
+                    <div className="rounded-xl border border-dashed border-[var(--border-hairline)] p-6 text-center text-xs text-[var(--text-muted)]">
                       No GPS points recorded for {activeEntity.name} on {selectedDate}.
                     </div>
                   ) : (
-                    <div className="overflow-x-auto rounded-xl border border-slate-200">
-                      <table className="w-full text-left text-[11px]">
-                        <thead className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase text-slate-500">
-                          <tr>
-                            <th className="px-2.5 py-2">#</th>
-                            <th className="px-2.5 py-2">Time</th>
-                            <th className="px-2.5 py-2">Event</th>
-                            <th className="px-2.5 py-2">Accuracy</th>
-                            <th className="px-2.5 py-2">From HQ</th>
-                            <th className="px-2.5 py-2">Map</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100">
-                          {activeEntity.gpsTrail.map((p, idx) => (
-                            <tr key={`${p.tsMs}_${idx}`}>
-                              <td className="px-2.5 py-2 font-black text-slate-700">{idx + 1}</td>
-                              <td className="px-2.5 py-2 font-mono font-bold text-slate-800">{fmtTime(p.tsMs)}</td>
-                              <td className="px-2.5 py-2 font-semibold text-slate-900">{p.label}</td>
-                              <td className="px-2.5 py-2 text-slate-600">±{Math.round(p.accuracy)}m</td>
-                              <td className="px-2.5 py-2 font-semibold text-slate-700">{fmtDistance(p.distFromHqM)}</td>
-                              <td className="px-2.5 py-2">
-                                <a href={p.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 font-bold text-emerald-700 hover:underline">
-                                  <FiExternalLink size={10} /> Pin
-                                </a>
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
+                    <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
+                      {activeEntity.gpsTrail.map((p, idx) => (
+                        <div key={`${p.tsMs}_${idx}`} className="flex items-center justify-between gap-3 px-3 py-2.5">
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="tabular grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[var(--bg-surface-2)] text-[10.5px] font-bold text-[var(--text-secondary)]">
+                              {idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="font-semibold text-[var(--text-primary)]">
+                                {p.label} <span className="tabular ml-1 font-mono text-[11px] font-normal text-[var(--text-muted)]">{fmtTime(p.tsMs)}</span>
+                              </div>
+                              <div className="tabular text-[10.5px] text-[var(--text-muted)]">
+                                ±{Math.round(p.accuracy)}m · {fmtDistance(p.distFromHqM)} from HQ
+                              </div>
+                            </div>
+                          </div>
+                          <a href={p.mapsUrl} target="_blank" rel="noreferrer" className="inline-flex shrink-0 items-center gap-1 text-[11px] font-semibold hover:underline" style={{ color: "var(--accent-ink)" }}>
+                            <FiExternalLink size={10} /> Pin
+                          </a>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
               ) : activeEntity.type === "worker" && drawerTab === "history" ? (
                 <div className="space-y-3">
                   {loadingWorkerHistory ? (
-                    <div className="py-10 text-center text-xs font-semibold text-slate-400">Loading past 30 days…</div>
+                    <div className="py-10 text-center text-xs text-[var(--text-muted)]">Loading past 30 days…</div>
                   ) : (
                     <>
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 text-center">
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5">
-                          <div className="text-[9.5px] font-bold uppercase text-slate-500">Days</div>
-                          <div className="mt-0.5 text-lg font-black text-slate-900">{workerHistoryRows.length}</div>
-                        </div>
-                        <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-2.5">
-                          <div className="text-[9.5px] font-bold uppercase text-emerald-700">Total Hrs</div>
-                          <div className="mt-0.5 text-lg font-black text-emerald-900">
-                            {fmtDuration(workerHistoryRows.reduce((s, r) => s + (Number(r.worked_minutes) || 0), 0))}
+                      <div className="console-kpi-strip" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+                        {[
+                          { label: "Days", val: workerHistoryRows.length },
+                          { label: "Hours", val: fmtDuration(workerHistoryRows.reduce((s, r) => s + (Number(r.worked_minutes) || 0), 0)) },
+                          { label: "Bags", val: workerHistoryRows.reduce((s, r) => s + (Number(r.bags_processed) || 0), 0) },
+                          { label: "GPS", val: workerHistoryRows.reduce((s, r) => s + (Array.isArray(r.location_pings) ? r.location_pings.length : 0), 0) },
+                        ].map((m) => (
+                          <div key={m.label} className="console-kpi-cell">
+                            <div className="text-[10.5px] font-medium text-[var(--text-muted)]">{m.label}</div>
+                            <div className="tabular mt-0.5 text-[16px] font-bold text-[var(--text-primary)]">{m.val}</div>
                           </div>
-                        </div>
-                        <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-2.5">
-                          <div className="text-[9.5px] font-bold uppercase text-indigo-700">Bags</div>
-                          <div className="mt-0.5 text-lg font-black text-indigo-900">
-                            {workerHistoryRows.reduce((s, r) => s + (Number(r.bags_processed) || 0), 0)}
-                          </div>
-                        </div>
-                        <div className="rounded-xl border border-sky-200 bg-sky-50 p-2.5">
-                          <div className="text-[9.5px] font-bold uppercase text-sky-700">GPS Pings</div>
-                          <div className="mt-0.5 text-lg font-black text-sky-900">
-                            {workerHistoryRows.reduce((s, r) => s + (Array.isArray(r.location_pings) ? r.location_pings.length : 0), 0)}
-                          </div>
-                        </div>
+                        ))}
                       </div>
-                      <p className="text-[11px] text-slate-500">Click any date below to open that day&apos;s timeline &amp; GPS trail map.</p>
-                      <div className="space-y-1.5">
+                      <p className="text-[11px] text-[var(--text-muted)]">Select any date to inspect its GPS trail.</p>
+                      <div className="overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
                         {workerHistoryRows.map((r) => {
                           const pingsCount = Array.isArray(r.location_pings) ? r.location_pings.length : 0;
                           return (
@@ -1675,25 +1658,25 @@ export default function LiveActivityBoard({
                                   setDrawerTab("location");
                                 }
                               }}
-                              className="flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-left hover:border-emerald-400 hover:bg-emerald-50/40"
+                              className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)]"
                             >
                               <div>
-                                <div className="font-mono text-xs font-extrabold text-slate-900">
-                                  {r.date} <span className="font-sans text-[10px] font-bold text-slate-500">· {r.storeRole || "floor"}</span>
+                                <div className="tabular font-mono text-xs font-semibold text-[var(--text-primary)]">
+                                  {r.date} <span className="font-sans text-[11px] font-normal text-[var(--text-muted)]">· {r.storeRole || "floor"}</span>
                                 </div>
-                                <div className="mt-0.5 text-[10.5px] text-slate-600">
+                                <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                                   In {fmtTime(r.first_check_in_at || r.check_in_at)} · Out {r.check_out_at ? fmtTime(r.check_out_at) : (r.status === "checked_out_stale" ? "Auto-closed" : "Active")}
                                 </div>
                               </div>
                               <div className="text-right">
-                                <div className="font-extrabold text-emerald-800">{fmtDuration(r.worked_minutes || 0)}</div>
-                                <div className="text-[10px] text-slate-500">{r.bags_processed || 0} bags · {pingsCount} GPS</div>
+                                <div className="tabular font-semibold text-[var(--text-primary)]">{fmtDuration(r.worked_minutes || 0)}</div>
+                                <div className="tabular text-[10.5px] text-[var(--text-muted)]">{r.bags_processed || 0} bags · {pingsCount} GPS</div>
                               </div>
                             </button>
                           );
                         })}
                         {workerHistoryRows.length === 0 && (
-                          <p className="py-6 text-center text-xs text-slate-400">No shift history found.</p>
+                          <p className="py-6 text-center text-xs text-[var(--text-muted)]">No shift history found.</p>
                         )}
                       </div>
                     </>
@@ -1701,169 +1684,139 @@ export default function LiveActivityBoard({
                 </div>
               ) : (
                 <>
-                  {/* Multi-Shift Schedule Breakdown inside Drawer */}
-                  {activeEntity.type === "worker" && activeEntity.schedule?.isMultiShift && (
-                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 space-y-1.5">
-                      <div className="flex items-center justify-between text-[11px] font-extrabold text-indigo-950">
-                        <span>Daily Multi-Shift Plan</span>
-                        <span>{activeEntity.schedule.overviewRangeLabel} ({activeEntity.schedule.shiftCount} Shifts)</span>
-                      </div>
-                      <div className="space-y-1">
-                        {activeEntity.schedule.shifts.map((s) => (
-                          <div key={s.id} className="flex items-center justify-between rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold border border-indigo-100">
-                            <span>Shift {s.number} · {s.label}</span>
-                            <span className="text-indigo-800">{formatHhmm12(s.start)} – {formatHhmm12(s.end)} · {s.breakText}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Stats Grid */}
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-                    <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
-                      <div className="text-[10px] font-bold uppercase text-emerald-700">Orders Completed</div>
-                      <div className="mt-1 text-xl font-black text-emerald-950">{activeEntity.ordersCompleted}</div>
-                    </div>
-                    <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3">
-                      <div className="text-[10px] font-bold uppercase text-indigo-700">Bags / Scans</div>
-                      <div className="mt-1 text-xl font-black text-indigo-950">{activeEntity.bagsDone}</div>
-                    </div>
+                  {/* Unified 4-Cell Monochrome Metric Bar */}
+                  <div className="console-kpi-strip" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>
                     {activeEntity.type === "worker" ? (
-                      <>
-                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                          <div className="text-[10px] font-bold uppercase text-slate-500">Net Worked</div>
-                          <div className="mt-1 text-lg font-black text-slate-900">{fmtDuration(activeEntity.workedMins)}</div>
+                      [
+                        { label: "Worked", val: fmtDuration(activeEntity.workedMins), tone: "var(--text-primary)" },
+                        { label: "Orders", val: activeEntity.ordersCompleted, tone: "var(--text-primary)" },
+                        { label: "Bags", val: activeEntity.bagsDone, tone: "var(--text-primary)" },
+                        { label: "Break", val: activeEntity.isNoBreak ? "Off" : `${activeEntity.totalBreakMins}m`, tone: activeEntity.breakOverdue ? "var(--sem-rose-fg)" : activeEntity.column === "on_break" ? "var(--sem-amber-fg)" : "var(--text-primary)" },
+                      ].map((m) => (
+                        <div key={m.label} className="console-kpi-cell">
+                          <div className="text-[10.5px] font-medium text-[var(--text-muted)]">{m.label}</div>
+                          <div className="tabular mt-0.5 text-[16px] font-bold" style={{ color: m.tone }}>{m.val}</div>
                         </div>
-                        <div className={`rounded-xl border p-3 ${activeEntity.breakOverdue ? "border-red-200 bg-red-50" : activeEntity.isNoBreak ? "border-slate-200 bg-slate-50" : "border-amber-200 bg-amber-50"}`}>
-                          <div className="text-[10px] font-bold uppercase text-amber-800">Break Used</div>
-                          <div className="mt-1 text-lg font-black text-slate-900">
-                            {activeEntity.isNoBreak ? "No breaks" : `${activeEntity.totalBreakMins}m / ${activeEntity.breakAllowance}m`}
-                          </div>
-                        </div>
-                      </>
+                      ))
                     ) : (
-                  <>
-                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
-                      <div className="text-[10px] font-bold uppercase text-amber-800">Pending Legs</div>
-                      <div className="mt-1 text-xl font-black text-amber-950">{activeEntity.pendingCount}</div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3">
-                      <div className="text-[10px] font-bold uppercase text-slate-500">Duty</div>
-                      <div className="mt-1 text-sm font-black text-slate-900">{activeEntity.onDuty ? "On Duty" : "Off Duty"}</div>
-                    </div>
-                  </>
-                )}
-              </div>
-
-              {/* Worker Quick Manager Actions */}
-              {activeEntity.type === "worker" && canEdit && (
-                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                  {onEditWorkerBreak && (
-                    <button
-                      type="button"
-                      onClick={() => onEditWorkerBreak(activeEntity.worker)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-1.5 font-bold text-amber-900 hover:bg-amber-100"
-                    >
-                      <FiCoffee size={12} /> Edit Break Time / Window
-                    </button>
-                  )}
-                  {isToday && activeEntity.column === "signed_out" && activeEntity.shift?.check_out_at && onReopenShift && (
-                    <button
-                      type="button"
-                      onClick={() => onReopenShift(activeEntity.worker)}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#1390f1] px-3 py-1.5 font-bold text-white hover:bg-[#0d7ad1]"
-                    >
-                      <FiRotateCcw size={12} /> Allow Re-Check-In
-                    </button>
-                  )}
-                  {activeEntity.signedOutWarn && onDismissSignOutWarning && (
-                    <button
-                      type="button"
-                      onClick={() => onDismissSignOutWarning(activeEntity.worker)}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 font-bold text-rose-800 hover:bg-rose-50"
-                    >
-                      Dismiss Sign-Out Warn
-                    </button>
-                  )}
-                </div>
-              )}
-
-              {activeEntity.type === "rider" && (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-slate-700 font-semibold">
-                    {activeEntity.phone && (
-                      <span className="inline-flex items-center gap-1.5">
-                        <FiPhone size={13} className="text-emerald-700" /> {activeEntity.phone}
-                      </span>
-                    )}
-                    <span
-                      className={`rounded-full px-2 py-0.5 font-mono text-[10.5px] font-black ${
-                        activeEntity.dailyLoad >= activeEntity.dailyCap
-                          ? "bg-rose-100 text-rose-800"
-                          : "bg-emerald-100 text-emerald-800"
-                      }`}
-                    >
-                      Load: {activeEntity.dailyLoad} / {activeEntity.dailyCap}
-                    </span>
-                    {activeEntity.linkedWorker && (
-                      <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[10.5px] font-extrabold text-sky-800">
-                        Worker: {activeEntity.linkedWorker.name}
-                      </span>
-                    )}
-                    {activeEntity.riderShift && (
-                      <span className="text-[10.5px] text-slate-600">
-                        In {fmtTime(activeEntity.riderShift.check_in_at_ms || activeEntity.riderShift.check_in_at)} · Out{" "}
-                        {fmtTime(activeEntity.riderShift.check_out_at_ms || activeEntity.riderShift.check_out_at)}
-                      </span>
+                      [
+                        { label: "Done", val: activeEntity.ordersCompleted, tone: "var(--text-primary)" },
+                        { label: "Load", val: `${activeEntity.dailyLoad}/${activeEntity.dailyCap}`, tone: activeEntity.dailyLoad >= activeEntity.dailyCap ? "var(--sem-rose-fg)" : "var(--text-primary)" },
+                        { label: "Pending", val: activeEntity.pendingCount, tone: "var(--text-primary)" },
+                        { label: "Scans", val: activeEntity.bagsDone, tone: "var(--text-primary)" },
+                      ].map((m) => (
+                        <div key={m.label} className="console-kpi-cell">
+                          <div className="text-[10.5px] font-medium text-[var(--text-muted)]">{m.label}</div>
+                          <div className="tabular mt-0.5 text-[16px] font-bold" style={{ color: m.tone }}>{m.val}</div>
+                        </div>
+                      ))
                     )}
                   </div>
 
-                  {/* ALL Assigned Open Orders for Rider */}
+                  {/* Shift & Policy Details */}
+                  {activeEntity.type === "worker" && (
+                    <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 space-y-2.5">
+                      <div className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">Shift &amp; Policy</div>
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                        <div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">Check-In</div>
+                          <div className="tabular mt-0.5 font-semibold text-[var(--text-primary)]">{fmtTime(activeEntity.checkInTime)}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">Check-Out</div>
+                          <div className="tabular mt-0.5 font-semibold text-[var(--text-primary)]">{fmtTime(activeEntity.checkOutTime)}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">Schedule</div>
+                          <div className="mt-0.5 font-semibold text-[var(--text-primary)]">{activeEntity.schedule?.overviewRangeLabel || "—"}</div>
+                        </div>
+                        <div>
+                          <div className="text-[10.5px] text-[var(--text-muted)]">Break Policy</div>
+                          <div className="mt-0.5 font-semibold text-[var(--text-primary)]">{activeEntity.breakPolicyText}</div>
+                        </div>
+                      </div>
+                      {activeEntity.schedule?.isMultiShift && (
+                        <div className="space-y-1 border-t border-[var(--border-hairline)] pt-2">
+                          {activeEntity.schedule.shifts.map((s) => (
+                            <div key={s.id} className="flex items-center justify-between text-[11.5px] text-[var(--text-secondary)]">
+                              <span>Shift {s.number} · {s.label}</span>
+                              <span className="tabular">{formatHhmm12(s.start)} – {formatHhmm12(s.end)} · {s.breakText}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+              {activeEntity.type === "rider" && (
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">Duty &amp; Daily Load</span>
+                      <span className="text-[11.5px] font-semibold" style={{ color: activeEntity.onDuty ? "var(--sem-emerald-fg)" : "var(--text-muted)" }}>
+                        {activeEntity.onDuty ? "On Duty" : "Off Duty"}
+                      </span>
+                    </div>
+                    <div className="h-1 overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${Math.min(100, Math.round((activeEntity.dailyLoad / Math.max(1, activeEntity.dailyCap)) * 100))}%`,
+                          backgroundColor: activeEntity.dailyLoad >= activeEntity.dailyCap ? "var(--sem-rose-fg)" : "var(--accent)",
+                        }}
+                      />
+                    </div>
+                    <div className="grid grid-cols-3 gap-2 text-[11.5px]">
+                      <div>
+                        <div className="text-[10.5px] text-[var(--text-muted)]">Check-In</div>
+                        <div className="tabular mt-0.5 font-semibold text-[var(--text-primary)]">
+                          {activeEntity.riderShift ? fmtTime(activeEntity.riderShift.check_in_at_ms || activeEntity.riderShift.check_in_at) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] text-[var(--text-muted)]">Check-Out</div>
+                        <div className="tabular mt-0.5 font-semibold text-[var(--text-primary)]">
+                          {activeEntity.riderShift ? fmtTime(activeEntity.riderShift.check_out_at_ms || activeEntity.riderShift.check_out_at) : "—"}
+                        </div>
+                      </div>
+                      <div>
+                        <div className="text-[10.5px] text-[var(--text-muted)]">Phone</div>
+                        <div className="tabular mt-0.5 font-semibold text-[var(--text-primary)]">{activeEntity.phone || "—"}</div>
+                      </div>
+                    </div>
+                  </div>
+
                   {Array.isArray(activeEntity.openOrders) && (
-                    <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3 space-y-2">
-                      <h4 className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-indigo-900">
-                        <FiPackage size={12} /> All Assigned Open Orders ({activeEntity.openOrders.length})
+                    <div className="space-y-2">
+                      <h4 className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                        Assigned Open Orders · {activeEntity.openOrders.length}
                       </h4>
                       {activeEntity.openOrders.length === 0 ? (
-                        <p className="text-[11px] text-slate-500">No open orders assigned to this rider.</p>
+                        <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-3 text-xs text-[var(--text-muted)]">
+                          No open orders assigned to this rider.
+                        </p>
                       ) : (
-                        <div className="max-h-60 space-y-1.5 overflow-y-auto pr-1">
+                        <div className="max-h-64 overflow-y-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] divide-y divide-[var(--border-hairline)]">
                           {activeEntity.openOrders.map((o) => (
-                            <div
-                              key={o.id}
-                              className={`rounded-lg border bg-white p-2.5 text-[11px] ${
-                                o._isOverdue ? "border-rose-300" : "border-slate-200"
-                              }`}
-                            >
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <span className="font-mono font-black text-slate-900">#{o.globalOrderNumber || o.id}</span>
-                                <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[9.5px] font-bold text-slate-700">
-                                  {o.rawStatus || o.status}
-                                </span>
-                                {o._area && (
-                                  <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[9.5px] font-extrabold text-emerald-800">
-                                    {o._area}
-                                  </span>
-                                )}
-                                {o._isOverdue && (
-                                  <span className="rounded bg-rose-600 px-1.5 py-0.5 text-[9px] font-black uppercase text-white">
-                                    Overdue ({o._routeDate})
-                                  </span>
-                                )}
+                            <div key={o.id} className="space-y-1 px-3.5 py-2.5 text-[11.5px]">
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-mono font-semibold text-[var(--accent-ink)]">#{o.globalOrderNumber || o.id}</span>
+                                  {o._area && <span className="text-[11px] text-[var(--text-muted)]">· {o._area}</span>}
+                                  {o._isOverdue && <span className="text-[10.5px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>· Overdue ({o._routeDate})</span>}
+                                </div>
+                                <span className="text-[10.5px] text-[var(--text-muted)]">{o.rawStatus || o.status}</span>
                               </div>
-                              <div className="mt-1 font-bold text-slate-800">{o.userName || o.customerName || "Customer"}</div>
-                              {o._fullAddr && (
-                                <div className="mt-0.5 text-[10.5px] text-slate-600 break-words">{o._fullAddr}</div>
-                              )}
+                              <div className="font-medium text-[var(--text-primary)]">{o.userName || o.customerName || "Customer"}</div>
+                              {o._fullAddr && <div className="break-words text-[10.5px] text-[var(--text-muted)]">{o._fullAddr}</div>}
                               {o._bags?.length > 0 && (
-                                <div className="mt-1.5 flex flex-wrap gap-1">
+                                <div className="flex flex-wrap gap-1 pt-0.5">
                                   {o._bags.map((b) => (
                                     <button
                                       key={b.id}
                                       type="button"
                                       onClick={() => onInspectBag?.(b)}
-                                      className="rounded border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[9.5px] font-black text-[var(--accent-ink)] hover:opacity-85"
+                                      className="rounded border border-[var(--border-strong)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                                     >
                                       {bagDisplayCode(b)}
                                     </button>
@@ -1879,101 +1832,96 @@ export default function LiveActivityBoard({
                 </div>
               )}
 
-              {/* What They Have NOT Done / Pending / Missed */}
-              <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-2">
-                <h4 className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-rose-900">
-                  <FiAlertTriangle size={13} /> What They Have NOT Done / Pending &amp; Missed ({activeEntity.pendingItems.length})
+              {/* Attention & Pending (calm neutral when clear!) */}
+              <div className="space-y-2">
+                <h4 className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                  Attention &amp; Pending{activeEntity.pendingItems.length > 0 ? ` · ${activeEntity.pendingItems.length}` : ""}
                 </h4>
                 {activeEntity.pendingItems.length === 0 ? (
-                  <p className="text-xs font-semibold text-emerald-700">No pending alerts or missed steps recorded.</p>
-                ) : (
-                  <ul className="space-y-1 text-xs text-rose-950 list-disc pl-4">
-                    {activeEntity.pendingItems.map((msg, idx) => (
-                      <li key={idx} className="font-semibold">{msg}</li>
-                    ))}
-                  </ul>
-                )}
-
-                {activeEntity.type === "worker" && activeEntity.rolePendingBags?.length > 0 && (
-                  <div className="pt-2 border-t border-rose-200/70">
-                    <div className="mb-1.5 text-[10px] font-bold uppercase text-rose-800">
-                      Queued Bags Waiting for {activeEntity.name} (click to inspect):
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {activeEntity.rolePendingBags.map((b) => (
-                        <button
-                          key={b.id}
-                          type="button"
-                          onClick={() => onInspectBag?.(b)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 font-mono text-[10.5px] font-bold text-slate-800 hover:border-emerald-400"
-                        >
-                          {bagDisplayCode(b)}
-                          {b.slot_id ? ` [${b.slot_id}]` : ""}
-                        </button>
-                      ))}
-                    </div>
+                  <div className="flex items-center gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs text-[var(--text-secondary)]">
+                    <FiCheckCircle size={14} className="shrink-0" style={{ color: "var(--sem-emerald-fg)" }} />
+                    <span>All clear · No missed steps or overdue alerts.</span>
                   </div>
-                )}
-
-                {activeEntity.type === "rider" && activeEntity.activeBags?.length > 0 && (
-                  <div className="pt-2 border-t border-rose-200/70">
-                    <div className="mb-1.5 text-[10px] font-bold uppercase text-rose-800">
-                      Bags Currently With Rider:
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {activeEntity.activeBags.map((b) => (
-                        <button
-                          key={b.id}
-                          type="button"
-                          onClick={() => onInspectBag?.(b)}
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-2 py-1 font-mono text-[10.5px] font-bold text-slate-800 hover:border-emerald-400"
-                        >
-                          {bagDisplayCode(b)} · Order #{b.current_order_id}
-                        </button>
-                      ))}
-                    </div>
+                ) : (
+                  <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5">
+                    {activeEntity.pendingItems.map((msg, idx) => (
+                      <div key={idx} className="flex items-start gap-2 text-xs text-[var(--text-primary)]">
+                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: "var(--sem-rose-fg)" }} />
+                        <span>{msg}</span>
+                      </div>
+                    ))}
+                    {activeEntity.type === "worker" && activeEntity.rolePendingBags?.length > 0 && (
+                      <div className="border-t border-[var(--border-hairline)] pt-2.5">
+                        <div className="mb-1.5 text-[10.5px] text-[var(--text-muted)]">Queued bags for this role:</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeEntity.rolePendingBags.map((b) => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => onInspectBag?.(b)}
+                              className="console-btn-secondary py-1 px-2 font-mono text-[11px]"
+                            >
+                              {bagDisplayCode(b)}{b.slot_id ? ` · ${b.slot_id}` : ""}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {activeEntity.type === "rider" && activeEntity.activeBags?.length > 0 && (
+                      <div className="border-t border-[var(--border-hairline)] pt-2.5">
+                        <div className="mb-1.5 text-[10.5px] text-[var(--text-muted)]">Bags with rider:</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeEntity.activeBags.map((b) => (
+                            <button
+                              key={b.id}
+                              type="button"
+                              onClick={() => onInspectBag?.(b)}
+                              className="console-btn-secondary py-1 px-2 font-mono text-[11px]"
+                            >
+                              {bagDisplayCode(b)} · #{b.current_order_id}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
 
-              {/* What They Have Done (Chronological Timeline) */}
-              <div className="rounded-xl border border-slate-200 bg-white p-3.5 space-y-2.5">
-                <h4 className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-700">
-                  <FiLayers size={13} className="text-emerald-700" /> What They Have Done — {selectedDate} ({activeEntity.timeline.length} events)
+              {/* Vertical Activity Timeline */}
+              <div className="space-y-2">
+                <h4 className="text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                  Activity Timeline · {selectedDate} ({activeEntity.timeline.length})
                 </h4>
                 {activeEntity.timeline.length === 0 ? (
-                  <p className="py-4 text-center text-xs text-slate-400">
-                    No floor scans or shift transitions recorded on {selectedDate}.
+                  <p className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] py-5 text-center text-xs text-[var(--text-muted)]">
+                    No events recorded on {selectedDate}.
                   </p>
                 ) : (
-                  <div className="space-y-2">
-                    {activeEntity.timeline.map((ev) => {
+                  <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-3">
+                    {activeEntity.timeline.map((ev, idx) => {
                       const loc = ev.location;
                       const mapUrl = loc?.lat != null && loc?.lng != null ? (loc.mapsUrl || `https://www.google.com/maps?q=${loc.lat},${loc.lng}`) : "";
+                      const isLast = idx === activeEntity.timeline.length - 1;
+                      const evDot = ev.kind === "shift" ? "var(--sem-emerald-fg)" : ev.kind === "order" ? "var(--accent-ink)" : "var(--text-muted)";
                       return (
-                        <div key={ev.id} className="flex items-start justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2">
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className={`rounded px-1.5 py-0.5 text-[9.5px] font-black uppercase ${ev.kind === "shift" ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800"}`}>
-                                {ev.kind === "shift" ? "Shift" : ev.kind === "order" ? "Order" : "Bag"}
-                              </span>
-                              <span className="font-bold text-slate-900">{ev.title}</span>
+                        <div key={ev.id} className={`flex gap-3 ${isLast ? "" : "pb-3"}`}>
+                          <div className="flex w-2.5 shrink-0 flex-col items-center pt-1.5">
+                            <span className="h-[7px] w-[7px] shrink-0 rounded-full" style={{ backgroundColor: evDot }} />
+                            {!isLast && <span className="mt-1 w-px flex-1 bg-[var(--border-hairline)]" />}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-semibold text-[var(--text-primary)]">{ev.title}</span>
+                              <span className="tabular shrink-0 font-mono text-[10.5px] text-[var(--text-muted)]">{fmtTime(ev.time)}</span>
                             </div>
-                            {ev.detail && <div className="mt-0.5 text-[11px] text-slate-600">{ev.detail}</div>}
+                            {ev.detail && <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">{ev.detail}</div>}
                             {mapUrl && (
-                              <a
-                                href={mapUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-bold text-emerald-700 hover:underline"
-                              >
-                                <FiExternalLink size={10} /> GPS ({Number(loc.lat).toFixed(4)}, {Number(loc.lng).toFixed(4)})
+                              <a href={mapUrl} target="_blank" rel="noreferrer" className="mt-1 inline-flex items-center gap-1 text-[10.5px] font-medium hover:underline" style={{ color: "var(--accent-ink)" }}>
+                                <FiExternalLink size={10} /> Map ({Number(loc.lat).toFixed(4)}, {Number(loc.lng).toFixed(4)})
                               </a>
                             )}
                           </div>
-                          <span className="shrink-0 font-mono text-[10.5px] font-bold text-slate-500">
-                            {fmtTime(ev.time)}
-                          </span>
                         </div>
                       );
                     })}
@@ -1985,7 +1933,8 @@ export default function LiveActivityBoard({
             </div>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 }

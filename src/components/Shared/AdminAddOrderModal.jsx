@@ -287,15 +287,21 @@ export default function AdminAddOrderModal({ isOpen, onClose, onSuccess }) {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 font-sans">
-      <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm" onClick={onClose} />
-      <div className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden animate-slide-up flex flex-col max-h-[90vh]">
+      <div className="absolute inset-0 backdrop-blur-sm" style={{ backgroundColor: "var(--bg-overlay)" }} onClick={onClose} />
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Log New Order"
+        className="relative rounded-2xl border w-full max-w-lg overflow-hidden animate-slide-up flex flex-col max-h-[90vh]"
+        style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-hairline)", boxShadow: "var(--shadow-lg)" }}
+      >
         <div className="flex items-center justify-between p-5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
           <div>
-            <h2 className="text-lg font-black text-[var(--text-primary)] tracking-tight">Log New Order</h2>
-            <p className="text-xs font-bold text-slate-500 mt-0.5">Manually add an order to the system</p>
+            <h2 className="font-display text-[16px] font-semibold text-[var(--text-primary)] tracking-tight">Log New Order</h2>
+            <p className="text-xs text-[var(--text-muted)] mt-0.5">Manually add an order to the system</p>
           </div>
-          <button onClick={onClose} className="p-2 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-xl transition-all">
-            <FiX size={20} />
+          <button onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+            <FiX size={16} />
           </button>
         </div>
 

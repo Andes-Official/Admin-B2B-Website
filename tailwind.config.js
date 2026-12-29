@@ -1,37 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 
-// Andes admin palette (from the approved Analytics prototype). "blue" and
-// "indigo" are the primary action colour and are mapped to the Andes green so
-// every existing bg-blue-*/text-blue-* follows the brand; "slate" and "gray"
-// are the warm green-grey neutrals. Status colours (red, amber, emerald, rose)
-// are left as Tailwind's defaults.
-const andesGreen = {
-  50: '#eef5f0',
-  100: '#d9f1e3',
-  200: '#b7e0c8',
-  300: '#8cc9a9',
-  400: '#5aa586',
-  500: '#2f8267',
-  600: '#16654e',
-  700: '#0f4f3c',
-  800: '#0b3d2f',
-  900: '#112d25',
-  950: '#0b2019',
-};
-const andesNeutral = {
-  50: '#f3f6f2',
-  100: '#eaf0eb',
-  200: '#dfe8e2',
-  300: '#c7d5cd',
-  400: '#8aa39b',
-  500: '#6b827b',
-  600: '#58706a',
-  700: '#3d5450',
-  800: '#26403a',
-  900: '#172c28',
-  950: '#0f1f1c',
-};
-
+// Calm neutral slate/zinc & Andes blue palette (Revolut / Linear / Resona).
+// Legacy green overrides on blue/indigo/slate/gray have been removed.
 export default {
   darkMode: 'class',
   content: [
@@ -41,15 +11,11 @@ export default {
   theme: {
     extend: {
       colors: {
-        blue: andesGreen,
-        indigo: andesGreen,
-        slate: andesNeutral,
-        gray: andesNeutral,
         accent: {
-          DEFAULT: '#1390f1',
-          sky: '#0ea5e9',
-          hover: '#0d7ad1',
-          soft: 'rgba(19, 144, 241, 0.10)',
+          DEFAULT: '#2b84ea',
+          sky: '#6eaef7',
+          hover: '#2273d4',
+          soft: 'rgba(43, 132, 234, 0.11)',
         },
         console: {
           canvas: 'var(--bg-canvas)',
@@ -61,14 +27,14 @@ export default {
           muted: 'var(--text-muted)',
         },
         brand: {
-          DEFAULT: '#16654e',
-          dark: '#0f4f3c',
-          light: '#d9f1e3',
-          50: '#eef5f0',
-          100: '#d9f1e3',
-          200: '#b7e0c8',
-          600: '#16654e',
-          700: '#0f4f3c',
+          DEFAULT: '#2b84ea',
+          dark: '#2273d4',
+          light: '#dbeafe',
+          50: '#eff6ff',
+          100: '#dbeafe',
+          200: '#bfdbfe',
+          600: '#2563eb',
+          700: '#1d4ed8',
         },
         orange: {
           DEFAULT: '#FF6B35',

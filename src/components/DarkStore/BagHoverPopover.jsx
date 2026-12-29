@@ -68,8 +68,8 @@ export default function BagHoverPopover({ data }) {
         zIndex: 9999,
         pointerEvents: "none",
       }}
-      className={`rounded-xl bg-[#121214] p-3 text-[11.5px] leading-snug text-zinc-50 shadow-2xl border ${
-        isCancelledBag ? "border-2 border-rose-500" : stale.isStale ? "border-amber-400" : bag.conflict_flag ? "border-fuchsia-400" : "border-white/15"
+      className={`rounded-xl bg-[#181a20] p-3 text-[11.5px] leading-snug text-[#e3e6ed] shadow-2xl border ${
+        isCancelledBag ? "border-[rgba(229,115,125,0.45)]" : stale.isStale ? "border-[rgba(226,178,98,0.45)]" : bag.conflict_flag ? "border-[rgba(180,156,242,0.45)]" : "border-[rgba(255,255,255,0.1)]"
       }`}
     >
       <div className="mb-1.5 flex items-center justify-between gap-2">

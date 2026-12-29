@@ -603,7 +603,12 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
     <div className="console-font fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => { setIsEditing(false); onClose(); }} />
 
-      <div className="relative bg-[var(--bg-surface)] sm:rounded-2xl shadow-2xl border border-[var(--border-hairline)] w-full h-full sm:h-auto sm:max-w-md overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={`Order details for ${order.customerName || order.property || order.tenant || order.id}`}
+        className="relative bg-[var(--bg-surface)] sm:rounded-2xl shadow-2xl border border-[var(--border-hairline)] w-full h-full sm:h-auto sm:max-w-md overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]"
+      >
         {/* Header */}
         <div className="flex items-center justify-between p-5 sm:p-6 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
           <div className="flex items-start gap-3 min-w-0">
