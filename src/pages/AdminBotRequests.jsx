@@ -11,14 +11,34 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { useStore } from "../context/StoreContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db } from "../firebase";
-import { logStaffActivity } from "../utils/staffActivityLog";
+import { logStaffActivity, formatOrderRef } from "../utils/staffActivityLog";
+import { formatFriendlyPlanName } from "../utils/planLabels";
 
 const TYPES = {
   complaint: "Complaint",
   enquiry: "Enquiry",
   support_request: "Support",
+  refund_request: "Refund",
   cancel_request: "Cancel order",
   reschedule_request: "Reschedule",
+};
+
+const normalizeBotType = (raw) => {
+  const s = String(raw || "").trim().toLowerCase();
+  if (s === "support") return "support_request";
+  return s;
+};
+
+const formatBotTypeLabel = (raw) => {
+  const norm = normalizeBotType(raw);
+  if (TYPES[norm]) return TYPES[norm];
+  if (!norm) return "Request";
+  return norm.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+};
+
+const hasValidOrderRef = (raw) => {
+  const s = String(raw || "").trim().replace(/^#/, "").toLowerCase();
+  return Boolean(s && s !== "0" && s !== "null" && s !== "none" && s !== "undefined");
 };
 
 const TYPE_PILLS = [
@@ -63,6 +83,7 @@ export function sanitizeBotError(raw) {
   if (!cleaned || cleaned.length < 4) {
     return "Something went wrong while processing this bot request.";
   }
+  cleaned = cleaned.replace(/\b(soc_[a-z0-9_]+)\b/gi, (m) => formatFriendlyPlanName(m));
   return cleaned.length > 180 ? `${cleaned.slice(0, 177).trim()}…` : cleaned;
 }
 
@@ -95,8 +116,9 @@ export function dedupeBotRequests(rows = [], windowMs = 10 * 60 * 1000) {
     });
     if (match) {
       match.duplicateCount = (match.duplicateCount || 1) + 1;
+      match.duplicateIds = [...(match.duplicateIds || [match.id]), r.id];
     } else {
-      const entry = { ...r, _ts: ts, duplicateCount: 1 };
+      const entry = { ...r, _ts: ts, duplicateCount: 1, duplicateIds: [r.id] };
       list.push(entry);
       seenBuckets.set(key, list);
       kept.push(entry);
@@ -119,18 +141,18 @@ const fmt = (ts) => {
     : "—";
 };
 
-function formatShortOrderRef(orderId) {
-  const raw = String(orderId || "").trim();
-  if (!raw) return "";
-  if (raw.startsWith("#")) return raw;
-  return raw.length > 10 ? `#${raw.slice(-6).toUpperCase()}` : `#${raw}`;
+function formatShortOrderRef(orderId, globalOrderNumber = null) {
+  if (!hasValidOrderRef(globalOrderNumber) && !hasValidOrderRef(orderId)) return "";
+  return formatOrderRef(orderId, globalOrderNumber);
 }
 
 function RequestRow({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
-  const urgent = (r.status || "open") === "open" && (r.type === "cancel_request" || r.type === "reschedule_request");
+  const normType = normalizeBotType(r.type);
+  const urgent = (r.status || "open") === "open" && (normType === "cancel_request" || normType === "reschedule_request");
   const cleanMessage = sanitizeBotError(r.message);
   const cleanReason = sanitizeBotError(r.reason);
-  const orderHref = r.orderId ? getManagerPortalUrl({ tab: "orders", orderId: r.orderId }) : "";
+  const validRef = hasValidOrderRef(r.orderId) ? String(r.orderId).trim() : "";
+  const orderHref = validRef ? `/admin/order-editor/${encodeURIComponent(validRef)}` : "";
 
   return (
     <article
@@ -141,7 +163,7 @@ function RequestRow({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
         <div className="flex flex-wrap items-center gap-2">
           <StatusPill
             tone={urgent ? "amber" : "blue"}
-            label={TYPES[r.type] || r.type || "Request"}
+            label={formatBotTypeLabel(r.type)}
             size="xs"
           />
           <StatusPill status={r.status || "open"} size="xs" />
@@ -257,15 +279,20 @@ function BotRequestsList({ adminEmail, isViewer }) {
       if (!window.confirm(`${status === "done" ? "Mark as done" : "Reject"} this ${TYPES[r.type] || "request"}?`)) return;
       setBusyId(r.id);
       try {
-        await updateDoc(doc(db, "bot_requests", r.id), {
-          status,
-          handledAt: serverTimestamp(),
-          handledBy: adminEmail || "admin",
-        });
+        const idsToUpdate = Array.isArray(r.duplicateIds) && r.duplicateIds.length > 0 ? r.duplicateIds : [r.id];
+        await Promise.all(
+          idsToUpdate.map((docId) =>
+            updateDoc(doc(db, "bot_requests", docId), {
+              status,
+              handledAt: serverTimestamp(),
+              handledBy: adminEmail || "admin",
+            })
+          )
+        );
         logStaffActivity({
           action: "bot_request_updated",
-          details: `Marked bot request ${r.id} (${TYPES[r.type] || r.type}) as ${status}`,
-          metadata: { requestId: r.id, type: r.type, status },
+          details: `Marked bot request ${formatOrderRef(r.id)} (${formatBotTypeLabel(r.type)}) as ${status}${idsToUpdate.length > 1 ? ` (${idsToUpdate.length} grouped duplicates)` : ""}`,
+          metadata: { requestId: r.id, duplicateIds: idsToUpdate, type: r.type, status },
         });
       } catch (err) {
         window.alert(sanitizeBotError(err) || "Could not update the request.");

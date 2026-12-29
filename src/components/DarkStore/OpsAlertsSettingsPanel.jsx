@@ -210,7 +210,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
               <h3 className="font-display text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                 Rider Daily Cap &amp; SLA Auto-Priority
               </h3>
-              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Stored in store_settings/config</p>
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Active rider daily limit (default fallback: 20)</p>
             </div>
           </div>
 
@@ -372,7 +372,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
               className="console-input py-2 font-mono text-xs disabled:opacity-60"
             />
             <p className="mt-1 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
-              Never readable from client Firestore — only `hasToken` is exposed in store_settings/telegram_alerts.
+              Never readable from client Firestore — only `hasToken` is exposed in system alert settings.
             </p>
           </div>
 

@@ -1,13 +1,34 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { FiCalendar, FiChevronDown } from "react-icons/fi";
-import { getTodayString, formatDateString, getMonthStartString } from "../../utils/dateUtils";
+import { todayIstDay, addIstDays } from "../../utils/canonicalAnalytics";
 
-const PRESETS = ["Daily", "Weekly", "Monthly", "Quarterly", "Yearly", "Custom"];
+const PRESETS = ["Today", "Yesterday", "Last 7 Days", "Monthly", "Quarterly", "Yearly", "Custom"];
 
-export default function RegularDateFilter({ dateFrom, dateTo, setDateFrom, setDateTo, compact = false }) {
-  const [activePreset, setActivePreset] = useState("Monthly");
+function getIstMonthStart(todayStr) {
+  return `${todayStr.slice(0, 7)}-01`;
+}
+
+export default function RegularDateFilter({ dateFrom, dateTo, setDateFrom, setDateTo, onRangeChange, compact = false }) {
+  const [customOpen, setCustomOpen] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = useRef(null);
+
+  const activePreset = useMemo(() => {
+    if (customOpen) return "Custom";
+    const today = todayIstDay();
+    const yest = addIstDays(today, -1);
+    const w7 = addIstDays(today, -6);
+    const mStart = getIstMonthStart(today);
+    const q90 = addIstDays(today, -89);
+    const y365 = addIstDays(today, -364);
+    if (dateFrom === today && dateTo === today) return "Today";
+    if (dateFrom === yest && dateTo === yest) return "Yesterday";
+    if (dateFrom === w7 && dateTo === today) return "Last 7 Days";
+    if (dateFrom === mStart && dateTo === today) return "Monthly";
+    if (dateFrom === q90 && dateTo === today) return "Quarterly";
+    if (dateFrom === y365 && dateTo === today) return "Yearly";
+    return "Custom";
+  }, [dateFrom, dateTo, customOpen]);
 
   // Close dropdown on outside click (compact mode only)
   useEffect(() => {
@@ -21,37 +42,46 @@ export default function RegularDateFilter({ dateFrom, dateTo, setDateFrom, setDa
     return () => document.removeEventListener("mousedown", handleClick);
   }, [compact, isDropdownOpen]);
 
+  const applyRange = (from, to) => {
+    if (typeof onRangeChange === "function") {
+      onRangeChange(from, to);
+    } else {
+      setDateFrom(from);
+      setDateTo(to);
+    }
+  };
+
   const handlePresetClick = (preset) => {
-    setActivePreset(preset);
     setIsDropdownOpen(false);
-
-    let newFrom = dateFrom;
-    let newTo = getTodayString();
-
+    if (preset === "Custom") {
+      setCustomOpen(true);
+      return;
+    }
+    setCustomOpen(false);
+    const today = todayIstDay();
     switch (preset) {
-      case "Daily":
-        newFrom = getTodayString();
+      case "Today":
+        applyRange(today, today);
         break;
-      case "Weekly":
-        newFrom = formatDateString(-7);
+      case "Yesterday": {
+        const y = addIstDays(today, -1);
+        applyRange(y, y);
+        break;
+      }
+      case "Last 7 Days":
+        applyRange(addIstDays(today, -6), today);
         break;
       case "Monthly":
-        newFrom = getMonthStartString();
+        applyRange(getIstMonthStart(today), today);
         break;
       case "Quarterly":
-        newFrom = formatDateString(-90);
+        applyRange(addIstDays(today, -89), today);
         break;
       case "Yearly":
-        newFrom = formatDateString(-365);
+        applyRange(addIstDays(today, -364), today);
         break;
-      case "Custom":
-        // Leave dates as is, user will pick
-        return;
-    }
-
-    if (preset !== "Custom") {
-      setDateFrom(newFrom);
-      setDateTo(newTo);
+      default:
+        break;
     }
   };
 

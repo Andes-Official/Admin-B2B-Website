@@ -402,9 +402,22 @@ export default function AnalyticsDashboard({ analytics }) {
                   </td>
                 </tr>
               ) : (
-                activeChannels.map((c) => {
+                (() => {
+                  const rawShares = activeChannels.map((c) =>
+                    totalChannelRevenue > 0 ? (Math.max(0, Number(c.revenue) || 0) / totalChannelRevenue) * 100 : 0
+                  );
+                  const floored = rawShares.map((v) => Math.floor(v));
+                  let rem = totalChannelRevenue > 0 ? 100 - floored.reduce((s, v) => s + v, 0) : 0;
+                  const order = rawShares.map((v, idx) => ({ idx, frac: v - floored[idx] })).sort((a, b) => b.frac - a.frac);
+                  for (let k = 0; rem > 0 && k < order.length; k++) {
+                    if ((Number(activeChannels[order[k].idx].revenue) || 0) > 0) {
+                      floored[order[k].idx] += 1;
+                      rem -= 1;
+                    }
+                  }
+                  return activeChannels.map((c, idx) => {
                   const pct = Math.max(2, Math.round(((Number(c.revenue) || 0) / maxChannelRevenue) * 100));
-                  const sharePct = totalChannelRevenue > 0 ? ((Number(c.revenue) || 0) / totalChannelRevenue) * 100 : 0;
+                  const sharePct = floored[idx];
                   return (
                     <tr key={c.channel}>
                       <td className="font-semibold" style={{ color: "var(--text-primary)" }}>
@@ -419,7 +432,7 @@ export default function AnalyticsDashboard({ analytics }) {
                             />
                           </div>
                           <span className="tabular w-9 text-right text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
-                            {sharePct.toFixed(0)}%
+                            {sharePct}%
                           </span>
                         </div>
                       </td>
@@ -451,7 +464,8 @@ export default function AnalyticsDashboard({ analytics }) {
                       </td>
                     </tr>
                   );
-                })
+                });
+                })()
               )}
             </tbody>
           </table>

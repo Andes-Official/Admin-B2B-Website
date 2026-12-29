@@ -121,9 +121,9 @@ const THEME_LABELS = {
 
 const UPCOMING_THEMES = [
   { key: "holi", name: "Holi: Festival of Colors", window: "March", icon: FiZap },
+  { key: "summer_fresh", name: "Summer Fresh", window: "April to May", icon: FiSun },
   { key: "monsoon", name: "Monsoon: Rainy Pune", window: "June to September", icon: FiCloudRain },
   { key: "diwali", name: "Diwali: Festival of Lights", window: "October to November", icon: FiStar },
-  { key: "summer_fresh", name: "Summer Fresh", window: "April to May", icon: FiSun },
 ];
 
 const CHRISTMAS_LOGO_URL =

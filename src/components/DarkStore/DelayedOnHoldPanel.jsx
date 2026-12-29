@@ -71,7 +71,7 @@ const DELAY_CATEGORY_FILTERS = [
   { id: "pickup_delay", label: "Pickup Delayed (P0)" },
   { id: "processing_delay", label: "Processing Delayed" },
   { id: "delivery_delay", label: "Delivery Delayed" },
-  { id: "customer_hold", label: "Customer / Ext. Hold" },
+  { id: "customer_delay", label: "Customer / Ext. Hold" },
 ];
 
 const WA_TEMPLATES = [
@@ -242,18 +242,21 @@ export default function DelayedOnHoldPanel({
     let processingDelay = 0;
     let deliveryDelay = 0;
     let customerHold = 0;
+    let stuckLegacy = 0;
     for (const o of enrichedOrders) {
       const cat = o._delay.category;
+      if (o._delay.isStuckLegacy) stuckLegacy += 1;
       if (cat === "pickup_delay") pickupDelay += 1;
       else if (cat === "processing_delay") processingDelay += 1;
       else if (cat === "delivery_delay") deliveryDelay += 1;
-      else if (cat === "customer_delay") customerHold += 1;
+      else if (cat === "customer_delay" || cat === "customer_hold") customerHold += 1;
     }
     return {
       pickupDelay,
       processingDelay,
       deliveryDelay,
       customerHold,
+      stuckLegacy,
       opsDelayed: pickupDelay + processingDelay + deliveryDelay,
     };
   }, [enrichedOrders]);
@@ -279,8 +282,12 @@ export default function DelayedOnHoldPanel({
     return base.filter((o) => {
       const linked = o._linked || [];
       const d = o._delay;
-      if (tab === "delayed" && categoryFilter !== "all" && d.category !== categoryFilter) {
-        return false;
+      if (tab === "delayed" && categoryFilter !== "all") {
+        if (categoryFilter === "customer_delay" || categoryFilter === "customer_hold") {
+          if (d.category !== "customer_delay" && d.category !== "customer_hold") return false;
+        } else if (d.category !== categoryFilter) {
+          return false;
+        }
       }
       if (tab === "denied" && holdFilter !== "all") {
         const r = String(d.holdReason || o.holdReason || "").toLowerCase();
@@ -530,9 +537,9 @@ export default function DelayedOnHoldPanel({
         </button>
         <button
           type="button"
-          onClick={() => { setTab("delayed"); setCategoryFilter("customer_hold"); }}
+          onClick={() => { setTab("delayed"); setCategoryFilter("customer_delay"); }}
           className="console-card p-3.5 text-left transition-colors"
-          style={tab === "delayed" && categoryFilter === "customer_hold" ? { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)" } : undefined}
+          style={tab === "delayed" && (categoryFilter === "customer_delay" || categoryFilter === "customer_hold") ? { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)" } : undefined}
         >
           <div className="text-[10px] font-semibold uppercase tracking-[0.04em]" style={{ color: "var(--sem-violet-fg)" }}>Customer / Ext. Hold</div>
           <div className="tabular font-display mt-1 text-[22px] font-bold leading-none" style={{ color: "var(--text-primary)" }}>{stats.customerHold}</div>

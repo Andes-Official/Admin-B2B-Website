@@ -26,7 +26,7 @@ import { logStaffActivity } from "../utils/staffActivityLog";
 const DEFAULT_PASS_FORM = {
   label: "Andes Pass",
   subtitle: "VIP laundry perks on every order",
-  promoTag: "CHRISTMAS WEEK · ₹49 ONLY",
+  promoTag: "INTRO OFFER · ₹49 ONLY",
   price: "49",
   originalPrice: "99",
   validityDays: "30",
@@ -44,7 +44,7 @@ const DEFAULT_PASS_FORM = {
   ecoFriendly: true,
   guarantee120Min: true,
   comparisonRows: [
-    { feature: "Membership Price & Validity", regular: "Free (pay per order)", pass: "₹49 during Christmas Week (regular ₹99), 30 days validity" },
+    { feature: "Membership Price & Validity", regular: "Free (pay per order)", pass: "₹49 intro offer (regular ₹99), 30 days validity" },
     { feature: "Pickup & Delivery Charges", regular: "₹30 on orders ₹149 to ₹300; free only above ₹300", pass: "Free pickup & delivery on all orders above ₹149" },
     { feature: "Wash Type", regular: "Mixed wash if load is high", pass: "100% separate wash" },
     { feature: "Steam Ironing", regular: "₹15 per cloth", pass: "Free steam ironing upgrade, ₹10 per cloth" },
@@ -347,13 +347,36 @@ export default function AdminAndesPass() {
     }
   };
 
+  const dedupedHolders = useMemo(() => {
+    const byKey = new Map();
+    for (const h of holders || []) {
+      const phoneDigits = String(h.phone || "").replace(/\D/g, "").slice(-10);
+      const emailKey = String(h.email || "").trim().toLowerCase();
+      const key = phoneDigits.length === 10
+        ? `p:${phoneDigits}`
+        : emailKey && !emailKey.includes("@laundry.app")
+          ? `e:${emailKey}`
+          : `u:${h.uid}`;
+      const existing = byKey.get(key);
+      if (!existing) {
+        byKey.set(key, { ...h, duplicateAccountsCount: 1 });
+      } else {
+        const pickNew = Boolean(h.pass?.active && !existing.pass?.active);
+        const merged = pickNew ? { ...h } : { ...existing };
+        merged.duplicateAccountsCount = (existing.duplicateAccountsCount || 1) + 1;
+        byKey.set(key, merged);
+      }
+    }
+    return Array.from(byKey.values());
+  }, [holders]);
+
   const filteredHolders = useMemo(() => {
     const q = holderSearch.trim().toLowerCase();
-    if (!q) return holders;
-    return holders.filter((h) =>
+    if (!q) return dedupedHolders;
+    return dedupedHolders.filter((h) =>
       [h.name, h.phone, h.email, h.uid, h.subscriptionLabel].filter(Boolean).join(" ").toLowerCase().includes(q)
     );
-  }, [holders, holderSearch]);
+  }, [dedupedHolders, holderSearch]);
 
   const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
@@ -426,7 +449,7 @@ export default function AdminAndesPass() {
               <div className="space-y-0.5">
                 <p className="text-[13.5px] font-semibold">Andes Pass catalog document is not initialized yet</p>
                 <p className="opacity-90">
-                  Click once to seed the Dec 2026 PDF defaults (₹49 Christmas Week / ₹99 regular, ₹149 free delivery, ₹10 steam ironing).
+                  Click once to seed the default Andes Pass values (₹49 intro / ₹99 regular, ₹149 free delivery, ₹10 steam ironing).
                 </p>
               </div>
               {!isViewer && (
@@ -762,8 +785,19 @@ export default function AdminAndesPass() {
                         {filteredHolders.map((h) => (
                           <tr key={h.uid}>
                             <td>
-                              <p className="font-semibold text-[var(--text-primary)]">{h.name || "(no name)"}</p>
-                              <p className="text-[11px] text-[var(--text-muted)]">{h.phone || h.email || h.uid}</p>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <p className="font-semibold text-[var(--text-primary)]">{h.name || "Unnamed customer"}</p>
+                                {h.duplicateAccountsCount > 1 && (
+                                  <span
+                                    className="rounded-full border border-[var(--sem-amber-bd)] bg-[var(--sem-amber-bg)] px-1.5 py-0.5 text-[9.5px] font-semibold"
+                                    style={{ color: "var(--sem-amber-fg)" }}
+                                    title="Multiple accounts matched the same phone or email (read-only grouping)"
+                                  >
+                                    {h.duplicateAccountsCount} accounts
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-[11px] text-[var(--text-muted)]">{h.phone || (h.email && !h.email.includes("@laundry.app") ? h.email : "—")}</p>
                             </td>
                             <td>
                               <StatusPill

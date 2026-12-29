@@ -35,6 +35,7 @@ export default function OrderAcceptanceToggle() {
   const [inputLimit, setInputLimit] = useState("20");
   const [isSavingLimit, setIsSavingLimit] = useState(false);
   const [todayOrderCount, setTodayOrderCount] = useState(0);
+  const [countLoaded, setCountLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
 
@@ -118,13 +119,23 @@ export default function OrderAcceptanceToggle() {
         todayQuery,
         (snapshot) => {
           const activeOrders = snapshot.docs.filter((d) => {
-            const status = String(d.data()?.status || "").toLowerCase();
-            return status !== "cancelled" && status !== "rejected";
+            const data = d.data() || {};
+            const id = String(d.id || "").toLowerCase();
+            if (data.isB2bRoomSync === true || id.startsWith("rider_tracking")) return false;
+            if (data.deleted === true || data.isDeleted === true || data.archived === true) return false;
+            if (data.isTestOrder === true || data.isTest === true) return false;
+            const status = String(data.status || "").toLowerCase().trim();
+            if (["cancelled", "canceled", "rejected", "abandoned", "initiated", "failed", "deleted", "archived"].includes(status)) {
+              return false;
+            }
+            return true;
           });
           setTodayOrderCount(activeOrders.length);
+          setCountLoaded(true);
         },
         (error) => {
           console.error("Error fetching today's orders count:", error);
+          setCountLoaded(true);
         }
       );
 
@@ -134,9 +145,9 @@ export default function OrderAcceptanceToggle() {
     }
   }, []);
 
-  // 3. Keep is_daily_limit_reached synchronized in store_settings/config (only on real diff & non-viewer)
+  // 3. Keep is_daily_limit_reached synchronized in store_settings/config (only on real diff, loaded count & non-viewer)
   useEffect(() => {
-    if (loading || isViewer || !serverSyncRef.current.loaded) return;
+    if (loading || !countLoaded || isViewer || !serverSyncRef.current.loaded) return;
     const isReached = limitEnabled && todayOrderCount >= maxOrders;
     const todayIst = new Intl.DateTimeFormat("en-CA", {
       timeZone: "Asia/Kolkata",
@@ -159,7 +170,7 @@ export default function OrderAcceptanceToggle() {
     }).catch((err) => {
       console.warn("Could not sync is_daily_limit_reached:", err);
     });
-  }, [loading, isViewer, limitEnabled, todayOrderCount, maxOrders]);
+  }, [loading, countLoaded, isViewer, limitEnabled, todayOrderCount, maxOrders]);
 
   // 4. Toggle Store Status
   const handleToggleStoreStatus = async () => {
@@ -256,9 +267,9 @@ export default function OrderAcceptanceToggle() {
     );
   }
 
-  const isLimitReached = limitEnabled && todayOrderCount >= maxOrders;
+  const isLimitReached = countLoaded && limitEnabled && todayOrderCount >= maxOrders;
   const capacityPercent =
-    limitEnabled && maxOrders > 0
+    countLoaded && limitEnabled && maxOrders > 0
       ? Math.min(100, Math.round((todayOrderCount / maxOrders) * 100))
       : 0;
 
@@ -268,11 +279,12 @@ export default function OrderAcceptanceToggle() {
       ? "#f59e0b"
       : "#1390f1";
 
+  const countText = countLoaded ? String(todayOrderCount) : "—";
   const pillLabel = !isAccepting
     ? "Paused"
     : limitEnabled
-      ? `Accepting · ${todayOrderCount}/${maxOrders}`
-      : `Accepting · ${todayOrderCount}`;
+      ? `Accepting · ${countText}/${maxOrders}`
+      : `Accepting · ${countText}`;
 
   return (
     <div ref={wrapRef} className="relative console-font">
@@ -407,8 +419,8 @@ export default function OrderAcceptanceToggle() {
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-medium text-[var(--text-secondary)]">Today&apos;s intake</span>
                 <span className="tabular font-semibold text-[var(--text-primary)]">
-                  {todayOrderCount}
-                  {limitEnabled ? ` / ${maxOrders} (${capacityPercent}%)` : " orders"}
+                  {countLoaded ? todayOrderCount : "—"}
+                  {limitEnabled ? ` / ${maxOrders}${countLoaded ? ` (${capacityPercent}%)` : ""}` : countLoaded ? " orders" : ""}
                 </span>
               </div>
               {limitEnabled && (

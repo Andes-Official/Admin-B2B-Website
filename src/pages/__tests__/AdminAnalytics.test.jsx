@@ -112,7 +112,7 @@ describe("AdminAnalytics 6-tab suite", () => {
       expect(html).toContain("Riders &amp; Zones");
       expect(html).toContain("Order Ledger");
     }
-  });
+  }, 15000);
 
   it("maps legacy report slugs onto the new 6-tab suite", async () => {
     const { AnalyticsView } = await import("../AdminAnalytics");

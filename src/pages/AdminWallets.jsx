@@ -80,12 +80,29 @@ const isZohoTx = (t) => (
   || String(t.description || "").toLowerCase().includes("zoho")
 );
 
+function isTestOrInternalWallet(w) {
+  if (!w) return false;
+  const hay = `${w.name || ""} ${w.email || ""} ${w.mobile || ""}`.toLowerCase();
+  if (/\b(test|testing|tester|dummy|sandbox|demo|internal|qa|playwright)\b/.test(hay)) return true;
+  if (/\+test@/i.test(w.email || "")) return true;
+  if (w.isTest === true || w.isInternal === true || w.isStaff === true || w.isRider === true) return true;
+  const role = String(w.role || "").toLowerCase();
+  if (["admin", "developer", "rider", "manager", "staff"].includes(role)) return true;
+  const bal = Number(w.balance) || 0;
+  const own = Number(w.breakdown?.ownMoney) || 0;
+  if (bal >= 50000 && own === 0) return true;
+  return false;
+}
+
 function howLabel(t) {
   switch (t.source) {
     case "topup": return isZohoTx(t) ? "Zoho top-up" : "PhonePe top-up";
     case "spend": return "Paid for an order";
     case "refund": return "Refund";
-    case "cashback": return "5% Cashback";
+    case "cashback": {
+      const m = String(t.description || "").match(/(\d+(?:\.\d+)?)\s*%/);
+      return m ? `${m[1]}% Cashback` : "Order Cashback";
+    }
     case "topup_bonus": return "Top-Up Cashback";
     case "referral": return "Referral / Coupon";
     case "campaign": return "Scheme / Society offer";
@@ -474,7 +491,7 @@ function WalletIntelligenceDeck({
     if (sourcesLoaded) {
       const slices = [
         { name: "Own Money", value: Math.round(stats.ownMoney), filterKey: "own", color: isDark ? "#34d399" : "#10b981" },
-        { name: "5% Cashback", value: Math.round(stats.cashback), filterKey: "cashback", color: isDark ? "#fbbf24" : "#f59e0b" },
+        { name: "Order Cashback", value: Math.round(stats.cashback), filterKey: "cashback", color: isDark ? "#fbbf24" : "#f59e0b" },
         { name: "Schemes", value: Math.round(stats.schemes), filterKey: "schemes", color: isDark ? "#a78bfa" : "#7c3aed" },
         { name: "Referrals", value: Math.round(stats.referral), filterKey: "referral", color: isDark ? "#38bdf8" : "#0ea5e9" },
         { name: "Refunds", value: Math.round(stats.refund), filterKey: "refund", color: isDark ? "#2ea0ff" : "#1390f1" },
@@ -1593,7 +1610,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
             <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             {[
               { label: "Own Money", val: breakdown.ownMoney, color: "var(--sem-emerald-fg)", formula: "Σ non-reversed credit entries where source = topup (PhonePe/Zoho)" },
-              { label: "5% Cashback", val: breakdown.cashback, color: "var(--sem-amber-fg)", formula: "Σ non-reversed credit entries where source = cashback" },
+              { label: "Order Cashback", val: breakdown.cashback, color: "var(--sem-amber-fg)", formula: "Σ non-reversed credit entries where source = cashback" },
               { label: "Schemes / Offers", val: breakdown.schemes, color: "var(--sem-violet-fg)", formula: "Σ non-reversed credits tagged campaign/bonus/promo/society" },
               { label: "Referrals", val: breakdown.referral, color: "var(--accent-ink)", formula: "Σ non-reversed credit entries tagged referral or coupon" },
               { label: "Refunds", val: breakdown.refund, color: "var(--sem-emerald-fg)", formula: "Σ non-reversed credit entries where source = refund" },
@@ -1694,7 +1711,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
                     <FiAlertTriangle size={14} />
                     {ledgerAudit.hasLedgerMismatch
                       ? `Ledger Mismatch Detected (${ledgerAudit.unloggedDelta > 0 ? `+${inr(ledgerAudit.unloggedDelta)} unlogged credits` : `${inr(ledgerAudit.unloggedDelta)} unlogged debits`})`
-                      : `Legacy Negative-Debit Bug (${ledgerAudit.negativeAmountBugCount} entry)`}
+                      : `Normalized legacy debits (${ledgerAudit.negativeAmountBugCount})`}
                   </div>
                   <div className="flex flex-wrap gap-2 font-mono text-[11px]">
                     <span>Balance: <b>{inr(ledgerAudit.actualBalance)}</b></span>
@@ -1747,7 +1764,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
                     <select className="console-input w-auto bg-[var(--bg-surface)] py-1.5 text-[12px]" value={txSource} onChange={(e) => setTxSource(e.target.value)}>
                       <option value="all">All sources</option>
                       <option value="topup">Own Money (Top-ups)</option>
-                      <option value="cashback">5% Cashback</option>
+                      <option value="cashback">Order Cashback</option>
                       <option value="scheme">Schemes / Offers</option>
                       <option value="referral">Referrals / Coupons</option>
                       <option value="refund">Refunds</option>
@@ -1971,7 +1988,7 @@ function ExportModal({
     const head = ["Customer ID", "Name", "Mobile", "Email", "Balance (INR)"];
     if (cols.heldSpendable) head.push("Held (INR)", "Spendable (INR)");
     if (cols.ownMoney) head.push("Own Money (INR)");
-    if (cols.cashback) head.push("5% Cashback (INR)");
+    if (cols.cashback) head.push("Order Cashback (INR)");
     if (cols.schemes) head.push("Schemes / Offers (INR)");
     if (cols.referral) head.push("Referrals / Coupons (INR)");
     if (cols.refund) head.push("Order Refunds (INR)");
@@ -2204,7 +2221,7 @@ function ExportModal({
                 <option value="all">{hasSourceData ? "All sources" : "Run Analyze Sources first"}</option>
                 <option value="own">Own Money (Top-ups)</option>
                 <option value="free_only">Only Free / Promo (₹0 own)</option>
-                <option value="cashback">5% Cashback</option>
+                <option value="cashback">Order Cashback</option>
                 <option value="schemes">Schemes / Offers</option>
                 <option value="referral">Referrals / Coupons</option>
                 <option value="refund">Refunds</option>
@@ -2301,7 +2318,7 @@ function ExportModal({
               <option value="balance_desc">Balance: High → Low</option>
               <option value="balance_asc">Balance: Low → High</option>
               {hasSourceData && <option value="own_desc">Own money: High → Low</option>}
-              {hasSourceData && <option value="cashback_desc">5% Cashback: High → Low</option>}
+              {hasSourceData && <option value="cashback_desc">Order Cashback: High → Low</option>}
               {hasSourceData && <option value="schemes_desc">Schemes/Coupons: High → Low</option>}
               <option value="name_asc">Name: A → Z</option>
               <option value="name_desc">Name: Z → A</option>
@@ -2324,7 +2341,7 @@ function ExportModal({
           <div className="flex flex-wrap gap-1.5">
             {[
               ["ownMoney", "Own Money (Top-ups)"],
-              ["cashback", "5% Cashback"],
+              ["cashback", "Order Cashback"],
               ["schemes", "Schemes / Offers"],
               ["referral", "Referrals / Coupons"],
               ["refund", "Order Refunds"],
@@ -2566,6 +2583,7 @@ export default function AdminWallets() {
   const [balanceFilter, setBalanceFilter] = useState("money");
   const [sourceFilter, setSourceFilter] = useState("all");
   const [profileFilter, setProfileFilter] = useState("all");
+  const [excludeTestWallets, setExcludeTestWallets] = useState(true);
   const [sortBy, setSortBy] = useState("balance_desc");
   const [minBalance, setMinBalance] = useState("");
   const [maxBalance, setMaxBalance] = useState("");
@@ -2688,13 +2706,24 @@ export default function AdminWallets() {
     [wallets]
   );
 
+  const { visibleWalletPool, excludedTestSummary } = useMemo(() => {
+    const all = wallets || [];
+    const excluded = all.filter(isTestOrInternalWallet);
+    const pool = excludeTestWallets ? all.filter((w) => !isTestOrInternalWallet(w)) : all;
+    const exclBal = excluded.reduce((s, w) => s + Math.max(0, Number(w.balance) || 0), 0);
+    return {
+      visibleWalletPool: pool,
+      excludedTestSummary: { count: excluded.length, balance: exclBal },
+    };
+  }, [wallets, excludeTestWallets]);
+
   const filtered = useMemo(
-    () => applyWalletFilters(wallets, { search: deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy }),
-    [wallets, deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy]
+    () => applyWalletFilters(visibleWalletPool, { search: deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy }),
+    [visibleWalletPool, deferredSearch, balanceFilter, sourceFilter, profileFilter, minBalance, maxBalance, sortBy]
   );
 
   const stats = useMemo(() => {
-    const list = wallets || [];
+    const list = visibleWalletPool;
     let withMoney = 0;
     let total = 0;
     let totalHeld = 0;
@@ -2722,7 +2751,7 @@ export default function AdminWallets() {
       }
     }
     return { count: list.length, withMoney, total, totalHeld, ownMoney, cashback, schemes, referral, refund, adminCredit };
-  }, [wallets]);
+  }, [visibleWalletPool]);
 
   const filteredTotal = useMemo(
     () => filtered.reduce((s, w) => s + (Number(w.balance) || 0), 0),
@@ -2948,7 +2977,7 @@ export default function AdminWallets() {
                       ? { backgroundColor: "var(--sem-emerald-bg)", borderColor: "var(--sem-emerald-bd)", color: "var(--sem-emerald-fg)" }
                       : { backgroundColor: "var(--sem-violet-bg)", borderColor: "var(--sem-violet-bd)", color: "var(--sem-violet-fg)" }
                   }
-                  title="Analyze own money vs 5% cashback vs schemes/offers across all active wallets"
+                  title="Analyze own money vs order cashback vs schemes/offers across all active wallets"
                 >
                   <FiPieChart size={13} className={analyzingSources ? "animate-spin" : ""} />
                   <span className="hidden md:inline">
@@ -2996,6 +3025,37 @@ export default function AdminWallets() {
         {/* Sculpted Bento Wallet Liability & Source-Breakdown Band */}
         {!noAccess && wallets && (
           <section className="space-y-3.5 px-4 pt-4 lg:px-6 lg:pt-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-3.5 py-2">
+              <label className="inline-flex cursor-pointer items-center gap-2 text-[12px] font-medium text-[var(--text-primary)]">
+                <input
+                  type="checkbox"
+                  checked={excludeTestWallets}
+                  onChange={(e) => setExcludeTestWallets(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
+                />
+                <span>Exclude test / internal wallets</span>
+                <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
+                  Read-only filter
+                </span>
+              </label>
+              {excludedTestSummary.count > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[var(--text-muted)]">
+                  <span className="tabular">
+                    {excludeTestWallets ? "Excluding" : "Including"}{" "}
+                    <strong className="text-[var(--text-primary)]">{excludedTestSummary.count}</strong>{" "}
+                    test/internal wallet{excludedTestSummary.count === 1 ? "" : "s"} ({inr(excludedTestSummary.balance)})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setExcludeTestWallets((v) => !v)}
+                    className="font-semibold hover:underline"
+                    style={{ color: "var(--accent-ink)" }}
+                  >
+                    {excludeTestWallets ? "View excluded" : "Hide excluded"}
+                  </button>
+                </div>
+              )}
+            </div>
             <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
               <div className="console-bento console-hero-aura flex flex-col justify-between p-4 sm:p-5">
                 <div className="flex items-start justify-between gap-2">
@@ -3105,12 +3165,12 @@ export default function AdminWallets() {
                   },
                   {
                     key: "cashback",
-                    label: "5% Cashback",
+                    label: "Order Cashback",
                     val: stats.cashback,
                     color: "var(--sem-amber-fg)",
                     icon: FiPercent,
                     formula: "Σ non-reversed ledger credits tagged cashback",
-                    source: "Earned 5% cashback credits from active orders. Reversed entries omitted.",
+                    source: "Earned order cashback credits from active orders. Reversed entries omitted.",
                   },
                   {
                     key: "schemes",
@@ -3379,20 +3439,20 @@ export default function AdminWallets() {
                     <option value="all">All money sources</option>
                     <option value="own">Own Money (Top-ups)</option>
                     <option value="free_only">Only Free / Promo (₹0 own)</option>
-                    <option value="cashback">5% Cashback</option>
+                    <option value="cashback">Order Cashback</option>
                     <option value="schemes">Schemes / Offers</option>
                     <option value="referral">Referrals / Coupons</option>
                     <option value="refund">Order Refunds</option>
                     <option value="admin">Admin Credits</option>
                     <option value="mismatch">Ledger mismatch / Unlogged credits</option>
-                    <option value="neg_bug">Legacy negative-debit bug (-₹-)</option>
+                    <option value="neg_bug">Normalized legacy debits</option>
                   </select>
 
                   <select className="console-input w-auto text-[12px]" value={sortBy} onChange={(e) => { setSortBy(e.target.value); setShown(PAGE); }} aria-label="Sort wallets">
                     <option value="balance_desc">Balance: High → Low</option>
                     <option value="balance_asc">Balance: Low → High</option>
                     {sourcesLoaded && <option value="own_desc">Own money: High → Low</option>}
-                    {sourcesLoaded && <option value="cashback_desc">5% Cashback: High → Low</option>}
+                    {sourcesLoaded && <option value="cashback_desc">Order Cashback: High → Low</option>}
                     {sourcesLoaded && <option value="schemes_desc">Schemes/Coupons: High → Low</option>}
                     <option value="name_asc">Name: A → Z</option>
                     <option value="name_desc">Name: Z → A</option>
@@ -3661,7 +3721,7 @@ export default function AdminWallets() {
                                     <span
                                       className="rounded px-1.5 py-0.5"
                                       style={{ backgroundColor: "var(--sem-amber-bg)", color: "var(--sem-amber-fg)" }}
-                                      title="Has legacy negative-amount debit entry"
+                                      title="Contains normalized legacy debit entry"
                                     >
                                       Legacy −ve bug
                                     </span>

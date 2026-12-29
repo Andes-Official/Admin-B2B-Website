@@ -42,6 +42,21 @@ const safeCsvCell = (val) => {
 const b2bSlug = (s) =>
   String(s || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "x";
 
+const formatB2bClientDisplay = (name) =>
+  String(name || "")
+    .replace(/\bkothurd\b/gi, "Kothrud")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const getBatchProofPhoto = (e) =>
+  e?.photoUrl ||
+  e?.proofPhotoUrl ||
+  e?.proofUrl ||
+  e?.challanPhotoUrl ||
+  e?.imageUrl ||
+  (Array.isArray(e?.photoUrls) && e.photoUrls[0]) ||
+  "";
+
 const LABEL_CLS = "mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]";
 
 export default function AdminB2BTab() {
@@ -59,14 +74,8 @@ export default function AdminB2BTab() {
 
   // Filters
   const [datePreset, setDatePreset] = useUrlState("preset", "month");
-  const [dateFrom, setDateFrom] = useUrlState("from", () => `${getTodayStr().slice(0, 8)}01`);
-  const [dateTo, setDateTo] = useUrlState("to", () => {
-    const today = getTodayStr();
-    const year = parseInt(today.slice(0, 4), 10);
-    const month = parseInt(today.slice(5, 7), 10);
-    const lastDay = new Date(year, month, 0).getDate();
-    return `${today.slice(0, 8)}${String(lastDay).padStart(2, "0")}`;
-  });
+  const [dateFrom, setDateFrom] = useUrlState("from", () => `${getTodayStr().slice(0, 8)}01`, { allowEmpty: true });
+  const [dateTo, setDateTo] = useUrlState("to", () => getTodayStr(), { allowEmpty: true });
   const [selectedClient, setSelectedClient] = useState("All");
   const [statusFilter, setStatusFilter] = useUrlState("status", "All");
   const [searchTerm, setSearchTerm] = useState("");
@@ -142,11 +151,8 @@ export default function AdminB2BTab() {
       setDateFrom(getDaysAgoStr(6));
       setDateTo(today);
     } else if (preset === "month") {
-      const year = parseInt(today.slice(0, 4), 10);
-      const month = parseInt(today.slice(5, 7), 10);
-      const lastDay = new Date(year, month, 0).getDate();
       setDateFrom(`${today.slice(0, 8)}01`);
-      setDateTo(`${today.slice(0, 8)}${String(lastDay).padStart(2, "0")}`);
+      setDateTo(today);
     } else if (preset === "all") {
       setDateFrom("");
       setDateTo("");
@@ -192,7 +198,7 @@ export default function AdminB2BTab() {
     });
   }, [entries, dateFrom, dateTo, selectedClient, statusFilter, searchTerm]);
 
-  // Aggregate KPI metrics
+  // Aggregate KPI metrics (excludes cancelled batches from revenue)
   const kpis = useMemo(() => {
     let nonH99Revenue = 0;
     let totalKg = 0;
@@ -202,6 +208,7 @@ export default function AdminB2BTab() {
     const h99Entries = [];
 
     filteredEntries.forEach((e) => {
+      if (e.status === "cancelled") return;
       totalKg += Number(e.kg) || 0;
       totalClothes += Number(e.clothes) || 0;
       totalStudents += Number(e.students) || 0;
@@ -219,9 +226,11 @@ export default function AdminB2BTab() {
       if (e.date) h99Dates.add(e.date);
     });
 
-    const isFullMonth =
+    const todayStr = getTodayStr();
+    const isCompletedPastFullMonth =
       dateFrom &&
       dateTo &&
+      dateTo < todayStr &&
       dateFrom.slice(0, 7) === dateTo.slice(0, 7) &&
       dateFrom.slice(8, 10) === "01" &&
       dateTo ===
@@ -229,7 +238,7 @@ export default function AdminB2BTab() {
           new Date(parseInt(dateTo.slice(0, 4), 10), parseInt(dateTo.slice(5, 7), 10), 0).getDate()
         ).padStart(2, "0")}`;
 
-    const hostel99Revenue = isFullMonth
+    const hostel99Revenue = isCompletedPastFullMonth
       ? HOSTEL_99_MONTHLY_REVENUE
       : Array.from(h99Dates).reduce((sum, d) => sum + HOSTEL_99_MONTHLY_REVENUE / getDaysInMonth(d), 0);
 
@@ -241,7 +250,7 @@ export default function AdminB2BTab() {
       nonH99Revenue: Math.round(nonH99Revenue),
       hostel99Revenue: Math.round(h99Dates.size > 0 ? hostel99Revenue : 0),
       h99DaysCount: h99Dates.size,
-      isFullMonth: Boolean(isFullMonth),
+      isFullMonth: Boolean(isCompletedPastFullMonth),
       totalKg: Math.round(totalKg * 100) / 100,
       totalClothes,
       totalStudents,
@@ -596,7 +605,7 @@ export default function AdminB2BTab() {
           {/* Desktop Table */}
           <div className="hidden md:block console-table-wrap">
             <table className="console-table min-w-[920px]">
-              <thead>
+              <thead className="sticky top-0 z-10 bg-[var(--bg-surface-2)]">
                 <tr>
                   <th>Date &amp; Batch</th>
                   <th>Client / Property</th>
@@ -617,7 +626,7 @@ export default function AdminB2BTab() {
                   </th>
                   <th className="!text-center">Proof</th>
                   <th className="!text-center">Status</th>
-                  <th className="!text-center">Actions</th>
+                  {!isViewer && <th className="sticky right-0 z-20 bg-[var(--bg-surface-2)] !text-center">Actions</th>}
                 </tr>
               </thead>
               <tbody>
@@ -628,6 +637,11 @@ export default function AdminB2BTab() {
                   const daysInMonth = getDaysInMonth(e.date);
                   const isVerified = e.status === "verified";
                   const isCancelled = e.status === "cancelled";
+                  const proofUrl = getBatchProofPhoto(e);
+                  const clientDateBatchCount = filteredEntries.filter(
+                    (other) => other.date === e.date && formatB2bClientDisplay(other.canonicalClient || other.client) === formatB2bClientDisplay(e.canonicalClient || e.client)
+                  ).length;
+                  const showBatchBadge = clientDateBatchCount > 1 || (e.batchNo && String(e.batchNo) !== "1");
 
                   return (
                     <tr key={e.id}>
@@ -635,9 +649,11 @@ export default function AdminB2BTab() {
                         <div className="text-[12.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                           {e.date || "—"}
                         </div>
-                        <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
-                          Batch #{e.batchNo || "1"}
-                        </div>
+                        {showBatchBadge && (
+                          <div className="mt-0.5 text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                            Batch #{e.batchNo || "1"}
+                          </div>
+                        )}
                       </td>
 
                       <td>
@@ -649,7 +665,7 @@ export default function AdminB2BTab() {
                             }}
                           />
                           <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
-                            {isHostel99 ? "Hostel 99" : e.client}
+                            {isHostel99 ? "Hostel 99" : formatB2bClientDisplay(e.client)}
                           </span>
                           {isHostel99 && (
                             <span className="text-[11px] font-medium" style={{ color: "var(--text-muted)" }}>
@@ -742,21 +758,21 @@ export default function AdminB2BTab() {
                       </td>
 
                       <td className="text-center whitespace-nowrap">
-                        {e.photoUrl ? (
+                        {proofUrl ? (
                           <button
                             type="button"
-                            onClick={() => setSelectedPhoto(e.photoUrl)}
+                            onClick={() => setSelectedPhoto(proofUrl)}
                             className="group relative inline-block overflow-hidden rounded-lg border transition-colors hover:border-[var(--accent)]"
                             style={{ borderColor: "var(--border-hairline)" }}
                             title="Click to view full photo"
                           >
-                            <img src={e.photoUrl} alt="Challan" className="h-9 w-9 object-cover transition-transform group-hover:scale-105" />
+                            <img src={proofUrl} alt="Challan" className="h-9 w-9 object-cover transition-transform group-hover:scale-105" />
                             <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100">
                               <FiEye size={13} />
                             </div>
                           </button>
                         ) : (
-                          <span className="text-[11px] italic" style={{ color: "var(--text-subtle)" }}>None</span>
+                          <span className="text-[11px]" style={{ color: "var(--text-subtle)" }}>—</span>
                         )}
                       </td>
 
@@ -768,8 +784,8 @@ export default function AdminB2BTab() {
                         />
                       </td>
 
-                      <td className="text-center whitespace-nowrap">
-                        {!isViewer && (
+                      {!isViewer && (
+                        <td className="sticky right-0 z-10 bg-[var(--bg-surface)] text-center whitespace-nowrap">
                           <button
                             type="button"
                             onClick={() => setEditingEntry(e)}
@@ -777,8 +793,8 @@ export default function AdminB2BTab() {
                           >
                             <FiEdit2 size={11.5} /> Edit
                           </button>
-                        )}
-                      </td>
+                        </td>
+                      )}
                     </tr>
                   );
                 })}
@@ -990,7 +1006,7 @@ export default function AdminB2BTab() {
         </div>
       )}
 
-      {showProps && <B2BPropertiesModal canDelete={canDelete} onClose={() => setShowProps(false)} />}
+      {showProps && <B2BPropertiesModal canDelete={canDelete} derivedClients={uniqueClients} onClose={() => setShowProps(false)} />}
 
       {showAdd && (
         <B2BAddModal
@@ -1025,7 +1041,7 @@ export default function AdminB2BTab() {
  * B2B properties: name + area + location. The manager dashboard reads these
  * so the manager can enter each property's order for the day.
  */
-function B2BPropertiesModal({ onClose, canDelete = true }) {
+function B2BPropertiesModal({ onClose, canDelete = true, derivedClients = [] }) {
   const [props, setProps] = useState([]);
   const [form, setForm] = useState({ id: null, name: "", area: "", location: "" });
   const [saving, setSaving] = useState(false);
@@ -1190,8 +1206,27 @@ function B2BPropertiesModal({ onClose, canDelete = true }) {
             className="divide-y overflow-hidden rounded-xl border"
             style={{ borderColor: "var(--border-hairline)" }}
           >
-            {props.length === 0 && (
+            {props.length === 0 && derivedClients.length === 0 && (
               <div className="p-4" style={{ color: "var(--text-muted)" }}>No properties yet.</div>
+            )}
+            {props.length === 0 && derivedClients.length > 0 && (
+              <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+                <div className="px-3 py-2 text-[11px] font-medium" style={{ color: "var(--text-muted)", backgroundColor: "var(--bg-surface-2)" }}>
+                  Active clients seen in batches (click Add above to save full area &amp; address):
+                </div>
+                {derivedClients.map((name) => (
+                  <div key={name} className="flex items-center justify-between gap-3 p-3">
+                    <div className="font-semibold" style={{ color: "var(--text-primary)" }}>{formatB2bClientDisplay(name)}</div>
+                    <button
+                      type="button"
+                      onClick={() => setForm({ id: null, name: formatB2bClientDisplay(name), area: "", location: "" })}
+                      className="console-btn-secondary px-2.5 py-1 text-[11.5px]"
+                    >
+                      Configure
+                    </button>
+                  </div>
+                ))}
+              </div>
             )}
             {props.map((p) => (
               <div

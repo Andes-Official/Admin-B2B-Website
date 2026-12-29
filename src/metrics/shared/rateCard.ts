@@ -214,6 +214,14 @@ export function getDaysInMonth(dateStr) {
 }
 
 export function calculateBatchRevenue(entry, countOnDate = 1) {
+  // Respect explicit manualAmount overrides before rate-card fallback (matches Manager Dashboard)
+  if (entry && entry.manualAmount !== undefined && entry.manualAmount !== null && entry.manualAmount !== "") {
+    const manual = Number(entry.manualAmount);
+    if (Number.isFinite(manual) && manual >= 0) {
+      return Math.round(manual * 100) / 100;
+    }
+  }
+
   const clientLower = String(entry.client || entry.property || "").toLowerCase();
 
   // Hostel 99 orders have a combined fixed monthly revenue of ₹28,000 across all properties.
@@ -222,7 +230,7 @@ export function calculateBatchRevenue(entry, countOnDate = 1) {
     const daysInMonth = getDaysInMonth(entry.date);
     const dailyTotal = HOSTEL_99_MONTHLY_REVENUE / daysInMonth;
     const safeCount = Math.max(1, countOnDate || 1);
-    return parseFloat((dailyTotal / safeCount).toFixed(2));
+    return dailyTotal / safeCount;
   }
 
   const isOne8 = clientLower.includes("one 8") || clientLower.includes("one8");

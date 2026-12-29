@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { humanizeServiceLabel } from "../utils/formatUtils";
 
-export const REGULAR_CHANNELS = ["All", "App", "Auto", "Website", "WhatsApp", "Outlet", "Call", "Student", "Cancelled"];
+export const REGULAR_CHANNELS = ["All", "App", "Website", "WhatsApp", "Outlet", "Call", "Student"];
 export const REGULAR_SERVICE_TYPES = ["Wash & Fold", "Wash & Iron", "Wash & Fold + Iron", "Dry Clean", "Other"];
 export const REGULAR_RATE_MAP = {
   "Wash & Fold": 55,
@@ -65,7 +65,17 @@ export function useRegularOrders(orders, channelFilter, searchQuery = "") {
       scopedOrders = regularOrders.filter((order) => order.channel === channelFilter && !isCancelled(order));
     }
 
-    return [...scopedOrders].sort((left, right) => new Date(right.date || 0) - new Date(left.date || 0));
+    const toTs = (o) => {
+      const raw = o.createdAtRaw || o.orderTimestamp || o.createdAt || o.date;
+      if (!raw) return 0;
+      if (typeof raw === "number") return raw < 1e12 ? raw * 1000 : raw;
+      if (typeof raw?.toMillis === "function") return raw.toMillis();
+      if (typeof raw?.toDate === "function") return raw.toDate().getTime();
+      if (typeof raw === "object" && Number.isFinite(raw.seconds)) return raw.seconds * 1000;
+      const ms = Date.parse(String(raw));
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+    return [...scopedOrders].sort((left, right) => toTs(right) - toTs(left) || String(right.date || "").localeCompare(String(left.date || "")));
   }, [channelFilter, regularOrders]);
 
   // Search filter — runs after channel filter so it operates on the smallest dataset

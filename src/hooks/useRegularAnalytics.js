@@ -287,8 +287,16 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     });
 
     // 5. Calculate Revenue & Order Metrics
-    const currentRevenue = currentOrders.reduce((sum, o) => sum + (o.amount || 0), 0);
-    const previousRevenue = previousOrders.reduce((sum, o) => sum + (o.amount || 0), 0);
+    // Align B2C retail revenue to Manager formula: Ready + Out for Delivery + Delivered,
+    // excluding cancelled, rewash, test, and subscription orders.
+    const isRevEligible = (o) => {
+      const rawSt = String(o.rawStatus || o.status || o.zoneStatus || "").toLowerCase();
+      if (o.isRewash || o.rewash || o.isTest || o.isTestOrder || o.isSubscription || o.subscriptionOrder || o.usesSubscription) return false;
+      if (/cancel|reject|refund|abandon/.test(rawSt)) return false;
+      return /ready for delivery|ready_for_delivery|out for delivery|out_for_delivery|delivery partner on the way|delivered|completed/.test(rawSt);
+    };
+    const currentRevenue = currentOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
+    const previousRevenue = previousOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
     const currentKg = currentOrders.reduce((sum, o) => sum + (o.weight || 0), 0);
     
     const aov = currentOrders.length > 0 ? currentRevenue / currentOrders.length : 0;
@@ -308,14 +316,17 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     // Order Stats
     const totalOrdersCount = currentOrders.length;
     const completedOrdersCount = currentOrders.filter(o => o.status === 'Delivered' || o.status === 'Pickup Done').length;
-    const cancelledOrdersCount = currentOrders.filter(o => o.status === 'Cancelled').length;
-    const failedOrdersCount = currentOrders.filter(o => o.status === 'Failed').length; // Assuming these status might exist
-    
+
     // Overview order counts — all orders placed in the period, cancelled included,
     // so Total = Active + Delivered + Cancelled.
     const placedOrders = allCurrentOrders.filter((o) => o.status !== 'Abandoned' && o.type !== 'abandoned');
     const isCancelledOrder = (o) => EXCLUDED_STATUSES.has(o.status);
     const overviewCancelledCount = placedOrders.filter(isCancelledOrder).length;
+    const cancelledOrdersCount = overviewCancelledCount;
+    const failedOrdersCount = allCurrentOrders.filter((o) => {
+      const st = String(o.rawStatus || o.status || o.paymentStatus || "").toLowerCase();
+      return st === "failed" || st === "payment_failed";
+    }).length;
     const overviewActiveCount = placedOrders.filter((o) => !isCancelledOrder(o) && o.status !== 'Delivered').length;
     const overviewRescheduledCount = placedOrders.filter(
       (o) => o.isRescheduled || Number(o.rescheduleCount) > 0 || o.originalPickupSlot || o.originalDropSlot

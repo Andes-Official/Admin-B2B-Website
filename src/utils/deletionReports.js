@@ -12,6 +12,9 @@ export const DELETION_CATEGORIES = {
   wallet_clear: { label: "Wallet Clear", color: "bg-red-50 text-red-700 border-red-200" },
   wallet_deduct: { label: "Wallet Deduct", color: "bg-amber-50 text-amber-800 border-amber-200" },
   order_delete: { label: "Order Deleted", color: "bg-orange-50 text-orange-700 border-orange-200" },
+  b2c_orders: { label: "B2C Orders", color: "bg-orange-50 text-orange-700 border-orange-200" },
+  cartdetails: { label: "B2C Orders", color: "bg-orange-50 text-orange-700 border-orange-200" },
+  b2b_orders: { label: "B2B Orders", color: "bg-indigo-50 text-indigo-700 border-indigo-200" },
   issue_delete: { label: "Issue Deleted", color: "bg-rose-50 text-rose-700 border-rose-200" },
   coupon_delete: { label: "Coupon Deleted", color: "bg-purple-50 text-purple-700 border-purple-200" },
   manager_delete: { label: "Manager Removed", color: "bg-slate-100 text-slate-700 border-slate-200" },
@@ -22,11 +25,61 @@ export const DELETION_CATEGORIES = {
   rider_delete: { label: "Rider Deleted", color: "bg-red-50 text-red-700 border-red-200" },
 };
 
+const AUDIT_ACRONYMS = new Set(["b2c", "b2b", "sku", "upi", "qr", "id", "cod", "sla", "ops", "gst", "kyc"]);
+
+function titleCaseWithAcronyms(raw) {
+  return String(raw || "Deletion")
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .map((w) => {
+      const lw = w.toLowerCase();
+      if (AUDIT_ACRONYMS.has(lw)) return lw.toUpperCase();
+      return w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+    })
+    .join(" ");
+}
+
 export function getCategoryMeta(category) {
   return DELETION_CATEGORIES[category] || {
-    label: String(category || "Deletion").replace(/_/g, " "),
+    label: titleCaseWithAcronyms(category),
     color: "bg-slate-100 text-slate-700 border-slate-200",
   };
+}
+
+/**
+ * Validates that a destructive-action audit reason is meaningful English/explanation,
+ * rejecting empty strings, keyboard mashing, and repeated character junk.
+ */
+export function validateAuditReason(text) {
+  const s = String(text || "").trim();
+  if (s.length < 15) {
+    return { valid: false, error: "Please enter a clear reason (at least 15 characters)." };
+  }
+  const uniqueNonSpace = new Set(s.toLowerCase().replace(/\s+/g, "")).size;
+  if (uniqueNonSpace < 5) {
+    return { valid: false, error: "Please enter a real explanation, not repeated characters." };
+  }
+  if (/(.)\1{3,}/i.test(s)) {
+    return { valid: false, error: "Reason cannot contain 4 or more repeated identical characters." };
+  }
+  const words = s.split(/\s+/).filter((w) => /[a-zA-Z\u0900-\u097F]{2,}/.test(w));
+  if (words.length < 3) {
+    return { valid: false, error: "Please write at least 3 words explaining why this is being deleted." };
+  }
+  const alphaOnly = s.replace(/[^a-zA-Z]/g, "").toLowerCase();
+  if (alphaOnly.length >= 8) {
+    const vowels = (alphaOnly.match(/[aeiou]/g) || []).length;
+    const ratio = vowels / alphaOnly.length;
+    if (ratio < 0.15 || ratio > 0.85) {
+      return { valid: false, error: "Please enter a readable reason (no random characters)." };
+    }
+    if (/[bcdfghjklmnpqrstvwxyz]{6,}/i.test(alphaOnly)) {
+      return { valid: false, error: "Please enter a readable reason (no keyboard mashing)." };
+    }
+  }
+  return { valid: true, error: "" };
 }
 
 export function fmtIstDateTime(ms) {
@@ -265,7 +318,7 @@ export function buildReportTable(report) {
       "Previous Balance (₹)",
       "Amount Removed (₹)",
       "New Balance (₹)",
-      ...(hasSources ? ["Own Money (₹)", "5% Cashback (₹)", "Schemes (₹)", "Referral (₹)", "Refunds (₹)", "Admin Credit (₹)"] : []),
+      ...(hasSources ? ["Own Money (₹)", "Order Cashback (₹)", "Schemes (₹)", "Referral (₹)", "Refunds (₹)", "Admin Credit (₹)"] : []),
       "Status",
       "Note / Error",
     ];
@@ -298,7 +351,7 @@ export function buildReportTable(report) {
     r.id || r.uid || r.code || "",
     r.title || r.name || r.customerName || r.client || r.code || "Record",
     r.mobile || r.phone || r.email || r.orderNumber || r.date || "",
-    r.collection || r.type || report?.category || "",
+    getCategoryMeta(r.collection || r.type || report?.category).label,
     r.amount !== undefined && r.amount !== null && r.amount !== "" ? Number(r.amount) : "",
     r.status || "deleted",
     r.details || r.description || r.note || r.reason || "",
@@ -382,7 +435,7 @@ export async function exportAllDeletionReports(reports, format = "xlsx") {
   const rows = (reports || []).map((r) => [
     r.id,
     fmtIstDateTime(r.createdAtMs),
-    r.app === "manager_dashboard" ? "Manager Dashboard" : "B2B Portal",
+    r.app === "manager_dashboard" ? "Manager Dashboard" : "Admin Portal",
     getCategoryMeta(r.category).label,
     r.actionLabel,
     Number(r.recordCount || 0),

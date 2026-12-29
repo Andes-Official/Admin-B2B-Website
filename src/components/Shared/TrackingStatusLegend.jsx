@@ -3,55 +3,58 @@ import { FiHelpCircle, FiX } from "react-icons/fi";
 
 const STORAGE_KEY = "andes_admin_tracking_legend_dismissed_v1";
 
-const ITEMS = [
-  {
-    badge: "IN TRANSIT",
-    style: {
-      backgroundColor: "var(--accent-soft)",
-      color: "var(--accent-ink)",
-      borderColor: "var(--accent-border)",
+function buildItems({ onDutyMin = 5, transitMin = 2, parkedMin = 15 } = {}) {
+  return [
+    {
+      badge: "IN TRANSIT",
+      style: {
+        backgroundColor: "var(--accent-soft)",
+        color: "var(--accent-ink)",
+        borderColor: "var(--accent-border)",
+      },
+      desc: "Turns ON automatically when a rider has an active leg (pickup or delivery on the way). Switches back OFF once delivered/reached store.",
     },
-    desc: "Turns ON automatically when a rider has an active leg (pickup or delivery on the way). Switches back OFF once delivered/reached store.",
-  },
-  {
-    badge: "ON DUTY · LIVE",
-    style: {
-      backgroundColor: "var(--sem-emerald-bg)",
-      color: "var(--sem-emerald-fg)",
-      borderColor: "var(--sem-emerald-bd)",
+    {
+      badge: "ON DUTY · LIVE",
+      style: {
+        backgroundColor: "var(--sem-emerald-bg)",
+        color: "var(--sem-emerald-fg)",
+        borderColor: "var(--sem-emerald-bd)",
+      },
+      desc: `Rider is checked in with a fresh GPS ping (${transitMin}m transit / ${onDutyMin}m standby / ${parkedMin}m parked).`,
     },
-    desc: "Rider is checked in with a fresh GPS ping within the last 12 minutes (2m transit / 5m standby / 15m parked).",
-  },
-  {
-    badge: "STANDBY",
-    style: {
-      backgroundColor: "var(--sem-amber-bg)",
-      color: "var(--sem-amber-fg)",
-      borderColor: "var(--sem-amber-bd)",
+    {
+      badge: "STANDBY",
+      style: {
+        backgroundColor: "var(--sem-amber-bg)",
+        color: "var(--sem-amber-fg)",
+        borderColor: "var(--sem-amber-bd)",
+      },
+      desc: "On duty, but no recent ping (phone idle, GPS off, or battery saver killed background tracking).",
     },
-    desc: "On duty, but no recent ping (phone idle, GPS off, or battery saver killed background tracking).",
-  },
-  {
-    badge: "OFFLINE",
-    style: {
-      backgroundColor: "var(--sem-slate-bg)",
-      color: "var(--sem-slate-fg)",
-      borderColor: "var(--sem-slate-bd)",
+    {
+      badge: "OFFLINE",
+      style: {
+        backgroundColor: "var(--sem-slate-bg)",
+        color: "var(--sem-slate-fg)",
+        borderColor: "var(--sem-slate-bd)",
+      },
+      desc: "Checked out or signed off for the day. Last known position is shown faintly.",
     },
-    desc: "Checked out or signed off for the day. Last known position is shown faintly.",
-  },
-  {
-    badge: "STORE WORKER",
-    style: {
-      backgroundColor: "var(--sem-violet-bg)",
-      color: "var(--sem-violet-fg)",
-      borderColor: "var(--sem-violet-bd)",
+    {
+      badge: "STORE WORKER",
+      style: {
+        backgroundColor: "var(--sem-violet-bg)",
+        color: "var(--sem-violet-fg)",
+        borderColor: "var(--sem-violet-bd)",
+      },
+      desc: "Dark store floor worker logged into a shift (check-in, break & 15-min GPS pings).",
     },
-    desc: "Dark store floor worker logged into a shift (check-in, break & 15-min GPS pings).",
-  },
-];
+  ];
+}
 
-export default function TrackingStatusLegend({ compact = false }) {
+export default function TrackingStatusLegend({ compact = false, onDutyMin = 5, transitMin = 2, parkedMin = 15 }) {
+  const ITEMS = buildItems({ onDutyMin, transitMin, parkedMin });
   const [dismissed, setDismissed] = useState(() => {
     try {
       return window.localStorage.getItem(STORAGE_KEY) === "1";

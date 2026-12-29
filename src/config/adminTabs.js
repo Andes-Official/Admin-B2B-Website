@@ -335,8 +335,6 @@ export const ADMIN_SIDEBAR_TABS = Object.values(ADMIN_TAB_CONFIG).filter((tab) =
 // Deep-links into the Manager Operations Portal (rendered with active store query).
 export const MANAGER_DEEP_LINKS = [
   { key: "floorRacks", label: "Floor & Racks", tab: "floor" },
-  { key: "liveMap", label: "Live Map", tab: "live-map" },
-  { key: "orderEditor", label: "Order Editor", tab: "order-editor" },
   { key: "opsIssues", label: "Ops Issues", tab: "issues" },
   { key: "dispatchBoard", label: "Dispatch Board", tab: "dispatch" },
 ];

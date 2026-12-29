@@ -290,19 +290,39 @@ export default function AdminStaffs() {
     const claimedWorkers = new Set();
     const claimedRiders = new Set();
 
+    const portalByEmail = new Map();
+    for (const p of portalStaff) {
+      const em = String(p.email || "").trim().toLowerCase();
+      if (em) portalByEmail.set(em, p);
+    }
+
     const rows = activeDir.map((d) => {
-      if (d.linkedStaffAccountUid) claimedPortal.add(d.linkedStaffAccountUid);
+      const worker = d.linkedWorkerId ? workerById.get(d.linkedWorkerId) || null : null;
+      const candidateUid = d.linkedStaffAccountUid || worker?.linked_staff_uid || "";
+      let portal = candidateUid ? portalByUid.get(candidateUid) || null : null;
+      if (!portal) {
+        const emailCandidates = [d.linkedStaffEmail, d.personalEmail, worker?.linked_staff_email, d.email]
+          .map((x) => String(x || "").trim().toLowerCase())
+          .filter(Boolean);
+        for (const em of emailCandidates) {
+          if (portalByEmail.has(em)) {
+            portal = portalByEmail.get(em);
+            break;
+          }
+        }
+      }
+      if (portal?.uid) claimedPortal.add(portal.uid);
+      else if (d.linkedStaffAccountUid) claimedPortal.add(d.linkedStaffAccountUid);
       if (d.linkedWorkerId) claimedWorkers.add(d.linkedWorkerId);
       const rIds = Array.isArray(d.linkedRiderIds) ? d.linkedRiderIds.filter(Boolean) : [];
       rIds.forEach((rid) => claimedRiders.add(rid));
-      const portal = d.linkedStaffAccountUid ? portalByUid.get(d.linkedStaffAccountUid) || null : null;
-      const worker = d.linkedWorkerId ? workerById.get(d.linkedWorkerId) || null : null;
       const linkedRiders = rIds.map((rid) => riderById.get(rid)).filter(Boolean);
       const staffCoupons = couponsByStaffId.get(d.staffId || d.id) || [];
       return {
         staffId: d.staffId || d.id,
         persisted: true,
         ...d,
+        linkedStaffAccountUid: portal?.uid || d.linkedStaffAccountUid || "",
         linkedRiderIds: rIds,
         portal,
         worker,

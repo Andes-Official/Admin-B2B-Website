@@ -13,6 +13,7 @@ export const WEBSITE_PUNE_AREAS = Object.freeze([
     pincode: "411038",
     aliases: [
       "kothrud",
+      "kothurd",
       "dahanukar",
       "mayur colony",
       "paud road",

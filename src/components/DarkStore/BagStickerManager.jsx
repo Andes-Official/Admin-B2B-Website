@@ -145,10 +145,10 @@ export default function BagStickerManager({
       if (b.retired_legacy_bag) continue;
       if (bagIsInCirculation(b)) circulation += 1;
       else free += 1;
-      const hasActiveShort = isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at);
       const hasPending = Boolean(b.pending_short_code && !b.pasted_confirmed_at);
-      if (hasActiveShort) migrated += 1;
-      else if (hasPending) pending += 1;
+      const hasActiveShort = !hasPending && (isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at));
+      if (hasPending) pending += 1;
+      else if (hasActiveShort) migrated += 1;
       else legacy += 1;
     }
     return { all: (bags || []).length, circulation, free, legacy, pending_paste: pending, migrated };
@@ -159,8 +159,8 @@ export default function BagStickerManager({
     const qCompact = parseBagCode(search).replace(/\s+/g, "").toLowerCase();
     const list = (bags || []).filter((b) => {
       const inCirc = bagIsInCirculation(b);
-      const hasActiveShort = isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at);
       const hasPending = Boolean(b.pending_short_code && !b.pasted_confirmed_at);
+      const hasActiveShort = !hasPending && (isShortCode(b.id) || Boolean(b.short_code && b.pasted_confirmed_at));
       if (!q && filter === "all" && b.retired_legacy_bag) { /* still searchable, shown softly */ }
       if (filter !== "all" && b.retired_legacy_bag) return false;
       if (filter === "circulation" && !inCirc) return false;

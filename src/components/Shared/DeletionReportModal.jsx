@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   FiCheckCircle,
   FiCloud,
@@ -33,6 +33,15 @@ export default function DeletionReportModal({ report, onClose, onOpenAllReports,
     if (!q) return rows;
     return rows.filter((row) => row.some((cell) => String(cell ?? "").toLowerCase().includes(q)));
   }, [rows, search]);
+
+  useEffect(() => {
+    if (!report) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [report, onClose]);
 
   if (!report) return null;
 

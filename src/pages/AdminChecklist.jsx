@@ -57,10 +57,13 @@ const EMERALD = "#10b981";
 const AMBER = "#f59e0b";
 const ROSE = "#f43f5e";
 
-const inr = (n) => `₹${Math.round(Number(n) || 0).toLocaleString("en-IN")}`;
+const inr = (n) => {
+  const val = Math.round(Number(n) || 0);
+  return val < 0 ? `-₹${Math.abs(val).toLocaleString("en-IN")}` : `₹${val.toLocaleString("en-IN")}`;
+};
 const inrExact = (n) => {
-  const val = Number(n) || 0;
-  return `₹${(Math.round(val * 100) / 100).toLocaleString("en-IN")}`;
+  const val = Math.round((Number(n) || 0) * 100) / 100;
+  return val < 0 ? `-₹${Math.abs(val).toLocaleString("en-IN")}` : `₹${val.toLocaleString("en-IN")}`;
 };
 const kgFmt = (n) => `${(Math.round((Number(n) || 0) * 10) / 10).toLocaleString("en-IN")} kg`;
 const longIstDate = (dayStr) => {
@@ -597,25 +600,33 @@ export default function AdminChecklist() {
       ];
 
       if (!callablesLoadedRef.current || forceCallables) {
-        callablesLoadedRef.current = true;
-        tasks.push(
+        const callResults = await Promise.all([
           safeRun(
             "subscriptions",
             () => httpsCallable(functions, "adminListLegacyAndCurrentSubscribers", { timeout: 60000 })({}),
             null
           ).then((res) => {
-            if (res?.data?.subscribers) setSubscribers(res.data.subscribers);
-          })
-        );
-        tasks.push(
+            if (res?.data?.subscribers) {
+              setSubscribers(res.data.subscribers);
+              return true;
+            }
+            return false;
+          }),
           safeRun(
             "Andes Pass",
             () => httpsCallable(functions, "adminListPassHolders", { timeout: 60000 })({}),
             null
           ).then((res) => {
-            if (res?.data?.holders) setPassHolders(res.data.holders);
-          })
-        );
+            if (res?.data?.holders) {
+              setPassHolders(res.data.holders);
+              return true;
+            }
+            return false;
+          }),
+        ]);
+        if (callResults.every(Boolean)) {
+          callablesLoadedRef.current = true;
+        }
       }
 
       await Promise.all(tasks);
@@ -665,6 +676,8 @@ export default function AdminChecklist() {
   );
 
   const todayStr = todayIstDay();
+  const isTodayView = selectedDate === todayStr;
+  const dayWord = isTodayView ? "today" : selectedDate;
   const yesterdayStr = shiftIstDay(todayStr, -1);
 
   const evAmount = Number(evElectricityInput);
@@ -1257,6 +1270,11 @@ export default function AdminChecklist() {
                             {rs.reason}: {rs.count}
                           </span>
                         ))}
+                        {metrics.orders.counts.cancelReasonSummary.length > 4 && (
+                          <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-muted)]">
+                            Other (+{metrics.orders.counts.cancelReasonSummary.slice(4).reduce((s, r) => s + (r.count || 0), 0)})
+                          </span>
+                        )}
                       </div>
                       {metrics.orders.counts.cancelledOrders.length > 0 && (
                         <button
@@ -1330,7 +1348,7 @@ export default function AdminChecklist() {
                     <div className="p-5">
                       <div className="flex items-center gap-1.5">
                         <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--accent-ink)" }}>
-                          Money received today
+                          Money received {dayWord}
                         </p>
                         <MetricFormulaEye
                           title="Money inflow total"
@@ -1374,7 +1392,7 @@ export default function AdminChecklist() {
                         </p>
                         <MetricFormulaEye
                           title="Daily balance net"
-                          formula="Money received today − Spent & daily payroll"
+                          formula={`Money received ${dayWord} − Spent & daily payroll`}
                           calculation={`${inr(metrics.money.inflow.totalReceivedToday)} − ${inr(metrics.money.expenses.totalSpentToday)} = ${metrics.money.balance.netToday >= 0 ? "+" : ""}${inr(metrics.money.balance.netToday)}`}
                           source={`IST date: ${selectedDate}`}
                           note={`${metrics.money.balance.holidayPolicyNote}${metrics.money.balance.isThursdayOff ? " (Thursday weekly off reduces base accrual)." : "."}`}
@@ -1392,7 +1410,7 @@ export default function AdminChecklist() {
                       <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
                         {metrics.money.balance.isThursdayOff
                           ? "Thursday off day (lower accrual)"
-                          : "Received minus spent today"}
+                          : `Received minus spent ${dayWord}`}
                       </p>
                     </div>
                   </div>
@@ -1402,7 +1420,7 @@ export default function AdminChecklist() {
                     <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
                       <h3 className="mb-2 text-[13.5px] font-extrabold text-[var(--text-primary)]">Money received breakdown</h3>
                       <LedgerRow
-                        label="Order value booked today"
+                        label={`Order value booked ${dayWord}`}
                         value={inr(metrics.money.inflow.bookedValueToday)}
                         sub="Total booked orders (reference, not cash received yet)"
                         valueTone="muted"
@@ -1514,7 +1532,7 @@ export default function AdminChecklist() {
                         }
                       />
                       <LedgerRow
-                        label="Total received today"
+                        label={`Total received ${dayWord}`}
                         value={inr(metrics.money.inflow.totalReceivedToday)}
                         valueTone="good"
                         strong
@@ -1571,7 +1589,7 @@ export default function AdminChecklist() {
                         />
                       )}
                       <LedgerRow
-                        label="Total spent today"
+                        label={`Total spent ${dayWord}`}
                         value={inr(metrics.money.expenses.totalSpentToday)}
                         valueTone="bad"
                         strong
@@ -2161,8 +2179,8 @@ export default function AdminChecklist() {
                         </div>
                         <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
                           {metrics.riders.deliveryCost.totalCompletedLegsToday > 0
-                            ? `Across ${metrics.riders.deliveryCost.totalCompletedLegsToday} completed legs today`
-                            : "Waiting for completed stops today"}
+                            ? `Across ${metrics.riders.deliveryCost.totalCompletedLegsToday} completed leg${metrics.riders.deliveryCost.totalCompletedLegsToday === 1 ? "" : "s"} ${selectedDate === todayStr ? "today" : `on ${selectedDate}`}`
+                            : `Waiting for completed stops ${selectedDate === todayStr ? "today" : `on ${selectedDate}`}`}
                         </p>
                       </div>
                     </div>

@@ -713,24 +713,29 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         const isFresh = validCoords && updatedMs > 0 && nowMs - updatedMs <= WORKER_LIVE_WINDOW_MS && !checkedOut;
         const isB2b = Boolean(w.is_b2b || String(w.store_role || "").toLowerCase() === "b2b_delivery");
         const isLinkedStaff = Boolean(w.linked_staff_uid || w.linked_staff_email);
+        const isPastDayUnclosed = working && shift?.date && shift.date < todayIst;
         const statusBucket = onBreak
           ? "on_break"
-          : working
-            ? isB2b
-              ? "worker_b2b"
-              : "worker_on_shift"
-            : betweenShifts
-              ? "between_shifts"
-              : "off_shift";
+          : isPastDayUnclosed
+            ? "off_shift"
+            : working
+              ? isB2b
+                ? "worker_b2b"
+                : "worker_on_shift"
+              : betweenShifts
+                ? "between_shifts"
+                : "off_shift";
         const statusLabel = onBreak
           ? "On Break"
-          : working
-            ? "On Shift"
-            : betweenShifts
-              ? "Between Shifts"
-              : checkedOut
-                ? "Checked Out"
-                : "Off Shift";
+          : isPastDayUnclosed
+            ? "Unclosed Shift"
+            : working
+              ? "On Shift"
+              : betweenShifts
+                ? "Between Shifts"
+                : checkedOut
+                  ? "Checked Out"
+                  : "Off Shift";
 
         return {
           key: `worker:${w.id}`,
@@ -1922,16 +1927,16 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         confirmKeyword=""
         title={confirmToggleModal?.nextEnabled ? "Enable Rider Live Tracking?" : "Turn Off Live Tracking?"}
         subtitle="System-wide GPS telemetry switch"
-        targetLabel={confirmToggleModal?.nextEnabled ? "store_settings/live_tracking -> ON" : "store_settings/live_tracking -> OFF"}
+        targetLabel={confirmToggleModal?.nextEnabled ? "Live Tracking -> ON" : "Live Tracking -> OFF"}
         consequences={
           confirmToggleModal?.nextEnabled
             ? [
-                "Logged-in on-duty riders report GPS every 5 minutes (2 minutes when in active transit, 15 minutes when parked).",
+                "Logged-in on-duty riders report GPS according to the configured interval (faster during active transit).",
                 "Off-duty or signed-out riders stay dormant with zero extra writes.",
                 "Worker shift GPS pings continue independently during active shifts.",
               ]
             : [
-                "All rider apps will stop broadcasting live telemetry to rider_live_locations immediately.",
+                "All rider apps will stop broadcasting live telemetry immediately.",
                 "Core pickup/delivery operations and order statuses remain completely unaffected.",
               ]
         }
@@ -1959,7 +1964,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="Live Map"
-          subtitle="Unified team positions & daily GPS trails. Riders: 5m on duty / 2m transit. Workers: shift check-ins & 15m pings."
+          subtitle="Unified team positions & daily GPS trails across active riders and store workers."
           onMenuClick={() => setMobileOpen(true)}
         />
         <StoreScopeGate>

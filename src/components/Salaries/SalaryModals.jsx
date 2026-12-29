@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { FiX, FiUser, FiPlus, FiCreditCard } from "react-icons/fi";
 import { FaIndianRupeeSign } from "react-icons/fa6";
-import { getDailyWage, getPeriodKey } from "../../utils/salaryEngine";
+import { getDailyWage, getPeriodKey, getPeriodOptions } from "../../utils/salaryEngine";
 
 const ROLES = [
   "Manager",
@@ -732,13 +732,18 @@ export function RecordPaymentModal({ isOpen, onClose, onSave, workers, defaultWo
         <div className="grid grid-cols-2 gap-3">
           <div>
             <label className={fieldLabelCls}>Salary Month *</label>
-            <input
-              type="month"
+            <select
               required
               value={month}
               onChange={(e) => setMonth(e.target.value)}
               className="console-input tabular"
-            />
+            >
+              {getPeriodOptions(12).map((opt) => (
+                <option key={opt.key || opt.value || opt} value={opt.key || opt.value || opt}>
+                  {opt.label || opt.key || opt}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

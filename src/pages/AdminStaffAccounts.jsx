@@ -366,7 +366,7 @@ export default function AdminStaffAccounts() {
       return;
     }
     if (!cPortals.length) {
-      setCErr("Select at least one portal (B2B Portal, Manager Dashboard, or Store App).");
+      setCErr("Select at least one portal (Admin Portal, Manager Dashboard, or Store App).");
       return;
     }
     setCBusy(true);
@@ -458,7 +458,7 @@ export default function AdminStaffAccounts() {
     if (!editing) return;
     setEErr("");
     if (eRole !== "client" && (!ePortals || ePortals.length === 0)) {
-      setEErr("Select at least one portal (B2B Portal, Manager Dashboard, or Store App).");
+      setEErr("Select at least one portal (Admin Portal, Manager Dashboard, or Store App).");
       return;
     }
     if (eNewPw && eNewPw.length < 6) {
@@ -493,7 +493,7 @@ export default function AdminStaffAccounts() {
       ACTION_META[e.action]?.label || e.action,
       e.by || e.byName || "",
       e.byRole || "",
-      e.portal === "manager" ? "Manager Dashboard" : e.portal === "store_app" ? "Store App" : "B2B Portal",
+      e.portal === "manager" ? "Manager Dashboard" : e.portal === "store_app" ? "Store App" : "Admin Portal",
       e.device || "",
       summarizeAuditEntry(e),
     ]);
@@ -745,7 +745,7 @@ export default function AdminStaffAccounts() {
                               </td>
                               <td>
                                 <div className="flex flex-wrap gap-1">
-                                  {(s.portals || []).includes("b2b") && <StatusPill tone="emerald" label="B2B Portal" size="xs" />}
+                                  {(s.portals || []).includes("b2b") && <StatusPill tone="emerald" label="Admin Portal" size="xs" />}
                                   {(s.portals || []).includes("manager") && <StatusPill tone="blue" label="Manager" size="xs" />}
                                   {(s.portals || []).includes("store_app") && <StatusPill tone="amber" label="Store App" size="xs" />}
                                   {s.storeId && (
@@ -871,7 +871,7 @@ export default function AdminStaffAccounts() {
                     className="console-input w-auto py-1.5 px-2.5 text-[12px]"
                   >
                     <option value="all">All portals</option>
-                    <option value="b2b">B2B Portal</option>
+                    <option value="b2b">Admin Portal</option>
                     <option value="manager">Manager Dashboard</option>
                     <option value="store_app">Store App</option>
                   </select>
@@ -966,7 +966,7 @@ export default function AdminStaffAccounts() {
                               <td className="whitespace-nowrap">
                                 <StatusPill
                                   tone={e.portal === "manager" ? "blue" : e.portal === "store_app" ? "amber" : "emerald"}
-                                  label={e.portal === "manager" ? "Manager Dashboard" : e.portal === "store_app" ? "Store App" : "B2B Portal"}
+                                  label={e.portal === "manager" ? "Manager Dashboard" : e.portal === "store_app" ? "Store App" : "Admin Portal"}
                                   size="xs"
                                 />
                               </td>
@@ -1119,7 +1119,7 @@ export default function AdminStaffAccounts() {
               <div className="flex flex-wrap gap-2 text-[12px] font-medium text-[var(--text-primary)]">
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2">
                   <input type="checkbox" className="accent-[var(--accent)]" checked={cPortals.includes("b2b")} onChange={() => togglePortal(cPortals, setCPortals, "b2b")} />
-                  B2B Portal
+                  Admin Portal
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2">
                   <input type="checkbox" className="accent-[var(--accent)]" checked={cPortals.includes("manager")} onChange={() => togglePortal(cPortals, setCPortals, "manager")} />
@@ -1314,7 +1314,7 @@ export default function AdminStaffAccounts() {
               <div className="flex flex-wrap gap-2 text-[12px] font-medium text-[var(--text-primary)]">
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2">
                   <input type="checkbox" className="accent-[var(--accent)]" checked={ePortals.includes("b2b")} onChange={() => togglePortal(ePortals, setEPortals, "b2b")} />
-                  B2B Portal
+                  Admin Portal
                 </label>
                 <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2">
                   <input type="checkbox" className="accent-[var(--accent)]" checked={ePortals.includes("manager")} onChange={() => togglePortal(ePortals, setEPortals, "manager")} />
@@ -1472,7 +1472,7 @@ export default function AdminStaffAccounts() {
                 "Access applies according to their configured portals and fine-tuned tab rules.",
               ]
             : [
-                "Immediately blocks this person from logging into B2B Portal, Manager Dashboard, and Store App.",
+                "Immediately blocks this person from logging into Admin Portal, Manager Dashboard, and Store App.",
                 "Their Firestore data and historical audit entries remain preserved.",
               ]
         }

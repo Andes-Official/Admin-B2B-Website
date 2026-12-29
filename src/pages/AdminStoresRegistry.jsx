@@ -31,7 +31,7 @@ const DEFAULT_META_BY_ID = {
     isComingSoon: false,
     dailyCap: 250,
     radiusKm: 10,
-    rackCount: 152,
+    rackCount: 150,
     shelfSlots: 0,
     status: "active",
   },
@@ -164,7 +164,7 @@ export default function AdminStoresRegistry() {
       },
       (err) => {
         if (err?.code === "permission-denied") {
-          setErrorMsg("Read-only view: unable to subscribe to store_locations with current permissions.");
+          setErrorMsg("Read-only view: unable to subscribe to store locations with current permissions.");
         }
         setStores(mergeStoreRecords([]));
         setLoading(false);

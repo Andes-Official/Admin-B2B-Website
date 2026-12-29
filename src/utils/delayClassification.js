@@ -1,3 +1,5 @@
+import { isWalkInOrder } from "./orderPricing";
+
 /**
  * Shared delay classification, priority sorting, and 24-hour stale rack helpers
  * for Andes Admin Portal.
@@ -241,46 +243,62 @@ function normalizeHoldReason(order, bags = []) {
 
 export function resolveOrderPhase(order) {
   if (!order) return "pickup";
-  const raw = String(order.rawStatus || order.status || order.zoneStatus || "")
-    .toLowerCase()
-    .trim();
+  const candidates = [order.rawStatus, order.status, order.trackingStatus, order.orderStatus, order.zoneStatus]
+    .map((v) => String(v || "").toLowerCase().trim())
+    .filter(Boolean);
+  const raw = candidates[0] || "";
+  const joined = candidates.join(" ");
   const norm = raw.replace(/_/g, " ");
 
-  if (TERMINAL_ORDER_STATUSES.has(raw) || TERMINAL_ORDER_STATUSES.has(norm) || /cancel|deliver|complet|archiv/.test(raw)) {
-    if (raw.includes("ready for delivery") || raw.includes("delivery partner") || raw.includes("out for delivery")) {
+  if (
+    candidates.some((c) => TERMINAL_ORDER_STATUSES.has(c) || TERMINAL_ORDER_STATUSES.has(c.replace(/_/g, " "))) ||
+    /cancel|deliver|complet|archiv/.test(joined)
+  ) {
+    if (joined.includes("ready for delivery") || joined.includes("delivery partner") || joined.includes("out for delivery")) {
       return "delivery";
     }
-    if (raw === "delivered_at_next_door" || /delivered|completed|cancelled|canceled|archived|abandoned|rejected|refunded/.test(raw)) {
+    if (
+      candidates.some((c) => c === "delivered_at_next_door") ||
+      /\b(delivered|completed|cancelled|canceled|archived|abandoned|rejected|refunded)\b/.test(joined)
+    ) {
       return "terminal";
     }
   }
 
   if (
-    DELIVERY_ORDER_STATUSES.has(raw) ||
+    candidates.some((c) => DELIVERY_ORDER_STATUSES.has(c)) ||
     norm.includes("ready for delivery") ||
     norm.includes("delivery partner") ||
     norm.includes("out for delivery") ||
-    norm.includes("rescheduled return")
+    norm.includes("rescheduled return") ||
+    joined.includes("ready for delivery") ||
+    joined.includes("out for delivery") ||
+    joined.includes("delivery partner on the way")
   ) {
     return "delivery";
   }
 
   if (
-    PROCESSING_ORDER_STATUSES.has(raw) ||
-    norm.includes("picked up") ||
-    norm.includes("reached store") ||
-    norm.includes("reached laundry") ||
-    norm.includes("at store") ||
-    norm.includes("processing") ||
-    norm.includes("washing") ||
-    norm.includes("drying") ||
-    norm.includes("ironing") ||
-    norm.includes("folding")
+    candidates.some((c) => PROCESSING_ORDER_STATUSES.has(c)) ||
+    /picked up|reached store|reached laundry|at store|processing|washing|drying|ironing|folding/.test(joined.replace(/_/g, " "))
   ) {
     return "processing";
   }
 
   return "pickup";
+}
+
+export function isTestLikeOrder(order) {
+  if (!order) return false;
+  if (order.isTest === true || order.isTestOrder === true || order.test === true) return true;
+  const oid = String(order.id || order.orderId || "").toLowerCase();
+  if (oid.startsWith("rider_tracking") || oid.includes("test_order")) return true;
+  const name = String(order.userName || order.customerName || order.name || "").toLowerCase();
+  const amt = Number(order.totalCost ?? order.amount ?? order.totalAmount ?? -1);
+  if (name.includes("test order") || (amt === 1 && /test/i.test(String(order.service || order.orderType || name)))) {
+    return true;
+  }
+  return false;
 }
 
 export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDay(), nowMs = Date.now() } = {}) {
@@ -292,6 +310,8 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
   const base = {
     isDelayed: false,
     isOperationalDelay: false,
+    isStuckLegacy: false,
+    isWalkIn: isWalkInOrder(order),
     isCustomerHold: false,
     phase,
     category: "on_time",
@@ -310,7 +330,15 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
     isFutureStop: false,
   };
 
-  if (!order || order.deleted === true || order.isDeleted === true || order.archived === true || phase === "terminal") {
+  if (
+    !order ||
+    order.deleted === true ||
+    order.isDeleted === true ||
+    order.archived === true ||
+    isTestLikeOrder(order) ||
+    isWalkInOrder(order) ||
+    phase === "terminal"
+  ) {
     return base;
   }
 
@@ -365,19 +393,21 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
       const delayHours = slaMs && effectiveNowMs > slaMs
         ? Math.max(1, Math.floor((effectiveNowMs - slaMs) / 3600e3))
         : delayDays * 24;
+      const isStuckLegacy = delayDays >= 3 || delayHours >= 72;
       const dayWord = delayDays === 1 ? "day" : "days";
       return {
         ...base,
         isDelayed: true,
-        isOperationalDelay: true,
+        isOperationalDelay: !isStuckLegacy,
+        isStuckLegacy,
         category: "pickup_delay",
         categoryLabel: "Pickup Delay",
         delayDays,
         delayHours,
         delayText: delayDays >= 1 ? `Pickup delayed by ${delayDays} ${dayWord}` : `Pickup delayed by ${delayHours}h`,
-        priorityRank: 1,
-        priorityTier: "P0",
-        priorityLabel: "P0 · Urgent Pickup",
+        priorityRank: isStuckLegacy ? 3 : 1,
+        priorityTier: isStuckLegacy ? "LEGACY" : "P0",
+        priorityLabel: isStuckLegacy ? "Stuck / Legacy (>3d)" : "P0 · Urgent Pickup",
       };
     }
     return base;
@@ -398,19 +428,21 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
         delayHours = Math.max(1, Math.floor((effectiveNowMs - dueMs) / 3600e3));
         delayDays = delayHours >= 24 ? Math.floor(delayHours / 24) : 0;
       }
+      const isStuckLegacy = delayDays >= 3 || delayHours >= 72;
       const dayWord = delayDays === 1 ? "day" : "days";
       return {
         ...base,
         isDelayed: true,
-        isOperationalDelay: true,
+        isOperationalDelay: !isStuckLegacy,
+        isStuckLegacy,
         category: "processing_delay",
         categoryLabel: "Processing Delay",
         delayDays,
         delayHours,
         delayText: delayDays >= 1 ? `Processing delayed by ${delayDays} ${dayWord}` : `Processing delayed by ${delayHours}h`,
-        priorityRank: 2,
-        priorityTier: delayDays >= 2 ? "P0" : "P1",
-        priorityLabel: delayDays >= 2 ? "P0 · Critical Processing" : "P1 · High Processing",
+        priorityRank: isStuckLegacy ? 3 : 2,
+        priorityTier: isStuckLegacy ? "LEGACY" : delayDays >= 2 ? "P0" : "P1",
+        priorityLabel: isStuckLegacy ? "Stuck / Legacy (>3d)" : delayDays >= 2 ? "P0 · Critical Processing" : "P1 · High Processing",
       };
     }
     return base;
@@ -429,19 +461,21 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
         delayHours = Math.max(1, Math.floor((effectiveNowMs - slaMs) / 3600e3));
         delayDays = delayHours >= 24 ? Math.floor(delayHours / 24) : 0;
       }
+      const isStuckLegacy = delayDays >= 3 || delayHours >= 72;
       const dayWord = delayDays === 1 ? "day" : "days";
       return {
         ...base,
         isDelayed: true,
-        isOperationalDelay: true,
+        isOperationalDelay: !isStuckLegacy,
+        isStuckLegacy,
         category: "delivery_delay",
         categoryLabel: "Delivery Delay",
         delayDays,
         delayHours,
         delayText: delayDays >= 1 ? `Delivery delayed by ${delayDays} ${dayWord}` : `Delivery delayed by ${delayHours}h`,
         priorityRank: 3,
-        priorityTier: delayDays >= 2 ? "P0" : "P1",
-        priorityLabel: delayDays >= 2 ? "P0 · Critical Delivery" : "P1 · High Delivery",
+        priorityTier: isStuckLegacy ? "LEGACY" : delayDays >= 2 ? "P0" : "P1",
+        priorityLabel: isStuckLegacy ? "Stuck / Legacy (>3d)" : delayDays >= 2 ? "P0 · Critical Delivery" : "P1 · High Delivery",
       };
     }
   }

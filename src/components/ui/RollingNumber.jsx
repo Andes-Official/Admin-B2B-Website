@@ -32,6 +32,7 @@ export default function RollingNumber({
   const safeTarget = Number.isFinite(target) ? target : 0;
   const [displayValue, setDisplayValue] = useState(safeTarget);
   const prevTargetRef = useRef(safeTarget);
+  const hasHydratedRef = useRef(safeTarget > 0);
   const rafRef = useRef(null);
 
   useEffect(() => {
@@ -43,7 +44,12 @@ export default function RollingNumber({
       rafRef.current = null;
     }
 
-    if (prefersReducedMotion() || startVal === safeTarget) {
+    const isInitialHydration = !hasHydratedRef.current && startVal === 0 && safeTarget > 0;
+    if (safeTarget > 0) {
+      hasHydratedRef.current = true;
+    }
+
+    if (prefersReducedMotion() || startVal === safeTarget || isInitialHydration) {
       setDisplayValue(safeTarget);
       return undefined;
     }

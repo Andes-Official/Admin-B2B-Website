@@ -10,7 +10,7 @@ function deltaPct(curr, prev) {
   return ((c - p) / p) * 100;
 }
 
-export default function OverviewDashboard({ analytics, registeredUserIds }) {
+export default function OverviewDashboard({ analytics, registeredUserIds, totalRegisteredUsers = null }) {
   const kpis = useMemo(() => {
     if (!analytics) return [];
     const revDelta = deltaPct(analytics.currentRevenue, analytics.previousRevenue);
@@ -181,7 +181,7 @@ export default function OverviewDashboard({ analytics, registeredUserIds }) {
         })}
       </div>
 
-      <UserOrderCards analytics={analytics} registeredUserIds={registeredUserIds} />
+      <UserOrderCards analytics={analytics} registeredUserIds={registeredUserIds} totalRegisteredUsers={totalRegisteredUsers} />
       <GraphsTrends analytics={analytics} />
     </div>
   );

@@ -273,7 +273,7 @@ export default function ManualSubscriptionActivationPanel({
       pickupCount: p.pickups?.count ? String(p.pickups.count) : "",
       pickupPer: p.pickups?.per === "week" ? "week" : "month",
       pickupTotal: p.pickups?.total ? String(p.pickups.total) : "",
-      originalPrice: String(p.originalPrice || p.price || ""),
+      originalPrice: String(p.price || p.originalPrice || ""),
       discountedAmount: String(p.price || ""),
       validityDays: String(p.validityDays || 30),
     }));
@@ -955,7 +955,7 @@ export default function ManualSubscriptionActivationPanel({
                     }}
                   >
                     {["Regular Plans", "Society / Stall Plans", "Student Plans"].map((grp) => {
-                      const items = planOptions.filter((p) => p._group === grp);
+                      const items = planOptions.filter((p) => p._group === grp && p.kind !== "perks");
                       if (!items.length) return null;
                       return (
                         <optgroup key={grp} label={grp}>

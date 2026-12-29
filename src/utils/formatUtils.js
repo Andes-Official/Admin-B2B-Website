@@ -68,6 +68,19 @@ export function formatTimeSlot(raw) {
     if (trimmed === "[object Object]" || trimmed === "undefined" || trimmed === "null") {
       return "—";
     }
+    // Date-only strings (e.g. "2026-12-28") must NEVER pass through new Date()
+    // because UTC midnight shifts to 05:30 IST.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+    const dmyOnly = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+    if (dmyOnly) {
+      return `${dmyOnly[3]}-${dmyOnly[2].padStart(2, "0")}-${dmyOnly[1].padStart(2, "0")}`;
+    }
+    // Time-slot ranges like "18:00 - 22:00" or "6 PM - 10 PM" should stay readable
+    if (/\d\s*[-–]\s*\d/.test(trimmed) && !/^\d{4}-\d{2}-\d{2}T/.test(trimmed)) {
+      return trimmed;
+    }
   }
 
   let d = null;

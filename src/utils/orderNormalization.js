@@ -2,7 +2,7 @@ import { ORDER_CATEGORIES, ORDER_CHANNELS, ORDER_STATUSES, ORDER_TYPES, normaliz
 import { getCategoryForProperty } from "../data/hostelOrders";
 import { getTodayString } from "./dateUtils";
 import { ITEM_RATE_MAP, STUDENT_RATE_PER_KG, HOSTEL_99_MONTHLY_REVENUE, calculateBatchRevenue, calculateB2bWeight, calculateLinenWeight } from "../config/orderRateCard";
-import { normalizePhone } from "./phoneUtils";
+import { normalizePhone, isPlaceholderPhone } from "./phoneUtils";
 import { detectAcquisitionSource, normalizeOrderChannel } from "../api/customerAcquisitionApi";
 
 export function getDaysInMonthForDate(dateStr) {
@@ -341,7 +341,7 @@ function mapCartSelectionSource(source) {
     normalized.includes("search") // catches "search_result"
   ) return ORDER_CHANNELS.APP;
   
-  if (normalized.includes("gps") || normalized.includes("auto")) return ORDER_CHANNELS.AUTO;
+  if (normalized.includes("gps") || normalized.includes("auto")) return ORDER_CHANNELS.APP;
   if (normalized.includes("website")) return ORDER_CHANNELS.WEBSITE;
   if (normalized.includes("call")) return ORDER_CHANNELS.CALL;
   if (normalized.includes("outlet")) return ORDER_CHANNELS.OUTLET;
@@ -411,10 +411,34 @@ function buildCartServiceBreakdown(rawOrder) {
     if (nk) bdPcByKey.set(nk, it);
   });
 
+  const IGNORED_SERVICE_META_KEYS = new Set([
+    "selecteditemscount",
+    "servicesconfirmed",
+    "totalcost",
+    "totalitems",
+    "clothescount",
+    "totalweight",
+    "weightkg",
+    "deliveryfee",
+    "expressfee",
+    "discount",
+    "walletused",
+    "walletamountused",
+    "gst",
+    "tax",
+    "subtotal",
+    "grandtotal",
+  ]);
+  const isMetaServiceKey = (rawKey) => {
+    const compact = String(rawKey || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+    return !compact || IGNORED_SERVICE_META_KEYS.has(compact);
+  };
+
   if (Array.isArray(services)) {
     services.forEach((item, idx) => {
       if (!item || typeof item !== "object") return;
       const rawName = item.name || item.service || item.serviceName || `Service ${idx + 1}`;
+      if (isMetaServiceKey(rawName)) return;
       const name = normalizeCartServiceName(rawName);
       const nk = normKey(name);
       const pk = perKgDetails[rawName] || perKgDetails[name] || {};
@@ -422,10 +446,14 @@ function buildCartServiceBreakdown(rawOrder) {
       const bdPc = bdPcByKey.get(nk);
       const unitHint = item.unit || item.unitName || unitsMap[rawName] || unitsMap[name] || (bdKg ? "kg" : bdPc ? "piece" : "");
       const isKg = isKgByNameOrUnit(name, unitHint);
-      const qty = normalizeNumber(item.quantity ?? item.pieces ?? item.qty ?? pk.count ?? 1);
       const weight = isKg
         ? normalizeNumber(item.weight ?? item.kg ?? bdKg?.weight ?? pk.weight ?? 0)
         : 0;
+      const explicitQty = item.quantity ?? item.pieces ?? item.qty ?? pk.count;
+      // For kg-based services without an explicit cloth count, do not invent a fake 1 pcs selection flag.
+      const qty = isKg
+        ? normalizeNumber(explicitQty ?? 0)
+        : normalizeNumber(explicitQty ?? 1);
       const rate = normalizeNumber(
         item.rate ?? item.price ?? (isKg ? bdKg?.rate : bdPc?.rate) ?? lookupMapVal(ratesMap, rawName, nk)
       );
@@ -451,6 +479,7 @@ function buildCartServiceBreakdown(rawOrder) {
     });
   } else {
     Object.entries(services).forEach(([key, value]) => {
+      if (isMetaServiceKey(key)) return;
       if (value && typeof value === "object" && !Array.isArray(value)) return;
       if (Array.isArray(value)) return;
       const name = normalizeCartServiceName(key);
@@ -471,7 +500,12 @@ function buildCartServiceBreakdown(rawOrder) {
         (isKg ? bdKg?.rate : bdPc?.rate) ?? lookupMapVal(ratesMap, key, nk)
       );
       const weight = isKg ? normalizeNumber(bdKg?.weight ?? detail.weight ?? 0) : 0;
-      const qty = normalizeNumber(isKg ? (detail.count ?? value) : value);
+      // For kg-based services, services[key] === 1 is a boolean selection flag, NOT 1 piece.
+      const svcCountMap = rawOrder.serviceClothesCount && typeof rawOrder.serviceClothesCount === "object" ? rawOrder.serviceClothesCount : null;
+      const mapCount = svcCountMap ? normalizeNumber(svcCountMap[key] ?? svcCountMap[name] ?? 0) : 0;
+      const qty = isKg
+        ? normalizeNumber(detail.count ?? detail.pieces ?? mapCount ?? 0)
+        : normalizeNumber(value);
       breakdownMap.set(nk, {
         id: key,
         name,
@@ -599,7 +633,7 @@ function buildCartServiceBreakdown(rawOrder) {
     }
   });
 
-  return [...breakdownMap.values()].filter((item) => item.name && (item.quantity || item.weight || item.amount));
+  return [...breakdownMap.values()].filter((item) => item.name && (item.quantity || item.weight || item.amount || item.isKg));
 }
 
 function normalizeSlot(val) {
@@ -676,13 +710,25 @@ export function extractOrderPaymentId(rawOrder = {}) {
   return "";
 }
 
+const NON_PAYMENT_METHOD_RE =
+  /\b(ready\s*for\s*delivery|picked\s*up|order\s*picked\s*up|delivered|pending|processing|in\s*progress|cancelled|canceled|placed|reached\s*store|reached\s*laundry|out\s*for\s*delivery|auto[\s_-]*sla|sla|none|null|undefined|n\/a)\b/i;
+
+function sanitizeRawPaymentMethod(raw) {
+  if (typeof raw !== "string") return "";
+  const s = raw.trim();
+  if (!s) return "";
+  if (NON_PAYMENT_METHOD_RE.test(s)) return "";
+  return s;
+}
+
 /**
  * Normalizes payment information from both customer checkout and rider app on delivery.
  * Rider-entered payment (paymentMethodOnDelivery, paymentDoneOnDelivery) takes precedence for actual collection.
+ * Preserves Cash / COD labels cleanly while rejecting leaked order-status / AUTO-SLA strings.
  */
 export function resolvePaymentInfo(rawOrder = {}) {
-  const riderMethod = rawOrder.paymentMethodOnDelivery || rawOrder.payment_method_on_delivery;
-  const initialMethod = rawOrder.paymentMethod || rawOrder.payment_method || rawOrder.pMethodName || rawOrder.paymentType || "";
+  const riderMethod = sanitizeRawPaymentMethod(rawOrder.paymentMethodOnDelivery || rawOrder.payment_method_on_delivery);
+  const initialMethod = sanitizeRawPaymentMethod(rawOrder.paymentMethod || rawOrder.payment_method || rawOrder.pMethodName || rawOrder.paymentType || "");
   const rawStatus = String(rawOrder.paymentStatus || rawOrder.payment_status || "").toLowerCase();
   const isPaidOnDelivery = rawOrder.paymentDoneOnDelivery === true || rawOrder.payment_done_on_delivery === true;
   const hasPaymentTimestamp = !!(rawOrder.paymentRecordedAt || rawOrder.payment_recorded_at);
@@ -705,26 +751,35 @@ export function resolvePaymentInfo(rawOrder = {}) {
   let paymentMethodLabel = "Pending";
   let isRiderPayment = false;
 
-  if (riderMethod && typeof riderMethod === "string") {
+  if (riderMethod) {
     isRiderPayment = true;
     const rLower = riderMethod.toLowerCase();
-    if (rLower.includes("cash")) {
+    if (rLower.includes("cash") || rLower.includes("cod")) {
       paymentMode = "cash";
       paymentMethodLabel = walletUsed > 0 ? "Wallet + Cash (Rider)" : "Cash (Rider)";
     } else if (paymentGateway) {
       paymentMode = "online";
       paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
-    } else if (rLower.includes("app")) {
+    } else if (rLower.includes("upi") || rLower.includes("qr") || rLower.includes("gpay") || rLower.includes("paytm")) {
       paymentMode = "online";
-      paymentMethodLabel = walletUsed > 0 ? "Wallet + Online (App)" : "Online (App)";
-    } else if (rLower.includes("online") || rLower.includes("qr") || rLower.includes("upi")) {
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI" : "UPI";
+    } else if (rLower.includes("card")) {
       paymentMode = "online";
-      paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI/QR" : "Online (UPI/QR)";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Card" : "Card";
+    } else if (rLower.includes("wallet")) {
+      paymentMode = "online";
+      paymentMethodLabel = "Wallet";
+    } else if (rLower.includes("plan") || rLower.includes("subscription")) {
+      paymentMode = "online";
+      paymentMethodLabel = "Plan Covered";
+    } else if (rLower.includes("online") || rLower.includes("app") || rLower.includes("prepaid")) {
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Online" : "Online";
     } else {
-      paymentMode = "online";
-      paymentMethodLabel = riderMethod;
+      paymentMode = "pending";
+      paymentMethodLabel = "Pending";
     }
-  } else if (initialMethod && typeof initialMethod === "string") {
+  } else if (initialMethod) {
     const iLower = initialMethod.toLowerCase();
     if (iLower === "wallet") {
       paymentMode = "online";
@@ -732,10 +787,10 @@ export function resolvePaymentInfo(rawOrder = {}) {
     } else if (paymentGateway) {
       paymentMode = "online";
       paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
-    } else if (iLower === "cod" || iLower.includes("cash")) {
+    } else if (iLower === "cod" || iLower.includes("cash") || iLower.includes("doorstep")) {
       paymentMode = "cash";
       paymentMethodLabel = walletUsed > 0 ? "Wallet + Cash (COD)" : "Cash (COD)";
-    } else if (iLower.includes("upi") || iLower.includes("qr")) {
+    } else if (iLower.includes("upi") || iLower.includes("qr") || iLower.includes("gpay") || iLower.includes("paytm")) {
       paymentMode = "online";
       paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI" : "UPI";
     } else if (iLower.includes("card")) {
@@ -744,12 +799,15 @@ export function resolvePaymentInfo(rawOrder = {}) {
     } else if (iLower.includes("wallet")) {
       paymentMode = "online";
       paymentMethodLabel = "Wallet";
+    } else if (iLower.includes("plan") || iLower.includes("subscription")) {
+      paymentMode = "online";
+      paymentMethodLabel = "Plan Covered";
     } else if (iLower.includes("online") || iLower.includes("prepaid")) {
       paymentMode = "online";
-      paymentMethodLabel = walletUsed > 0 ? "Wallet + Online" : "Online (Prepaid)";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + Online" : "Online";
     } else {
-      paymentMode = "online";
-      paymentMethodLabel = initialMethod;
+      paymentMode = "pending";
+      paymentMethodLabel = "Pending";
     }
   } else if (paymentGateway) {
     paymentMode = "online";
@@ -841,7 +899,20 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     rawStatus: String(rawOrder.status || rawOrder.orderStatus || ""),
     details: normalizeDetails(rawOrder),
     customerName: String(rawOrder.customerName || rawOrder.userName || "").trim(),
-    customerNumber: normalizePhone(rawOrder.userMobile || rawOrder.customerNumber || rawOrder.userPhone || rawOrder.phoneNumber || rawOrder.customerPhone || ""),
+    customerNumber: [
+      rawOrder.userMobile,
+      rawOrder.customerNumber,
+      rawOrder.userPhone,
+      rawOrder.phoneNumber,
+      rawOrder.customerPhone,
+      rawOrder.phone,
+      rawOrder.mobile,
+      rawOrder.contactNumber,
+      rawOrder.address?.phone,
+      rawOrder.deliveryAddress?.phone,
+    ].map((c) => normalizePhone(c)).find((p) => p && !isPlaceholderPhone(p)) || "",
+    pickupSlot: String(rawOrder.pickupSlot || rawOrder.pickupTimeSlot || "").trim(),
+    dropSlot: String(rawOrder.dropSlot || rawOrder.dropTimeSlot || "").trim(),
     channel: mapCartSelectionSource(rawOrder.selectionSource || rawOrder.location?.selectionSource || rawOrder.channel || (source === "website" ? "website" : "")),
     orderChannel: normalizeOrderChannel(rawOrder),
     acquisitionSource: rawOrder.acquisitionSource || rawOrder.customerAcquisitionSource || detectAcquisitionSource(rawOrder),
@@ -890,7 +961,16 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     normalized.property = "Regular Customers";
     normalized.channel = ORDER_CHANNELS.WEBSITE;
     normalized.customerName = String(rawOrder.userName || rawOrder.customerName || "Website Customer").trim();
-    normalized.customerNumber = normalizePhone(rawOrder.userMobile || rawOrder.customerNumber || rawOrder.userPhone || rawOrder.phoneNumber || rawOrder.customerPhone || "no contact");
+    normalized.customerNumber = [
+      rawOrder.userMobile,
+      rawOrder.customerNumber,
+      rawOrder.userPhone,
+      rawOrder.phoneNumber,
+      rawOrder.customerPhone,
+      rawOrder.phone,
+      rawOrder.mobile,
+      rawOrder.contactNumber,
+    ].map((c) => normalizePhone(c)).find((p) => p && !isPlaceholderPhone(p)) || "";
     normalized.service = (typeof rawOrder.service === 'string' && rawOrder.service) ? rawOrder.service : ((Array.isArray(rawOrder.items) ? rawOrder.items.map((item) => item.name || item.title).filter(Boolean).join(", ") : "") || "Web Store Order");
     normalized.items = firstPositiveNumber(rawOrder.totalItems, rawOrder.items, rawOrder.clothesCount, rawOrder.pieces, rawOrder.clothes, normalized.items);
     if (!normalized.items || normalized.items === 0) {
@@ -968,6 +1048,15 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     const hasManagerVerification = !!(rawOrder.managerVerification || rawOrder.managerUpdatedAt);
     const hasRecordedWeight = Number(rawOrder.clothesWeightKg) > 0 || Number(rawOrder.riderRecordedWeightKg) > 0 || Number(rawOrder.weight) > 0 || !!rawOrder.weightUpdatedAt;
     const isWeighed = hasBreakdownServiceItems || hasManagerVerification || hasRecordedWeight;
+    const hasKgLine = breakdown.some((it) => it.isKg);
+    normalized.isWeighed = isWeighed;
+    normalized.weightPending = Boolean(hasKgLine && !isWeighed);
+
+    // Reconcile billing totals clearly (without double-subtracting wallet or coupon)
+    const walletUsedVal = normalizeNumber(rawOrder.walletAmountUsed ?? rawOrder.breakdown?.fees?.walletAmountUsed ?? 0);
+    const couponDiscVal = normalizeNumber(rawOrder.couponDiscount ?? rawOrder.breakdown?.couponDiscount ?? rawOrder.breakdown?.fees?.couponDiscount ?? 0);
+    normalized.walletAmountUsed = walletUsedVal;
+    normalized.couponDiscount = couponDiscVal;
 
     if (isWeighed) {
       // Clothes have been weighed/counted/verified — totalCost is the confirmed service cost.
@@ -1019,9 +1108,24 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
       );
     }
 
+    const itemsFromServiceCountMap =
+      rawOrder.serviceClothesCount && typeof rawOrder.serviceClothesCount === "object"
+        ? Object.values(rawOrder.serviceClothesCount).reduce((s, v) => s + normalizeNumber(v), 0)
+        : 0;
+    const itemsFromServiceBreakdownArr = Array.isArray(rawOrder.service_breakdown)
+      ? rawOrder.service_breakdown.reduce((s, it) => s + normalizeNumber(it?.pieces ?? it?.quantity ?? it?.qty ?? 0), 0)
+      : 0;
     const itemsFromBreakdown = breakdown.reduce((sum, item) => sum + (item.quantity || 0), 0);
-    normalized.items = normalizeNumber(firstPositiveNumber(rawOrder.clothesCount, rawOrder.totalItems, itemsFromBreakdown));
-    if (!normalized.items || normalized.items === 0) {
+    normalized.items = normalizeNumber(
+      firstPositiveNumber(
+        rawOrder.clothesCount,
+        rawOrder.totalItems,
+        itemsFromServiceCountMap,
+        itemsFromServiceBreakdownArr,
+        itemsFromBreakdown
+      )
+    );
+    if ((!normalized.items || normalized.items === 0) && !normalized.weightPending) {
       normalized.items = normalizeNumber(Array.isArray(rawOrder.items) ? rawOrder.items.length : 0);
     }
     const weightFromBreakdown = breakdown.reduce((sum, item) => sum + (item.weight || 0), 0);
@@ -1036,7 +1140,18 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     }
     
     normalized.customerName = String(rawOrder.userName || rawOrder.customerName || "Regular Customer").trim();
-    normalized.customerNumber = normalizePhone(rawOrder.userMobile || rawOrder.customerNumber || rawOrder.userPhone || rawOrder.phoneNumber || rawOrder.customerPhone || "");
+    normalized.customerNumber = [
+      rawOrder.userMobile,
+      rawOrder.customerNumber,
+      rawOrder.userPhone,
+      rawOrder.phoneNumber,
+      rawOrder.customerPhone,
+      rawOrder.phone,
+      rawOrder.mobile,
+      rawOrder.contactNumber,
+      rawOrder.address?.phone,
+      rawOrder.deliveryAddress?.phone,
+    ].map((c) => normalizePhone(c)).find((p) => p && !isPlaceholderPhone(p)) || "";
     
     // ── Rider Tracking Record Detection ──────────────────────────────────────
     // The `cartdetails` collection contains two types of documents:
@@ -1376,7 +1491,7 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     normalized.subProperty = rawOrder.property || rawOrder.hostel || normalized.property;
     normalized.property = "Hostel 99";
     const daysInMonth = getDaysInMonthForDate(normalized.date);
-    normalized.amount = parseFloat((HOSTEL_99_MONTHLY_REVENUE / daysInMonth).toFixed(2));
+    normalized.amount = HOSTEL_99_MONTHLY_REVENUE / daysInMonth;
     normalized.billingType = "fixed_monthly";
     normalized.billingNote = `Fixed ₹28,000/mo (₹${normalized.amount.toFixed(2)}/day)`;
     normalized.ratePerKg = 0;

@@ -35,6 +35,7 @@ const PERIOD_OPTIONS = [
   { value: "1", label: "1d" },
   { value: "3", label: "3d" },
   { value: "7", label: "7d" },
+  { value: "mtd", label: "MTD" },
   { value: "30", label: "30d" },
   { value: "60", label: "60d" },
   { value: "120", label: "120d" },
@@ -509,8 +510,8 @@ function ExecutiveRevenueTab({ data, isDark }) {
             formula: "(Net Revenue − Processing & Rider Cost) ÷ Net Revenue × 100",
             calculation: `(${inr(kpis.netRevenue)} − ${inr(estCostTotal)}) ÷ ${inr(kpis.netRevenue)} = ${waterfall.marginPct}%`,
             source: waterfall.hasEstimatedCosts
-              ? "Uses catalog estCostInr where set; missing items use estimated defaults."
-              : "Derived strictly from catalog estCostInr.",
+              ? "Uses catalog unit cost where set; missing items use estimated defaults."
+              : "Derived strictly from catalog unit costs.",
           }}
         />
       </div>
@@ -532,7 +533,7 @@ function ExecutiveRevenueTab({ data, isDark }) {
             subtitle={
               waterfall.hasEstimatedCosts
                 ? `Est. margin ${waterfall.marginPct}% (catalog defaults marked estimated)`
-                : `Margin ${waterfall.marginPct}% from catalog estCostInr`
+                : `Margin ${waterfall.marginPct}% from catalog unit costs`
             }
             actions={
               <MetricFormulaEye
@@ -1434,7 +1435,7 @@ function ServicesOpsTab({ data, isDark }) {
         <div className="min-w-0 lg:col-span-7">
           <EChartCard
             title="Service revenue & estimated profit"
-            subtitle="Deduplicated service families joined to catalog estCostInr where present"
+            subtitle="Deduplicated service families joined to catalog unit cost where present"
             option={serviceBarOption}
             height={290}
             empty={!services.length}
@@ -1467,14 +1468,14 @@ function ServicesOpsTab({ data, isDark }) {
           <div>
             <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Service profitability</h3>
             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              Costs without catalog <code className="font-mono text-[11px]">estCostInr</code> are transparently labeled <span className="font-semibold">Est.</span>
+              Costs without catalog unit cost are transparently labeled <span className="font-semibold">Est.</span>
             </p>
           </div>
           <MetricFormulaEye
             title="Service Margin %"
             formula="(Service Revenue − Cost Basis) ÷ Service Revenue × 100"
-            calculation={`${services.length} service families across ${inr(kpis.netRevenue)} delivered revenue`}
-            source="Cost uses catalog estCostInr where configured; otherwise labeled Est."
+            calculation={`${services.length} service families across ${inr(kpis.netRevenue)} revenue`}
+            source="Cost uses catalog unit cost where configured; otherwise labeled Est."
           />
         </div>
         {services.length === 0 ? (
@@ -1689,7 +1690,7 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h3 className="font-display text-[15.5px] font-bold text-[var(--text-primary)]">{st.name}</h3>
-                  <p className="mt-0.5 font-mono text-[11.5px] text-[var(--text-muted)]">{st.id}</p>
+                  <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">{st.type === "dark_store" ? "Dark Store HQ" : "Retail Outlet"}</p>
                 </div>
                 {comingSoon ? (
                   <span
@@ -1835,7 +1836,31 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
                     </td>
                   </tr>
                 ))}
+                {(data.riderReconciliationRows || []).map((r) => (
+                  <tr key={r.name} className="bg-[var(--bg-surface-2)]/60">
+                    <td className="font-medium text-[var(--text-secondary)]">{r.name}</td>
+                    <td className="tabular text-right text-[var(--text-secondary)]">{r.placed.toLocaleString("en-IN")}</td>
+                    <td className="tabular text-right font-semibold text-[var(--text-secondary)]">{r.delivered.toLocaleString("en-IN")}</td>
+                    <td className="tabular text-right text-[var(--text-secondary)]">{r.open.toLocaleString("en-IN")}</td>
+                    <td className="tabular text-right text-[var(--text-secondary)]">{r.weightKg.toFixed(1)}</td>
+                    <td className="tabular text-right font-medium text-[var(--text-primary)]">{inr(r.revenue)}</td>
+                    <td className="tabular text-right text-[var(--text-muted)]">—</td>
+                  </tr>
+                ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t border-[var(--border-strong)] bg-[var(--bg-surface-2)] font-semibold">
+                  <td className="px-4 py-2.5 text-[var(--text-primary)]">Total (reconciled)</td>
+                  <td className="tabular px-4 py-2.5 text-right text-[var(--text-primary)]">{kpis.ordersPlaced.toLocaleString("en-IN")}</td>
+                  <td className="tabular px-4 py-2.5 text-right text-[var(--text-primary)]">{kpis.ordersDelivered.toLocaleString("en-IN")}</td>
+                  <td className="tabular px-4 py-2.5 text-right text-[var(--text-primary)]">{kpis.ordersOpen.toLocaleString("en-IN")}</td>
+                  <td className="tabular px-4 py-2.5 text-right text-[var(--text-primary)]">{kpis.deliveredWeightKg.toFixed(1)}</td>
+                  <td className="tabular px-4 py-2.5 text-right text-[var(--text-primary)]">{inr(kpis.netRevenue)}</td>
+                  <td className="tabular px-4 py-2.5 text-right text-[var(--text-muted)]">
+                    {overallOnTimePct !== null ? `${overallOnTimePct.toFixed(1)}%` : "—"}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         )}
@@ -1877,7 +1902,7 @@ function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
       if (quickFilter === "overdue" && !row.isOverdue) return false;
       if (quickFilter === "delivered" && !row.isDelivered) return false;
       if (quickFilter === "cancelled" && !row.isCancelled) return false;
-      if (quickFilter === "unpaid" && (row.paid || row.isCancelled)) return false;
+      if ((quickFilter === "unpaid" || quickFilter === "unpaid-delivered") && (!row.isRevenueEligible || row.paid || row.isCancelled || row.b2b || row.net <= 0 || row.isWeighed === false)) return false;
       if (!q) return true;
       return `${row.orderId} ${row.customerName} ${row.phone} ${row.channel} ${row.service} ${row.storeShortName} ${row.zone} ${row.riderName} ${row.uiStatus}`
         .toLowerCase()
@@ -1885,10 +1910,11 @@ function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
     });
 
     const sorted = [...list];
-    if (sortBy === "dayAsc") sorted.sort((a, b) => a.dayStr.localeCompare(b.dayStr));
+    if (sortBy === "dayAsc") sorted.sort((a, b) => (a.createdMs || 0) - (b.createdMs || 0) || a.dayStr.localeCompare(b.dayStr));
     else if (sortBy === "netDesc") sorted.sort((a, b) => b.net - a.net);
     else if (sortBy === "netAsc") sorted.sort((a, b) => a.net - b.net);
     else if (sortBy === "weightDesc") sorted.sort((a, b) => b.weightKg - a.weightKg);
+    else sorted.sort((a, b) => (b.createdMs || 0) - (a.createdMs || 0) || b.dayStr.localeCompare(a.dayStr));
     return sorted;
   }, [data.ledgerRows, query, quickFilter, sortBy]);
 
@@ -2057,7 +2083,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
 
   const initialTab = slug && LEGACY_SLUG_TO_TAB[slug] ? LEGACY_SLUG_TO_TAB[slug] : "executive";
   const [activeTab, setActiveTab] = useUrlState("tab", initialTab);
-  const [days, setDays] = useUrlState("days", "30");
+  const [days, setDays] = useUrlState("days", "mtd");
   const [service, setService] = useUrlState("service", "all");
   const [channel, setChannel] = useUrlState("channel", "all");
   const [excludeTestOrders, setExcludeTestOrders] = useUrlState("ext", true);
@@ -2077,7 +2103,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
         catalog,
         complaints,
         issues,
-        periodDays: days === "all" ? "all" : Number(days) || 30,
+        periodDays: days === "all" ? "all" : days === "mtd" ? "mtd" : Number(days) || 30,
         storeId: activeStoreId || "all",
         service,
         channel,

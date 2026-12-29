@@ -25,7 +25,21 @@ export function toDateObj(val) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+export function isDateOnlyString(val) {
+  return typeof val === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(val.trim());
+}
+
 export function formatIst24h(val, opts = {}) {
+  if (isDateOnlyString(val)) {
+    const [y, m, day] = val.trim().split('-').map(Number);
+    const d = new Date(Date.UTC(y, m - 1, day, 6, 30)); // 12:00 IST
+    if (Number.isNaN(d.getTime())) return val.trim();
+    return d.toLocaleDateString('en-IN', {
+      timeZone: IST_TZ,
+      day: '2-digit',
+      month: 'short',
+    });
+  }
   const d = toDateObj(val);
   if (!d) return '—';
   return d.toLocaleString('en-IN', {
@@ -40,6 +54,7 @@ export function formatIst24h(val, opts = {}) {
 }
 
 export function formatIstTime24h(val) {
+  if (isDateOnlyString(val)) return '—';
   const d = toDateObj(val);
   if (!d) return '—';
   return d.toLocaleTimeString('en-IN', {

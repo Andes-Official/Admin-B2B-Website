@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { FiCheck } from "react-icons/fi";
 
 // Analytics Components
@@ -13,12 +13,13 @@ import RegularOrderFormModal from "./RegularOrders/RegularOrderFormModal";
 
 import { useRegularAnalytics } from "../hooks/useRegularAnalytics";
 import { getTodayString, getMonthStartString } from "../utils/dateUtils";
+import { isWalkInOrder } from "../utils/orderPricing";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 
-const SUB_TABS = ["Overview", "Customers", "Analytics", "Placed Orders"];
+const SUB_TABS = ["Overview", "Customers", "Analytics", "Placed Orders", "Walk-Ins"];
 
-export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder, onEditOrder, onDeleteOrder }) {
+export default function AdminRegularTab({ orders, registeredUserIds, totalRegisteredUsers = null, onAddOrder, onEditOrder, onDeleteOrder }) {
   const { permissions } = useHostelAuth();
   const canExport = Boolean(permissions?.canExportData);
   const [activeSubTab, setActiveSubTab] = useUrlState("sub", "Overview");
@@ -29,8 +30,20 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
   const [editingOrder, setEditingOrder] = useState(null);
   const [toast, setToast] = useState("");
 
-  // All historical orders are passed in — analytics hook handles current vs previous period internally
-  const analytics = useRegularAnalytics(orders, localDateFrom, localDateTo);
+  // Split walk-ins into their own tab so delivery metrics & customer lists stay clean
+  const { deliveryOrders, walkInOrders } = useMemo(() => {
+    const del = [];
+    const wi = [];
+    for (const o of orders || []) {
+      if (isWalkInOrder(o)) wi.push(o);
+      else del.push(o);
+    }
+    return { deliveryOrders: del, walkInOrders: wi };
+  }, [orders]);
+
+  // All historical non-walk-in orders are passed in — analytics hook handles current vs previous period internally
+  const analytics = useRegularAnalytics(deliveryOrders, localDateFrom, localDateTo);
+  const walkInAnalytics = useRegularAnalytics(walkInOrders, localDateFrom, localDateTo);
 
   const handleOpenEditModal = (order) => {
     setEditingOrder(order);
@@ -56,6 +69,11 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
       setToast(`Failed to save order: ${err?.message || "Permission or network error"}`);
     }
     setTimeout(() => setToast(""), 3500);
+  };
+
+  const handleRangeChange = (from, to) => {
+    setLocalDateFrom(from);
+    setLocalDateTo(to);
   };
 
   return (
@@ -96,6 +114,7 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
         >
           {SUB_TABS.map((tab) => {
             const active = activeSubTab === tab;
+            const countBadge = tab === "Walk-Ins" ? walkInAnalytics.currentOrders?.length || 0 : null;
             return (
               <button
                 key={tab}
@@ -110,6 +129,11 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
                 }`}
               >
                 {tab}
+                {countBadge !== null && countBadge > 0 && (
+                  <span className="ml-1.5 inline-flex items-center rounded-full bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold tabular text-[var(--text-secondary)]">
+                    {countBadge}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -121,6 +145,7 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
             dateTo={localDateTo}
             setDateFrom={setLocalDateFrom}
             setDateTo={setLocalDateTo}
+            onRangeChange={handleRangeChange}
             compact
           />
           {canExport && <CartDetailsExport defaultFrom={localDateFrom} defaultTo={localDateTo} />}
@@ -129,13 +154,28 @@ export default function AdminRegularTab({ orders, registeredUserIds, onAddOrder,
       </div>
 
       {/* Tab Contents */}
-      {activeSubTab === "Overview" && <OverviewDashboard analytics={analytics} registeredUserIds={registeredUserIds} />}
+      {activeSubTab === "Overview" && (
+        <OverviewDashboard
+          analytics={analytics}
+          registeredUserIds={registeredUserIds}
+          totalRegisteredUsers={totalRegisteredUsers}
+        />
+      )}
       {activeSubTab === "Customers" && <CustomersDashboard analytics={analytics} lookbackLabel={analytics.lookbackLabel} />}
       {activeSubTab === "Analytics" && <AnalyticsDashboard analytics={analytics} />}
 
       {activeSubTab === "Placed Orders" && (
         <TransactionsLogDashboard
           currentOrders={analytics.currentOrders}
+          onAddOrder={onAddOrder ? handleOpenAddModal : undefined}
+          onEditOrder={onEditOrder ? handleOpenEditModal : undefined}
+          onDeleteOrder={onDeleteOrder}
+        />
+      )}
+
+      {activeSubTab === "Walk-Ins" && (
+        <TransactionsLogDashboard
+          currentOrders={walkInAnalytics.currentOrders}
           onAddOrder={onAddOrder ? handleOpenAddModal : undefined}
           onEditOrder={onEditOrder ? handleOpenEditModal : undefined}
           onDeleteOrder={onDeleteOrder}

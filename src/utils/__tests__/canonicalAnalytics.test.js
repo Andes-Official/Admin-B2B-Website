@@ -42,7 +42,8 @@ describe("canonicalAnalytics helpers", () => {
     expect(canonicalRiderName("  maruti 1 ")).toBe("Maruti");
     expect(isTestRider("Andes Test")).toBe(true);
     expect(isTestRider("Aryan Gupta")).toBe(true);
-    expect(isTestRider("Rider")).toBe(true);
+    expect(isTestRider("Rider")).toBe(false);
+    expect(isTestRider("Assigned Rider")).toBe(false);
     expect(isTestRider("Pranays")).toBe(true);
     expect(isTestRider("Maruti")).toBe(false);
   });
@@ -198,28 +199,30 @@ describe("computeCanonicalAnalytics reconciliation", () => {
     // Input objects remain completely unmutated
     expect(sampleOrders.map((o) => o.status)).toEqual(beforeStatuses);
 
-    // Excluded 1 test order and 1 test rider order
+    // Excluded 1 test order; test rider row is hidden from riders leaderboard ONLY (never drops real customer order)
     expect(res.meta.testOrdersExcludedCount).toBe(1);
     expect(res.meta.testRidersExcludedCount).toBe(1);
 
-    // Delivered = ord_1 (1000 - 100 = 900, 10 kg) + ord_2 (600, 5 kg) => 1500 net / 15 kg = ₹100/kg
-    expect(res.kpis.ordersPlaced).toBe(5);
-    expect(res.kpis.ordersDelivered).toBe(2);
+    // Placed = 6 (ord_1, ord_2, ord_test_rider, ord_cancel_invalid, ord_cancel_area, ord_open)
+    // Revenue-eligible = ord_1 (900, 10 kg) + ord_2 (600, 5 kg) + ord_test_rider (2000, 3 kg) + ord_open Ready for Delivery (500, 4 kg) = 4000
+    expect(res.kpis.ordersPlaced).toBe(6);
+    expect(res.kpis.ordersDelivered).toBe(3);
     expect(res.kpis.ordersCancelled).toBe(2);
     expect(res.kpis.ordersOpen).toBe(1);
     expect(res.kpis.ordersOverdue).toBe(1);
-    expect(res.kpis.grossRevenue).toBe(1600);
+    expect(res.kpis.grossRevenue).toBe(4100);
     expect(res.kpis.discounts).toBe(100);
-    expect(res.kpis.netRevenue).toBe(1500);
-    expect(res.kpis.deliveredWeightKg).toBe(15);
+    expect(res.kpis.netRevenue).toBe(4000);
+    expect(res.kpis.deliveredWeightKg).toBe(22);
     expect(res.kpis.revPerKg).toBe(Math.round(res.kpis.netRevenue / res.kpis.deliveredWeightKg));
-    expect(res.kpis.revPerKg).toBe(100);
+    expect(res.kpis.b2cRevenue + res.kpis.b2bRevenue).toBe(res.kpis.netRevenue);
 
-    // Store split routes Bhugaon properly and Kothrud HQ default
+    // Store split routes Bhugaon properly and Kothrud HQ default (sum matches netRevenue identically)
     const bhugaon = res.stores.find((s) => s.id === "bhugaon-outlet");
     const kothrud = res.stores.find((s) => s.id === "kothrud-dark-store");
     expect(bhugaon.revenue).toBe(600);
-    expect(kothrud.revenue).toBe(900);
+    expect(kothrud.revenue).toBe(3400);
+    expect(bhugaon.revenue + kothrud.revenue).toBe(res.kpis.netRevenue);
 
     // Maruti1 and Maruti merged into single rider row with real SLA (1 on-time of 2 = 50%)
     expect(res.riders.length).toBe(1);
@@ -262,7 +265,7 @@ describe("computeCanonicalAnalytics reconciliation", () => {
       nowMs: FIXED_NOW,
     });
     expect(res.kpis.ordersPlaced).toBe(7);
-    expect(res.kpis.netRevenue).toBe(8500);
+    expect(res.kpis.netRevenue).toBe(9000);
   });
 
   test("rider without SLA timestamps reports null onTimePct instead of fake percentage", () => {

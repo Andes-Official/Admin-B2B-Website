@@ -10,6 +10,9 @@
  */
 
 import { extractOrderCoordinates, resolveActivatedArea } from "./puneAreas";
+import { calculateB2bWeight } from "../metrics/shared/rateCard";
+import { classifyOrderDelay } from "./delayClassification";
+import { isWalkInOrder } from "./orderPricing";
 
 export const IST_OFFSET_MS = 5.5 * 3600 * 1000;
 export const DAY_MS = 86400 * 1000;
@@ -79,8 +82,6 @@ const TEST_ORDER_PATTERN = /\b(test|testing|tester|qa|dummy|api[\s_-]*connector|
 const TEST_RIDER_EXACT = new Set([
   "andes test",
   "aryan gupta",
-  "rider",
-  "assigned rider",
   "test rider",
   "pranays",
   "test",
@@ -88,6 +89,40 @@ const TEST_RIDER_EXACT = new Set([
   "qa",
 ]);
 const TEST_RIDER_PATTERN = /\b(andes[\s_-]*test|aryan[\s_-]*gupta|pranays|test|dummy|qa)\b/i;
+
+const IGNORED_SERVICE_META = new Set([
+  "selecteditemscount",
+  "servicesconfirmed",
+  "totalcost",
+  "totalitems",
+  "clothescount",
+  "totalweight",
+  "weightkg",
+  "deliveryfee",
+  "expressfee",
+  "discount",
+  "walletused",
+  "subtotal",
+]);
+
+function largestRemainderPercents(items, getVal, total) {
+  if (!total || total <= 0) return items.map(() => 0);
+  const raw = items.map((it) => (Math.max(0, getVal(it)) / total) * 100);
+  const floored = raw.map((v) => Math.floor(v));
+  let remainder = 100 - floored.reduce((s, v) => s + v, 0);
+  const order = raw
+    .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+    .sort((a, b) => b.frac - a.frac);
+  let k = 0;
+  while (remainder > 0 && k < order.length) {
+    if (getVal(items[order[k].idx]) > 0) {
+      floored[order[k].idx] += 1;
+      remainder -= 1;
+    }
+    k += 1;
+  }
+  return floored;
+}
 
 // ─── Time & Formatting Helpers (IST +05:30) ─────────────────────────────────
 
@@ -320,6 +355,9 @@ export function isTestOrder(order) {
 
   if (!text) return false;
   if (/\+test@/i.test(text)) return true;
+  if (/test\s*order\s*\(\s*₹?\s*1\s*\)/i.test(text)) return true;
+  const amt = Number(order.totalCost ?? order.amount ?? order.totalAmount ?? -1);
+  if (amt === 1 && /\btest\b/i.test(`${text} ${order.service || ""}`)) return true;
   return TEST_ORDER_PATTERN.test(text);
 }
 
@@ -360,14 +398,23 @@ export function isTestRider(raw) {
  * Deduplicates messy service labels (including Jeans / Sweater variants).
  */
 export function canonicalServiceName(raw) {
-  const cleaned = String(raw || "")
+  let cleaned = String(raw || "")
     .replace(/_(regular|instant|premium|kg|piece|pcs)$/i, "")
+    .replace(/\s*[-–—]\s*[\d.]+\s*kg\s*(\([^)]*\))?/gi, "")
+    .replace(/\(\s*in\s+processing\s*\)/gi, "")
     .replace(/\((wash|iron|steam iron|dry clean|dryclean|regular|instant|premium)\)/gi, "")
+    .replace(/^\d+\s*[x×]\s*/i, "")
     .replace(/[_]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
 
   if (!cleaned) return "Other";
+  const compactMeta = cleaned.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (IGNORED_SERVICE_META.has(compactMeta)) return "Other";
+  if (/other\s*[-–—]?\s*0\s*kg/i.test(cleaned)) return "Other";
+
+  // Collapse consecutive duplicate phrases (e.g. "Clothing Donation Clothing Donation")
+  cleaned = cleaned.replace(/\b(.{3,}?)\s+\1\b/gi, "$1").trim();
   const l = cleaned.toLowerCase().replace(/\s+(piece|pcs|kg)$/i, "").trim();
 
   if (/^wash\s*(&|and)?\s*fold/.test(l)) return "Wash & Fold";
@@ -375,6 +422,7 @@ export function canonicalServiceName(raw) {
   if (/dry\s*clean/.test(l)) return "Dry Cleaning";
   if (/^jeans?\b|\bdenim\s+jeans?\b/.test(l)) return "Jeans";
   if (/^sweaters?\b|\bwoolen\s+sweater\b/.test(l)) return "Sweater";
+  if (/bed\s*sheets?/i.test(l)) return "Bedsheet";
   if (/^shirt\s*[/&]\s*pant/.test(l) || l === "shirt pant") return "Shirt / Pant";
   if (/^(shoe|sneaker|loafer|footwear)/.test(l)) return "Footwear Care";
   if (/(blanket|quilt|comforter|duvet|razai)/.test(l)) return "Blankets & Quilts";
@@ -707,28 +755,86 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     tsToMs(o.promisedDeliveryAt || o.promisedAt || o.slaDueAt) ||
     (dropDayRaw ? Date.parse(`${dropDayRaw}T23:59:59+05:30`) : null);
 
-  const isOverdue = Boolean(
-    isOpen &&
-      ((dropDayRaw && dropDayRaw < todayStr) || (promisedMs && promisedMs < nowMs) || (!dropDayRaw && dayDiffIst(dayStr, todayStr) >= 3))
-  );
+  const isWalkIn = isWalkInOrder(o);
+  const isReadyOrOfd =
+    !isCancelled &&
+    !isDelivered &&
+    (stLower.includes("ready for delivery") ||
+      stLower.includes("ready_for_delivery") ||
+      stLower.includes("out for delivery") ||
+      stLower.includes("out_for_delivery") ||
+      stLower.includes("delivery partner on the way") ||
+      zoneLower === "ready_for_delivery" ||
+      zoneLower === "out_for_delivery");
 
-  const gross = firstPositive(
+  const delayInfo = b2b || isWalkIn
+    ? { isOperationalDelay: false, isStuckLegacy: false }
+    : classifyOrderDelay(o, { referenceDay: todayStr, nowMs });
+  const isOverdue = Boolean(isOpen && !b2b && !isWalkIn && delayInfo.isOperationalDelay);
+  const isStuckLegacy = Boolean(isOpen && !b2b && !isWalkIn && delayInfo.isStuckLegacy);
+
+  // Stop double-discounting: o.amount / o.totalCost from Firestore is often ALREADY post-discount.
+  const rawNetCandidate = firstPositive(
     o.amount,
     o.totalCost,
     o.totalAmount,
     o.finalAmount,
     o.paymentData?.totalWithFee,
-    o.originalTotalCost,
     o.paidAmount
   );
-  const discount = Math.max(0, Number(o.discount ?? o.couponDiscount ?? o.discountAmount ?? 0) || 0);
-  const net = Math.max(0, Math.round(gross - discount));
+  const rawOrig = Number(o.originalTotalCost ?? o.subtotal ?? 0) || 0;
+  const rawDiscField = Math.max(0, Number(o.discount ?? o.couponDiscount ?? o.discountAmount ?? 0) || 0);
+  const explicitDiscountOnly = o.discount !== undefined && o.couponDiscount === undefined && rawOrig <= 0;
+  const alreadyDiscounted =
+    !explicitDiscountOnly &&
+    rawNetCandidate > 0 &&
+    ((rawOrig > rawNetCandidate && rawDiscField > 0) ||
+      (o.breakdown?.total !== undefined && Math.abs(Number(o.breakdown.total) - rawNetCandidate) <= 1) ||
+      (o.couponDiscount !== undefined && o.amount !== undefined));
 
+  let gross = rawNetCandidate;
+  let discount = 0;
+  let net = rawNetCandidate;
+  if (alreadyDiscounted) {
+    discount = rawOrig > rawNetCandidate ? Math.max(0, rawOrig - rawNetCandidate) : rawDiscField;
+    gross = rawOrig > rawNetCandidate ? rawOrig : rawNetCandidate + discount;
+    net = rawNetCandidate;
+  } else {
+    gross = rawNetCandidate || rawOrig;
+    discount = rawDiscField;
+    net = Math.max(0, gross - discount);
+  }
+  // Keep exact float precision on B2B fixed-monthly (Hostel 99) batches; aggregate rounds once.
+  if (!b2b) {
+    gross = Math.round(gross);
+    discount = Math.round(discount);
+    net = Math.round(net);
+  }
+
+  const roomOrdersWeight = Array.isArray(o.roomOrders)
+    ? o.roomOrders.reduce((s, r) => s + (Number(r?.weightKg ?? r?.weight) || 0), 0)
+    : 0;
   const breakdownWeight = Array.isArray(o.serviceBreakdown)
     ? o.serviceBreakdown.reduce((s, l) => s + (Number(l?.weight) || 0), 0)
     : 0;
-  const weightKg = firstPositive(o.weight, o.kg, o.clothesWeightKg, o.riderRecordedWeightKg, o.hostelTotalWeightKg, breakdownWeight);
+  const b2bCalcWeight = b2b && Array.isArray(o.items || o.itemsList)
+    ? calculateB2bWeight(o.items || o.itemsList, o.client || o.property || "")
+    : 0;
+  const weightKg = firstPositive(
+    o.weight,
+    o.kg,
+    o.weightKg,
+    o.totalWeight,
+    o.internalWeightKg,
+    o.clothesWeightKg,
+    o.riderRecordedWeightKg,
+    o.hostelTotalWeightKg,
+    roomOrdersWeight,
+    breakdownWeight,
+    b2bCalcWeight
+  );
   const quantity = firstPositive(o.items, o.clothesCount, o.totalItems, o.clothes);
+  const isWeighed = o.weightPending === true ? false : (o.isWeighed !== undefined ? Boolean(o.isWeighed) : weightKg > 0 || !b2b);
 
   const storeId = inferStoreId(o);
   const storeMeta = getStoreDisplay(storeId);
@@ -745,7 +851,7 @@ function normalizeOrderRow(o, nowMs, todayStr) {
   const customerName = String(b2b ? o.property || o.partnerName || o.customerName || "B2B Client" : o.customerName || o.userName || "Customer").trim();
   const customerKey = b2b
     ? `b2b:${lower(o.property || customerName)}`
-    : phone && phone !== "nocontact"
+    : phone && phone !== "nocontact" && !/^0+$/.test(phone)
       ? `p:${phone}`
       : `n:${lower(customerName)}`;
 
@@ -758,7 +864,30 @@ function normalizeOrderRow(o, nowMs, todayStr) {
   const isSubscription = !isPerksPlan && Boolean(
     o.source === "subscription_form" || o.type === "subscription" || o.isSubscription === true || o.subscriptionOrder === true || o.usesSubscription === true || o.subscriptionId || (o.planId && !isPerksPlan)
   );
-  const isPass = Boolean(o.isPassOrder || o.passApplied || o.andesPassApplied || o.andesPass || o.passPlanId || isPerksPlan);
+  const isPass = Boolean(
+    o.isPassOrder ||
+      o.passApplied ||
+      o.andesPassApplied ||
+      o.andesPass ||
+      o.passPlanId ||
+      o.passCovered ||
+      o.passActive ||
+      o.hasAndesPass ||
+      o.passId ||
+      o.passSnapshot ||
+      o.breakdown?.pass ||
+      o.orderPerks ||
+      Number(o.passSteamIroningDiscount) > 0 ||
+      isPerksPlan
+  );
+
+  // Revenue eligibility matches Manager Dashboard:
+  // - B2B: non-cancelled batches
+  // - B2C: Ready for Delivery | Out for Delivery | Delivered (non-cancelled, non-rewash, non-subscription;
+  //   test-order filtering is controlled by excludeTestOrders in cleanAll so excludeTestOrders: false works).
+  const isRevenueEligible = b2b
+    ? !isCancelled
+    : Boolean(!isCancelled && !isRewash && !isSubscription && (isDelivered || isReadyOrOfd));
 
   const onTimeEligible = Boolean(isDelivered && deliveredMs && promisedMs);
   const onTime = onTimeEligible ? deliveredMs <= promisedMs : null;
@@ -779,10 +908,15 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     isCancelled,
     isOpen,
     isOverdue,
+    isStuckLegacy,
+    isWalkIn,
+    isReadyOrOfd,
+    isRevenueEligible,
+    isWeighed,
     isPickedUp,
     isInProcessing: isOpen && isPickedUp,
-    gross: Math.round(gross),
-    discount: Math.round(discount),
+    gross,
+    discount,
     net,
     weightKg: Math.round(weightKg * 100) / 100,
     quantity: Math.round(quantity),
@@ -853,18 +987,18 @@ export function computeCanonicalAnalytics({
   // Normalize every order row once
   const normalizedAll = rawOrderDocs.map((o) => normalizeOrderRow(o, nowMs, todayStr)).filter(Boolean);
 
-  // Count how many test rows/riders exist BEFORE toggling off
-  const testOrdersExcludedCount = excludeTestOrders ? normalizedAll.filter((r) => r.isTest).length : 0;
+  // Apply global toggle filter for test orders ONLY.
+  // Never drop real customer orders from revenue/customer KPIs just because of a test rider name.
   const testRidersExcludedCount = excludeTestRiders
     ? normalizedAll.filter((r) => r.riderIsTest && (!excludeTestOrders || !r.isTest)).length
     : 0;
-
-  // Apply global toggle filters (test orders + test riders)
   const cleanAll = normalizedAll.filter((r) => {
     if (excludeTestOrders && r.isTest) return false;
-    if (excludeTestRiders && r.riderIsTest) return false;
     return true;
   });
+
+  // Count test orders excluded BEFORE filtering
+  const testOrdersExcludedCount = excludeTestOrders ? normalizedAll.filter((r) => r.isTest).length : 0;
 
   // Collect filter dropdown options from cleanAll
   const availableServices = Array.from(new Set(cleanAll.map((r) => r.serviceName))).sort();
@@ -889,6 +1023,9 @@ export function computeCanonicalAnalytics({
   if (customFrom && customTo && customFrom <= customTo) {
     start = customFrom;
     end = customTo > todayStr ? todayStr : customTo;
+  } else if (periodDays === "mtd") {
+    start = `${todayStr.slice(0, 7)}-01`;
+    end = todayStr;
   } else if (periodDays === "all" || periodDays === 0 || periodDays === null) {
     start = earliestDay;
     end = todayStr;
@@ -906,21 +1043,28 @@ export function computeCanonicalAnalytics({
   const prevRows = isAllTime ? [] : scopedAll.filter((r) => r.dayStr >= prevStart && r.dayStr <= prevEnd);
 
   const deliveredRows = periodRows.filter((r) => r.isDelivered);
+  const revenueRows = periodRows.filter((r) => r.isRevenueEligible);
   const cancelledRows = periodRows.filter((r) => r.isCancelled);
   const openRows = periodRows.filter((r) => r.isOpen);
   const overdueRows = openRows.filter((r) => r.isOverdue);
+  const stuckLegacyRows = openRows.filter((r) => r.isStuckLegacy);
 
-  const prevDelivered = prevRows.filter((r) => r.isDelivered);
+  const prevRevenueRows = prevRows.filter((r) => r.isRevenueEligible);
 
-  // Reconciled Headline KPIs
-  const grossRevenue = deliveredRows.reduce((s, r) => s + r.gross, 0);
-  const discounts = deliveredRows.reduce((s, r) => s + r.discount, 0);
-  const netRevenue = Math.max(0, grossRevenue - discounts);
+  // Reconciled Headline KPIs — exact sum of revenueRows so B2C + B2B === Net Revenue identically
+  const grossRevenueRaw = revenueRows.reduce((s, r) => s + r.gross, 0);
+  const discountsRaw = revenueRows.reduce((s, r) => s + r.discount, 0);
+  const netRevenueRaw = revenueRows.reduce((s, r) => s + r.net, 0);
+  const b2bRevRows = revenueRows.filter((r) => r.b2b);
+  const b2cRevRows = revenueRows.filter((r) => !r.b2b);
   const b2bDelivered = deliveredRows.filter((r) => r.b2b);
   const b2cDelivered = deliveredRows.filter((r) => !r.b2b);
-  const b2bRevenue = b2bDelivered.reduce((s, r) => s + r.net, 0);
-  const b2cRevenue = b2cDelivered.reduce((s, r) => s + r.net, 0);
-  const deliveredWeightKg = round1(deliveredRows.reduce((s, r) => s + r.weightKg, 0));
+  const b2bRevenue = Math.round(b2bRevRows.reduce((s, r) => s + r.net, 0));
+  const netRevenue = Math.round(netRevenueRaw);
+  const b2cRevenue = netRevenue - b2bRevenue;
+  const grossRevenue = Math.round(grossRevenueRaw);
+  const discounts = Math.round(discountsRaw);
+  const deliveredWeightKg = round1(revenueRows.reduce((s, r) => s + r.weightKg, 0));
 
   // Single authoritative Revenue per kg formula used everywhere!
   const revPerKg = deliveredWeightKg > 0 ? Math.round(netRevenue / deliveredWeightKg) : 0;
@@ -930,12 +1074,14 @@ export function computeCanonicalAnalytics({
   const ordersOpen = openRows.length;
   const ordersCancelled = cancelledRows.length;
   const ordersOverdue = overdueRows.length;
+  const ordersStuckLegacy = stuckLegacyRows.length;
 
   const paidDeliveredCount = deliveredRows.filter((r) => r.payment.paid).length;
-  const unpaidDeliveredRows = deliveredRows.filter((r) => !r.payment.paid);
-  const unpaidDeliveredAmount = unpaidDeliveredRows.reduce((s, r) => s + r.net, 0);
+  // Unpaid Due matches Manager & Checklist: B2C only, weighed, non-zero, Ready/OFD/Delivered, unpaid
+  const unpaidDeliveredRows = b2cRevRows.filter((r) => !r.payment.paid && r.net > 0 && r.isWeighed !== false);
+  const unpaidDeliveredAmount = Math.round(unpaidDeliveredRows.reduce((s, r) => s + r.net, 0));
 
-  const prevNetRevenue = prevDelivered.reduce((s, r) => s + r.net, 0);
+  const prevNetRevenue = Math.round(prevRevenueRows.reduce((s, r) => s + r.net, 0));
   const prevOrdersPlaced = prevRows.length;
   const prevPeriodDeltaPct =
     !isAllTime && prevNetRevenue > 0 ? round1(((netRevenue - prevNetRevenue) / prevNetRevenue) * 100) : null;
@@ -984,13 +1130,15 @@ export function computeCanonicalAnalytics({
     slot.placed += 1;
     if (r.isDelivered) {
       slot.delivered += 1;
-      slot.netRevenue += r.net;
-      slot.weightKg = round1(slot.weightKg + r.weightKg);
     } else if (r.isCancelled) {
       slot.cancelled += 1;
     }
+    if (r.isRevenueEligible) {
+      slot.netRevenue += r.net;
+      slot.weightKg = round1(slot.weightKg + r.weightKg);
+    }
   }
-  const dailySeries = Array.from(dailyMap.values());
+  const dailySeries = Array.from(dailyMap.values()).map((d) => ({ ...d, netRevenue: Math.round(d.netRevenue) }));
 
   // 24-hour IST intraday series (for 1d view & intraday pacing)
   let untimedCount = 0;
@@ -1085,19 +1233,24 @@ export function computeCanonicalAnalytics({
     entry.placed += 1;
     if (r.isDelivered) {
       entry.delivered += 1;
-      entry.weightKg = round1(entry.weightKg + r.weightKg);
-      entry.netRevenue += r.net;
     } else if (r.isCancelled) {
       entry.cancelled += 1;
     }
+    if (r.isRevenueEligible) {
+      entry.weightKg = round1(entry.weightKg + r.weightKg);
+      entry.netRevenue += r.net;
+    }
   }
-  const channels = Array.from(channelMap.values())
-    .map((c) => ({
-      ...c,
-      sharePct: roundPct(c.netRevenue, netRevenue),
-      revPerKg: c.weightKg > 0 ? Math.round(c.netRevenue / c.weightKg) : 0,
-    }))
+  const channelsSorted = Array.from(channelMap.values())
+    .map((c) => ({ ...c, netRevenue: Math.round(c.netRevenue) }))
     .sort((a, b) => b.netRevenue - a.netRevenue || b.placed - a.placed);
+  const channelTotalRev = channelsSorted.reduce((s, c) => s + c.netRevenue, 0);
+  const channelShares = largestRemainderPercents(channelsSorted, (c) => c.netRevenue, channelTotalRev);
+  const channels = channelsSorted.map((c, idx) => ({
+    ...c,
+    sharePct: channelShares[idx],
+    revPerKg: c.weightKg > 0 ? Math.round(c.netRevenue / c.weightKg) : 0,
+  }));
 
   // Cancellation 6-Bucket Breakdown
   const cancelMap = new Map(CANCELLATION_BUCKETS.map((b) => [b, { bucket: b, count: 0, warnings: 0 }]));
@@ -1305,10 +1458,63 @@ export function computeCanonicalAnalytics({
     byRootCause: Array.from(rootCauseMap.values()).sort((a, b) => b.total - a.total),
   };
 
-  // Riders Performance Table
+  // Riders Performance Table (excludeTestRiders filters table rows ONLY, never orders!)
   const riderMap = new Map();
+  const unassignedBucket = {
+    name: "Unassigned / Walk-in (B2C)",
+    isReconciliation: true,
+    isTest: false,
+    placed: 0,
+    delivered: 0,
+    open: 0,
+    cancelled: 0,
+    weightKg: 0,
+    revenue: 0,
+    slaSampleSize: 0,
+    onTimeCount: 0,
+    onTimePct: null,
+  };
+  const b2bBucket = {
+    name: "Institutional (B2B)",
+    isReconciliation: true,
+    isTest: false,
+    placed: 0,
+    delivered: 0,
+    open: 0,
+    cancelled: 0,
+    weightKg: 0,
+    revenue: 0,
+    slaSampleSize: 0,
+    onTimeCount: 0,
+    onTimePct: null,
+  };
+  const accumulateRiderRow = (entry, r) => {
+    entry.placed += 1;
+    if (r.isDelivered) {
+      entry.delivered += 1;
+      if (r.onTimeEligible) {
+        entry.slaSampleSize += 1;
+        if (r.onTime) entry.onTimeCount += 1;
+      }
+    } else if (r.isCancelled) {
+      entry.cancelled += 1;
+    } else {
+      entry.open += 1;
+    }
+    if (r.isRevenueEligible) {
+      entry.weightKg = round1(entry.weightKg + r.weightKg);
+      entry.revenue += r.net;
+    }
+  };
   for (const r of periodRows) {
-    if (!r.riderName) continue;
+    if (r.b2b) {
+      accumulateRiderRow(b2bBucket, r);
+      continue;
+    }
+    if (!r.riderName || (excludeTestRiders && r.riderIsTest)) {
+      accumulateRiderRow(unassignedBucket, r);
+      continue;
+    }
     if (!riderMap.has(r.riderName)) {
       riderMap.set(r.riderName, {
         name: r.riderName,
@@ -1323,28 +1529,23 @@ export function computeCanonicalAnalytics({
         onTimeCount: 0,
       });
     }
-    const entry = riderMap.get(r.riderName);
-    entry.placed += 1;
-    if (r.isDelivered) {
-      entry.delivered += 1;
-      entry.weightKg = round1(entry.weightKg + r.weightKg);
-      entry.revenue += r.net;
-      if (r.onTimeEligible) {
-        entry.slaSampleSize += 1;
-        if (r.onTime) entry.onTimeCount += 1;
-      }
-    } else if (r.isCancelled) {
-      entry.cancelled += 1;
-    } else {
-      entry.open += 1;
-    }
+    accumulateRiderRow(riderMap.get(r.riderName), r);
   }
   const riders = Array.from(riderMap.values())
     .map((r) => ({
       ...r,
+      revenue: Math.round(r.revenue),
       onTimePct: r.slaSampleSize > 0 ? roundPct(r.onTimeCount, r.slaSampleSize) : null,
     }))
     .sort((a, b) => b.delivered - a.delivered || b.placed - a.placed);
+  const riderReconciliationRows = [
+    ...(unassignedBucket.placed > 0 || unassignedBucket.revenue > 0
+      ? [{ ...unassignedBucket, revenue: Math.round(unassignedBucket.revenue) }]
+      : []),
+    ...(b2bBucket.placed > 0 || b2bBucket.revenue > 0
+      ? [{ ...b2bBucket, revenue: Math.round(b2bBucket.revenue) }]
+      : []),
+  ];
 
   // Pune Zone / Area Split
   const zoneMap = new Map();
@@ -1380,8 +1581,6 @@ export function computeCanonicalAnalytics({
     st.placed += 1;
     if (r.isDelivered) {
       st.delivered += 1;
-      st.weightKg = round1(st.weightKg + r.weightKg);
-      st.revenue += r.net;
       if (r.payment.paid) st.paidCount += 1;
     } else if (r.isCancelled) {
       st.cancelled += 1;
@@ -1389,12 +1588,20 @@ export function computeCanonicalAnalytics({
       st.open += 1;
       if (r.isOverdue) st.overdue += 1;
     }
+    if (r.isRevenueEligible) {
+      st.weightKg = round1(st.weightKg + r.weightKg);
+      st.revenue += r.net;
+    }
   }
-  const stores = Array.from(storeAggMap.values()).map((st) => ({
-    ...st,
-    revPerKg: st.weightKg > 0 ? Math.round(st.revenue / st.weightKg) : 0,
-    paidSharePct: roundPct(st.paidCount, st.delivered),
-  }));
+  const stores = Array.from(storeAggMap.values()).map((st) => {
+    const rev = Math.round(st.revenue);
+    return {
+      ...st,
+      revenue: rev,
+      revPerKg: st.weightKg > 0 ? Math.round(rev / st.weightKg) : 0,
+      paidSharePct: roundPct(st.paidCount, st.delivered),
+    };
+  });
 
   // Monthly Trajectory (all-time respecting toggles + store/service/channel)
   const monthlyMap = new Map();
@@ -1418,29 +1625,36 @@ export function computeCanonicalAnalytics({
     m.ordersPlaced += 1;
     if (r.isDelivered) {
       m.ordersDelivered += 1;
+      m.customers.add(r.customerKey);
+    }
+    if (r.isRevenueEligible) {
       m.totalRevenue += r.net;
       if (r.b2b) m.b2bRevenue += r.net;
       else m.b2cRevenue += r.net;
       m.weightKg = round1(m.weightKg + r.weightKg);
-      m.customers.add(r.customerKey);
     }
   }
   const monthlySeries = Array.from(monthlyMap.values())
     .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
-    .map((m) => ({
-      monthKey: m.monthKey,
-      label: m.label,
-      ordersPlaced: m.ordersPlaced,
-      ordersDelivered: m.ordersDelivered,
-      b2cRevenue: m.b2cRevenue,
-      b2bRevenue: m.b2bRevenue,
-      totalRevenue: m.totalRevenue,
-      weightKg: m.weightKg,
-      revPerKg: m.weightKg > 0 ? Math.round(m.totalRevenue / m.weightKg) : 0,
-      activeCustomers: m.customers.size,
-      b2cSharePct: roundPct(m.b2cRevenue, m.totalRevenue),
-      b2bSharePct: roundPct(m.b2bRevenue, m.totalRevenue),
-    }));
+    .map((m) => {
+      const tot = Math.round(m.totalRevenue);
+      const b2bRev = Math.round(m.b2bRevenue);
+      const b2cRev = tot - b2bRev;
+      return {
+        monthKey: m.monthKey,
+        label: m.label,
+        ordersPlaced: m.ordersPlaced,
+        ordersDelivered: m.ordersDelivered,
+        b2cRevenue: b2cRev,
+        b2bRevenue: b2bRev,
+        totalRevenue: tot,
+        weightKg: m.weightKg,
+        revPerKg: m.weightKg > 0 ? Math.round(tot / m.weightKg) : 0,
+        activeCustomers: m.customers.size,
+        b2cSharePct: roundPct(b2cRev, tot),
+        b2bSharePct: roundPct(b2bRev, tot),
+      };
+    });
 
   // Priority Exceptions Queue (verdict-first for Overview)
   const exceptions = [];
@@ -1520,6 +1734,11 @@ export function computeCanonicalAnalytics({
       isCancelled: r.isCancelled,
       isOpen: r.isOpen,
       isOverdue: r.isOverdue,
+      isStuckLegacy: r.isStuckLegacy,
+      isWalkIn: r.isWalkIn,
+      isRevenueEligible: r.isRevenueEligible,
+      isWeighed: r.isWeighed,
+      createdMs: r.createdMs || 0,
       paymentMethod: r.payment.methodLabel,
       paymentStatus: r.payment.paymentStatusLabel,
       isUpi: r.payment.isUpi,
@@ -1555,6 +1774,7 @@ export function computeCanonicalAnalytics({
       ordersOpen,
       ordersCancelled,
       ordersOverdue,
+      ordersStuckLegacy,
       deliveryRatePct: roundPct(ordersDelivered, ordersPlaced),
       cancelRatePct: roundPct(ordersCancelled, ordersPlaced),
       grossRevenue,
@@ -1593,6 +1813,7 @@ export function computeCanonicalAnalytics({
     subscriptions,
     cx,
     riders,
+    riderReconciliationRows,
     zones,
     stores,
     monthlySeries,

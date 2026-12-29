@@ -95,18 +95,19 @@ export default function InvestorDashboard() {
     [navigate]
   );
 
-  // All-time reconciled snapshot
+  // Investor Relations always reports consolidated company totals (storeId: "all"),
+  // ignoring any stale localStorage store lock.
   const allTime = useMemo(
     () =>
       computeCanonicalAnalytics({
         orders,
         catalog,
         periodDays: "all",
-        storeId: activeStoreId || "all",
+        storeId: "all",
         excludeTestOrders: true,
         excludeTestRiders: true,
       }),
-    [orders, catalog, activeStoreId]
+    [orders, catalog]
   );
 
   // Trailing 30-day run rate snapshot
@@ -116,7 +117,7 @@ export default function InvestorDashboard() {
         orders,
         catalog,
         periodDays: 30,
-        storeId: activeStoreId || "all",
+        storeId: "all",
         excludeTestOrders: true,
         excludeTestRiders: true,
       }),
@@ -425,10 +426,16 @@ export default function InvestorDashboard() {
                   />
                 </div>
                 <div className="mt-4 font-display text-[clamp(26px,2.8vw,34px)] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                  <RollingNumber value={allTime.kpis.deliveredWeightKg} suffix=" kg" decimals={1} />
+                  {allTime.kpis.deliveredWeightKg > 0 ? (
+                    <RollingNumber value={allTime.kpis.deliveredWeightKg} suffix=" kg" decimals={1} />
+                  ) : allTime.kpis.ordersDelivered > 0 ? (
+                    <span title="Weight was not recorded on these piece-only or legacy batches">N/A</span>
+                  ) : (
+                    <span>0.0 kg</span>
+                  )}
                 </div>
                 <p className="tabular mt-2.5 text-[12px] text-[var(--text-muted)]">
-                  {inr(allTime.kpis.revPerKg)}/kg blended yield
+                  {allTime.kpis.deliveredWeightKg > 0 ? `${inr(allTime.kpis.revPerKg)}/kg blended yield` : "Yield unavailable (weight not captured)"}
                 </p>
               </div>
 

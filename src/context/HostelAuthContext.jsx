@@ -41,7 +41,7 @@ function checkB2bPortalAllowed(userData) {
   if (!portals.includes("b2b")) {
     return {
       ok: false,
-      reason: "This account only has access to the Manager Dashboard (not the Admin/B2B Portal).",
+      reason: "This account only has access to the Manager Dashboard (not the Admin Portal).",
     };
   }
   return { ok: true };
@@ -739,27 +739,8 @@ export function HostelAuthProvider({ children }) {
         return;
       }
 
-      // Check semantic fingerprint for B2C orders: same phone + same pickup day + similar amount or slot
-      const phone = String(order.customerNumber || "").replace(/\D/g, "").slice(-10);
-      const day = order.date || order.pickupDate;
-      const isRegular = order.type === ORDER_TYPES.REGULAR || order.category === ORDER_CATEGORIES.B2C_RETAIL;
-
-      if (isRegular && phone.length === 10 && day) {
-        const fp = `${phone}_${day}`;
-        if (b2cUserSlotFingerprints.has(fp)) {
-          const matchedPrimaryId = b2cUserSlotFingerprints.get(fp);
-          if (octVerifiedIdSet.has(matchedPrimaryId)) return;
-          const matchedOrder = primaryRecordsMap.get(matchedPrimaryId);
-          if (matchedOrder) {
-            primaryRecordsMap.set(matchedPrimaryId, smartMergeOrders(matchedOrder, order));
-            registerAliases(matchedPrimaryId, order);
-            return;
-          }
-        } else {
-          b2cUserSlotFingerprints.set(fp, order.id);
-        }
-      }
-
+      // Only dedupe by exact document/order ID aliases (never collapse distinct same-day orders
+      // sharing a phone number, walk-ins, or placeholder phones).
       primaryRecordsMap.set(order.id, order);
       registerAliases(order.id, order);
     });
@@ -1000,7 +981,7 @@ export function HostelAuthProvider({ children }) {
         emailOverride: userData.email || userCredential.user.email || email,
         nameOverride: userData.name || userCredential.user.displayName || "",
         uidOverride: userCredential.user.uid,
-        details: `Signed in to B2B Portal as ${userData.role || "client"}`,
+        details: `Signed in to Admin Portal as ${userData.role || "client"}`,
       });
 
       return { success: true, role: userData.role, client: clientData };
@@ -1065,7 +1046,7 @@ export function HostelAuthProvider({ children }) {
         emailOverride: saved?.email || curUser?.email || "",
         nameOverride: saved?.name || curUser?.displayName || "",
         uidOverride: saved?.uid || curUser?.uid || "",
-        details: "Signed out of B2B Portal",
+        details: "Signed out of Admin Portal",
       });
     }
     clearAuthAck(saved?.uid || curUser?.uid);

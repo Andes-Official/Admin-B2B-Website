@@ -61,6 +61,132 @@ function toMs(val) {
   return 0;
 }
 
+export const ACTION_LABELS = {
+  store_receipt_confirmed: "Store receipt confirmed",
+  order_deleted: "Order deleted",
+  order_delete: "Order deleted",
+  order_edited: "Order edited",
+  order_created: "Order created",
+  order_cancelled: "Order cancelled",
+  walkin_created: "Walk-in created",
+  walkin_edited: "Walk-in edited",
+  walkin_deleted: "Walk-in deleted",
+  bag_assigned: "Bag assigned",
+  bag_released: "Bag released",
+  bag_moved: "Bag moved",
+  rack_assigned: "Rack assigned",
+  create_staff: "Created staff login",
+  update_staff: "Updated staff login",
+  disable_staff: "Disabled staff login",
+  enable_staff: "Re-enabled staff login",
+  password_reset: "Reset password",
+  password_changed_self: "Changed own password",
+  store_accepting_toggled: "Store acceptance toggled",
+  daily_limit_toggled: "Daily order cap toggled",
+  daily_limit_updated: "Daily order cap updated",
+  wallet_clear: "Wallet cleared",
+  wallet_deduct: "Wallet deducted",
+  wallet_credit: "Wallet credited",
+  issue_deleted: "Issue deleted",
+  coupon_deleted: "Coupon deleted",
+  manager_deleted: "Manager removed",
+  b2b_entry_deleted: "B2B entry deleted",
+  inventory_deleted: "Inventory deleted",
+  jute_bag_deleted: "Jute bag deleted",
+  rider_deleted: "Rider deleted",
+  settings_updated: "Settings updated",
+  deletion_report: "Deletion recorded",
+};
+
+export const BUCKET_LABELS = {
+  b2b: "Admin Portal",
+  manager: "Manager Dashboard",
+  store_app: "Store App",
+  rider_app: "Rider App",
+  floor_bags: "Floor & Bags",
+  admin_functions: "System / Server",
+  system: "Customer App",
+};
+
+export const SOURCE_COLLECTION_LABELS = {
+  cartdetails: "B2C Orders",
+  b2b_orders: "B2B Orders",
+  hostels_orders: "Hostel Orders",
+  walkin_orders: "Walk-in Orders",
+  __staff_activity: "Admin Activity",
+  admin_settings_audit: "Settings Audit",
+  __deletion_reports: "Deletion Reports",
+  order_edit_logs: "Order Edits",
+  staff_admin_audit: "Staff Access Audit",
+  bag_assignment_history: "Bag History",
+  worker_activity_logs: "Floor Logs",
+};
+
+export const DEVICE_VIA_LABELS = {
+  admin_portal: "Admin Portal",
+  manager_dashboard: "Manager Dashboard",
+  manager_site: "Manager Dashboard",
+  store_app: "Store App",
+  rider_app: "Rider App",
+  user_app: "Customer App",
+  website: "Website",
+  server: "System",
+  billing_fix: "Billing Sync",
+  bot_api: "WhatsApp / Bot",
+};
+
+export function formatActivityAction(raw) {
+  if (!raw) return "Activity";
+  const key = String(raw).trim().toLowerCase();
+  if (ACTION_LABELS[key]) return ACTION_LABELS[key];
+  const cleaned = String(raw).replace(/_/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+export function formatBucketLabel(raw) {
+  if (!raw) return "Admin Portal";
+  const key = String(raw).trim().toLowerCase();
+  if (BUCKET_LABELS[key]) return BUCKET_LABELS[key];
+  return String(raw)
+    .replace(/\bb2b\b/gi, "Admin")
+    .replace(/\bbucket\b/gi, "")
+    .replace(/_/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function formatSourceCollection(raw) {
+  if (!raw) return "";
+  const key = String(raw).trim().toLowerCase();
+  return SOURCE_COLLECTION_LABELS[key] || formatActivityAction(raw);
+}
+
+export function formatDeviceVia(raw) {
+  if (!raw) return "";
+  const key = String(raw).trim().toLowerCase();
+  return DEVICE_VIA_LABELS[key] || String(raw).replace(/_/g, " ");
+}
+
+export function formatOrderRef(raw, globalOrderNumber = null) {
+  const gNum = globalOrderNumber !== null && globalOrderNumber !== undefined ? String(globalOrderNumber).trim().replace(/^#/, "") : "";
+  if (gNum && gNum !== "0" && gNum.toLowerCase() !== "null" && gNum.toLowerCase() !== "none") {
+    return `#${gNum}`;
+  }
+  const s = String(raw || "").trim().replace(/^#/, "");
+  if (!s || s === "0" || s.toLowerCase() === "null" || s.toLowerCase() === "none" || s.toLowerCase() === "undefined") {
+    return "";
+  }
+  if (/^walkin_/i.test(s)) {
+    return `Walk-in ${s.replace(/^walkin_/i, "").slice(-6).toUpperCase()}`;
+  }
+  if (/^bot_/i.test(s)) {
+    return `Bot ${s.replace(/^bot_/i, "").slice(-6).toUpperCase()}`;
+  }
+  if (/^\d{3,8}$/.test(s)) return `#${s}`;
+  if (s.length > 16) return `Order ${s.slice(-6).toUpperCase()}`;
+  return `#${s}`;
+}
+
 export function inferActivityCategory(action = "", sourceCollection = "") {
   const a = String(action || "").toLowerCase();
   if (a.includes("security_alert") || a.includes("pin_attempt")) return "security";
@@ -136,18 +262,18 @@ function summarizeStaffAuditDoc(e) {
     if (e.portals?.length) parts.push(`Portals: ${e.portals.join(", ")}`);
     return `Updated ${e.targetName || e.targetEmail || e.targetUid}${parts.length ? ` (${parts.join(" · ")})` : ""}`;
   }
-  return String(e.action || "staff_event");
+  return formatActivityAction(e.action || "staff_event");
 }
 
 function summarizeBagHistory(d) {
   const act = d.event || d.action || "bag_event";
   const bag = d.bag_code || d.bag_id || "bag";
-  const parts = [`${String(act).replace(/_/g, " ")} · Bag ${bag}`];
-  const ordNo = d.order_number || d.order_global_number || d.globalOrderNumber || d.order_id;
+  const parts = [`${formatActivityAction(act)} · Bag ${bag}`];
+  const ordLabelRef = formatOrderRef(d.order_id, d.order_number || d.order_global_number || d.globalOrderNumber);
   const cust = d.customer_name || d.current_customer_name || "";
-  if (ordNo || cust) {
+  if (ordLabelRef || cust) {
     const ordLabel = [
-      ordNo ? `Order #${String(ordNo).replace(/^#/, "")}` : "",
+      ordLabelRef ? `Order ${ordLabelRef}` : "",
       cust ? `(${cust})` : "",
     ].filter(Boolean).join(" ");
     parts.push(ordLabel);
@@ -399,7 +525,7 @@ export async function fetchUnifiedActivityFeed({
       by: String(d.by || "system"),
       byName: String(d.byName || ""),
       byRole: String(d.byRole || "system"),
-      details: String(d.summary || `Order ${d.globalOrderNumber ? `#${d.globalOrderNumber}` : d.orderId} edited`).slice(0, 320),
+      details: String(d.summary || `${formatOrderRef(d.orderId, d.globalOrderNumber) || "Order"} edited`).slice(0, 320),
       device: via,
       changes: changeList,
       metadata: {
@@ -480,7 +606,7 @@ export async function fetchUnifiedActivityFeed({
         by: String(d.workerName || d.actor || d.workerId || "Worker"),
         byName: String(d.workerName || ""),
         byRole: "worker",
-        details: `${String(d.action || "event").replace(/_/g, " ")} · ${d.workerName || d.workerId || ""}${d.note ? ` · ${d.note}` : ""}`,
+        details: `${formatActivityAction(d.action || "event")} · ${d.workerName || d.workerId || ""}${d.note ? ` · ${d.note}` : ""}`,
         device: "Store App (Floor)",
         metadata: d,
         sourceCollection: "worker_activity_logs",

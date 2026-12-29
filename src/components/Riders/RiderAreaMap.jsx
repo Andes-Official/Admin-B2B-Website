@@ -398,7 +398,7 @@ export default function RiderAreaMap({ riders, canManageRiders = true, onToast, 
           <div className="console-bento p-3.5">
             <div className="mb-2 flex items-center justify-between gap-2">
               <h3 className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-secondary)]">
-                1. Active Rider ({activeRiders.length})
+                1. Active Riders ({activeRiders.length})
               </h3>
               {busyArea && (
                 <span

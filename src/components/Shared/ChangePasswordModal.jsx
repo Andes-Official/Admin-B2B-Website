@@ -31,6 +31,15 @@ export default function ChangePasswordModal({ open, onClose }) {
     setError("");
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape" && !busy) onClose?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, busy, onClose]);
+
   if (!open) return null;
 
   const handleSubmit = async (e) => {

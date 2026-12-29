@@ -311,7 +311,9 @@ export default function AdminSalaries() {
                 <RollingNumber value={metrics.currentMonthAccrued} prefix="₹" formatINR />
               </p>
               <p className="tabular mt-2 text-[12px] text-[var(--text-muted)]">
-                Earned through today · {formatCurrency(metrics.todaySalaryExpense)} today
+                {metrics.isCurrentPeriod
+                  ? `Earned through today · ${formatCurrency(metrics.todaySalaryExpense)} today`
+                  : "Full closed cycle"}
               </p>
             </div>
 
@@ -587,6 +589,7 @@ export default function AdminSalaries() {
                                 {formatCurrency(summary.todayCost)}
                               </span>
                               <span className="block text-[10.5px] text-[var(--text-muted)]">
+                                {summary.todayStatus === "closed" && "Closed"}
                                 {summary.todayStatus === "present" && "Present"}
                                 {summary.todayStatus === "thursday_worked" && "Thu Worked"}
                                 {summary.todayStatus === "thursday_off" && "Weekly Off"}

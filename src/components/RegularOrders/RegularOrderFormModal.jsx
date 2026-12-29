@@ -13,23 +13,10 @@ import {
 } from "../../hooks/useRegularOrders";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
 import { recalculateB2COrderTotal, getServiceRatePerKg } from "../../utils/orderPricing";
+import { isValidCustomerName } from "../../utils/customerName";
 
 const POSITIVE_NUMERIC_FIELDS = new Set(["amount"]);
 const SERVICE_LINE_NUMERIC_FIELDS = ["weight", "quantity", "amount"];
-
-const _PLACEHOLDER_CUSTOMER_NAMES = new Set([
-  "unknown", "unknown order", "unknown customer",
-  "unnamed", "unnamed customer", "andes customer",
-  "website customer", "regular customer", "customer",
-  "walk-in", "walk in", "walk-in customer", "walkin",
-  "user", "guest", "n/a", "na", "none", "null", "undefined",
-]);
-const isValidCustomerName = (raw) => {
-  const trimmed = String(raw ?? "").trim();
-  if (trimmed.length < 2) return false;
-  if (/^[0-9\s\-_.,/#+()]+$/.test(trimmed)) return false;
-  return !_PLACEHOLDER_CUSTOMER_NAMES.has(trimmed.toLowerCase());
-};
 
 const LABEL_CLS = "mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.05em] text-[var(--text-muted)]";
 
@@ -194,7 +181,7 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
       const isKgLn = lower.includes("wash & fold") || lower.includes("wash & iron") || lower.includes("wash and fold") || lower.includes("wash and iron");
       const key = /_(regular|instant|deal)$/i.test(nm) ? nm : `${nm}_${suffix}`;
       const r = ln.quantity > 0 && !isKgLn ? Math.round(ln.amount / ln.quantity) : (ln.weight > 0 && isKgLn ? Math.round(ln.amount / ln.weight) : 0);
-      servicesMap[key] = isKgLn ? 1 : ln.quantity;
+      servicesMap[key] = isKgLn ? 0 : ln.quantity;
       serviceRates[key] = r;
       serviceItemCosts[key] = ln.amount;
       serviceUnits[key] = isKgLn ? "kg" : "piece";

@@ -234,14 +234,29 @@ export default function AdminCouponsOffers() {
   const loadRecentCouponOrders = useCallback(async () => {
     setLoadingOrders(true);
     try {
-      const q = query(collection(db, "cartdetails"), orderBy("orderDate", "desc"), limit(150));
+      const q = query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(300));
       const snap = await getDocs(q);
       const orders = [];
       snap.docs.forEach((d) => {
         const data = d.data();
-        const couponDiscount = Number(data.couponDiscount || data.coupon_discount || 0);
-        const promotionDiscount = Number(data.promotionDiscount || (data.promotion && data.promotion.discount) || 0);
-        const couponCode = (data.couponCode || data.coupon_code || "").toString().trim();
+        const couponDiscount = Number(
+          data.couponDiscount ??
+          data.coupon_discount ??
+          data.breakdown?.couponDiscount ??
+          data.breakdown?.fees?.couponDiscount ??
+          0
+        ) || 0;
+        const promotionDiscount = Number(
+          data.promotionDiscount ??
+          data.promoDiscount ??
+          data.serverPromotionDiscount ??
+          data.discountAmount ??
+          data.breakdown?.promoDiscount ??
+          data.breakdown?.promotionDiscount ??
+          (data.promotion && data.promotion.discount) ??
+          0
+        ) || 0;
+        const couponCode = (data.couponCode || data.coupon_code || data.breakdown?.coupon?.code || "").toString().trim();
         if (couponDiscount > 0 || promotionDiscount > 0 || couponCode) {
           orders.push({
             id: d.id,
@@ -325,6 +340,10 @@ export default function AdminCouponsOffers() {
       return;
     }
     const newStatus = !coupon.isActive;
+    if (newStatus && Number(coupon.discountPercentage) > 50) {
+      showToast("error", `Cannot activate ${coupon.code}: discount is ${coupon.discountPercentage}%, above the 50% cap. Lower it first.`);
+      return;
+    }
     if (newStatus && (hasPlaceholderCouponCopy(coupon.title) || hasPlaceholderCouponCopy(coupon.description))) {
       showToast("error", `Blocked: coupon "${coupon.code}" contains placeholder text. Edit it before activating.`);
       return;
@@ -1014,7 +1033,7 @@ export default function AdminCouponsOffers() {
                 <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
                   These promotional deals are applied automatically to customer carts when qualifying items are added (configured in{" "}
                   <code className="rounded bg-[var(--bg-surface-2)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--accent-ink)]">
-                    store_settings/config.promotion
+                    Promotion settings
                   </code>
                   ).
                 </p>
@@ -1614,6 +1633,14 @@ function CouponEditorModal({ coupon, onClose, onSuccess }) {
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
@@ -1641,8 +1668,19 @@ function CouponEditorModal({ coupon, onClose, onSuccess }) {
     const flatDiscount = formData.discountType === "flat" ? Number(formData.discount) : 0;
     const isFreeDel = formData.discountType === "free_delivery" || formData.freeDelivery;
 
-    if (formData.discountType === "percentage" && (!discountPercentage || discountPercentage <= 0 || discountPercentage > 100)) {
-      setError("Please enter a valid discount percentage (1% to 100%).");
+    const MAX_COUPON_DISCOUNT_PCT = 50;
+    if (formData.discountType === "percentage" && (!discountPercentage || discountPercentage <= 0 || discountPercentage > MAX_COUPON_DISCOUNT_PCT)) {
+      setError(`Discount percentage must be between 1% and ${MAX_COUPON_DISCOUNT_PCT}%.`);
+      return;
+    }
+
+    if (
+      formData.isActive &&
+      /\bfree\b/i.test(`${formData.title} ${formData.description}`) &&
+      /(₹|rs\.?|rupee|per\s+cloth)/i.test(`${formData.title} ${formData.description}`) &&
+      !/free\s+delivery/i.test(`${formData.title} ${formData.description}`)
+    ) {
+      setError('Coupon copy appears contradictory (mentions both "free" and a rupee charge). Please clarify before activating.');
       return;
     }
 
@@ -1792,7 +1830,7 @@ function CouponEditorModal({ coupon, onClose, onSuccess }) {
                 rows={2}
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="e.g. Valid on all laundry & dry clean orders above ₹199"
+                placeholder="e.g. Valid on all laundry & dry clean orders ₹199 & above"
                 className="console-input"
               />
             </div>

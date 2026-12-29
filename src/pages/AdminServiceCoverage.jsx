@@ -394,7 +394,7 @@ export default function AdminServiceCoverage() {
       iconAnchor: [14, 14],
     });
     L.marker([hqLat, hqLng], { icon: hqIcon })
-      .bindTooltip(`<b>Andes Dark Store HQ</b><br/>Radius: ${serviceRadiusKm} km`, { direction: "top" })
+      .bindTooltip(`<b>Andes Dark Store HQ</b><br/>HQ radius: ${serviceRadiusKm} km (active zones may extend beyond)`, { direction: "top" })
       .addTo(group);
 
     // Plot each Pune area as color-coded interactive circle marker

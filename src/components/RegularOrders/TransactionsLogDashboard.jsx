@@ -21,6 +21,7 @@ import { ALL_AREA_NAMES } from "../../utils/puneAreas";
 import FilterPills from "../Shared/FilterPills";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
+import { useRiderDailyCap } from "../../hooks/useRiderDailyCap";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { calculateTAT } from "../../utils/dateUtils";
 import { normalizeOrder } from "../../utils/orderNormalization";
@@ -62,9 +63,16 @@ function getFormattedCreatedDate(order) {
   const raw = order.createdAtRaw || order.orderTimestamp || order.createdAt || order.date;
   if (!raw) return { dateStr: "—", timeStr: "" };
 
+  // Date-only strings ("YYYY-MM-DD") must never pass through new Date() (shifts UTC midnight to 05:30 IST).
+  if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) {
+    return { dateStr: raw.trim(), timeStr: "" };
+  }
+
   let d = null;
   if (typeof raw === "object" && typeof raw.toDate === "function") {
     d = raw.toDate();
+  } else if (typeof raw === "object" && Number.isFinite(raw.seconds)) {
+    d = new Date(raw.seconds * 1000);
   } else if (typeof raw === "number") {
     d = new Date(raw < 100000000000 ? raw * 1000 : raw);
   } else if (typeof raw === "string") {
@@ -131,7 +139,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [dbLookup, setDbLookup] = useState({ loading: false, query: "", results: [], error: "" });
   const [riders, setRiders] = useState([]);
-  const [dailyCap, setDailyCap] = useState(20);
+  const { riderDailyCap: dailyCap } = useRiderDailyCap();
   const [assignModalOrder, setAssignModalOrder] = useState(null);
   const [assignToast, setAssignToast] = useState("");
 
@@ -141,17 +149,8 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
       (snap) => setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
       () => {}
     );
-    const unsubCfg = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (snap) => {
-        const rawCap = Number(snap.data()?.riderDailyOrderCap);
-        setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
-      },
-      () => {}
-    );
     return () => {
       unsubRiders();
-      unsubCfg();
     };
   }, []);
 
@@ -230,15 +229,27 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   );
   const riderFilterOptions = useMemo(() => {
     const counts = new Map();
+    const q = deferredSearch.trim().toLowerCase();
     for (const o of regularPool) {
       if (isOrderCancelled(o) || isOrderCompleted(o)) continue;
+      if (channelFilter !== "All" && channelFilter !== "Cancelled" && o.channel !== channelFilter) continue;
+      if (conflictsOnly && !o?.conflictFlag) continue;
+      if (areaFilter !== "all" && canonicalAreaForOrder(o) !== areaFilter) continue;
+      if (subPassOnly && !(o.subscriptionOrder || o.usesSubscription || o.passApplied || o.andesPassApplied)) continue;
+      if (statusFilter === "overdue" && !classifyOrderDelay(o).isOperationalDelay) continue;
+      if (statusFilter === "ready" && !/ready for delivery/i.test(String(o.rawStatus || o.status || ""))) continue;
+      if (statusFilter === "in_progress" && !/picked up|reached|at_store|washing|drying|ironing|folding|processing/i.test(String(o.rawStatus || o.status || ""))) continue;
+      if (q) {
+        const hay = `${o.customerName || ""}\0${o.customerNumber || ""}\0${o.address || ""}\0${o.riderName || ""}\0${o.pickupRiderName || ""}\0${o.deliveryRiderName || ""}\0${o.id || ""}\0${o.globalOrderNumber || ""}`.toLowerCase();
+        if (!q.split(/\s+/).filter(Boolean).every((t) => hay.includes(t))) continue;
+      }
       const rn = String(o.deliveryRiderName || o.pickupRiderName || o.riderName || "").trim();
       if (rn && rn !== "Assigned Rider" && rn !== "Not assigned") {
         counts.set(rn, (counts.get(rn) || 0) + 1);
       }
     }
     return [...counts.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [regularPool]);
+  }, [regularPool, deferredSearch, channelFilter, conflictsOnly, areaFilter, subPassOnly, statusFilter]);
 
   const displayedOrders = useMemo(() => {
     let base =
@@ -251,7 +262,19 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
               const hay = `${o.customerName || ""}\0${o.customerNumber || ""}\0${o.address || ""}\0${o.riderName || ""}\0${o.pickupRiderName || ""}\0${o.deliveryRiderName || ""}\0${o.id || ""}\0${o.globalOrderNumber || ""}\0${o.paymentId || ""}\0${o.paymentMethodLabel || ""}\0${o.userId || ""}`.toLowerCase();
               return q.split(/\s+/).filter(Boolean).every((t) => hay.includes(t));
             })
-            .sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0))
+            .sort((a, b) => {
+              const toTs = (o) => {
+                const raw = o.createdAtRaw || o.orderTimestamp || o.createdAt || o.date;
+                if (!raw) return 0;
+                if (typeof raw === "number") return raw < 1e12 ? raw * 1000 : raw;
+                if (typeof raw?.toMillis === "function") return raw.toMillis();
+                if (typeof raw?.toDate === "function") return raw.toDate().getTime();
+                if (typeof raw === "object" && Number.isFinite(raw.seconds)) return raw.seconds * 1000;
+                const ms = Date.parse(String(raw));
+                return Number.isNaN(ms) ? 0 : ms;
+              };
+              return toTs(b) - toTs(a) || String(b.date || "").localeCompare(String(a.date || ""));
+            })
         : searchedOrders;
 
     if (conflictsOnly) base = base.filter((o) => Boolean(o?.conflictFlag));
@@ -514,23 +537,17 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
             </button>
           )}
 
-          {zeroChannels.length > 0 && (
+          {zeroChannels.length > 0 && showZeroChannels && (
             <button
               type="button"
-              onClick={() => setShowZeroChannels((prev) => !prev)}
+              onClick={() => setShowZeroChannels(false)}
               className="inline-flex items-center gap-1 rounded-lg border border-dashed px-2.5 py-1 text-[11px] font-medium transition-colors"
               style={{
                 borderColor: "var(--border-strong)",
                 color: "var(--text-muted)",
               }}
             >
-              {showZeroChannels ? (
-                "Show less"
-              ) : (
-                <>
-                  +{zeroChannels.length} more <span className="opacity-70">(0)</span>
-                </>
-              )}
+              Show less
             </button>
           )}
         </div>
@@ -556,7 +573,6 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                 type="button"
                 onClick={() => {
                   setStatusFilter(id);
-                  if (id === "cancelled") setHideCancelled(false);
                 }}
                 className="tabular rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
                 style={
@@ -978,7 +994,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                           )}
                         </div>
                         <p className="tabular text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          {order.customerNumber || "no contact"}
+                          {order.customerNumber || "—"}
                         </p>
                         {(() => {
                           const canonArea = canonicalAreaForOrder(order);
@@ -1042,13 +1058,26 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
 
                       {/* Stats */}
                       <td className="tabular whitespace-nowrap text-right">
-                        <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                          {order.weight?.toFixed(1) || "0.0"}{" "}
-                          <span className="text-[10px] font-normal" style={{ color: "var(--text-muted)" }}>kg</span>
-                        </p>
-                        <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
-                          {order.items || "—"} pcs
-                        </p>
+                        {order.weightPending ? (
+                          <>
+                            <p className="text-[11.5px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+                              Unweighed
+                            </p>
+                            <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                              {order.items > 0 ? `${order.items} pcs` : "Pending"}
+                            </p>
+                          </>
+                        ) : (
+                          <>
+                            <p className="text-[12.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                              {order.weight > 0 ? order.weight.toFixed(1) : "—"}{" "}
+                              {order.weight > 0 && <span className="text-[10px] font-normal" style={{ color: "var(--text-muted)" }}>kg</span>}
+                            </p>
+                            <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                              {order.items > 0 ? `${order.items} pcs` : "—"}
+                            </p>
+                          </>
+                        )}
                       </td>
 
                       {/* Amount */}
@@ -1349,7 +1378,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                       )}
                     </div>
                     <p className="tabular mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
-                      {order.customerNumber || "NO CONTACT"}
+                      {order.customerNumber || "—"}
                     </p>
                     {(() => {
                       const canonArea = canonicalAreaForOrder(order);

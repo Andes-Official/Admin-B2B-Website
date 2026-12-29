@@ -294,15 +294,19 @@ function countdownLabel(s) {
     return { text: "Ongoing", color: "var(--accent-ink)" };
   }
   const dLeft = daysLeftOf(s.expiryMs);
+  const isExpired = Boolean(s.expiryMs && s.expiryMs <= Date.now());
   if (dLeft === null) return { text: s.active ? "No expiry set" : "Ended", color: "var(--text-subtle)" };
+  if (isExpired) {
+    const ago = Math.max(0, Math.floor((Date.now() - s.expiryMs) / 86400000));
+    return { text: ago === 0 ? "Expired today" : `Ended ${ago}d ago`, color: "var(--text-muted)" };
+  }
   if (dLeft > 0) {
     return {
       text: `${dLeft}d left`,
       color: dLeft <= 5 ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)",
     };
   }
-  if (dLeft === 0) return { text: "Ends today", color: "var(--sem-amber-fg)" };
-  return { text: `Ended ${Math.abs(dLeft)}d ago`, color: "var(--text-muted)" };
+  return { text: "Ends today", color: "var(--sem-amber-fg)" };
 }
 
 function DeactivationBadge({ row, isOpen, onToggle, onClose, variant = "desktop" }) {
@@ -365,7 +369,7 @@ function DeactivationBadge({ row, isOpen, onToggle, onClose, variant = "desktop"
                   Subscription deactivated
                 </span>
                 <p className="text-[11px] text-[var(--text-muted)]">
-                  {row.name || row.phone || row.uid} · {planLabelOf(row)}
+                  {row.name || row.phone || "Unnamed subscriber"} · {planLabelOf(row)}
                 </p>
               </div>
               <button

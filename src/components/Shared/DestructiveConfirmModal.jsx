@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { FiAlertTriangle, FiArrowLeft, FiArrowRight, FiCheckSquare, FiShield, FiTrash2, FiX } from "react-icons/fi";
+import { validateAuditReason } from "../../utils/deletionReports";
 
 /**
  * Reusable 2-step confirmation modal for destructive or high-impact admin actions.
@@ -40,19 +41,30 @@ export default function DestructiveConfirmModal({
     setError("");
   }, [open, defaultReason, title, targetLabel]);
 
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape" && !busy) onClose?.();
+    };
+
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, busy, onClose]);
+
   if (!open) return null;
 
   const isWarning = tone === "warning";
   const keywordRequired = Boolean(String(confirmKeyword || "").trim());
   const normalizedKeyword = String(confirmKeyword || "").trim().toUpperCase();
   const keywordMatches = !keywordRequired || typedKeyword.trim().toUpperCase() === normalizedKeyword;
-  const reasonValid = !requireReason || reason.trim().length > 0;
+  const reasonCheck = requireReason ? validateAuditReason(reason) : { valid: true, error: "" };
+  const reasonValid = reasonCheck.valid;
   const needsStep2 = keywordRequired || requireReason || showReasonInput;
 
   const handleFinalConfirm = async () => {
     if (!acknowledged) return;
-    if (requireReason && !reason.trim()) {
-      setError("Please enter a brief audit reason.");
+    if (requireReason && !reasonCheck.valid) {
+      setError(reasonCheck.error || "Please enter a clear audit reason.");
       return;
     }
     if (keywordRequired && !keywordMatches) {
@@ -114,6 +126,7 @@ export default function DestructiveConfirmModal({
             type="button"
             disabled={busy}
             onClick={() => onClose?.()}
+            aria-label="Close"
             className="rounded-lg p-1 transition-colors hover:bg-[var(--bg-hover)] disabled:opacity-40"
             style={{ color: "var(--text-muted)" }}
           >

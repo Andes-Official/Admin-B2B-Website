@@ -1839,7 +1839,7 @@ function RidersPanel({
                             : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-subtle)" }
                         }
                       >
-                        {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "—"}
+                        {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "Not uploaded"}
                       </span>
                     ))}
                   </div>
@@ -2080,7 +2080,7 @@ function RidersPanel({
                                 : { backgroundColor: "var(--bg-surface-2)", borderColor: "var(--border-hairline)", color: "var(--text-subtle)" }
                             }
                           >
-                            {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "—"}
+                            {t.key === "aadhaar" ? "Aadhaar" : "License"} {docs[t.key] ? "✓" : "Not uploaded"}
                           </span>
                         ))}
                       </td>

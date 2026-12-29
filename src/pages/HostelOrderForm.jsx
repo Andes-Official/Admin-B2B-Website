@@ -4,6 +4,7 @@ import {
 } from "firebase/firestore";
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { db, storage } from "../firebase";
+import { isValidCustomerName } from "../utils/customerName";
 import BrandLogo from "../components/Shared/BrandLogo";
 import {
   FiUser, FiHome, FiHash, FiSend, FiCheckCircle,
@@ -159,7 +160,7 @@ function RaiseIssueForm({ hostels, configLoading, configError }) {
     }`;
 
   const validate = () => {
-    if (!form.userName.trim()) return "Please enter your full name.";
+    if (!isValidCustomerName(form.userName)) return "Please enter your real full name.";
     const digitsOnly = (form.userMobile.match(/\d/g) || []).length;
     if (!form.userMobile.trim() || !/^\+?[\d\s\-]{7,15}$/.test(form.userMobile) || digitsOnly < 7)
       return "Please enter a valid mobile number (min 7 digits).";

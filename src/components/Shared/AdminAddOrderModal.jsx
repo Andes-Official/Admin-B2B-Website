@@ -6,6 +6,7 @@ import { HOTEL_ITEMS, ITEM_RATE_MAP, STUDENT_RATE_PER_KG, HOSTEL_99_MONTHLY_REVE
 import { ORDER_CATEGORIES, ORDER_STATUSES, ORDER_TYPES } from "../../constants/orders";
 import { normalizePropertyName, getDaysInMonthForDate, isHostel99Property } from "../../utils/orderNormalization";
 import { getTodayString } from "../../utils/dateUtils";
+import { isValidCustomerName } from "../../utils/customerName";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
 
 // --- ADDED: Known lists of properties for the dropdowns ---
@@ -208,7 +209,10 @@ export default function AdminAddOrderModal({ isOpen, onClose, onSuccess }) {
         const aggregatedAmount = validLines.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
         const revenueAmount = Number(studentRevenue) || aggregatedAmount;
         if (revenueAmount <= 0) throw new Error("Enter a valid revenue for the student order.");
-        const validatedStudentName = studentName.trim() || "Independent Student";
+        const validatedStudentName = studentName.trim();
+        if (!isValidCustomerName(validatedStudentName)) {
+          throw new Error("Please enter a valid student name (not blank or placeholder).");
+        }
         const serviceLabel = validLines.length === 1
           ? validLines[0].serviceType
           : `${validLines[0].serviceType} + ${validLines.length - 1} more`;

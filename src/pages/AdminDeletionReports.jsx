@@ -391,7 +391,7 @@ export default function AdminDeletionReports() {
                 aria-label="Filter by source app"
               >
                 <option value="all">All apps</option>
-                <option value="b2b_portal">B2B Portal</option>
+                <option value="b2b_portal">Admin Portal</option>
                 <option value="manager_dashboard">Manager Dashboard</option>
               </select>
             </div>
@@ -411,7 +411,7 @@ export default function AdminDeletionReports() {
               <Trash2 className="mx-auto text-[var(--text-subtle)]" size={28} />
               <p className="mt-3 text-[14px] font-semibold text-[var(--text-primary)]">No deletion reports found</p>
               <p className="mt-1 text-[12px] text-[var(--text-muted)]">
-                Whenever wallets are cleared/deducted or records are deleted in B2B Portal or Manager Dashboard, a complete report is saved here.
+                Whenever wallets are cleared/deducted or records are deleted in Admin Portal or Manager Dashboard, a complete report is saved here.
               </p>
             </div>
           ) : (
@@ -440,7 +440,7 @@ export default function AdminDeletionReports() {
                             <StatusPill tone="rose" label={cat.label} size="xs" />
                             <StatusPill
                               tone="slate"
-                              label={report.app === "manager_dashboard" ? "Manager Dashboard" : "B2B Portal"}
+                              label={report.app === "manager_dashboard" ? "Manager Dashboard" : "Admin Portal"}
                               size="xs"
                             />
                             <span className="tabular inline-flex items-center gap-1 text-[11px] text-[var(--text-muted)]">

@@ -102,14 +102,20 @@ function CustomerHistoryModal({ user, initialSource, onClose, onSourceUpdated })
     }
   };
 
-  // Sort orders newest → oldest so the most recent activity is always at the top
+  // Sort orders newest → oldest by full timestamp ms so same-day orders stay ordered accurately
   const sortedOrders = useMemo(() => {
     if (!user?.orders) return [];
-    return [...user.orders].sort((a, b) => {
-      const dateA = a.date || "";
-      const dateB = b.date || "";
-      return dateB.localeCompare(dateA);
-    });
+    const toTs = (o) => {
+      const raw = o.createdAtRaw || o.orderTimestamp || o.createdAt || o.date;
+      if (!raw) return 0;
+      if (typeof raw === "number") return raw < 1e12 ? raw * 1000 : raw;
+      if (typeof raw?.toMillis === "function") return raw.toMillis();
+      if (typeof raw?.toDate === "function") return raw.toDate().getTime();
+      if (typeof raw === "object" && Number.isFinite(raw.seconds)) return raw.seconds * 1000;
+      const ms = Date.parse(String(raw));
+      return Number.isNaN(ms) ? 0 : ms;
+    };
+    return [...user.orders].sort((a, b) => toTs(b) - toTs(a) || String(b.date || "").localeCompare(String(a.date || "")));
   }, [user?.orders]);
 
   // Group by month for visual separation (e.g., "August 2026", "July 2026")

@@ -240,7 +240,7 @@ export function calculateMonthSummary(
 
     if (dailyInfo.status !== "not_joined") {
       if (dailyInfo.isThursday) {
-        if (dailyInfo.status === "thursday_worked") {
+        if (dailyInfo.status === "thursday_worked" || dailyInfo.status === "present") {
           thursdaysWorked += 1;
           daysWorked += 1;
         } else {
@@ -294,6 +294,7 @@ export function calculateMonthSummary(
     workerName: worker.name,
     role: worker.role,
     joiningDate: worker.joiningDate,
+    isCurrentPeriod: isCurrentMonth,
     currentMonthlySalary: currentSalaryRate,
     currentDailyWage,
     daysWorked,
@@ -302,8 +303,8 @@ export function calculateMonthSummary(
     weeklyOffs,
     absences,
     halfDays,
-    todayCost: todayInfo.cost,
-    todayStatus: todayInfo.status,
+    todayCost: isCurrentMonth ? todayInfo.cost : 0,
+    todayStatus: isCurrentMonth ? todayInfo.status : "closed",
     todayWage: todayInfo.dailyWage,
     regularSalary,
     overtime,
@@ -326,7 +327,20 @@ export function calculateDashboardMetrics(
   adjustments = [],
   payments = []
 ) {
-  const activeWorkers = workers.filter((w) => w.status !== "inactive");
+  const todayStr = toDateStr(new Date());
+  const isCurrentPeriod = yearMonth === getPeriodKey(todayStr);
+  const periodDates = getDatesInMonth(yearMonth, null);
+  const periodEndStr = periodDates[periodDates.length - 1] || "";
+
+  const activeWorkers = workers.filter((w) => {
+    if (w.status === "inactive") return false;
+    if (w.joiningDate && periodEndStr && String(w.joiningDate).slice(0, 10) > periodEndStr) {
+      const hasAdj = adjustments.some((a) => a.workerId === w.id && a.month === yearMonth);
+      const hasPay = payments.some((p) => p.workerId === w.id && p.month === yearMonth);
+      if (!hasAdj && !hasPay) return false;
+    }
+    return true;
+  });
 
   let totalWorkers = activeWorkers.length;
   let todaySalaryExpense = 0;
@@ -353,7 +367,7 @@ export function calculateDashboardMetrics(
       workerPayments
     );
 
-    todaySalaryExpense += summary.todayCost;
+    todaySalaryExpense += isCurrentPeriod ? summary.todayCost : 0;
     currentMonthAccrued += summary.totalAccrued;
     totalOvertime += summary.overtime;
     totalAdditionalPayments += summary.additionalPayments;
@@ -365,6 +379,7 @@ export function calculateDashboardMetrics(
   });
 
   return {
+    isCurrentPeriod,
     totalWorkers,
     todaySalaryExpense,
     currentMonthAccrued,

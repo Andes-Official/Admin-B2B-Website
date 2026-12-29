@@ -47,15 +47,19 @@ const sellingPriceOf = (s) => {
 const priceSummary = (s) => {
   const parts = [];
   if (unitOf(s.serviceName) === "kg") {
-    parts.push(Number(s.rateByKg) > 0 ? `₹${s.rateByKg}/kg` : "No per-kg price");
+    parts.push(Number(s.rateByKg) > 0 ? `₹${s.rateByKg}/kg` : "Rate not set");
   } else if (Number(s.rateByPiece) > 0) parts.push(`₹${s.rateByPiece}/pc`);
   else if (Number(s.rateByPair) > 0) parts.push(`₹${s.rateByPair}/pc`);
+  else if (Number(s.minPrice) > 0 && Number(s.maxPrice) > 0 && Number(s.minPrice) !== Number(s.maxPrice)) {
+    parts.push(`₹${s.minPrice}–₹${s.maxPrice}`);
+  } else if (Number(s.minPrice) > 0) parts.push(`From ₹${s.minPrice}`);
+  else if (Number(s.price) > 0) parts.push(`₹${s.price}`);
   const iu = instantUnitOf(s.serviceName);
   if (iu === "kg" && Number(s.instantRateByKg) > 0) parts.push(`Instant ₹${s.instantRateByKg}/kg`);
   else if (iu === "piece" && Number(s.instantRateByPiece) > 0) parts.push(`Instant ₹${s.instantRateByPiece}/pc`);
   else if (iu) parts.push("Instant 2× regular");
   if (Array.isArray(s.subServices) && s.subServices.length) parts.push(`${s.subServices.length} sub`);
-  return parts.join(" · ") || "—";
+  return parts.join(" · ") || "Rate not set";
 };
 
 function CostCell({ service, isViewer, onSaveCost }) {
@@ -218,14 +222,24 @@ export default function AdminServices() {
     return c;
   }, [services]);
 
+  const normalizeDisplayCategory = (raw) => {
+    const s = String(raw || "").trim();
+    const lower = s.toLowerCase();
+    if (lower === "dry_cleaning" || lower === "dryclean") return "dry cleaning";
+    if (lower === "premiumgeneral") return "premium";
+    if (lower === "premiumothers") return "premium";
+    return canonicalCategory(s);
+  };
+
   const categoryCounts = useMemo(() => {
     const c = { all: 0 };
     for (const tab of CATEGORY_TABS) if (tab.id !== "all") c[tab.id] = 0;
     for (const s of services || []) {
       if (serviceStatusOf(s) !== statusFilter) continue;
       c.all += 1;
-      const cat = canonicalCategory(s.category);
-      c[cat] = (c[cat] || 0) + 1;
+      const cat = normalizeDisplayCategory(s.category);
+      const bucket = c[cat] !== undefined ? cat : "other";
+      c[bucket] = (c[bucket] || 0) + 1;
     }
     return c;
   }, [services, statusFilter]);
@@ -249,7 +263,9 @@ export default function AdminServices() {
     const map = new Map();
     for (const s of services || []) {
       if (serviceStatusOf(s) !== statusFilter) continue;
-      const cat = canonicalCategory(s.category);
+      const catRaw = normalizeDisplayCategory(s.category);
+      const knownIds = new Set(CATEGORY_TABS.map((t) => t.id));
+      const cat = knownIds.has(catRaw) ? catRaw : "other";
       if (categoryTab !== "all" && cat !== categoryTab) continue;
       if (q && !String(s.serviceName || "").toLowerCase().includes(q)) continue;
       if (!map.has(cat)) map.set(cat, []);
@@ -328,7 +344,10 @@ export default function AdminServices() {
 
   const canReorder = !isViewer && !query.trim();
 
-  const tabsWithCounts = CATEGORY_TABS.map((t) => ({
+  const tabsWithCounts = [
+    ...CATEGORY_TABS.filter((t) => t.id !== "premium" || (categoryCounts[t.id] || 0) > 0),
+    ...((categoryCounts.other || 0) > 0 ? [{ id: "other", label: "Other" }] : []),
+  ].map((t) => ({
     ...t,
     count: categoryCounts[t.id] || 0,
   }));

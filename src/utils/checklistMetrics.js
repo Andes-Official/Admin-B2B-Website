@@ -1994,7 +1994,7 @@ export function computeDailyChecklistMetrics({
         presentRiders: presentRiders.map((r) => r.name),
         absentRiders: absentRiders.map((r) => r.name),
         unassignedOrdersCount: unassignedOrders.length,
-        unassignedOrders: unassignedOrders.slice(0, 15),
+        unassignedOrders,
       },
       perRider,
       deliveryCost: {

@@ -31,13 +31,19 @@ function Group({ title, children }) {
 
 const oneDecimal = (n) => (Number.isFinite(n) ? n.toFixed(1) : "—");
 
-export default function UserOrderCards({ analytics, registeredUserIds }) {
-  const registered = registeredUserIds ? registeredUserIds.size : null;
+export default function UserOrderCards({ analytics, registeredUserIds, totalRegisteredUsers = null }) {
+  const registered = registeredUserIds
+    ? registeredUserIds.size
+    : Number.isFinite(totalRegisteredUsers) && totalRegisteredUsers > 0
+      ? totalRegisteredUsers
+      : null;
   let activeRegistered = 0;
   if (registeredUserIds) {
     for (const id of analytics.activeAppUserIds) if (registeredUserIds.has(id)) activeRegistered += 1;
+  } else if (registered !== null) {
+    activeRegistered = Math.min(registered, analytics.activeAppUserIds?.size || analytics.activeUsersCount || 0);
   }
-  const dormant = registered === null ? null : registered - activeRegistered;
+  const dormant = registered === null ? null : Math.max(0, registered - activeRegistered);
 
   const orders = analytics.totalOrdersCount; // non-cancelled orders in the period
   const totalKg = analytics.currentKg;

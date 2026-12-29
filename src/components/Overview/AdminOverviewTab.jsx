@@ -593,7 +593,7 @@ function ChannelRoseChart({ channels = [], isDark, selectedChannel, onSelectChan
       </div>
     );
   }
-  return <div ref={ref} className="h-[245px] w-full" role="img" aria-label="7-channel revenue rose chart" />;
+  return <div ref={ref} className="h-[245px] w-full" role="img" aria-label="Channel revenue rose chart" />;
 }
 
 function MiniSparkline({ values = [], color = "#1390f1" }) {
@@ -1190,32 +1190,54 @@ export default function AdminOverviewTab({
   };
 
   const handleNavigateTarget = (target) => {
+    const qs = new URLSearchParams();
+    if (activePreset === "all") {
+      qs.set("days", "all");
+    } else if (activePreset === "mtd") {
+      qs.set("days", "mtd");
+    } else if (activePreset === "1d") {
+      qs.set("days", "1");
+    } else if (activePreset === "3d") {
+      qs.set("days", "3");
+    } else if (activePreset === "7d") {
+      qs.set("days", "7");
+    } else if (activePreset === "30d") {
+      qs.set("days", "30");
+    } else if (activePreset === "90d") {
+      qs.set("days", "90");
+    }
+    const suffix = (extra = {}) => {
+      const p = new URLSearchParams(qs);
+      Object.entries(extra).forEach(([k, v]) => p.set(k, v));
+      const str = p.toString();
+      return str ? `?${str}` : "";
+    };
     if (target === "issues") {
       if (typeof onGo === "function") onGo("issues");
       else navigate("/admin", { state: { initialTab: "issues" } });
       return;
     }
     if (target === "ledger-overdue") {
-      navigate("/admin/analytics?tab=ledger&filter=overdue");
+      navigate(`/admin/analytics${suffix({ tab: "ledger", filter: "overdue" })}`);
       return;
     }
     if (target === "ledger-unpaid") {
-      navigate("/admin/analytics?tab=ledger&filter=unpaid");
+      navigate(`/admin/analytics${suffix({ tab: "ledger", filter: "unpaid" })}`);
       return;
     }
     if (target === "ledger") {
-      navigate("/admin/analytics?tab=ledger");
+      navigate(`/admin/analytics${suffix({ tab: "ledger" })}`);
       return;
     }
     if (target === "zones") {
-      navigate("/admin/analytics?tab=riders");
+      navigate(`/admin/analytics${suffix({ tab: "riders" })}`);
       return;
     }
     if (target === "leakage") {
-      navigate("/admin/analytics?tab=orders");
+      navigate(`/admin/analytics${suffix({ tab: "orders" })}`);
       return;
     }
-    navigate("/admin/analytics");
+    navigate(`/admin/analytics${suffix()}`);
   };
 
   const effectiveSelection = useMemo(() => {
@@ -1594,9 +1616,12 @@ export default function AdminOverviewTab({
                   }}
                 />
               </div>
-              <p className="tabular flex items-center justify-between text-[11px] text-[var(--text-muted)]">
+              <p className="tabular flex flex-wrap items-center justify-between gap-1 text-[11px] text-[var(--text-muted)]">
                 <span>{kpis.ordersOpen} open</span>
-                <span>{overdueLoadPct}% overdue</span>
+                <span>
+                  {overdueLoadPct}% overdue
+                  {kpis.ordersStuckLegacy > 0 ? ` · ${kpis.ordersStuckLegacy} legacy (>3d)` : ""}
+                </span>
               </p>
             </div>
           </div>
@@ -1755,15 +1780,15 @@ export default function AdminOverviewTab({
                             <div className="flex flex-wrap items-center gap-1.5">
                               <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]">
                                 <span className="tabular font-semibold text-[var(--text-primary)]">
-                                  {st.revPerKg ? `${inr(st.revPerKg)}/kg` : "0/kg"}
+                                  {st.revPerKg ? `${inr(st.revPerKg)}/kg` : "—"}
                                 </span>
                                 <MetricFormulaEye
                                   title={`${st.shortName || st.name} Rev/kg`}
                                   formula="Store net revenue ÷ Store delivered kg"
                                   calculation={`${inr(st.revenue)} ÷ ${Number(st.weightKg || 0).toFixed(1)} kg = ${
-                                    st.revPerKg ? `${inr(st.revPerKg)}/kg` : "0/kg"
+                                    st.revPerKg ? `${inr(st.revPerKg)}/kg` : "—"
                                   }`}
-                                  source="Facility-scoped delivered orders"
+                                  source="Facility-scoped revenue orders"
                                 />
                               </span>
                               <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] text-[var(--text-muted)]">
@@ -1818,10 +1843,10 @@ export default function AdminOverviewTab({
                 <IconMedallion tone="blue" icon={FiLayers} size={14} />
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-                    7-channel yield
+                    {visibleChannels.length}-channel yield
                   </h2>
                   <MetricFormulaEye
-                    title="7-channel yield share"
+                    title={`${visibleChannels.length}-channel yield share`}
                     formula="Channel net revenue ÷ Total net revenue × 100"
                     calculation={
                       visibleChannels[0]

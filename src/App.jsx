@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
+import { ADMIN_TAB_CONFIG } from "./config/adminTabs";
 import { HostelAuthProvider, useHostelAuth } from "./context/HostelAuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { StoreProvider, useStore } from "./context/StoreContext";
@@ -112,10 +113,39 @@ function GlobalCommandPalette() {
   );
 }
 
+function RouteTitleSync() {
+  const { pathname, search } = useLocation();
+  useEffect(() => {
+    const isPreview = typeof window !== "undefined" && /^preview\./i.test(window.location.hostname || "");
+    const prefix = isPreview ? "[PREVIEW] " : "";
+    const params = new URLSearchParams(search || "");
+    const tabParam = params.get("tab");
+    let pageTitle = "";
+
+    const pathMatch = Object.values(ADMIN_TAB_CONFIG).find(
+      (t) => t.path && t.path !== "/admin" && pathname.startsWith(t.path)
+    );
+    if (pathMatch) {
+      pageTitle = pathMatch.label;
+    } else if (pathname.startsWith("/admin/order-editor")) {
+      pageTitle = "Order Editor";
+    } else if (pathname === "/admin") {
+      pageTitle = (tabParam && ADMIN_TAB_CONFIG[tabParam]?.label) || "Overview";
+    } else if (pathname === "/login") {
+      pageTitle = "Sign In";
+    } else if (pathname.startsWith("/client")) {
+      pageTitle = "Client Portal";
+    }
+    document.title = pageTitle ? `${prefix}${pageTitle} · Andes Admin` : `${prefix}Andes Admin`;
+  }, [pathname, search]);
+  return null;
+}
+
 export default function App() {
   return (
     <ThemeProvider>
       <BrowserRouter>
+        <RouteTitleSync />
         <HostelAuthProvider>
           <ConsoleNoticeProvider>
             <ConsolePreferencesProvider>

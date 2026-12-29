@@ -40,6 +40,7 @@ export default function AdminRegularOrders() {
     cancelPendingDelete,
     handleEditOrder,
     loading,
+    totalUsers,
     registeredUserIds,
   } = useAdminDashboardData({
     activeTab: "regular",
@@ -131,6 +132,7 @@ export default function AdminRegularOrders() {
                   orders={baseOrders}
                   baseOrders={baseOrders}
                   registeredUserIds={registeredUserIds}
+                  totalRegisteredUsers={totalUsers > 0 ? totalUsers : null}
                   onAddOrder={!isViewer ? () => setCreateOrderOpen(true) : undefined}
                   onEditOrder={!isViewer ? handleEditOrder : undefined}
                   onDeleteOrder={!isViewer && permissions?.canDelete ? handleDeleteData : undefined}

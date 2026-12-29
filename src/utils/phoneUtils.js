@@ -30,13 +30,17 @@ export function normalizePhone(raw) {
   const str = String(raw).trim();
   if (!str) return '';
 
+  if (isPlaceholderPhone(str)) return '';
+
   // Strip everything that isn't a digit
   const digits = str.replace(/\D/g, '');
 
   // Indian mobile: 10 digits. With country code (91): 12 digits. With 0 prefix: 11 digits.
   // Take the last 10 to normalize all these to the same value.
   if (digits.length >= 10) {
-    return digits.slice(-10);
+    const last10 = digits.slice(-10);
+    if (isPlaceholderPhone(last10)) return '';
+    return last10;
   }
 
   // Landlines or short numbers (7-9 digits): keep as-is
@@ -44,15 +48,25 @@ export function normalizePhone(raw) {
     return digits;
   }
 
-  // Too short to be a real phone number — return original trimmed string as fallback
-  // This handles edge cases like "no contact" or partial entries
-  return str;
+  return '';
 }
 
 export function isPlaceholderPhone(raw) {
-  const digits = String(raw || '').replace(/\D/g, '');
+  const str = String(raw || '').trim().toLowerCase();
+  if (!str || str === 'no contact' || str === 'n/a' || str === 'na' || str === 'none' || str === 'unknown' || str === 'null' || str === '-' || str === '—') {
+    return true;
+  }
+  const digits = str.replace(/\D/g, '');
   if (!digits || digits.length < 7) return true;
-  if (/^(\d)\1+$/.test(digits)) return true;
+  if (/^0+$/.test(digits)) return true;
   if (/^0{5,}/.test(digits)) return true;
+  if (digits.length >= 10 && /^(\d)\1+$/.test(digits.slice(-10))) return true;
+  if (/^(\d)\1+$/.test(digits)) return true;
   return false;
+}
+
+export function formatDisplayPhone(raw, fallback = '—') {
+  const norm = normalizePhone(raw);
+  if (!norm) return fallback;
+  return norm;
 }

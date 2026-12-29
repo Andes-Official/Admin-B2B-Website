@@ -173,6 +173,52 @@ export const DEFAULT_DELIVERY_POLICY = {
 const PURE_STORE_ADDR_RE =
   /^(store\s*walk[-\s]*in|walk[-\s]*in|andes(\s+laundry(\s+store)?)?|dark\s*store|self\s*pickup|store\s*pickup|counter|shop|unknown|n\/a|-)$/i;
 
+export function isWalkInOrder(order = {}) {
+  if (!order || typeof order !== "object") return false;
+  if (order.isWalkIn === true || order.walkIn === true) return true;
+  const oid = String(order.id ?? order.orderId ?? "").toLowerCase().trim();
+  if (oid.startsWith("walkin_")) return true;
+  const fields = [
+    order.source,
+    order.orderSource,
+    order.orderChannel,
+    order.channel,
+    order.leadSource,
+    order.orderType,
+    order.platform,
+    order.bookingSource,
+  ];
+  for (const f of fields) {
+    const s = String(f || "").toLowerCase().trim();
+    if (!s) continue;
+    if (
+      s === "outlet" ||
+      s === "store_walkin" ||
+      s === "store_walk_in" ||
+      s === "store walk-in" ||
+      s === "store walk in" ||
+      s === "walk_in" ||
+      s === "walk-in" ||
+      s === "walkin" ||
+      s === "walk in" ||
+      s === "counter"
+    ) {
+      return true;
+    }
+  }
+  const addr = [
+    order?.location?.userEnteredAddress,
+    order?.location?.address,
+    typeof order?.deliveryAddress === "string"
+      ? order.deliveryAddress
+      : order?.deliveryAddress?.address || order?.deliveryAddress?.addressLine,
+    order?.address,
+    order?.formattedAddress,
+  ].find((c) => typeof c === "string" && c.trim());
+  if (addr && /^store\s*walk[-\s]*in$/i.test(addr.trim())) return true;
+  return false;
+}
+
 export function isPureStoreWalkInOrder(order = {}) {
   const oid = String(order?.id ?? order?.orderId ?? "").toLowerCase().trim();
   const src = String(order?.source ?? order?.orderSource ?? order?.orderChannel ?? order?.channel ?? order?.leadSource ?? "").toLowerCase().trim();

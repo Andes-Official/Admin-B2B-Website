@@ -20,7 +20,7 @@ import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
-import { fetchUnifiedActivityFeed } from "../utils/staffActivityLog";
+import { fetchUnifiedActivityFeed, formatActivityAction, formatBucketLabel, formatDeviceVia, formatSourceCollection } from "../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../utils/walletExport";
 
 export function classifyLogPortal(entry) {
@@ -73,9 +73,7 @@ const CATEGORY_META = {
 };
 
 function fmtActionLabel(action) {
-  return String(action || "activity")
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (m) => m.toUpperCase());
+  return formatActivityAction(action);
 }
 
 function fmtIst(ms) {

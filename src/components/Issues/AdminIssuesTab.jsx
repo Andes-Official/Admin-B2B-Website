@@ -64,7 +64,7 @@ function getTypeTone(issueType = "") {
 
 export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDeleteIssue }) {
   const { isViewer } = useHostelAuth();
-  const [activeSection, setActiveSection] = useUrlState("section", "manager"); // "manager" | "customer" | "all"
+  const [activeSection, setActiveSection] = useUrlState("section", "all"); // "manager" | "customer" | "all"
   const [showModal, setShowModal] = useState(false);
   const [form, setForm] = useState({
     id: null,
@@ -154,7 +154,9 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
     () => ({
       total: customerIssuesAll.length,
       pending: customerIssuesAll.filter((i) => !isResolved(i)).length,
-      critical: customerIssuesAll.filter((i) => i.severity === "critical" && !isResolved(i)).length,
+      critical: customerIssuesAll.filter(
+        (i) => (i.severity === "critical" || i.severity === "high") && !isResolved(i)
+      ).length,
       resolved: customerIssuesAll.filter(isResolved).length,
     }),
     [customerIssuesAll]

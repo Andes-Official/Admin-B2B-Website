@@ -516,34 +516,6 @@ export default function AdminOrderWorkbench() {
     return () => { u1(); u2(); u3(); u4(); u5(); };
   }, []);
 
-  // Derive linked bags for the active order from the single jute_bags listener (no duplicate listener)
-  useEffect(() => {
-    const targetId = String(activeOrderRef?.id || "").trim();
-    if (!targetId) {
-      setLinkedBagDocs([]);
-      return;
-    }
-    const byKey = new Map();
-    for (const d of allJuteBags) {
-      for (const k of [d.id, d.short_code, d.pending_short_code]) {
-        const norm = String(k || "").trim().toUpperCase();
-        if (norm) byKey.set(norm, d);
-      }
-    }
-    const matches = allJuteBags.filter((b) => String(b.current_order_id || "").trim() === targetId);
-    setLinkedBagDocs(matches);
-    if (orderDoc && initializedKeyRef.current === `${orderForm?.collection || activeOrderRef.col || "cartdetails"}:${targetId}` && !dirty) {
-      setBagEdits(buildBagEditRows(orderDoc, matches, byKey));
-    }
-  }, [allJuteBags, activeOrderRef?.id, activeOrderRef?.col, orderDoc, orderForm?.collection, dirty, buildBagEditRows]);
-
-  // Sync URL param into activeOrderRef
-  useEffect(() => {
-    if (urlOrderId && urlOrderId !== activeOrderRef?.id) {
-      setActiveOrderRef({ id: urlOrderId, col: "cartdetails" });
-    }
-  }, [urlOrderId]);
-
   const buildBagEditRows = useCallback((ord, matches, byKey = null) => {
     const seenKeys = new Set();
     const rows = (matches || []).map((b) => {
@@ -596,6 +568,34 @@ export default function AdminOrderWorkbench() {
     }
     return rows;
   }, []);
+
+  // Derive linked bags for the active order from the single jute_bags listener (no duplicate listener)
+  useEffect(() => {
+    const targetId = String(activeOrderRef?.id || "").trim();
+    if (!targetId) {
+      setLinkedBagDocs([]);
+      return;
+    }
+    const byKey = new Map();
+    for (const d of allJuteBags) {
+      for (const k of [d.id, d.short_code, d.pending_short_code]) {
+        const norm = String(k || "").trim().toUpperCase();
+        if (norm) byKey.set(norm, d);
+      }
+    }
+    const matches = allJuteBags.filter((b) => String(b.current_order_id || "").trim() === targetId);
+    setLinkedBagDocs(matches);
+    if (orderDoc && initializedKeyRef.current === `${orderForm?.collection || activeOrderRef.col || "cartdetails"}:${targetId}` && !dirty) {
+      setBagEdits(buildBagEditRows(orderDoc, matches, byKey));
+    }
+  }, [allJuteBags, activeOrderRef?.id, activeOrderRef?.col, orderDoc, orderForm?.collection, dirty, buildBagEditRows]);
+
+  // Sync URL param into activeOrderRef
+  useEffect(() => {
+    if (urlOrderId && urlOrderId !== activeOrderRef?.id) {
+      setActiveOrderRef({ id: urlOrderId, col: "cartdetails" });
+    }
+  }, [urlOrderId]);
 
   const hydrateFormsFromDocs = useCallback((ord, ver, bags, colName, allBagsByKey = null) => {
     if (!ord) return;

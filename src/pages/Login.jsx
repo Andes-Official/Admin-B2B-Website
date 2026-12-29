@@ -129,7 +129,7 @@ export default function Login() {
             }}
           >
             <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8]" aria-hidden="true" />
-            Unified B2B &amp; Operations Portal
+            Admin Portal
           </div>
 
           <h1 className="font-display mt-6 text-[clamp(32px,3.4vw,44px)] font-bold leading-[1.08] tracking-[-0.03em] text-white">
@@ -189,7 +189,7 @@ export default function Login() {
                 Andes
               </span>
               <span className="text-[11px] font-medium uppercase tracking-[0.12em] text-[var(--text-muted)]">
-                B2B Partner Portal
+                Admin Portal
               </span>
             </div>
           </div>

@@ -746,7 +746,7 @@ export default function AdminDarkStore() {
         }
       }
       await batch.commit();
-      showToast("Applied 10-rack B2C blueprint (A–J · 150 racks)");
+      showToast("Applied 10-rack B2C blueprint (A–J · 150 rack slots + 2 crates)");
     } catch (err) {
       showToast(formatActionableError(err, "Apply 10-rack blueprint"));
     }
@@ -1955,7 +1955,7 @@ export default function AdminDarkStore() {
       <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="Dark Store Operations"
-          subtitle="Ground Floor Racks (A–J · 150 racks), 5-Lane Service Routing, 60×60mm Jute Bag QR Studio & Worker 4-Digit PINs."
+          subtitle="Ground Floor Racks (A–J · 150 rack slots + 2 crates), 5-Lane Service Routing, Jute Bag QR Studio (60×60 mm default) & Worker 4-Digit PINs."
           onMenuClick={() => setMobileMenuOpen(true)}
           actions={(
             <div className="flex items-center gap-1.5">

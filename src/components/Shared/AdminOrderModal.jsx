@@ -620,16 +620,19 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
             />
             <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
-              <h2 className="text-[18px] font-black text-[var(--text-primary)] tracking-tight">{order.customerName || order.property || order.tenant || 'Unknown Property'}</h2>
-              <span className="text-[9px] font-mono font-bold px-2 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-200">
-                Collection: {order.source === "hostels" ? "hostels_orders" : order.source === "b2b" ? "b2b_orders" : (order.source === "cartdetails" || order.source === "website") ? "cartdetails" : "b2b_admin_edits"} • ID: {order.id}
-              </span>
+              <h2
+                className="text-[18px] font-black text-[var(--text-primary)] tracking-tight"
+                title={`Ref: ${order.source === "hostels" ? "hostels_orders" : order.source === "b2b" ? "b2b_orders" : (order.source === "cartdetails" || order.source === "website") ? "cartdetails" : "b2b_admin_edits"} / ${order.id}`}
+              >
+                {order.customerName || order.property || order.tenant || "Unnamed customer"}
+              </h2>
             </div>
             <div className="flex items-center gap-2 mt-1.5">
               <p className="text-[12px] font-bold text-slate-500">
                 Placed: {order.date} {(() => {
                   const raw = order.createdAtRaw || order.orderTimestamp || order.createdAt;
                   if (!raw) return "";
+                  if (typeof raw === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.trim())) return "";
                   let d = typeof raw === "object" && typeof raw.toDate === "function" ? raw.toDate() : new Date(typeof raw === "number" && raw < 100000000000 ? raw * 1000 : raw);
                   return !isNaN(d.getTime()) ? `(${formatTimeSlot(d)})` : "";
                 })()}
@@ -1227,6 +1230,17 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                     <span className="font-bold">-₹{wallet.toLocaleString("en-IN")}</span>
                   </div>
                 )}
+                {(() => {
+                  const computedNet = Math.max(0, Math.round(itemsSub + delFee + convFee - disc - wallet));
+                  const billed = Math.round(Number(order.amount ?? computedNet) || 0);
+                  if (Math.abs(computedNet - billed) <= 2) return null;
+                  return (
+                    <div className="flex justify-between border-t border-slate-100 pt-1 text-[11px] text-amber-700">
+                      <span>Computed Net Payable</span>
+                      <span className="font-bold">₹{computedNet.toLocaleString("en-IN")}</span>
+                    </div>
+                  );
+                })()}
               </div>
             );
           })()}
