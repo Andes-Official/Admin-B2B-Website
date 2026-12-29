@@ -74,7 +74,7 @@ export default function AdminDailyReport() {
   if (loading) return <LoadingSpinner fullscreen />;
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2]" style={{ fontFamily: 'DM Sans, sans-serif' }}>
+    <div className="flex min-h-screen bg-[#f3f6f2] console-shell" style={{ fontFamily: 'DM Sans, sans-serif' }}>
       <AdminSidebar
         activeTab="dailyReport"
         setActiveTab={handleSidebarTabChange}

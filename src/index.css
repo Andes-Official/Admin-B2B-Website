@@ -11,6 +11,7 @@
 
 html {
   background-color: var(--bg-canvas);
+  scrollbar-gutter: stable;
 }
 
 body {

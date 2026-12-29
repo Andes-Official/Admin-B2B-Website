@@ -6,27 +6,47 @@ const STORAGE_KEY = "andes_admin_tracking_legend_dismissed_v1";
 const ITEMS = [
   {
     badge: "IN TRANSIT",
-    cls: "bg-blue-100 text-blue-800 border-blue-200",
+    style: {
+      backgroundColor: "var(--accent-soft)",
+      color: "var(--accent-ink)",
+      borderColor: "var(--accent-border)",
+    },
     desc: "Turns ON automatically when a rider has an active leg (pickup or delivery on the way). Switches back OFF once delivered/reached store.",
   },
   {
     badge: "ON DUTY · LIVE",
-    cls: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    style: {
+      backgroundColor: "var(--sem-emerald-bg)",
+      color: "var(--sem-emerald-fg)",
+      borderColor: "var(--sem-emerald-bd)",
+    },
     desc: "Rider is checked in with a fresh GPS ping within the last 12 minutes (2m transit / 5m standby / 15m parked).",
   },
   {
     badge: "STANDBY",
-    cls: "bg-amber-100 text-amber-800 border-amber-200",
+    style: {
+      backgroundColor: "var(--sem-amber-bg)",
+      color: "var(--sem-amber-fg)",
+      borderColor: "var(--sem-amber-bd)",
+    },
     desc: "On duty, but no recent ping (phone idle, GPS off, or battery saver killed background tracking).",
   },
   {
     badge: "OFFLINE",
-    cls: "bg-slate-200 text-slate-700 border-slate-300",
+    style: {
+      backgroundColor: "var(--sem-slate-bg)",
+      color: "var(--sem-slate-fg)",
+      borderColor: "var(--sem-slate-bd)",
+    },
     desc: "Checked out or signed off for the day. Last known position is shown faintly.",
   },
   {
     badge: "STORE WORKER",
-    cls: "bg-teal-100 text-teal-800 border-teal-200",
+    style: {
+      backgroundColor: "var(--sem-violet-bg)",
+      color: "var(--sem-violet-fg)",
+      borderColor: "var(--sem-violet-bd)",
+    },
     desc: "Dark store floor worker logged into a shift (check-in, break & 15-min GPS pings).",
   },
 ];
@@ -64,7 +84,7 @@ export default function TrackingStatusLegend({ compact = false }) {
         <button
           type="button"
           onClick={handleRestore}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-slate-600 hover:bg-slate-50"
+          className="console-btn-secondary h-7 px-2.5 py-1 text-[11px] font-semibold"
         >
           <FiHelpCircle size={12} /> Show status guide
         </button>
@@ -73,35 +93,57 @@ export default function TrackingStatusLegend({ compact = false }) {
   }
 
   return (
-    <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/50 p-3 text-xs">
+    <div
+      className="rounded-2xl border p-3 text-xs"
+      style={{
+        backgroundColor: "var(--bg-surface)",
+        borderColor: "var(--border-hairline)",
+      }}
+    >
       <div className="flex items-start justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1.5 font-extrabold text-[var(--text-primary)]">
-          <FiHelpCircle size={13} className="text-emerald-700" />
+        <div
+          className="flex flex-wrap items-center gap-1.5 font-semibold"
+          style={{ color: "var(--text-primary)" }}
+        >
+          <FiHelpCircle size={13} style={{ color: "var(--accent-ink)" }} />
           <span>Status Guide</span>
-          <span className="font-medium text-slate-500">
+          <span className="font-normal" style={{ color: "var(--text-muted)" }}>
             · What each live map &amp; rider badge means
           </span>
         </div>
         <button
           type="button"
           onClick={handleDismiss}
-          className="rounded-lg p-1 text-slate-500 hover:bg-white hover:text-slate-800"
+          className="rounded-lg p-1 transition-colors hover:bg-[var(--bg-hover)]"
+          style={{ color: "var(--text-muted)" }}
           title="Dismiss guide"
         >
           <FiX size={14} />
         </button>
       </div>
       <div
-        className={`mt-2 grid gap-2 ${
+        className={`mt-2.5 grid gap-2 ${
           compact ? "grid-cols-1 sm:grid-cols-2 lg:grid-cols-5" : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3"
         }`}
       >
         {ITEMS.map((it) => (
-          <div key={it.badge} className="rounded-xl border border-white/80 bg-white p-2 shadow-xs">
-            <span className={`inline-block rounded-full border px-2 py-0.5 text-[9.5px] font-black uppercase ${it.cls}`}>
+          <div
+            key={it.badge}
+            className="rounded-xl border p-2.5"
+            style={{
+              backgroundColor: "var(--bg-surface-2)",
+              borderColor: "var(--border-hairline)",
+            }}
+          >
+            <span
+              className="inline-block rounded-full border px-2 py-0.5 text-[9.5px] font-bold uppercase tracking-[0.04em]"
+              style={it.style}
+            >
               {it.badge}
             </span>
-            <p className="mt-1 text-[10.5px] leading-snug text-slate-600">{it.desc}</p>
+            <p className="mt-1.5 text-[10.5px] leading-snug" style={{ color: "var(--text-secondary)" }}>
+              {it.desc}
+            </p>
           </div>
         ))}
       </div>

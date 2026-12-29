@@ -4,6 +4,7 @@ import "leaflet/dist/leaflet.css";
 import { doc, onSnapshot, serverTimestamp, setDoc } from "firebase/firestore";
 import {
   FiCompass,
+  FiGlobe,
   FiLayers,
   FiLock,
   FiMapPin,

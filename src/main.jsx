@@ -31,15 +31,15 @@ class ErrorBoundary extends Component {
       const updating = isChunkLoadError(this.state.error);
       if (updating) {
         return (
-          <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f3f6f2", padding: "20px", fontFamily: "system-ui, sans-serif" }}>
-            <div style={{ maxWidth: "460px", width: "100%", background: "#fff", padding: "32px", borderRadius: "16px", boxShadow: "0 10px 25px rgba(0,0,0,0.06)", border: "1px solid #d1fae5", textAlign: "center" }}>
-              <h2 style={{ margin: "0 0 8px 0", color: "#112d25", fontSize: "20px", fontWeight: "800" }}>Updating to latest version...</h2>
-              <p style={{ margin: "0 0 20px 0", color: "#58706a", fontSize: "13.5px", lineHeight: 1.5 }}>
+          <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-canvas, #f5f5f7)", padding: "20px", fontFamily: "system-ui, sans-serif" }}>
+            <div style={{ maxWidth: "460px", width: "100%", background: "var(--bg-surface, #ffffff)", padding: "32px", borderRadius: "16px", boxShadow: "var(--shadow-sm, 0 10px 25px rgba(0,0,0,0.06))", border: "1px solid var(--border-hairline, rgba(9,9,11,0.08))", textAlign: "center" }}>
+              <h2 style={{ margin: "0 0 8px 0", color: "var(--text-primary, #09090b)", fontSize: "20px", fontWeight: "700" }}>Updating to latest version...</h2>
+              <p style={{ margin: "0 0 20px 0", color: "var(--text-secondary, #52525b)", fontSize: "13.5px", lineHeight: 1.5 }}>
                 A new version of the Andes Admin Portal just went live. Your login session is safe.
               </p>
               <button
                 onClick={() => window.location.reload()}
-                style={{ padding: "10px 22px", background: "#112d25", color: "#bceb90", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "800", cursor: "pointer" }}
+                style={{ padding: "10px 22px", background: "var(--accent, #2589f5)", color: "#ffffff", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "600", cursor: "pointer" }}
               >
                 Refresh Now
               </button>
@@ -48,13 +48,13 @@ class ErrorBoundary extends Component {
         );
       }
       return (
-        <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#f3f6f2", padding: "20px", fontFamily: "system-ui, sans-serif" }}>
-          <div style={{ maxWidth: "550px", width: "100%", background: "#fff", padding: "32px", borderRadius: "16px", boxShadow: "0 10px 25px rgba(0,0,0,0.05)", border: "1px solid #dfe8e2" }}>
-            <h2 style={{ margin: "0 0 8px 0", color: "#E11D48", fontSize: "20px", fontWeight: "800" }}>Application Error</h2>
-            <p style={{ margin: "0 0 16px 0", color: "#58706a", fontSize: "14px" }}>
+        <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "var(--bg-canvas, #f5f5f7)", padding: "20px", fontFamily: "system-ui, sans-serif" }}>
+          <div style={{ maxWidth: "550px", width: "100%", background: "var(--bg-surface, #ffffff)", padding: "32px", borderRadius: "16px", boxShadow: "var(--shadow-sm, 0 10px 25px rgba(0,0,0,0.05))", border: "1px solid var(--border-hairline, rgba(9,9,11,0.08))" }}>
+            <h2 style={{ margin: "0 0 8px 0", color: "var(--sem-rose-fg, #e11d48)", fontSize: "20px", fontWeight: "700" }}>Application Error</h2>
+            <p style={{ margin: "0 0 16px 0", color: "var(--text-secondary, #52525b)", fontSize: "14px" }}>
               Something caused a rendering failure. Details below:
             </p>
-            <pre style={{ background: "#eef5f0", padding: "14px", borderRadius: "10px", color: "#172c28", fontSize: "12px", overflowX: "auto", whiteSpace: "pre-wrap" }}>
+            <pre style={{ background: "var(--bg-surface-2, #f0f0f3)", border: "1px solid var(--border-hairline, rgba(9,9,11,0.08))", padding: "14px", borderRadius: "10px", color: "var(--text-primary, #09090b)", fontSize: "12px", overflowX: "auto", whiteSpace: "pre-wrap" }}>
               {this.state.error?.toString()}
             </pre>
             <div style={{ marginTop: "20px", display: "flex", gap: "10px", flexWrap: "wrap" }}>
@@ -63,7 +63,7 @@ class ErrorBoundary extends Component {
                   this.setState({ hasError: false, error: null });
                   window.location.reload();
                 }}
-                style={{ padding: "10px 20px", background: "#16654e", color: "#fff", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "700", cursor: "pointer" }}
+                style={{ padding: "10px 20px", background: "var(--accent, #2589f5)", color: "#ffffff", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "600", cursor: "pointer" }}
               >
                 Reload Application
               </button>
@@ -72,7 +72,7 @@ class ErrorBoundary extends Component {
                   sessionStorage.clear();
                   window.location.href = "/login";
                 }}
-                style={{ padding: "10px 20px", background: "#dfe8e2", color: "#26403a", border: "none", borderRadius: "10px", fontSize: "13px", fontWeight: "700", cursor: "pointer" }}
+                style={{ padding: "10px 20px", background: "var(--bg-surface-2, #f0f0f3)", color: "var(--text-primary, #09090b)", border: "1px solid var(--border-strong, rgba(9,9,11,0.16))", borderRadius: "10px", fontSize: "13px", fontWeight: "600", cursor: "pointer" }}
               >
                 Reset Session & Go to Login
               </button>

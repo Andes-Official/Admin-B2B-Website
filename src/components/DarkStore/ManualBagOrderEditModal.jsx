@@ -538,8 +538,6 @@ export default function ManualBagOrderEditModal({
     return "wash_fold";
   };
 
-  if (!activeBag) return null;
-
   const set = (patch) => {
     formDirtyRef.current = true;
     setForm((f) => ({ ...f, ...patch }));
@@ -680,7 +678,7 @@ export default function ManualBagOrderEditModal({
       });
       // 4. Exact Firestore queries for Order #, 10-digit phone, or doc ID
       if (/^\d{1,7}$/.test(cleaned) || cleaned.length >= 12) {
-        const loaded = await fetchFreshOrderDoc(cleaned, activeBag.current_collection);
+        const loaded = await fetchFreshOrderDoc(cleaned, activeBag?.current_collection);
         if (loaded?.data) addHit(loaded.data, loaded.col);
       }
       if (digits.length >= 10 && digits.length <= 13) {
@@ -708,7 +706,7 @@ export default function ManualBagOrderEditModal({
     setLinkedLookupBusy(true);
     setError("");
     try {
-      const loaded = await fetchFreshOrderDoc(ord.id, ord._collection || activeBag.current_collection);
+      const loaded = await fetchFreshOrderDoc(ord.id, ord._collection || activeBag?.current_collection);
       const d = loaded?.data || { ...ord, _collection: ord._collection || "cartdetails" };
       const vd = loaded?.verDoc || null;
       const col = loaded?.col || ord._collection || "cartdetails";
@@ -780,22 +778,24 @@ export default function ManualBagOrderEditModal({
   };
 
   useEffect(() => {
-    if (!targetOrderOpen) return undefined;
+    if (!activeBag || !targetOrderOpen) return undefined;
     const t = window.setTimeout(async () => {
       const hits = await searchMultiFieldOrders(targetOrderInput);
       setTargetOrderHits(hits);
     }, 220);
     return () => window.clearTimeout(t);
-  }, [targetOrderInput, targetOrderOpen]);
+  }, [activeBag, targetOrderInput, targetOrderOpen]);
 
   useEffect(() => {
-    if (!linkedOrderOpen) return undefined;
+    if (!activeBag || !linkedOrderOpen) return undefined;
     const t = window.setTimeout(async () => {
       const hits = await searchMultiFieldOrders(form.current_order_id);
       setLinkedOrderHits(hits);
     }, 220);
     return () => window.clearTimeout(t);
-  }, [form.current_order_id, linkedOrderOpen]);
+  }, [activeBag, form.current_order_id, linkedOrderOpen]);
+
+  if (!activeBag) return null;
 
   const resolveFreeBagObject = () => {
     if (selectedFreeBagId) {
