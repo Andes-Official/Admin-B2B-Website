@@ -609,6 +609,15 @@ export default function AdminActivityLog() {
                                         <span className="tabular font-mono"><strong>ID:</strong> {e.id}</span>
                                       </div>
                                       <div className="text-[var(--text-primary)]"><strong>Full Details:</strong> {e.details}</div>
+                                      {Array.isArray(e.changes || e.metadata?.changes) && (e.changes || e.metadata?.changes).length > 0 && (
+                                        <div className="flex flex-wrap gap-1.5 pt-1">
+                                          {(e.changes || e.metadata.changes).map((c, ci) => (
+                                            <span key={ci} className="rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10.5px] font-semibold text-slate-700">
+                                              {c.label || c.field}: {c.from === null || c.from === undefined || c.from === "" ? "—" : String(c.from)} → {c.to === null || c.to === undefined || c.to === "" ? "—" : String(c.to)}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
                                       {hasMeta && (
                                         <pre className="console-scroll max-h-56 overflow-auto rounded-lg border border-[var(--border-hairline)] bg-[#0a0f1c] p-3 text-[10.5px] leading-relaxed text-slate-100">
                                           {safePrettyJson(e.metadata)}

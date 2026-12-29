@@ -271,6 +271,9 @@ export async function fetchUnifiedActivityFeed({
     getDocs(query(collection(db, "b2b_admin_edits", "__deletion_reports", "entries"), orderBy("createdAtMs", "desc"), limit(150)))
       .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
       .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
+    getDocs(query(collection(db, "order_edit_logs"), orderBy("atMs", "desc"), limit(250)))
+      .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
+      .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
     includeStaffAdminAudit
       ? httpsCallable(functions, "adminListStaffAudit", { timeout: 30000 })({ limit: 200 })
           .then((r) => ({ ok: true, docs: Array.isArray(r?.data?.entries) ? r.data.entries : (Array.isArray(r?.data) ? r.data : []) }))
@@ -290,13 +293,17 @@ export async function fetchUnifiedActivityFeed({
     );
   }
 
-  const [staffActRes, settingsAuditRes, delReportsRes, staffAdminRes, bagHistRes, workerLogsRes] = await Promise.all(tasks);
+  const [staffActRes, settingsAuditRes, delReportsRes, orderEditLogsRes, staffAdminRes, bagHistRes, workerLogsRes] = await Promise.all(tasks);
 
   const seenReportIds = new Set();
+  const seenEditIds = new Set();
+  const seenOrdEventIds = new Set();
   const entries = [];
 
   for (const d of staffActRes.docs) {
     if (d.metadata?.reportId) seenReportIds.add(String(d.metadata.reportId));
+    if (d.metadata?.editId) seenEditIds.add(String(d.metadata.editId));
+    if (String(d.id || "").startsWith("ord_")) seenOrdEventIds.add(String(d.id).slice(4));
     const atMs = toMs(d.atMs || d.at || d.createdAtMs || d.createdAt);
     entries.push({
       id: `act:${d.id}`,
@@ -361,6 +368,50 @@ export async function fetchUnifiedActivityFeed({
         portals: d.portals || null,
       },
       sourceCollection: "staff_admin_audit",
+    });
+  }
+
+  for (const d of orderEditLogsRes?.docs || []) {
+    const eid = String(d.eventId || d.id || "");
+    if (d.editId && seenEditIds.has(String(d.editId))) continue;
+    if (eid && seenOrdEventIds.has(eid)) continue;
+    const atMs = toMs(d.atMs || d.at);
+    const via = String(d.via || "server").toLowerCase();
+    const portalMap = {
+      admin_portal: "b2b",
+      manager_dashboard: "manager",
+      manager_site: "manager",
+      store_app: "store_app",
+      rider_app: "rider_app",
+      user_app: "system",
+      website: "system",
+      server: "admin_functions",
+      billing_fix: "admin_functions",
+      bot_api: "admin_functions",
+    };
+    const changeList = Array.isArray(d.changes) ? d.changes : [];
+    entries.push({
+      id: `oel:${d.id}`,
+      atMs,
+      action: String(d.action || "order_edited"),
+      category: "orders",
+      portal: portalMap[via] || "admin_functions",
+      by: String(d.by || "system"),
+      byName: String(d.byName || ""),
+      byRole: String(d.byRole || "system"),
+      details: String(d.summary || `Order ${d.globalOrderNumber ? `#${d.globalOrderNumber}` : d.orderId} edited`).slice(0, 320),
+      device: via,
+      changes: changeList,
+      metadata: {
+        orderId: d.orderId || null,
+        globalOrderNumber: d.globalOrderNumber || null,
+        collection: d.collection || null,
+        via,
+        reason: d.reason || null,
+        editId: d.editId || null,
+        changes: changeList,
+      },
+      sourceCollection: "order_edit_logs",
     });
   }
 
@@ -446,6 +497,7 @@ export async function fetchUnifiedActivityFeed({
       staffActivity: staffActRes.ok,
       settingsAudit: settingsAuditRes.ok,
       deletionReports: delReportsRes.ok,
+      orderEditLogs: orderEditLogsRes?.ok ?? false,
       staffAdminAudit: includeStaffAdminAudit ? staffAdminRes.ok : null,
       bagHistory: includeFloorAndBags ? bagHistRes?.ok : null,
       workerLogs: includeFloorAndBags ? workerLogsRes?.ok : null,

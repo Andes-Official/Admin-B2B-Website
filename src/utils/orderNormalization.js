@@ -354,103 +354,248 @@ function mapCartSelectionSource(source) {
 function buildCartServiceBreakdown(rawOrder) {
   const services = rawOrder.services || {};
   const perKgDetails = rawOrder.perKgDetails || rawOrder.perKg || {};
+  const ratesMap = rawOrder.serviceRates && typeof rawOrder.serviceRates === "object" ? rawOrder.serviceRates : {};
+  const costsMap = rawOrder.serviceItemCosts && typeof rawOrder.serviceItemCosts === "object" ? rawOrder.serviceItemCosts : {};
+  const unitsMap = rawOrder.serviceUnits && typeof rawOrder.serviceUnits === "object" ? rawOrder.serviceUnits : {};
+  const normKey = (raw) =>
+    normalizeCartServiceName(String(raw || ""))
+      .replace(/_(regular|instant|premium|express|deal|piece)$/i, "")
+      .replace(/_/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const isKgByNameOrUnit = (name, unitRaw) => {
+    const u = String(unitRaw || "").toLowerCase().trim();
+    if (u === "kg" || u === "kilo" || u === "kilogram") return true;
+    if (u === "piece" || u === "pc" || u === "pcs" || u === "pair" || u === "item") return false;
+    const n = String(name || "").toLowerCase().replace(/_/g, " ");
+    return (
+      n.includes("wash & fold") ||
+      n.includes("wash and fold") ||
+      n.includes("wash & iron") ||
+      n.includes("wash and iron") ||
+      n.includes("wash & steam iron") ||
+      n.includes("wash and steam iron") ||
+      n.includes("wash & dry") ||
+      n.includes("wash and dry")
+    );
+  };
+  const lookupMapVal = (m, rawName, nk) => {
+    if (m[rawName] !== undefined) return normalizeNumber(m[rawName]);
+    for (const [k, v] of Object.entries(m)) {
+      if (normKey(k) === nk) return normalizeNumber(v);
+    }
+    return 0;
+  };
   const breakdownMap = new Map();
+
+  // Build breakdown item index (supports both nested rawOrder.breakdown.* and legacy top-level rawOrder.perKg/perPiece)
+  const rawBdPerKg = Array.isArray(rawOrder.breakdown?.perKg?.items)
+    ? rawOrder.breakdown.perKg.items
+    : Array.isArray(rawOrder.perKg?.items)
+      ? rawOrder.perKg.items
+      : [];
+  const rawBdPerPiece = Array.isArray(rawOrder.breakdown?.perPiece?.items)
+    ? rawOrder.breakdown.perPiece.items
+    : Array.isArray(rawOrder.perPiece?.items)
+      ? rawOrder.perPiece.items
+      : [];
+  const bdKgByKey = new Map();
+  const bdPcByKey = new Map();
+  rawBdPerKg.forEach((it) => {
+    const nk = normKey(it?.name || it?.serviceName || it?.service);
+    if (nk) bdKgByKey.set(nk, it);
+  });
+  rawBdPerPiece.forEach((it) => {
+    const nk = normKey(it?.name || it?.serviceName || it?.service);
+    if (nk) bdPcByKey.set(nk, it);
+  });
 
   if (Array.isArray(services)) {
     services.forEach((item, idx) => {
       if (!item || typeof item !== "object") return;
       const rawName = item.name || item.service || item.serviceName || `Service ${idx + 1}`;
       const name = normalizeCartServiceName(rawName);
-      const qty = normalizeNumber(item.quantity ?? item.pieces ?? item.qty ?? 1);
-      const weight = normalizeNumber(item.weight ?? item.kg ?? 0);
-      const rate = normalizeNumber(item.price ?? item.rate ?? 0);
-      const amount = normalizeNumber(
-        item.subtotal ??
-          item.amount ??
-          (weight > 0 && rate > 0 ? Math.round(weight * rate) : qty * rate)
+      const nk = normKey(name);
+      const pk = perKgDetails[rawName] || perKgDetails[name] || {};
+      const bdKg = bdKgByKey.get(nk);
+      const bdPc = bdPcByKey.get(nk);
+      const unitHint = item.unit || item.unitName || unitsMap[rawName] || unitsMap[name] || (bdKg ? "kg" : bdPc ? "piece" : "");
+      const isKg = isKgByNameOrUnit(name, unitHint);
+      const qty = normalizeNumber(item.quantity ?? item.pieces ?? item.qty ?? pk.count ?? 1);
+      const weight = isKg
+        ? normalizeNumber(item.weight ?? item.kg ?? bdKg?.weight ?? pk.weight ?? 0)
+        : 0;
+      const rate = normalizeNumber(
+        item.rate ?? item.price ?? (isKg ? bdKg?.rate : bdPc?.rate) ?? lookupMapVal(ratesMap, rawName, nk)
       );
-      breakdownMap.set(name, {
+      const bdAmt = normalizeNumber(isKg ? (bdKg?.subtotal ?? bdKg?.amount) : (bdPc?.subtotal ?? bdPc?.amount));
+      const explicitAmt = normalizeNumber(item.totalCost ?? item.totalPrice ?? item.subtotal ?? item.amount ?? 0);
+      const amount =
+        bdAmt > 0
+          ? bdAmt
+          : explicitAmt > 0
+            ? explicitAmt
+            : isKg
+              ? (weight > 0 && rate > 0 ? Math.round(weight * rate) : 0)
+              : Math.round(qty * rate);
+      breakdownMap.set(nk, {
         id: name,
         name,
+        isKg,
         quantity: qty,
         weight,
         amount,
-        ...(rate > 0 ? { unitRate: rate } : {}),
+        ...(rate > 0 ? (isKg ? { rate } : { unitRate: rate }) : {}),
       });
     });
   } else {
     Object.entries(services).forEach(([key, value]) => {
+      if (value && typeof value === "object" && !Array.isArray(value)) return;
+      if (Array.isArray(value)) return;
       const name = normalizeCartServiceName(key);
+      const nk = normKey(key);
       const detail = perKgDetails[key] || perKgDetails[name] || {};
-      const confirmed = normalizeNumber(detail.subtotal ?? detail.amount ?? 0);
-      // Not weighed/confirmed yet: show the price the app estimated when the order was placed.
-      const estimate = confirmed > 0 ? 0 : normalizeNumber(rawOrder.serviceItemCosts?.[key] ?? rawOrder.serviceItemCosts?.[name]);
-      const rate = normalizeNumber(rawOrder.serviceRates?.[key] ?? rawOrder.serviceRates?.[name]);
-      breakdownMap.set(key, {
+      const bdKg = bdKgByKey.get(nk);
+      const bdPc = bdPcByKey.get(nk);
+      const unitHint = unitsMap[key] || unitsMap[name] || (bdKg ? "kg" : bdPc ? "piece" : "");
+      const isKg = isKgByNameOrUnit(name, unitHint);
+      const confirmed = normalizeNumber(
+        (isKg ? (bdKg?.subtotal ?? bdKg?.amount) : (bdPc?.subtotal ?? bdPc?.amount)) ??
+          detail.subtotal ??
+          detail.amount ??
+          0
+      );
+      const estimate = confirmed > 0 ? 0 : lookupMapVal(costsMap, key, nk);
+      const rate = normalizeNumber(
+        (isKg ? bdKg?.rate : bdPc?.rate) ?? lookupMapVal(ratesMap, key, nk)
+      );
+      const weight = isKg ? normalizeNumber(bdKg?.weight ?? detail.weight ?? 0) : 0;
+      const qty = normalizeNumber(isKg ? (detail.count ?? value) : value);
+      breakdownMap.set(nk, {
         id: key,
         name,
-        quantity: normalizeNumber(value),
-        weight: normalizeNumber(detail.weight),
+        isKg,
+        quantity: qty,
+        weight,
         amount: confirmed > 0 ? confirmed : estimate,
-        ...(rate > 0 ? { unitRate: rate } : {}),
+        ...(rate > 0 ? (isKg ? { rate } : { unitRate: rate }) : {}),
         ...(confirmed <= 0 && estimate > 0 ? { estimated: true } : {}),
       });
     });
   }
 
   Object.entries(perKgDetails).forEach(([key, detail]) => {
-    if (breakdownMap.has(key)) return;
-    if (key === "items" && Array.isArray(detail)) return; // Skip new schema items array
+    if (key === "items" && Array.isArray(detail)) return;
+    if (!detail || typeof detail !== "object") return;
+    const nk = normKey(key);
     const name = normalizeCartServiceName(key);
-    breakdownMap.set(key, {
+    if (breakdownMap.has(nk)) {
+      const existing = breakdownMap.get(nk);
+      if (existing.isKg && (!existing.weight || existing.weight <= 0) && normalizeNumber(detail.weight) > 0) {
+        existing.weight = normalizeNumber(detail.weight);
+      }
+      if ((!existing.quantity || existing.quantity <= 0) && normalizeNumber(detail.count ?? detail.items) > 0) {
+        existing.quantity = normalizeNumber(detail.count ?? detail.items);
+      }
+      return;
+    }
+    const wt = normalizeNumber(detail.weight);
+    const rt = normalizeNumber(detail.rate ?? lookupMapVal(ratesMap, key, nk));
+    const amt = normalizeNumber(detail.subtotal ?? detail.amount ?? (wt > 0 && rt > 0 ? Math.round(wt * rt) : 0));
+    breakdownMap.set(nk, {
       id: key,
       name,
+      isKg: true,
       quantity: normalizeNumber(detail.count ?? detail.items),
-      weight: normalizeNumber(detail.weight),
-      amount: normalizeNumber(detail.subtotal ?? detail.amount ?? 0),
+      weight: wt,
+      amount: amt,
+      ...(rt > 0 ? { rate: rt } : {}),
     });
   });
 
-  // Support for final 'orders' collection schema
-  const perPieceItems = rawOrder.perPiece?.items || [];
-  const perKgItems = rawOrder.perKg?.items || [];
+  // Merge extraServices (e.g. Shirt/Pant added from Manager Dashboard or Rider App)
+  if (Array.isArray(rawOrder.extraServices)) {
+    rawOrder.extraServices.forEach((extra) => {
+      if (!extra || typeof extra !== "object") return;
+      const rawName = extra.name || extra.serviceName || extra.service || "";
+      const name = normalizeCartServiceName(rawName);
+      const nk = normKey(name);
+      if (!nk || breakdownMap.has(nk)) return;
+      const bdKg = bdKgByKey.get(nk);
+      const bdPc = bdPcByKey.get(nk);
+      const isKg = Boolean(bdKg) || String(extra.unit || "").toLowerCase() === "kg";
+      const qty = Math.max(1, normalizeNumber(extra.quantity ?? extra.qty ?? extra.pieces ?? bdPc?.quantity ?? 1));
+      const weight = isKg ? normalizeNumber(extra.weight ?? extra.weightKg ?? bdKg?.weight ?? 0) : 0;
+      const rate = normalizeNumber(
+        extra.rate ?? extra.price ?? (isKg ? bdKg?.rate : bdPc?.rate) ?? lookupMapVal(ratesMap, rawName, nk)
+      );
+      const bdAmt = normalizeNumber(isKg ? (bdKg?.subtotal ?? bdKg?.amount) : (bdPc?.subtotal ?? bdPc?.amount));
+      const costAmt = bdAmt > 0 ? bdAmt : lookupMapVal(costsMap, rawName, nk);
+      const amount = costAmt > 0 ? costAmt : (rate > 0 ? Math.round((isKg ? weight : qty) * rate) : 0);
+      breakdownMap.set(nk, {
+        id: name,
+        name,
+        isKg,
+        isExtra: true,
+        quantity: qty,
+        weight,
+        amount,
+        ...(rate > 0 ? (isKg ? { rate } : { unitRate: rate }) : {}),
+      });
+    });
+  }
 
-  perPieceItems.forEach(item => {
-    const name = normalizeCartServiceName(item.name);
-    if (!name) return;
-    if (breakdownMap.has(name)) {
-       const existing = breakdownMap.get(name);
-       existing.quantity += normalizeNumber(item.quantity);
-       if (existing.estimated) { existing.amount = 0; delete existing.estimated; }
-       existing.amount += normalizeNumber(item.subtotal);
+  // Merge any remaining billed items from breakdown.perPiece.items / breakdown.perKg.items
+  rawBdPerPiece.forEach((item) => {
+    const name = normalizeCartServiceName(item?.name);
+    const nk = normKey(name);
+    if (!nk) return;
+    const qty = normalizeNumber(item.quantity ?? item.qty ?? 1);
+    const amt = normalizeNumber(item.subtotal ?? item.amount ?? 0);
+    const rt = normalizeNumber(item.rate ?? (qty > 0 && amt > 0 ? Math.round(amt / qty) : 0));
+    if (breakdownMap.has(nk)) {
+      const existing = breakdownMap.get(nk);
+      if (existing.estimated) { existing.amount = amt; delete existing.estimated; }
+      else if (amt > 0 && (!existing.amount || existing.amount <= 0)) existing.amount = amt;
+      if (rt > 0 && !existing.unitRate && !existing.isKg) existing.unitRate = rt;
     } else {
-       breakdownMap.set(name, {
-         id: name,
-         name,
-         quantity: normalizeNumber(item.quantity),
-         weight: 0,
-         amount: normalizeNumber(item.subtotal)
-       });
+      breakdownMap.set(nk, {
+        id: name,
+        name,
+        isKg: false,
+        quantity: qty,
+        weight: 0,
+        amount: amt,
+        ...(rt > 0 ? { unitRate: rt } : {}),
+      });
     }
   });
 
-  perKgItems.forEach(item => {
-    const name = normalizeCartServiceName(item.name);
-    if (!name) return;
-    if (breakdownMap.has(name)) {
-       const existing = breakdownMap.get(name);
-       existing.quantity += normalizeNumber(item.quantity);
-       existing.weight += normalizeNumber(item.weight);
-       if (existing.estimated) { existing.amount = 0; delete existing.estimated; }
-       existing.amount += normalizeNumber(item.subtotal);
+  rawBdPerKg.forEach((item) => {
+    const name = normalizeCartServiceName(item?.name);
+    const nk = normKey(name);
+    if (!nk) return;
+    const wt = normalizeNumber(item.weight ?? item.kg ?? 0);
+    const amt = normalizeNumber(item.subtotal ?? item.amount ?? 0);
+    const rt = normalizeNumber(item.rate ?? (wt > 0 && amt > 0 ? Math.round(amt / wt) : 0));
+    if (breakdownMap.has(nk)) {
+      const existing = breakdownMap.get(nk);
+      existing.isKg = true;
+      if (wt > 0 && (!existing.weight || existing.weight <= 0)) existing.weight = wt;
+      if (existing.estimated) { existing.amount = amt; delete existing.estimated; }
+      else if (amt > 0 && (!existing.amount || existing.amount <= 0)) existing.amount = amt;
+      if (rt > 0 && !existing.rate) existing.rate = rt;
     } else {
-       breakdownMap.set(name, {
-         id: name,
-         name,
-         quantity: normalizeNumber(item.quantity),
-         weight: normalizeNumber(item.weight),
-         amount: normalizeNumber(item.subtotal)
-       });
+      breakdownMap.set(nk, {
+        id: name,
+        name,
+        isKg: true,
+        quantity: normalizeNumber(item.quantity ?? item.pieces ?? 0),
+        weight: wt,
+        amount: amt,
+        ...(rt > 0 ? { rate: rt } : {}),
+      });
     }
   });
 

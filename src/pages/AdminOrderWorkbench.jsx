@@ -56,6 +56,8 @@ import {
 import { formatIst24h, formatSlot24h } from "../utils/timeFormat";
 import { logStaffActivity } from "../utils/staffActivityLog";
 import { cleanFirestoreData } from "../utils/cleanFirestoreData";
+import { resolveB2cDeliveryFee } from "../utils/orderPricing";
+import OrderEditHistory from "../components/Shared/OrderEditHistory";
 
 // Hard safety sets mirroring Firestore rules (never write these directly to cartdetails).
 const ASSIGNMENT_KEYS = new Set([
@@ -401,6 +403,7 @@ export default function AdminOrderWorkbench() {
   const [slots, setSlots] = useState([]);
   const [riders, setRiders] = useState([]);
   const [dailyCap, setDailyCap] = useState(20);
+  const [deliveryPolicy, setDeliveryPolicy] = useState(null);
   const [catalog, setCatalog] = useState({ list: [], byKey: {} });
   const [loadingOrder, setLoadingOrder] = useState(false);
 
@@ -460,8 +463,12 @@ export default function AdminOrderWorkbench() {
     const u2 = onSnapshot(
       doc(db, "store_settings", "config"),
       (snap) => {
-        const cap = Number(snap.data()?.riderDailyOrderCap);
+        const data = snap.data() || {};
+        const cap = Number(data.riderDailyOrderCap);
         setDailyCap(Number.isFinite(cap) && cap > 0 ? Math.round(cap) : 20);
+        if (data.delivery_fee_policy && typeof data.delivery_fee_policy === "object") {
+          setDeliveryPolicy(data.delivery_fee_policy);
+        }
       },
       () => {}
     );
@@ -602,6 +609,7 @@ export default function AdminOrderWorkbench() {
       status: rawPayStatus === "paid" || rawPayStatus === "completed" ? "completed" : (rawPayStatus === "partial" ? "partial" : (rawPayStatus === "failed" ? "failed" : "pending")),
       method: String(ord.paymentMethodOnDelivery || ord.paymentMethod || ver?.payment?.method || "Doorstep Payment").trim() || "Doorstep Payment",
       deliveryFee: String(ord.deliveryFee ?? ord.deliveryCharge ?? ord.breakdown?.fees?.chargesSubtotal ?? 0),
+      deliveryFeeManualOverride: Boolean(ord.deliveryFeeManuallyOverridden),
       convenienceFee: String(ord.convenienceFee ?? ord.breakdown?.fees?.convenienceFee ?? 0),
       discount: String(toNum(ord.couponDiscount ?? ord.breakdown?.couponDiscount ?? 0) + toNum(ord.promotionDiscount ?? ord.promoDiscount ?? ord.breakdown?.promotionDiscount ?? 0)),
       walletUsed: String(walletRaw),
@@ -839,10 +847,14 @@ export default function AdminOrderWorkbench() {
         pieceSubtotal += Math.round(qty * rate);
       }
     });
-    const deliveryFee = Math.max(0, round0(paymentForm?.deliveryFee || 0));
+    const itemSubtotal = kgSubtotal + pieceSubtotal;
+    const autoDel = resolveB2cDeliveryFee(orderDoc || {}, itemSubtotal, deliveryPolicy);
+    const deliveryFee = paymentForm?.deliveryFeeManualOverride
+      ? Math.max(0, round0(paymentForm?.deliveryFee || 0))
+      : autoDel.deliveryFee;
     const convenienceFee = Math.max(0, round0(paymentForm?.convenienceFee || 0));
     const discount = Math.max(0, round0(paymentForm?.discount || 0));
-    const computedTotal = Math.max(0, kgSubtotal + pieceSubtotal + deliveryFee + convenienceFee - discount);
+    const computedTotal = Math.max(0, itemSubtotal + deliveryFee + convenienceFee - discount);
     const totalBill = paymentForm?.manualTotalOverride ? Math.max(0, round0(paymentForm?.manualTotal || 0)) : computedTotal;
     const walletUsed = Math.max(0, round0(paymentForm?.walletUsed || 0));
     const alreadyPaid = Math.max(0, round0(paymentForm?.alreadyPaid || 0));
@@ -853,6 +865,7 @@ export default function AdminOrderWorkbench() {
       totalServiceKg: round1(totalServiceKg),
       totalServicePcs,
       deliveryFee,
+      deliveryFeeReason: autoDel.reason,
       convenienceFee,
       discount,
       computedTotal,
@@ -861,7 +874,7 @@ export default function AdminOrderWorkbench() {
       alreadyPaid,
       remainingDue,
     };
-  }, [serviceLines, paymentForm]);
+  }, [serviceLines, paymentForm, orderDoc, deliveryPolicy]);
 
   const bagTotals = useMemo(() => {
     let kg = 0;
@@ -1378,6 +1391,29 @@ export default function AdminOrderWorkbench() {
       });
 
       const isPaidNow = paymentForm.status === "completed";
+      const editId = `edt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const actorName = client?.name || actorEmail.split("@")[0] || "Admin";
+      const actorRole = client?.role || "admin";
+      const prevTotalCost = toNum(orderDoc.totalCost ?? orderDoc.totalAmount ?? orderDoc.amount);
+      const prevDelFee = toNum(orderDoc.deliveryFee ?? orderDoc.deliveryCharge);
+      const prevWt = toNum(orderDoc.clothesWeightKg ?? orderDoc.weight);
+      const prevPcs = Math.round(toNum(orderDoc.clothesCount ?? orderDoc.items));
+      const diffChanges = [];
+      if (String(orderDoc.status || "").toLowerCase() !== String(orderForm.status || "").toLowerCase()) {
+        diffChanges.push({ field: "status", label: "Status", from: orderDoc.status || "", to: orderForm.status });
+      }
+      if (Math.abs(prevTotalCost - billSummary.totalBill) >= 0.01) {
+        diffChanges.push({ field: "totalCost", label: "Total Cost", from: prevTotalCost, to: billSummary.totalBill });
+      }
+      if (Math.abs(prevDelFee - billSummary.deliveryFee) >= 0.01) {
+        diffChanges.push({ field: "deliveryFee", label: "Delivery Fee", from: prevDelFee, to: billSummary.deliveryFee });
+      }
+      if (Math.abs(prevWt - billSummary.totalServiceKg) >= 0.01) {
+        diffChanges.push({ field: "clothesWeightKg", label: "Weight (kg)", from: prevWt, to: billSummary.totalServiceKg });
+      }
+      if (prevPcs !== billSummary.totalServicePcs) {
+        diffChanges.push({ field: "clothesCount", label: "Clothes Count", from: prevPcs, to: billSummary.totalServicePcs });
+      }
       const primaryServiceName = reconciledLines[0]?.name || orderDoc.service || "Wash & Fold";
       const rawOrderPatch = {
         userName: orderForm.customerName.trim(),
@@ -1422,11 +1458,15 @@ export default function AdminOrderWorkbench() {
           name: l.name,
           quantity: l.qty,
           pieces: l.qty,
-          weight: l.kg,
+          weight: l.isKg ? l.kg : 0,
+          price: l.rate,
           rate: l.rate,
+          totalCost: l.isKg ? Math.round(l.kg * l.rate) : Math.round(l.qty * l.rate),
+          totalPrice: l.isKg ? Math.round(l.kg * l.rate) : Math.round(l.qty * l.rate),
           amount: l.isKg ? Math.round(l.kg * l.rate) : Math.round(l.qty * l.rate),
+          unit: l.isKg ? "kg" : "piece",
         })),
-        extraServices: cleanedExtraServices,
+        extraServices: [],
         perKgDetails,
         serviceBreakdown: serviceBreakdownArr,
         service_breakdown: compactBreakdown,
@@ -1447,6 +1487,10 @@ export default function AdminOrderWorkbench() {
         calculatedAmount: billSummary.totalBill,
         originalTotalCost: billSummary.totalBill,
         deliveryFee: billSummary.deliveryFee,
+        deliveryCharge: billSummary.deliveryFee,
+        freeDeliveryApplied: billSummary.deliveryFee <= 0,
+        deliveryFeeManuallyOverridden: Boolean(paymentForm.deliveryFeeManualOverride),
+        manualAmountOverride: Boolean(paymentForm.manualTotalOverride),
         convenienceFee: billSummary.convenienceFee,
         couponDiscount: billSummary.discount,
         walletAmountUsed: billSummary.walletUsed,
@@ -1480,6 +1524,13 @@ export default function AdminOrderWorkbench() {
         juteBagIds: bagEdits.map((b) => b.id),
         updatedAt: serverTimestamp(),
         updatedBy: actorEmail,
+        lastEditedBy: actorEmail,
+        lastEditedByName: actorName,
+        lastEditedByUid: client?.uid || "",
+        lastEditedByRole: actorRole,
+        lastEditedVia: "admin_portal",
+        lastEditReason: paymentForm.notes.trim() || "Saved via Admin Order Editor",
+        lastEditId: editId,
       };
 
       const safeOrderPatch = col === "cartdetails" ? sanitizeCartPatch(rawOrderPatch) : rawOrderPatch;
@@ -1563,9 +1614,11 @@ export default function AdminOrderWorkbench() {
             {
               at: new Date().toISOString(),
               by: actorEmail,
+              portal: "admin_portal",
+              editId,
               action: "workbench_edit",
               reason: `Edited via Admin Order Editor (₹${billSummary.totalBill}, Paid ₹${billSummary.alreadyPaid}, Due ₹${billSummary.remainingDue}, ${bagEdits.length} bag(s))`,
-              changes: [],
+              changes: diffChanges,
             },
           ],
           updatedAt: serverTimestamp(),
@@ -1599,6 +1652,8 @@ export default function AdminOrderWorkbench() {
         metadata: {
           orderId: orderDoc.id,
           collection: col,
+          editId,
+          changes: diffChanges,
           totalBill: billSummary.totalBill,
           alreadyPaid: billSummary.alreadyPaid,
           remainingDue: billSummary.remainingDue,
@@ -2832,8 +2887,32 @@ export default function AdminOrderWorkbench() {
                     </select>
                   </div>
                   <div>
-                    <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Delivery / Extra Fee (₹)</label>
-                    <input type="number" min="0" disabled={isViewer} value={paymentForm.deliveryFee} onChange={(e) => { setPaymentForm({ ...paymentForm, deliveryFee: e.target.value }); markDirty(); }} className="console-input tabular" />
+                    <label className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
+                      <span>Delivery Fee (₹) {paymentForm.deliveryFeeManualOverride ? "(Manual)" : "(Auto)"}</span>
+                      <input
+                        type="checkbox"
+                        disabled={isViewer}
+                        checked={Boolean(paymentForm.deliveryFeeManualOverride)}
+                        onChange={(e) => {
+                          setPaymentForm({
+                            ...paymentForm,
+                            deliveryFeeManualOverride: e.target.checked,
+                            deliveryFee: String(billSummary.deliveryFee),
+                          });
+                          markDirty();
+                        }}
+                        title="Toggle manual delivery fee override"
+                        className="accent-[var(--accent)]"
+                      />
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      disabled={isViewer || !paymentForm.deliveryFeeManualOverride}
+                      value={paymentForm.deliveryFeeManualOverride ? paymentForm.deliveryFee : billSummary.deliveryFee}
+                      onChange={(e) => { setPaymentForm({ ...paymentForm, deliveryFee: e.target.value }); markDirty(); }}
+                      className="console-input tabular"
+                    />
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Convenience Fee (₹)</label>
@@ -3020,6 +3099,7 @@ export default function AdminOrderWorkbench() {
                     </span>
                   </div>
                 </div>
+                {orderDoc?.id && <OrderEditHistory orderId={orderDoc.id} />}
               </aside>
               </div>
             </>

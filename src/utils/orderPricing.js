@@ -159,7 +159,99 @@ export function getServiceRatePerKg(serviceName = "", order = {}) {
  *  - breakdown (full schema used by User App & Rider App)
  *  - serviceBreakdown (used by Admin Portal)
  */
-export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmountOverride = null) {
+export const DEFAULT_DELIVERY_POLICY = {
+  mode: "threshold",
+  minOrderValue: 149,
+  deliveryFee: 30,
+  freeDeliveryAbove: 300,
+  passFreeDeliveryAbove: 149,
+  passDeliveryFee: 30,
+  subscriberMinOrderValue: 0,
+  passPlanOrderFreeDelivery: true,
+};
+
+const PURE_STORE_ADDR_RE =
+  /^(store\s*walk[-\s]*in|walk[-\s]*in|andes(\s+laundry(\s+store)?)?|dark\s*store|self\s*pickup|store\s*pickup|counter|shop|unknown|n\/a|-)$/i;
+
+export function isPureStoreWalkInOrder(order = {}) {
+  const oid = String(order?.id ?? order?.orderId ?? "").toLowerCase().trim();
+  const src = String(order?.source ?? order?.orderSource ?? order?.orderChannel ?? order?.channel ?? order?.leadSource ?? "").toLowerCase().trim();
+  const isWalkIn =
+    order?.isWalkIn === true ||
+    order?.walkIn === true ||
+    oid.startsWith("walkin_") ||
+    src === "walk_in" ||
+    src === "walk-in" ||
+    src === "walkin" ||
+    src === "walk in";
+  if (!isWalkIn) return false;
+  if (order?.isStorePickup === true) return true;
+  if (order?.deliverySelected === false) return true;
+  if (order?.deliverySelected === true) return false;
+  const addr = [
+    order?.location?.userEnteredAddress,
+    order?.location?.address,
+    typeof order?.deliveryAddress === "string"
+      ? order.deliveryAddress
+      : order?.deliveryAddress?.address || order?.deliveryAddress?.addressLine,
+    order?.address,
+    order?.formattedAddress,
+  ].find((c) => typeof c === "string" && c.trim());
+  return !addr || PURE_STORE_ADDR_RE.test(addr.trim());
+}
+
+/** Mirrors backend `delivery_policy.ts` fee resolution so portals never retain stale ₹30 fees. */
+export function resolveB2cDeliveryFee(order = {}, itemSubtotal = 0, policy = null) {
+  const p = { ...DEFAULT_DELIVERY_POLICY, ...(policy && typeof policy === "object" ? policy : {}) };
+  const existingFee = Math.max(
+    Number(order?.deliveryFee ?? order?.deliveryCharge ?? order?.charges ?? order?.breakdown?.fees?.chargesSubtotal ?? 0) || 0,
+    0
+  );
+  if (order?.isStorePickup === true || isPureStoreWalkInOrder(order)) {
+    return { deliveryFee: 0, freeDeliveryApplied: true, reason: "store_pickup" };
+  }
+  if (order?.deliveryFeeManuallyOverridden === true) {
+    return { deliveryFee: existingFee, freeDeliveryApplied: existingFee <= 0, reason: "manual_override" };
+  }
+  const couponMeta = order?.breakdown?.coupon && typeof order.breakdown.coupon === "object" ? order.breakdown.coupon : {};
+  const couponType = String(order?.couponType ?? couponMeta.type ?? "").toLowerCase().trim();
+  const couponCode = String(order?.couponCode ?? couponMeta.code ?? "").trim();
+  if (
+    couponType === "free_delivery" ||
+    couponType === "freedelivery" ||
+    /^free[_\s-]*del/i.test(couponCode) ||
+    order?.passCovered === true ||
+    order?.unlimitedDelivery === true ||
+    order?.breakdown?.subscription
+  ) {
+    return { deliveryFee: 0, freeDeliveryApplied: true, reason: "perk_or_coupon" };
+  }
+  if (itemSubtotal <= 0 && (order?.weightPending === true || order?.breakdown?.weightPending === true) && existingFee > 0) {
+    return { deliveryFee: existingFee, freeDeliveryApplied: false, reason: "weight_pending" };
+  }
+  const passActive = Boolean(order?.passApplied || order?.andesPassApplied || String(order?.passPlanId || "").trim());
+  const baseFee = Math.max(0, Number(p.deliveryFee) || 30);
+  const freeAbove = passActive
+    ? Math.max(0, Number(p.passFreeDeliveryAbove) || 149)
+    : Math.max(0, Number(p.freeDeliveryAbove ?? p.free_delivery_threshold) || 300);
+  const applicableFee = passActive ? (Number(p.passDeliveryFee) > 0 ? Number(p.passDeliveryFee) : baseFee) : baseFee;
+
+  if (p.mode === "always_free") {
+    return { deliveryFee: 0, freeDeliveryApplied: true, reason: "always_free" };
+  }
+  if (Array.isArray(p.slabs) && p.mode === "slabs" && p.slabs.length > 0) {
+    const sorted = [...p.slabs].sort((a, b) => (Number(a.minOrder) || 0) - (Number(b.minOrder) || 0));
+    let fee = applicableFee;
+    sorted.forEach((s) => {
+      if (itemSubtotal >= (Number(s.minOrder) || 0)) fee = Math.max(0, Number(s.fee) || 0);
+    });
+    return { deliveryFee: fee, freeDeliveryApplied: fee <= 0, reason: "slabs" };
+  }
+  const fee = itemSubtotal >= freeAbove ? 0 : applicableFee;
+  return { deliveryFee: fee, freeDeliveryApplied: fee <= 0, reason: fee <= 0 ? "threshold_met" : "below_threshold" };
+}
+
+export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmountOverride = null, deliveryPolicy = null) {
   const newWeight = Math.max(0, parseFloat(newWeightRaw) || 0);
 
   // 1. Identify existing service lines
@@ -254,17 +346,13 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
     pieceCost = Number(order.breakdown.perPiece.subtotal);
   }
 
-  // Fees & Extra Charges
+  // Fees & Extra Charges (re-evaluate live delivery policy so stale fees never stick)
   const convenienceFee = Number(
     order.convenienceFee ?? order.breakdown?.fees?.convenienceFee ?? 0
   );
-  const extraCharges = Number(
-    order.deliveryFee ??
-    order.charges ??
-    order.breakdown?.fees?.chargesSubtotal ??
-    order.deliveryCharge ??
-    0
-  );
+  const itemSubtotal = kgCost + pieceCost;
+  const delRes = resolveB2cDeliveryFee(order, itemSubtotal, deliveryPolicy);
+  const extraCharges = delRes.deliveryFee;
 
   // Discounts
   const rawCouponDiscount = Number(
@@ -377,6 +465,9 @@ export function recalculateB2COrderTotal(order = {}, newWeightRaw = 0, manualAmo
     weight: newWeight,
     clothesWeightKg: newWeight,
     ratePerKg: primaryRatePerKg || 79,
+    deliveryFee: extraCharges,
+    deliveryCharge: extraCharges,
+    freeDeliveryApplied: extraCharges <= 0,
     breakdown: updatedBreakdown,
     perKgDetails: updatedPerKgDetails,
     serviceBreakdown: updatedServiceBreakdown,

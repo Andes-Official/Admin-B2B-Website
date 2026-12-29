@@ -12,12 +12,13 @@ import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getOrAssignInvoiceNumber } from "../../utils/invoiceCounter";
 import { generateSingleInvoicePDF } from "../../utils/pdfGenerator";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
-import { isKgService, recalculateB2COrderTotal } from "../../utils/orderPricing";
+import { isKgService, recalculateB2COrderTotal, resolveB2cDeliveryFee } from "../../utils/orderPricing";
 import { buildCompactServiceBreakdown, buildOrderServiceBreakdownFromLines, washBucketFromHint } from "../../utils/orderBagDetails";
 import { cleanFirestoreData } from "../../utils/cleanFirestoreData";
 import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import CustomerAvatar from "./CustomerAvatar";
+import OrderEditHistory from "./OrderEditHistory";
 
 export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
   const navigate = useNavigate();
@@ -30,6 +31,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   const [copiedPayId, setCopiedPayId] = useState(false);
   const [localRiders, setLocalRiders] = useState([]);
   const [localCap, setLocalCap] = useState(20);
+  const [deliveryPolicy, setDeliveryPolicy] = useState(null);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [assignNotice, setAssignNotice] = useState("");
   const [editLines, setEditLines] = useState([]);
@@ -123,18 +125,22 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         )
       );
     }
-    if (dailyCapProp == null) {
-      unsubs.push(
-        onSnapshot(
-          doc(db, "store_settings", "config"),
-          (snap) => {
-            const rawCap = Number(snap.data()?.riderDailyOrderCap);
+    unsubs.push(
+      onSnapshot(
+        doc(db, "store_settings", "config"),
+        (snap) => {
+          const data = snap.data() || {};
+          if (dailyCapProp == null) {
+            const rawCap = Number(data.riderDailyOrderCap);
             setLocalCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
-          },
-          () => {}
-        )
-      );
-    }
+          }
+          if (data.delivery_fee_policy && typeof data.delivery_fee_policy === "object") {
+            setDeliveryPolicy(data.delivery_fee_policy);
+          }
+        },
+        () => {}
+      )
+    );
     return () => unsubs.forEach((u) => u());
   }, [isOpen, ridersProp, dailyCapProp]);
 
@@ -194,8 +200,8 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   const pricingPreview = useMemo(() => {
     if (!effectiveEditBase) return null;
     const totalLineWt = editLines.reduce((s, l) => s + (l.isKg ? (Number(l.weight) || 0) : 0), 0);
-    return recalculateB2COrderTotal(effectiveEditBase, editLines.length > 0 ? totalLineWt : editForm.weight);
-  }, [effectiveEditBase, editLines, editForm.weight]);
+    return recalculateB2COrderTotal(effectiveEditBase, editLines.length > 0 ? totalLineWt : editForm.weight, null, deliveryPolicy);
+  }, [effectiveEditBase, editLines, editForm.weight, deliveryPolicy]);
 
   if (!isOpen || !order) return null;
 
@@ -203,7 +209,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
     setEditLines(nextLines);
     const totalWt = Math.round(nextLines.reduce((s, l) => s + (l.isKg ? (Number(l.weight) || 0) : 0), 0) * 100) / 100;
     const totalQty = Math.max(0, nextLines.reduce((s, l) => s + (Number(l.quantity) || 0), 0));
-    const recomputed = recalculateB2COrderTotal({ ...(pricedOrder || order), serviceBreakdown: nextLines }, totalWt);
+    const recomputed = recalculateB2COrderTotal({ ...(pricedOrder || order), serviceBreakdown: nextLines }, totalWt, null, deliveryPolicy);
     setEditForm((prev) => ({
       ...prev,
       weight: totalWt,
@@ -301,7 +307,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
     if (isNegativeNumberInput(newWeightVal)) return;
 
     if (isB2COrder) {
-      const recomputed = recalculateB2COrderTotal(pricedOrder, newWeightVal);
+      const recomputed = recalculateB2COrderTotal(pricedOrder, newWeightVal, null, deliveryPolicy);
       setEditForm((prev) => ({
         ...prev,
         weight: newWeightVal,
@@ -343,7 +349,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
 
       let pricingUpdates = {};
       if (isB2COrder || targetCollection === "cartdetails") {
-        pricingUpdates = recalculateB2COrderTotal(effectiveEditBase || pricedOrder, editForm.weight, editForm.amount);
+        pricingUpdates = recalculateB2COrderTotal(effectiveEditBase || pricedOrder, editForm.weight, editForm.amount, deliveryPolicy);
       }
 
       const isNewCancel = /cancel/i.test(editForm.status) && !/cancel/i.test(String(order.status || ""));
@@ -369,6 +375,27 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           ? String(editForm.status || "pending").trim().toLowerCase()
           : editForm.status;
 
+      const editId = `edt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const actorEmail = client?.email || "admin";
+      const actorName = client?.name || actorEmail.split("@")[0] || "Admin";
+      const actorRole = client?.role || "admin";
+      const prevAmt = Number(order.amount ?? order.totalCost ?? 0);
+      const prevWt = Number(order.weight ?? order.clothesWeightKg ?? 0);
+      const prevItems = Number(order.items ?? order.clothesCount ?? 0);
+      const diffChanges = [];
+      if (String(order.status || "").toLowerCase() !== String(nextStatus).toLowerCase()) {
+        diffChanges.push({ field: "status", label: "Status", from: order.status || "", to: nextStatus });
+      }
+      if (Math.abs(prevAmt - Number(editForm.amount)) >= 0.01) {
+        diffChanges.push({ field: "totalCost", label: "Total Cost", from: prevAmt, to: Number(editForm.amount) });
+      }
+      if (Math.abs(prevWt - Number(editForm.weight)) >= 0.01) {
+        diffChanges.push({ field: "clothesWeightKg", label: "Weight (kg)", from: prevWt, to: Number(editForm.weight) });
+      }
+      if (prevItems !== Number(editForm.items)) {
+        diffChanges.push({ field: "clothesCount", label: "Clothes Count", from: prevItems, to: Number(editForm.items) });
+      }
+
       // Never spread ...order over assignmentFields() or serverOnlyOrderFields()!
       const updatedPayload = {
         status: nextStatus,
@@ -377,6 +404,13 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         studentCount: Number(editForm.studentCount),
         items: Number(editForm.items),
         updatedAt: new Date().toISOString(),
+        lastEditedBy: actorEmail,
+        lastEditedByName: actorName,
+        lastEditedByUid: client?.uid || "",
+        lastEditedByRole: actorRole,
+        lastEditedVia: "admin_portal",
+        lastEditReason: cancelFields.cancellationReason || "Edited via Admin Order Modal",
+        lastEditId: editId,
         ...pricingUpdates,
         ...cancelFields,
       };
@@ -398,6 +432,13 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         updatedPayload.totalAmount = finalAmt;
         updatedPayload.finalAmount = finalAmt;
         updatedPayload.calculatedAmount = finalAmt;
+        const autoCalcTotal = Number(pricingUpdates.breakdown?.total ?? finalAmt);
+        const delFeeVal = Number(pricingUpdates.deliveryFee ?? 0);
+        updatedPayload.deliveryFee = delFeeVal;
+        updatedPayload.deliveryCharge = delFeeVal;
+        updatedPayload.freeDeliveryApplied = delFeeVal <= 0;
+        updatedPayload.manualAmountOverride =
+          Math.abs(finalAmt - Number(recalculateB2COrderTotal(effectiveEditBase || pricedOrder, editForm.weight, null, deliveryPolicy).total || autoCalcTotal)) >= 1;
         if (!order.originalTotalCost) {
           updatedPayload.originalTotalCost = finalAmt;
         }
@@ -504,7 +545,13 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       logStaffActivity({
         action: "order_edited",
         details: `Edited ${targetCollection}/${order.id}: status=${nextStatus}, amount=${editForm.amount}, weight=${editForm.weight}, items=${editForm.items}`,
-        metadata: { orderId: String(order.id), collection: targetCollection, status: nextStatus },
+        metadata: {
+          orderId: String(order.id),
+          collection: targetCollection,
+          status: nextStatus,
+          editId,
+          changes: diffChanges,
+        },
       });
 
       setIsEditing(false);
@@ -1042,7 +1089,11 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                       <p className="text-[11px] text-slate-500">
                         {item.quantity ? `${item.quantity} pcs` : "—"}
                         {item.weight !== undefined && Number(item.weight) > 0 ? ` • ${Number(item.weight).toFixed(1)} kg` : ""}
-                        {item.rate ? ` (@ ₹${item.rate}/kg)` : item.unitRate ? ` (@ ₹${item.unitRate}/pc)` : ""}
+                        {(item.isKg || isKgService(item.name)) && Number(item.rate || item.unitRate) > 0
+                          ? ` (@ ₹${item.rate || item.unitRate}/kg)`
+                          : Number(item.unitRate || item.rate) > 0
+                            ? ` (@ ₹${item.unitRate || item.rate}/pc)`
+                            : ""}
                         {item.estimated ? " • estimate" : ""}
                       </p>
                     </div>
@@ -1128,7 +1179,55 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         </div>
 
         {/* Footer */}
-        <div className="p-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
+        <div className="p-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)] space-y-3">
+          {isB2COrder && (() => {
+            const itemsSub = (isEditing ? pricingPreview?.serviceBreakdown : pricedOrder.serviceBreakdown || [])
+              .reduce((s, it) => s + (Number(it.amount) || 0), 0);
+            const rawDelFee = Number(order.deliveryFee ?? order.deliveryCharge ?? order.breakdown?.fees?.chargesSubtotal ?? 0) || 0;
+            const delFee = isEditing
+              ? Number(pricingPreview?.deliveryFee ?? 0)
+              : (order.deliveryFeeManuallyOverridden ? rawDelFee : resolveB2cDeliveryFee(order, itemsSub, deliveryPolicy).deliveryFee);
+            const convFee = Number(order.convenienceFee ?? order.breakdown?.fees?.convenienceFee ?? 0) || 0;
+            const disc = (Number(order.couponDiscount ?? order.breakdown?.couponDiscount ?? 0) || 0) +
+              (Number(order.promotionDiscount ?? order.promoDiscount ?? order.breakdown?.promotionDiscount ?? 0) || 0) +
+              (Number(order.passSteamIroningDiscount ?? 0) || 0);
+            const wallet = Number(order.walletAmountUsed ?? order.breakdown?.fees?.walletAmountUsed ?? 0) || 0;
+            return (
+              <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-[12px] space-y-1">
+                <div className="flex justify-between text-slate-600">
+                  <span>Items Subtotal</span>
+                  <span className="font-bold text-slate-800">₹{itemsSub.toLocaleString("en-IN")}</span>
+                </div>
+                <div className="flex justify-between text-slate-600">
+                  <span>Delivery Fee</span>
+                  <span className={`font-bold ${delFee <= 0 ? "text-emerald-700" : "text-slate-800"}`}>
+                    {delFee <= 0 ? "FREE" : `₹${delFee.toLocaleString("en-IN")}`}
+                  </span>
+                </div>
+                {convFee > 0 && (
+                  <div className="flex justify-between text-slate-600">
+                    <span>Convenience Fee</span>
+                    <span className="font-bold text-slate-800">₹{convFee.toLocaleString("en-IN")}</span>
+                  </div>
+                )}
+                {disc > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Discounts / Coupon</span>
+                    <span className="font-bold">-₹{disc.toLocaleString("en-IN")}</span>
+                  </div>
+                )}
+                {wallet > 0 && (
+                  <div className="flex justify-between text-violet-700">
+                    <span>Wallet Used</span>
+                    <span className="font-bold">-₹{wallet.toLocaleString("en-IN")}</span>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {order?.id && <OrderEditHistory orderId={String(order.id)} />}
+
           <div className="flex items-center justify-between pt-2">
             <span className="text-[12px] font-black text-[var(--text-muted)] uppercase tracking-widest">Total Billed</span>
               <div className="flex items-center gap-1 text-[24px] font-black text-[var(--text-primary)]">
