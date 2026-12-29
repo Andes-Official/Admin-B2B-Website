@@ -114,7 +114,7 @@ export function getManagerPortalUrl({ tab = "overview", storeId = "kothrud-dark-
   const params = new URLSearchParams();
   if (tab) params.set("tab", String(tab));
   if (resolvedStore) params.set("store", resolvedStore);
-  if (orderId) params.set("orderId", String(orderId));
+  if (orderId) params.set("order", String(orderId));
   return `${base}/?${params.toString()}`;
 }
 

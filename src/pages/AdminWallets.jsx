@@ -86,6 +86,7 @@ function howLabel(t) {
     case "spend": return "Paid for an order";
     case "refund": return "Refund";
     case "cashback": return "5% Cashback";
+    case "topup_bonus": return "Top-Up Cashback";
     case "referral": return "Referral / Coupon";
     case "campaign": return "Scheme / Society offer";
     case "bonus": return "Promotional credit";
@@ -103,7 +104,7 @@ const sourceGroupOf = (t) => {
   if (src === "topup") return "topup";
   if (src === "spend") return "spend";
   if (src === "refund" || desc.includes("refund")) return "refund";
-  if (src === "cashback" || desc.includes("cashback")) return "cashback";
+  if (src === "cashback" || src === "topup_bonus" || desc.includes("cashback")) return "cashback";
   if (src === "referral" || desc.includes("referral") || desc.includes("coupon")) return "referral";
   if (src === "campaign" || src === "bonus" || /scheme|offer|promo|society|welcome|bonus|first.?order/.test(desc)) return "scheme";
   if (["admin_credit", "admin_debit", "admin_clear", "adjustment"].includes(src)) return "admin";
@@ -325,7 +326,7 @@ function downloadCsv(filename, rows) {
   URL.revokeObjectURL(url);
 }
 
-const stamp = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16).replace(/[-:T]/g, "");
+const stamp = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 16).replace(/[^0-9]/g, "");
 
 const LEDGER_HEAD = [
   "Customer ID",
@@ -367,11 +368,11 @@ function ledgerRows(w, transactions, includeEmpty = true) {
 }
 
 const WALLET_TIER_BUCKETS = [
-  { id: "t1", label: "₹1–99", min: 1, max: 99 },
-  { id: "t2", label: "₹100–299", min: 100, max: 299 },
-  { id: "t3", label: "₹300–499", min: 300, max: 499 },
-  { id: "t4", label: "₹500–999", min: 500, max: 999 },
-  { id: "t5", label: "₹1k–2.5k", min: 1000, max: 2499 },
+  { id: "t1", label: "₹0.01–99", min: 0.01, max: 100 },
+  { id: "t2", label: "₹100–299", min: 100, max: 300 },
+  { id: "t3", label: "₹300–499", min: 300, max: 500 },
+  { id: "t4", label: "₹500–999", min: 500, max: 1000 },
+  { id: "t5", label: "₹1k–2.5k", min: 1000, max: 2500 },
   { id: "t6", label: "₹2.5k+", min: 2500, max: null },
 ];
 
@@ -412,7 +413,7 @@ function WalletIntelligenceDeck({
     for (const w of wallets || []) {
       const bal = Number(w.balance) || 0;
       if (bal <= 0) continue;
-      const bucket = out.find((b) => bal >= b.min && (b.max === null || bal <= b.max));
+      const bucket = out.find((b) => bal >= b.min && (b.max === null || bal < b.max));
       if (bucket) {
         bucket.count += 1;
         bucket.total += bal;
@@ -1430,6 +1431,7 @@ function HistoryModal({ wallet, onClose, onAdjust, onClear, toast, canManageWall
   const cashflowOption = useMemo(() => {
     if (!transactions || transactions.length < 2) return null;
     const chron = [...transactions]
+      .reverse()
       .filter((t) => !t.reversed)
       .sort((a, b) => (a.timestampMs || 0) - (b.timestampMs || 0));
     if (chron.length < 2) return null;
@@ -3195,9 +3197,17 @@ export default function AdminWallets() {
               analyzingSources={analyzingSources}
               onAnalyzeSources={analyzeMoneySources}
               onSelectTier={(tier) => {
-                setBalanceFilter("money");
-                setMinBalance(String(tier.min));
-                setMaxBalance(tier.max !== null ? String(tier.max) : "");
+                const nextMin = String(tier.min);
+                const nextMax = tier.max !== null ? String(Math.round((tier.max - 0.01) * 100) / 100) : "";
+                if (minBalance === nextMin && maxBalance === nextMax) {
+                  setMinBalance("");
+                  setMaxBalance("");
+                } else {
+                  setBalanceFilter("money");
+                  setMinBalance(nextMin);
+                  setMaxBalance(nextMax);
+                  setShowAdvanced(true);
+                }
                 setShown(PAGE);
               }}
               onSelectSource={(key) => {
@@ -3531,7 +3541,7 @@ export default function AdminWallets() {
                             </td>
                             <td>
                               <div className="flex items-start gap-2.5">
-                                <CustomerAvatar userId={w.uid || ""} phone={w.mobile || ""} name={w.name || ""} size={30} />
+                                <CustomerAvatar userId={w.uid || ""} phone={w.mobile || ""} name={w.name || ""} photoUrl={w.photoUrl || ""} size={30} disableLookup />
                                 <div className="min-w-0">
                                   <div className="flex flex-wrap items-center gap-1.5">
                                     <span className="font-semibold text-[var(--text-primary)]">
@@ -3588,13 +3598,16 @@ export default function AdminWallets() {
                                     (() => {
                                       const own = Math.max(0, Number(bd.ownMoney) || 0);
                                       const promo = Math.max(0, (Number(bd.cashback) || 0) + (Number(bd.schemes) || 0) + (Number(bd.referral) || 0));
-                                      const other = Math.max(0, (Number(bd.refund) || 0) + (Number(bd.adminCredit) || 0));
-                                      const denom = Math.max(own + promo + other, 1);
+                                      const other = Math.max(0, (Number(bd.refund) || 0) + (Number(bd.adminCredit) || 0) + (Number(bd.otherCredit) || 0));
+                                      const sum = own + promo + other;
+                                      if (sum <= 0) {
+                                        return <div style={{ width: "100%", backgroundColor: "#10b981", opacity: 0.45 }} />;
+                                      }
                                       return (
                                         <>
-                                          {own > 0 && <div style={{ width: `${(own / denom) * 100}%`, backgroundColor: "#10b981" }} />}
-                                          {promo > 0 && <div style={{ width: `${(promo / denom) * 100}%`, backgroundColor: "#a78bfa" }} />}
-                                          {other > 0 && <div style={{ width: `${(other / denom) * 100}%`, backgroundColor: "#2ea0ff" }} />}
+                                          {own > 0 && <div style={{ width: `${(own / sum) * 100}%`, backgroundColor: "#10b981" }} />}
+                                          {promo > 0 && <div style={{ width: `${(promo / sum) * 100}%`, backgroundColor: "#a78bfa" }} />}
+                                          {other > 0 && <div style={{ width: `${(other / sum) * 100}%`, backgroundColor: "#2ea0ff" }} />}
                                         </>
                                       );
                                     })()

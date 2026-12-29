@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
-import {
+import { arrayUnion,
   addDoc,
   collection,
   doc,
@@ -368,6 +368,25 @@ function extractLinesFromOrder(order, ver, catalogByKey) {
   return out;
 }
 
+let _pricesCatalogCache = { ts: 0, value: null, inflight: null };
+async function fetchPricesCatalogCached(fetchFn) {
+  const now = Date.now();
+  if (_pricesCatalogCache.value && now - _pricesCatalogCache.ts < 5 * 60 * 1000) {
+    return _pricesCatalogCache.value;
+  }
+  if (_pricesCatalogCache.inflight) return _pricesCatalogCache.inflight;
+  _pricesCatalogCache.inflight = fetchFn()
+    .then((val) => {
+      _pricesCatalogCache = { ts: Date.now(), value: val, inflight: null };
+      return val;
+    })
+    .catch((err) => {
+      _pricesCatalogCache.inflight = null;
+      throw err;
+    });
+  return _pricesCatalogCache.inflight;
+}
+
 function sanitizeCartPatch(obj) {
   const clean = {};
   Object.entries(obj).forEach(([k, v]) => {
@@ -381,7 +400,8 @@ export default function AdminOrderWorkbench() {
   const { orderId: urlOrderId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { client, logout, isViewer } = useHostelAuth();
+  const { client, logout, isViewer, permissions } = useHostelAuth();
+  const isReadOnly = Boolean(isViewer || !permissions?.canEditDarkStoreOrders);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   // Lookup state
@@ -399,6 +419,7 @@ export default function AdminOrderWorkbench() {
   const [orderDoc, setOrderDoc] = useState(null);
   const [verDoc, setVerDoc] = useState(null);
   const [linkedBagDocs, setLinkedBagDocs] = useState([]);
+  const [allJuteBags, setAllJuteBags] = useState([]);
   const [freeBags, setFreeBags] = useState([]);
   const [slots, setSlots] = useState([]);
   const [riders, setRiders] = useState([]);
@@ -451,8 +472,8 @@ export default function AdminOrderWorkbench() {
 
   // Load static reference collections (prices, riders, slots, free bags, recent orders)
   useEffect(() => {
-    getDocs(collection(db, "prices"))
-      .then((snap) => setCatalog(buildCatalogList(snap.docs)))
+    fetchPricesCatalogCached(() => getDocs(collection(db, "prices")).then((snap) => buildCatalogList(snap.docs)))
+      .then((cat) => setCatalog(cat))
       .catch((e) => console.error("prices load:", e));
 
     const u1 = onSnapshot(
@@ -480,9 +501,9 @@ export default function AdminOrderWorkbench() {
     const u4 = onSnapshot(
       query(collection(db, "jute_bags"), limit(600)),
       (snap) => {
-        const free = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((b) => !b.retired_legacy_bag && !bagIsInCirculation(b));
+        const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        setAllJuteBags(all);
+        const free = all.filter((b) => !b.retired_legacy_bag && !bagIsInCirculation(b));
         setFreeBags(free.sort((a, b) => bagDisplayCode(a).localeCompare(bagDisplayCode(b))));
       },
       () => {}
@@ -494,6 +515,27 @@ export default function AdminOrderWorkbench() {
     );
     return () => { u1(); u2(); u3(); u4(); u5(); };
   }, []);
+
+  // Derive linked bags for the active order from the single jute_bags listener (no duplicate listener)
+  useEffect(() => {
+    const targetId = String(activeOrderRef?.id || "").trim();
+    if (!targetId) {
+      setLinkedBagDocs([]);
+      return;
+    }
+    const byKey = new Map();
+    for (const d of allJuteBags) {
+      for (const k of [d.id, d.short_code, d.pending_short_code]) {
+        const norm = String(k || "").trim().toUpperCase();
+        if (norm) byKey.set(norm, d);
+      }
+    }
+    const matches = allJuteBags.filter((b) => String(b.current_order_id || "").trim() === targetId);
+    setLinkedBagDocs(matches);
+    if (orderDoc && initializedKeyRef.current === `${orderForm?.collection || activeOrderRef.col || "cartdetails"}:${targetId}` && !dirty) {
+      setBagEdits(buildBagEditRows(orderDoc, matches, byKey));
+    }
+  }, [allJuteBags, activeOrderRef?.id, activeOrderRef?.col, orderDoc, orderForm?.collection, dirty, buildBagEditRows]);
 
   // Sync URL param into activeOrderRef
   useEffect(() => {
@@ -640,7 +682,6 @@ export default function AdminOrderWorkbench() {
     let resolvedCol = activeOrderRef.col || "cartdetails";
     let unsubOrder = () => {};
     let unsubVer = () => {};
-    let unsubBags = () => {};
     let alive = true;
 
     const maybeHydrate = () => {
@@ -680,28 +721,6 @@ export default function AdminOrderWorkbench() {
         },
         () => {}
       );
-      unsubBags = onSnapshot(
-        query(collection(db, "jute_bags"), limit(600)),
-        (snap) => {
-          if (!alive) return;
-          const allDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-          const byKey = new Map();
-          for (const d of allDocs) {
-            for (const k of [d.id, d.short_code, d.pending_short_code]) {
-              const norm = String(k || "").trim().toUpperCase();
-              if (norm) byKey.set(norm, d);
-            }
-          }
-          const matches = allDocs.filter((b) => String(b.current_order_id || "").trim() === targetId);
-          currentBags = matches;
-          currentAllBagsByKey = byKey;
-          setLinkedBagDocs(matches);
-          if (initializedKeyRef.current === `${resolvedCol}:${targetId}` && !dirty) {
-            setBagEdits(buildBagEditRows(currentOrder, matches, byKey));
-          }
-        },
-        () => {}
-      );
     };
 
     (async () => {
@@ -728,7 +747,6 @@ export default function AdminOrderWorkbench() {
       alive = false;
       unsubOrder();
       unsubVer();
-      unsubBags();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeOrderRef?.id, activeOrderRef?.col]);
@@ -1010,7 +1028,7 @@ export default function AdminOrderWorkbench() {
   };
 
   const handleAttachFreeBag = async () => {
-    if (!orderDoc || isViewer || attachBusy) return;
+    if (!orderDoc || isReadOnly || attachBusy) return;
     setAttachErr("");
     const code = parseBagCode(attachCodeInput).toUpperCase();
     let targetBag = null;
@@ -1162,7 +1180,7 @@ export default function AdminOrderWorkbench() {
   };
 
   const handleReleaseBag = async (bagRow) => {
-    if (!orderDoc || isViewer) return;
+    if (!orderDoc || isReadOnly) return;
     if (!window.confirm(`${bagRow.is_orphan ? "Remove stale bag reference" : "Release bag"} ${bagRow.code} from Order #${orderDoc.globalOrderNumber || orderDoc.id}?`)) return;
     try {
       const col = orderForm?.collection || "cartdetails";
@@ -1175,8 +1193,17 @@ export default function AdminOrderWorkbench() {
           doc(db, "jute_bags", bagRow.id),
           {
             status: "unassigned",
-            bag_stage: "",
+            bag_stage: null,
             service_lane: null,
+            is_store_pickup: false,
+            delivery_rack_override: null,
+            priority_pinned: false,
+            priority_pin_note: "",
+            assigned_worker_id: null,
+            assigned_worker_name: null,
+            conflict_status: null,
+            bag_notes: [],
+            latest_bag_note: null,
             slot_id: null,
             current_order_id: null,
             current_collection: null,
@@ -1241,7 +1268,7 @@ export default function AdminOrderWorkbench() {
   };
 
   const handleUnassignRider = async () => {
-    if (!orderDoc || isViewer || unassignBusy) return;
+    if (!orderDoc || isReadOnly || unassignBusy) return;
     const reason = window.prompt("Reason for unassigning rider (optional):", "Unassigned from Order Editor");
     if (reason === null) return;
     setUnassignBusy(true);
@@ -1265,7 +1292,7 @@ export default function AdminOrderWorkbench() {
   };
 
   const handleSaveAll = async () => {
-    if (!orderDoc || !orderForm || !paymentForm || isViewer || saving) return;
+    if (!orderDoc || !orderForm || !paymentForm || isReadOnly || saving) return;
     setSaveErr("");
 
     if (!isValidCustomerName(orderForm.customerName)) {
@@ -1274,7 +1301,14 @@ export default function AdminOrderWorkbench() {
     }
 
     const prevCancelled = String(orderDoc.status || "").toLowerCase().includes("cancel");
-    const nextCancelled = orderForm.status === "cancelled";
+    const prevStatusLower = String(orderDoc.status || "").trim().toLowerCase();
+    const nextStatusLower = String(orderForm.status || "").trim().toLowerCase();
+    const nextCancelled = nextStatusLower === "cancelled" || nextStatusLower === "canceled";
+    const nextDelivered = nextStatusLower === "delivered" || nextStatusLower === "completed";
+    const prevClosed = prevStatusLower.includes("cancel") || prevStatusLower === "delivered" || prevStatusLower === "completed";
+    const shouldReleaseBags = nextCancelled || nextDelivered;
+    const isReopeningOrder = prevClosed && !shouldReleaseBags;
+    const isReadyForDelivery = nextStatusLower === "ready for delivery";
     if (nextCancelled && !prevCancelled && (!orderForm.cancelReasonCode || (orderForm.cancelReasonCode === "other" && !orderForm.cancelNote.trim()))) {
       setSaveErr("Select a cancellation reason (and add a description when choosing Other).");
       return;
@@ -1296,17 +1330,15 @@ export default function AdminOrderWorkbench() {
     try {
       const col = orderForm.collection || "cartdetails";
       const actorEmail = client?.email || "admin";
-      const reconciledLines = reconcileExclusiveWashLines(
-        serviceLines.map((l) => ({
-          name: String(l.name || "").trim() || canonicalServiceDisplay(laneFromGroup(l.group)),
-          label: String(l.name || "").trim(),
-          group: l.group || groupFromName(l.name),
-          isKg: Boolean(l.isKg),
-          kg: Math.max(0, round1(l.kg)),
-          qty: Math.max(0, Math.round(toNum(l.qty))),
-          rate: Math.max(0, toNum(l.rate)),
-        }))
-      );
+      const reconciledLines = serviceLines.map((l) => ({
+        name: String(l.name || "").trim() || canonicalServiceDisplay(laneFromGroup(l.group)),
+        label: String(l.name || "").trim(),
+        group: l.group || groupFromName(l.name),
+        isKg: Boolean(l.isKg),
+        kg: Math.max(0, round1(l.kg)),
+        qty: Math.max(0, Math.round(toNum(l.qty))),
+        rate: Math.max(0, toNum(l.rate)),
+      }));
 
       const activeWashSet = new Set();
       reconciledLines.forEach((l) => {
@@ -1520,8 +1552,31 @@ export default function AdminOrderWorkbench() {
           total: billSummary.totalBill,
           totalCost: billSummary.totalBill,
         },
-        bags: orderBagsArr,
-        juteBagIds: bagEdits.map((b) => b.id),
+        bags: shouldReleaseBags ? [] : orderBagsArr,
+        juteBagIds: shouldReleaseBags ? [] : bagEdits.map((b) => b.id),
+        ...(isReadyForDelivery
+          ? {
+              readyOnRack: true,
+              deliveryReady: true,
+              readyBagIds: bagEdits.map((b) => b.id),
+              deliveryJuteBagIds: bagEdits.map((b) => b.id),
+            }
+          : {}),
+        ...(shouldReleaseBags
+          ? {
+              readyOnRack: false,
+              deliveryReady: false,
+              readyBagIds: [],
+              deliveryJuteBagIds: [],
+              ...(nextDelivered ? { deliveredJuteBagIds: arrayUnion(...bagEdits.map((b) => b.id)), juteBagsDelivered: true } : {}),
+            }
+          : {}),
+        ...(isReopeningOrder
+          ? {
+              deliveredJuteBagIds: [],
+              juteBagsDelivered: false,
+            }
+          : {}),
         updatedAt: serverTimestamp(),
         updatedBy: actorEmail,
         lastEditedBy: actorEmail,
@@ -1533,47 +1588,102 @@ export default function AdminOrderWorkbench() {
         lastEditId: editId,
       };
 
-      const safeOrderPatch = col === "cartdetails" ? sanitizeCartPatch(rawOrderPatch) : rawOrderPatch;
+      const safeOrderPatch = (col === "cartdetails" || col === "hostels_orders") ? sanitizeCartPatch(rawOrderPatch) : rawOrderPatch;
       const batch = writeBatch(db);
       batch.set(doc(db, col, orderDoc.id), cleanFirestoreData(safeOrderPatch), { merge: true });
 
       // Update every linked jute_bag + dark_store_slots diffs
       const slotChanges = new Map();
+      // Fresh slot reads for every slot touched by this save (prevents race overwrites & enforces 3/3 cap)
+      const touchedSlotIds = new Set();
+      bagEdits.forEach((b) => {
+        if (b.is_orphan) return;
+        const ps = String(b.orig_slot_id || "").trim().toUpperCase();
+        const ns = shouldReleaseBags ? "" : String(b.slot_id || "").trim().toUpperCase();
+        if (ps) touchedSlotIds.add(ps);
+        if (ns) touchedSlotIds.add(ns);
+      });
+      const freshSlotIds = new Map();
+      if (touchedSlotIds.size > 0) {
+        const sSnaps = await Promise.all(
+          Array.from(touchedSlotIds).map((sid) => getDoc(doc(db, "dark_store_slots", sid)).catch(() => null))
+        );
+        sSnaps.forEach((snap, idx) => {
+          const sid = Array.from(touchedSlotIds)[idx];
+          freshSlotIds.set(sid, new Set(snap?.exists() && Array.isArray(snap.data()?.bagIds) ? snap.data().bagIds : []));
+        });
+      }
+
       bagEdits.forEach((b) => {
         if (b.is_orphan) return;
         const wt = String(b.weight_kg).trim() !== "" ? Math.max(0, round1(b.weight_kg)) : null;
         const pcs = String(b.cloth_count).trim() !== "" ? Math.max(0, Math.round(toNum(b.cloth_count))) : null;
-        const nextSlot = String(b.slot_id || "").trim().toUpperCase();
+        const nextSlot = shouldReleaseBags ? "" : String(b.slot_id || "").trim().toUpperCase();
         const prevSlot = String(b.orig_slot_id || "").trim().toUpperCase();
-        batch.set(
-          doc(db, "jute_bags", b.id),
-          cleanFirestoreData({
-            service_lane: b.service_lane,
-            current_service: canonicalServiceDisplay(b.service_lane),
-            split_note: b.split_note.trim(),
-            bag_stage: b.bag_stage,
-            slot_id: nextSlot || null,
-            weight_kg: wt,
-            cloth_count: pcs,
-            cloth_count_verified: pcs,
-            verified_cloth_count: pcs,
-            order_total_kg: billSummary.totalServiceKg,
-            order_total_pieces: billSummary.totalServicePcs,
-            service_breakdown: compactBreakdown,
-            current_customer_name: orderForm.customerName.trim(),
-            area_zone: orderForm.area,
-            updated_at: serverTimestamp(),
-            updated_by: actorEmail,
-          }),
-          { merge: true }
-        );
+        if (shouldReleaseBags) {
+          batch.set(
+            doc(db, "jute_bags", b.id),
+            cleanFirestoreData({
+              status: "unassigned",
+              bag_stage: null,
+              slot_id: null,
+              slot_placed_at: null,
+              current_order_id: null,
+              current_collection: null,
+              current_customer_name: null,
+              current_customer_phone: null,
+              current_service: null,
+              service_lane: null,
+              is_store_pickup: false,
+              priority_pinned: false,
+              priority_pin_note: "",
+              assigned_worker_id: null,
+              assigned_worker_name: null,
+              delivery_rack_override: null,
+              conflict_flag: false,
+              conflict_status: null,
+              conflict_order_id: null,
+              conflict_reason: null,
+              bag_notes: [],
+              latest_bag_note: null,
+              awaiting_crate_return: true,
+              updated_at: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+              updated_by: actorEmail,
+            }),
+            { merge: true }
+          );
+        } else {
+          batch.set(
+            doc(db, "jute_bags", b.id),
+            cleanFirestoreData({
+              service_lane: b.service_lane,
+              current_service: canonicalServiceDisplay(b.service_lane),
+              split_note: b.split_note.trim(),
+              bag_stage: isReadyForDelivery ? "ready_for_dispatch" : b.bag_stage,
+              slot_id: nextSlot || null,
+              weight_kg: wt,
+              cloth_count: pcs,
+              cloth_count_verified: pcs,
+              verified_cloth_count: pcs,
+              order_total_kg: billSummary.totalServiceKg,
+              order_total_pieces: billSummary.totalServicePcs,
+              service_breakdown: compactBreakdown,
+              current_customer_name: orderForm.customerName.trim(),
+              area_zone: orderForm.area,
+              updated_at: serverTimestamp(),
+              updated_by: actorEmail,
+            }),
+            { merge: true }
+          );
+        }
         if (nextSlot !== prevSlot) {
           if (prevSlot) {
-            if (!slotChanges.has(prevSlot)) slotChanges.set(prevSlot, new Set((slots.find((s) => s.slotId === prevSlot)?.bagIds || [])));
+            if (!slotChanges.has(prevSlot)) slotChanges.set(prevSlot, new Set(freshSlotIds.get(prevSlot) || []));
             slotChanges.get(prevSlot).delete(b.id);
           }
           if (nextSlot) {
-            if (!slotChanges.has(nextSlot)) slotChanges.set(nextSlot, new Set((slots.find((s) => s.slotId === nextSlot)?.bagIds || [])));
+            if (!slotChanges.has(nextSlot)) slotChanges.set(nextSlot, new Set(freshSlotIds.get(nextSlot) || []));
             slotChanges.get(nextSlot).add(b.id);
           }
         }
@@ -1581,7 +1691,17 @@ export default function AdminOrderWorkbench() {
 
       slotChanges.forEach((idSet, slotId) => {
         const arr = Array.from(idSet);
-        batch.set(doc(db, "dark_store_slots", slotId), { slotId, bagIds: arr, usedUnits: arr.length, updatedAt: serverTimestamp() }, { merge: true });
+        batch.set(
+          doc(db, "dark_store_slots", slotId),
+          {
+            slotId,
+            bagIds: arr,
+            usedUnits: arr.length,
+            ...(slotId === "CR1" || slotId === "CR2" ? { isCrate: true, capacity: 25 } : {}),
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true }
+        );
       });
 
       // Mirror into managerVerifications
@@ -1949,7 +2069,7 @@ export default function AdminOrderWorkbench() {
                   <div>
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Customer Name *</label>
                     <input
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.customerName}
                       onChange={(e) => { setOrderForm({ ...orderForm, customerName: e.target.value }); markDirty(); }}
                       className="console-input"
@@ -1958,7 +2078,7 @@ export default function AdminOrderWorkbench() {
                   <div>
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Phone</label>
                     <input
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.customerPhone}
                       onChange={(e) => { setOrderForm({ ...orderForm, customerPhone: e.target.value }); markDirty(); }}
                       className="console-input tabular"
@@ -1967,7 +2087,7 @@ export default function AdminOrderWorkbench() {
                   <div>
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Order Status</label>
                     <select
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.status}
                       onChange={(e) => { setOrderForm({ ...orderForm, status: e.target.value }); markDirty(); }}
                       className="console-input"
@@ -2010,7 +2130,7 @@ export default function AdminOrderWorkbench() {
                   <div>
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Area (19 Canonical Zones)</label>
                     <select
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.area}
                       onChange={(e) => { setOrderForm({ ...orderForm, area: e.target.value }); markDirty(); }}
                       className="console-input"
@@ -2024,7 +2144,7 @@ export default function AdminOrderWorkbench() {
                   <div className="sm:col-span-2">
                     <div className="mb-1 flex items-center justify-between gap-2">
                       <label className="text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Full Address</label>
-                      {!isViewer && (
+                      {!isReadOnly && (
                         <button
                           type="button"
                           onClick={() => setShowPinPicker((v) => !v)}
@@ -2038,7 +2158,7 @@ export default function AdminOrderWorkbench() {
                     </div>
                     <textarea
                       rows={2}
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.address}
                       onChange={(e) => { setOrderForm({ ...orderForm, address: e.target.value }); markDirty(); }}
                       className="console-input text-[12.5px]"
@@ -2074,7 +2194,7 @@ export default function AdminOrderWorkbench() {
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Pickup Date</label>
                     <input
                       type="date"
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.pickupDate}
                       onChange={(e) => { setOrderForm({ ...orderForm, pickupDate: e.target.value }); markDirty(); }}
                       className="console-input tabular text-[12px]"
@@ -2084,7 +2204,7 @@ export default function AdminOrderWorkbench() {
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Pickup Slot (24h)</label>
                     <input
                       list="admin-wb-slots"
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.pickupSlot}
                       onChange={(e) => { setOrderForm({ ...orderForm, pickupSlot: e.target.value }); markDirty(); }}
                       placeholder="18:00 - 22:00"
@@ -2096,7 +2216,7 @@ export default function AdminOrderWorkbench() {
                       <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Drop Date</label>
                       <input
                         type="date"
-                        disabled={isViewer}
+                        disabled={isReadOnly}
                         value={orderForm.dropDate}
                         onChange={(e) => { setOrderForm({ ...orderForm, dropDate: e.target.value }); markDirty(); }}
                         className="console-input tabular px-2 text-[12px]"
@@ -2106,7 +2226,7 @@ export default function AdminOrderWorkbench() {
                       <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Drop Slot (24h)</label>
                       <input
                         list="admin-wb-slots"
-                        disabled={isViewer}
+                        disabled={isReadOnly}
                         value={orderForm.dropSlot}
                         onChange={(e) => { setOrderForm({ ...orderForm, dropSlot: e.target.value }); markDirty(); }}
                         placeholder="18:00 - 22:00"
@@ -2121,7 +2241,7 @@ export default function AdminOrderWorkbench() {
                   <div>
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Store / Ops Note</label>
                     <input
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.darkStoreNote}
                       onChange={(e) => { setOrderForm({ ...orderForm, darkStoreNote: e.target.value }); markDirty(); }}
                       placeholder="Internal note for store floor"
@@ -2131,7 +2251,7 @@ export default function AdminOrderWorkbench() {
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Customer Note / Instructions</label>
                     <input
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={orderForm.customerNote}
                       onChange={(e) => { setOrderForm({ ...orderForm, customerNote: e.target.value }); markDirty(); }}
                       placeholder="Customer instructions"
@@ -2152,7 +2272,7 @@ export default function AdminOrderWorkbench() {
                     <label className="inline-flex items-center gap-2 font-semibold" style={{ color: "var(--text-primary)" }}>
                       <input
                         type="checkbox"
-                        disabled={isViewer}
+                        disabled={isReadOnly}
                         checked={orderForm.isSubscriptionOrder}
                         onChange={(e) => { setOrderForm({ ...orderForm, isSubscriptionOrder: e.target.checked }); markDirty(); }}
                         className="h-4 w-4 accent-[var(--accent)]"
@@ -2166,7 +2286,7 @@ export default function AdminOrderWorkbench() {
                           type="number"
                           step="0.1"
                           min="0"
-                          disabled={isViewer}
+                          disabled={isReadOnly}
                           value={orderForm.subscriptionKgUsed}
                           onChange={(e) => { setOrderForm({ ...orderForm, subscriptionKgUsed: e.target.value }); markDirty(); }}
                           className="console-input tabular w-16 py-1 px-2 text-[12px]"
@@ -2176,7 +2296,7 @@ export default function AdminOrderWorkbench() {
                     <label className="inline-flex items-center gap-2 font-semibold" style={{ color: "var(--text-primary)" }}>
                       <input
                         type="checkbox"
-                        disabled={isViewer}
+                        disabled={isReadOnly}
                         checked={orderForm.andesPassApplied}
                         onChange={(e) => { setOrderForm({ ...orderForm, andesPassApplied: e.target.checked }); markDirty(); }}
                         className="h-4 w-4 accent-[var(--accent)]"
@@ -2194,7 +2314,7 @@ export default function AdminOrderWorkbench() {
                           <FiTruck size={13} style={{ color: "var(--text-muted)" }} />
                           Pickup: <b style={{ color: "var(--text-primary)" }}>{pickupRiderName || "Unassigned"}</b> · Delivery: <b style={{ color: "var(--text-primary)" }}>{deliveryRiderName || "Unassigned"}</b>
                         </span>
-                        {!isViewer && (() => {
+                        {!isReadOnly && (() => {
                           const stNorm = String(orderDoc.status || "").toLowerCase().trim();
                           const blockedNotReady = ["reached laundry facility", "reached store", "processing", "washing", "drying", "ironing", "folding"].includes(stNorm) || orderDoc.readyOnRack === false;
                           return (
@@ -2248,7 +2368,7 @@ export default function AdminOrderWorkbench() {
                 </div>
 
                 {/* Quick-Add 5 Core Services */}
-                {!isViewer && (
+                {!isReadOnly && (
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="mr-1 text-[10px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--text-muted)" }}>
                       Quick add:
@@ -2283,7 +2403,7 @@ export default function AdminOrderWorkbench() {
                         <th>Pieces (pcs)</th>
                         <th>Rate (₹)</th>
                         <th className="!text-right">Subtotal</th>
-                        {!isViewer && <th className="!text-right">Actions</th>}
+                        {!isReadOnly && <th className="!text-right">Actions</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -2303,7 +2423,7 @@ export default function AdminOrderWorkbench() {
                             <td>
                               <div className="flex min-w-[210px] items-center gap-1.5">
                                 <input
-                                  disabled={isViewer}
+                                  disabled={isReadOnly}
                                   value={line.name}
                                   onChange={(e) => {
                                     const nm = e.target.value;
@@ -2312,7 +2432,7 @@ export default function AdminOrderWorkbench() {
                                   }}
                                   className="console-input min-w-[125px] py-1.5 text-[12px]"
                                 />
-                                {!isViewer && (
+                                {!isReadOnly && (
                                   <select
                                     aria-label="Change service"
                                     value=""
@@ -2346,7 +2466,7 @@ export default function AdminOrderWorkbench() {
                             </td>
                             <td>
                               <select
-                                disabled={isViewer}
+                                disabled={isReadOnly}
                                 value={line.isKg ? "kg" : "pc"}
                                 onChange={(e) => {
                                   const nextIsKg = e.target.value === "kg";
@@ -2364,7 +2484,7 @@ export default function AdminOrderWorkbench() {
                                 type="number"
                                 step="0.1"
                                 min="0"
-                                disabled={isViewer}
+                                disabled={isReadOnly}
                                 value={line.kg}
                                 onChange={(e) => {
                                   setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, kg: e.target.value } : x)));
@@ -2377,7 +2497,7 @@ export default function AdminOrderWorkbench() {
                               <input
                                 type="number"
                                 min="0"
-                                disabled={isViewer}
+                                disabled={isReadOnly}
                                 value={line.qty}
                                 onChange={(e) => {
                                   setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, qty: e.target.value } : x)));
@@ -2390,7 +2510,7 @@ export default function AdminOrderWorkbench() {
                               <input
                                 type="number"
                                 min="0"
-                                disabled={isViewer}
+                                disabled={isReadOnly}
                                 value={line.rate}
                                 onChange={(e) => {
                                   setServiceLines((prev) => prev.map((x, i) => (i === idx ? { ...x, rate: e.target.value } : x)));
@@ -2402,7 +2522,7 @@ export default function AdminOrderWorkbench() {
                             <td className="tabular text-right font-semibold" style={{ color: "var(--text-primary)" }}>
                               ₹{sub.toLocaleString("en-IN")}
                             </td>
-                            {!isViewer && (
+                            {!isReadOnly && (
                               <td className="whitespace-nowrap text-right">
                                 {isWash && (
                                   <button
@@ -2440,7 +2560,7 @@ export default function AdminOrderWorkbench() {
                 </div>
 
                 {/* Live Catalog Search & Custom Add */}
-                {!isViewer && (
+                {!isReadOnly && (
                   <div
                     className="grid gap-3 rounded-xl border p-3 md:grid-cols-2"
                     style={{
@@ -2544,7 +2664,7 @@ export default function AdminOrderWorkbench() {
                       size="xs"
                     />
                   </div>
-                  {!isViewer && (
+                  {!isReadOnly && (
                     <div className="flex flex-wrap gap-1.5">
                       {bagEdits.length > 0 && (
                         <button
@@ -2714,7 +2834,7 @@ export default function AdminOrderWorkbench() {
                             {b.is_orphan && <StatusPill tone="amber" label="Detached / Stale" size="xs" />}
                             {b.conflict_flag && <StatusPill tone="rose" label="Conflict" size="xs" />}
                           </div>
-                          {!isViewer && (
+                          {!isReadOnly && (
                             <button
                               type="button"
                               onClick={() => handleReleaseBag(b)}
@@ -2732,7 +2852,7 @@ export default function AdminOrderWorkbench() {
                           <div>
                             <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Service / Lane</label>
                             <select
-                              disabled={isViewer}
+                              disabled={isReadOnly}
                               value={b.service_lane}
                               onChange={(e) => {
                                 const lane = e.target.value;
@@ -2750,7 +2870,7 @@ export default function AdminOrderWorkbench() {
                               type="number"
                               step="0.1"
                               min="0"
-                              disabled={isViewer}
+                              disabled={isReadOnly}
                               value={b.weight_kg}
                               onChange={(e) => {
                                 setBagEdits((prev) => prev.map((x, i) => (i === idx ? { ...x, weight_kg: e.target.value } : x)));
@@ -2765,7 +2885,7 @@ export default function AdminOrderWorkbench() {
                             <input
                               type="number"
                               min="0"
-                              disabled={isViewer}
+                              disabled={isReadOnly}
                               value={b.cloth_count}
                               onChange={(e) => {
                                 setBagEdits((prev) => prev.map((x, i) => (i === idx ? { ...x, cloth_count: e.target.value } : x)));
@@ -2778,7 +2898,7 @@ export default function AdminOrderWorkbench() {
                           <div>
                             <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Rack Slot</label>
                             <select
-                              disabled={isViewer}
+                              disabled={isReadOnly}
                               value={b.slot_id}
                               onChange={(e) => {
                                 const sid = e.target.value;
@@ -2800,7 +2920,7 @@ export default function AdminOrderWorkbench() {
                           <div>
                             <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Bag Stage</label>
                             <select
-                              disabled={isViewer}
+                              disabled={isReadOnly}
                               value={b.bag_stage}
                               onChange={(e) => {
                                 setBagEdits((prev) => prev.map((x, i) => (i === idx ? { ...x, bag_stage: e.target.value } : x)));
@@ -2814,7 +2934,7 @@ export default function AdminOrderWorkbench() {
                           <div>
                             <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Contents / Label</label>
                             <input
-                              disabled={isViewer}
+                              disabled={isReadOnly}
                               value={b.split_note}
                               onChange={(e) => {
                                 setBagEdits((prev) => prev.map((x, i) => (i === idx ? { ...x, split_note: e.target.value } : x)));
@@ -2840,7 +2960,7 @@ export default function AdminOrderWorkbench() {
                       4. Payment Editor
                     </h2>
                   </div>
-                  {!isViewer && billSummary.remainingDue > 0 && (
+                  {!isReadOnly && billSummary.remainingDue > 0 && (
                     <button
                       type="button"
                       onClick={() => {
@@ -2867,7 +2987,7 @@ export default function AdminOrderWorkbench() {
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Status</label>
                     <select
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={paymentForm.status}
                       onChange={(e) => { setPaymentForm({ ...paymentForm, status: e.target.value }); markDirty(); }}
                       className="console-input"
@@ -2878,7 +2998,7 @@ export default function AdminOrderWorkbench() {
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Method</label>
                     <select
-                      disabled={isViewer}
+                      disabled={isReadOnly}
                       value={paymentForm.method}
                       onChange={(e) => { setPaymentForm({ ...paymentForm, method: e.target.value }); markDirty(); }}
                       className="console-input"
@@ -2891,7 +3011,7 @@ export default function AdminOrderWorkbench() {
                       <span>Delivery Fee (₹) {paymentForm.deliveryFeeManualOverride ? "(Manual)" : "(Auto)"}</span>
                       <input
                         type="checkbox"
-                        disabled={isViewer}
+                        disabled={isReadOnly}
                         checked={Boolean(paymentForm.deliveryFeeManualOverride)}
                         onChange={(e) => {
                           setPaymentForm({
@@ -2908,7 +3028,7 @@ export default function AdminOrderWorkbench() {
                     <input
                       type="number"
                       min="0"
-                      disabled={isViewer || !paymentForm.deliveryFeeManualOverride}
+                      disabled={isReadOnly || !paymentForm.deliveryFeeManualOverride}
                       value={paymentForm.deliveryFeeManualOverride ? paymentForm.deliveryFee : billSummary.deliveryFee}
                       onChange={(e) => { setPaymentForm({ ...paymentForm, deliveryFee: e.target.value }); markDirty(); }}
                       className="console-input tabular"
@@ -2916,26 +3036,26 @@ export default function AdminOrderWorkbench() {
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Convenience Fee (₹)</label>
-                    <input type="number" min="0" disabled={isViewer} value={paymentForm.convenienceFee} onChange={(e) => { setPaymentForm({ ...paymentForm, convenienceFee: e.target.value }); markDirty(); }} className="console-input tabular" />
+                    <input type="number" min="0" disabled={isReadOnly} value={paymentForm.convenienceFee} onChange={(e) => { setPaymentForm({ ...paymentForm, convenienceFee: e.target.value }); markDirty(); }} className="console-input tabular" />
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Discount / Coupon / Cover (₹)</label>
-                    <input type="number" min="0" disabled={isViewer} value={paymentForm.discount} onChange={(e) => { setPaymentForm({ ...paymentForm, discount: e.target.value }); markDirty(); }} className="console-input tabular" />
+                    <input type="number" min="0" disabled={isReadOnly} value={paymentForm.discount} onChange={(e) => { setPaymentForm({ ...paymentForm, discount: e.target.value }); markDirty(); }} className="console-input tabular" />
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Wallet Used (₹)</label>
-                    <input type="number" min="0" disabled={isViewer} value={paymentForm.walletUsed} onChange={(e) => { setPaymentForm({ ...paymentForm, walletUsed: e.target.value }); markDirty(); }} className="console-input tabular" />
+                    <input type="number" min="0" disabled={isReadOnly} value={paymentForm.walletUsed} onChange={(e) => { setPaymentForm({ ...paymentForm, walletUsed: e.target.value }); markDirty(); }} className="console-input tabular" />
                   </div>
                   <div>
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Already Paid Cash/Online (₹)</label>
-                    <input type="number" min="0" disabled={isViewer} value={paymentForm.alreadyPaid} onChange={(e) => { setPaymentForm({ ...paymentForm, alreadyPaid: e.target.value }); markDirty(); }} className="console-input tabular" />
+                    <input type="number" min="0" disabled={isReadOnly} value={paymentForm.alreadyPaid} onChange={(e) => { setPaymentForm({ ...paymentForm, alreadyPaid: e.target.value }); markDirty(); }} className="console-input tabular" />
                   </div>
                   <div>
                     <label className="mb-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>
                       <span>Manual Total Override</span>
                       <input
                         type="checkbox"
-                        disabled={isViewer}
+                        disabled={isReadOnly}
                         checked={paymentForm.manualTotalOverride}
                         onChange={(e) => {
                           setPaymentForm({
@@ -2951,7 +3071,7 @@ export default function AdminOrderWorkbench() {
                     <input
                       type="number"
                       min="0"
-                      disabled={isViewer || !paymentForm.manualTotalOverride}
+                      disabled={isReadOnly || !paymentForm.manualTotalOverride}
                       value={paymentForm.manualTotalOverride ? paymentForm.manualTotal : billSummary.computedTotal}
                       onChange={(e) => { setPaymentForm({ ...paymentForm, manualTotal: e.target.value }); markDirty(); }}
                       className="console-input tabular"
@@ -2959,11 +3079,11 @@ export default function AdminOrderWorkbench() {
                   </div>
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Ref / Transaction ID</label>
-                    <input disabled={isViewer} value={paymentForm.paymentId} onChange={(e) => { setPaymentForm({ ...paymentForm, paymentId: e.target.value }); markDirty(); }} placeholder="UPI / PhonePe / Cash receipt reference" className="console-input font-mono text-[12px]" />
+                    <input disabled={isReadOnly} value={paymentForm.paymentId} onChange={(e) => { setPaymentForm({ ...paymentForm, paymentId: e.target.value }); markDirty(); }} placeholder="UPI / PhonePe / Cash receipt reference" className="console-input font-mono text-[12px]" />
                   </div>
                   <div className="sm:col-span-2">
                     <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.05em]" style={{ color: "var(--text-muted)" }}>Payment Notes</label>
-                    <input disabled={isViewer} value={paymentForm.notes} onChange={(e) => { setPaymentForm({ ...paymentForm, notes: e.target.value }); markDirty(); }} placeholder="Optional reconciliation note" className="console-input text-[12px]" />
+                    <input disabled={isReadOnly} value={paymentForm.notes} onChange={(e) => { setPaymentForm({ ...paymentForm, notes: e.target.value }); markDirty(); }} placeholder="Optional reconciliation note" className="console-input text-[12px]" />
                   </div>
                 </div>
               </section>
@@ -3108,7 +3228,7 @@ export default function AdminOrderWorkbench() {
         </StoreScopeGate>
 
         {/* Sticky Bottom Save Bar */}
-        {orderDoc && orderForm && !isViewer && (
+        {orderDoc && orderForm && !isReadOnly && (
           <div
             className="fixed bottom-0 left-0 right-0 z-40 border-t px-4 py-3 backdrop-blur-md lg:left-[var(--admin-rail-w,212px)] lg:px-6"
             style={{

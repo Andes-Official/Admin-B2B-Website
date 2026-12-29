@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FiArrowLeft, FiDelete, FiLock, FiLogOut, FiShield } from "react-icons/fi";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useScreenLock } from "../../context/ScreenLockContext";
+import { readLockCooldown, writeLockCooldown } from "../../utils/screenLock";
 import AndesLogo from "./AndesLogo";
 
 function formatIstClock() {
@@ -25,9 +26,11 @@ function resolveKeyId(e) {
   return null;
 }
 
-function AnimatedKeyButton({ keyId, pressedInfo, disabled, onClick, className, style, ariaLabel, children }) {
+function AnimatedKeyButton({ keyId, pressedInfo, disabled, onClick, className, style, ariaLabel, isGhost = false, children }) {
   const isPressed = Boolean(pressedInfo?.active);
   const seq = pressedInfo?.seq || 0;
+  const restBorder = isGhost ? "rgba(255, 255, 255, 0)" : "rgba(255, 255, 255, 0.08)";
+  const restBg = isGhost ? "rgba(255, 255, 255, 0)" : "rgba(24, 24, 27, 1)";
 
   return (
     <motion.button
@@ -38,8 +41,8 @@ function AnimatedKeyButton({ keyId, pressedInfo, disabled, onClick, className, s
       animate={{
         scale: isPressed ? 0.9 : 1,
         y: isPressed ? 1.5 : 0,
-        borderColor: isPressed ? "#2ea0ff" : undefined,
-        backgroundColor: isPressed ? "rgba(46, 160, 255, 0.22)" : undefined,
+        borderColor: isPressed ? "#2ea0ff" : restBorder,
+        backgroundColor: isPressed ? "rgba(46, 160, 255, 0.22)" : restBg,
         boxShadow: isPressed
           ? "0 0 18px rgba(46, 160, 255, 0.34), inset 0 1px 0 rgba(255,255,255,0.2)"
           : "0 0 0 rgba(46, 160, 255, 0)",
@@ -96,6 +99,16 @@ export default function ScreenLockOverlay() {
 
   const [pressedMap, setPressedMap] = useState({});
   const releaseTimersRef = useRef({});
+  const isVerifyingRef = useRef(false);
+
+  // Hydrate persisted per-uid cooldown on mount / lock / user change
+  useEffect(() => {
+    if (!client?.uid) return;
+    const persisted = readLockCooldown(client.uid);
+    if (persisted > Date.now()) {
+      setCooldownUntil(persisted);
+    }
+  }, [client?.uid, isLocked]);
 
   // Developer override form state
   const [devEmail, setDevEmail] = useState("");
@@ -182,45 +195,55 @@ export default function ScreenLockOverlay() {
 
   const submitPin = useCallback(
     async (candidate) => {
-      if (cooldownLeft > 0) return;
-      const res = await verifyAndUnlock(candidate);
-      if (res.ok) {
-        setUnlockSuccess(true);
-        setError("");
-        setAttempts(0);
+      if (cooldownLeft > 0 || isVerifyingRef.current) return;
+      isVerifyingRef.current = true;
+      try {
+        const res = await verifyAndUnlock(candidate);
+        if (res.ok) {
+          setUnlockSuccess(true);
+          setError("");
+          setAttempts(0);
+          setPin("");
+          if (client?.uid) writeLockCooldown(client.uid, 0);
+          return;
+        }
+        const nextAttempts = attempts + 1;
+        setAttempts(nextAttempts);
+        setShakeKey((k) => k + 1);
         setPin("");
-        return;
-      }
-      const nextAttempts = attempts + 1;
-      setAttempts(nextAttempts);
-      setShakeKey((k) => k + 1);
-      setPin("");
-      if (nextAttempts >= 5) {
-        setCooldownUntil(Date.now() + 15000);
-        setAttempts(0);
-        setError("Too many wrong attempts. Wait 15 seconds.");
-      } else {
-        setError(res.error || "Incorrect PIN.");
+        if (nextAttempts >= 5) {
+          const until = Date.now() + 15000;
+          setCooldownUntil(until);
+          if (client?.uid) writeLockCooldown(client.uid, until);
+          setAttempts(0);
+          setError("Too many wrong attempts. Wait 15 seconds.");
+        } else {
+          setError(res.error || "Incorrect PIN.");
+        }
+      } finally {
+        isVerifyingRef.current = false;
       }
     },
-    [attempts, cooldownLeft, verifyAndUnlock]
+    [attempts, cooldownLeft, verifyAndUnlock, client?.uid]
   );
+
+  // StrictMode-safe auto-submit once 4 digits are entered
+  useEffect(() => {
+    if (!isLocked || showOverride || cooldownLeft > 0 || pin.length !== 4) return undefined;
+    const t = window.setTimeout(() => {
+      submitPin(pin);
+    }, 95);
+    return () => window.clearTimeout(t);
+  }, [isLocked, showOverride, cooldownLeft, pin, submitPin]);
 
   const appendDigit = useCallback(
     (d) => {
-      if (showOverride || cooldownLeft > 0) return;
+      if (showOverride || cooldownLeft > 0 || isVerifyingRef.current) return;
       flashKey(d);
       setError("");
-      setPin((prev) => {
-        if (prev.length >= 4) return prev;
-        const next = `${prev}${d}`;
-        if (next.length === 4) {
-          window.setTimeout(() => submitPin(next), 95);
-        }
-        return next;
-      });
+      setPin((prev) => (prev.length >= 4 ? prev : `${prev}${d}`));
     },
-    [showOverride, cooldownLeft, flashKey, submitPin]
+    [showOverride, cooldownLeft, flashKey]
   );
 
   const backspace = useCallback(() => {
@@ -241,10 +264,11 @@ export default function ScreenLockOverlay() {
   useEffect(() => {
     if (!isLocked || showOverride) return undefined;
     const onKeyDown = (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       const keyId = resolveKeyId(e);
       if (!keyId) return;
       e.preventDefault();
+      e.stopPropagation();
       if (cooldownLeft > 0) return;
       if (keyId === "backspace") {
         backspace();
@@ -290,7 +314,7 @@ export default function ScreenLockOverlay() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.22, ease: [0.22, 0.8, 0.2, 1] }}
-          className="fixed inset-0 z-[200] flex flex-col items-center justify-center overflow-y-auto px-4 py-8 console-font"
+          className="fixed inset-0 z-[200] flex flex-col items-center justify-start overflow-y-auto px-4 py-6 console-font"
           style={{
             backgroundColor: "rgba(0, 0, 0, 0.92)",
             backdropFilter: "blur(26px)",
@@ -316,7 +340,7 @@ export default function ScreenLockOverlay() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.24, ease: [0.22, 0.8, 0.2, 1] }}
-            className="relative z-10 flex w-full max-w-[360px] flex-col items-center rounded-[28px] border p-7 text-center"
+            className="relative z-10 my-auto flex w-full max-w-[360px] flex-col items-center rounded-[28px] border p-6 sm:p-7 text-center"
             style={{
               backgroundColor: "#121214",
               borderColor: "rgba(255, 255, 255, 0.1)",
@@ -422,6 +446,7 @@ export default function ScreenLockOverlay() {
                   ))}
                   <AnimatedKeyButton
                     keyId="clear"
+                    isGhost
                     pressedInfo={pressedMap.clear}
                     disabled={cooldownLeft > 0}
                     onClick={clearDigits}
@@ -440,6 +465,7 @@ export default function ScreenLockOverlay() {
                   </AnimatedKeyButton>
                   <AnimatedKeyButton
                     keyId="backspace"
+                    isGhost
                     pressedInfo={pressedMap.backspace}
                     disabled={cooldownLeft > 0}
                     onClick={backspace}

@@ -5,6 +5,8 @@ import { db } from "../../firebase";
 
 const uidCache = new Map();
 const phoneCache = new Map();
+const inflightUid = new Map();
+const inflightPhone = new Map();
 
 function isValidHttpUrl(v) {
   if (typeof v !== "string") return false;
@@ -42,37 +44,52 @@ async function resolveCustomerPhotoUrl({ userId, phone, photoUrl }) {
 
   let found = "";
   if (uid) {
-    try {
-      const snap = await getDoc(doc(db, "users", uid));
-      if (snap.exists()) {
-        found = extractCustomerPhotoUrl(snap.data());
-      } else {
-        const qSnap = await getDocs(query(collection(db, "users"), where("uid", "==", uid), limit(1)));
-        if (!qSnap.empty) found = extractCustomerPhotoUrl(qSnap.docs[0].data());
+    if (inflightUid.has(uid)) return inflightUid.get(uid);
+    const p = (async () => {
+      try {
+        const snap = await getDoc(doc(db, "users", uid));
+        if (snap.exists()) {
+          found = extractCustomerPhotoUrl(snap.data());
+        } else {
+          const qSnap = await getDocs(query(collection(db, "users"), where("uid", "==", uid), limit(1)));
+          if (!qSnap.empty) found = extractCustomerPhotoUrl(qSnap.docs[0].data());
+        }
+      } catch {
+        found = "";
       }
-    } catch {
-      found = "";
-    }
-    uidCache.set(uid, found);
-    if (key10.length === 10 && found) phoneCache.set(key10, found);
-    if (found || key10.length !== 10) return found;
+      uidCache.set(uid, found);
+      if (key10.length === 10 && found) phoneCache.set(key10, found);
+      inflightUid.delete(uid);
+      return found;
+    })();
+    inflightUid.set(uid, p);
+    const res = await p;
+    if (res || key10.length !== 10) return res;
+    found = res;
   }
 
   if (key10.length === 10) {
     if (phoneCache.has(key10)) return phoneCache.get(key10) || "";
+    if (inflightPhone.has(key10)) return inflightPhone.get(key10);
     const candidates = [...new Set([rawPhone, `+91${key10}`, key10].filter(Boolean))];
-    try {
-      const pSnap = await getDocs(query(collection(db, "users"), where("mobile", "in", candidates), limit(1)));
-      if (!pSnap.empty) found = extractCustomerPhotoUrl(pSnap.docs[0].data());
-    } catch {
-      found = "";
-    }
-    phoneCache.set(key10, found);
+    const p = (async () => {
+      try {
+        const pSnap = await getDocs(query(collection(db, "users"), where("mobile", "in", candidates), limit(1)));
+        if (!pSnap.empty) found = extractCustomerPhotoUrl(pSnap.docs[0].data());
+      } catch {
+        found = "";
+      }
+      phoneCache.set(key10, found);
+      inflightPhone.delete(key10);
+      return found;
+    })();
+    inflightPhone.set(key10, p);
+    return p;
   }
   return found;
 }
 
-export default function CustomerAvatar({ userId = "", phone = "", name = "", photoUrl = "", size = 40 }) {
+export default function CustomerAvatar({ userId = "", phone = "", name = "", photoUrl = "", size = 40, disableLookup = false }) {
   const [url, setUrl] = useState(() => {
     if (isValidHttpUrl(photoUrl)) return String(photoUrl).trim();
     const uid = String(userId || "").trim();
@@ -105,6 +122,10 @@ export default function CustomerAvatar({ userId = "", phone = "", name = "", pho
       setUrl("");
       return undefined;
     }
+    if (disableLookup) {
+      setUrl("");
+      return undefined;
+    }
     setUrl("");
     resolveCustomerPhotoUrl({ userId: uid, phone, photoUrl }).then((res) => {
       if (alive) {
@@ -113,7 +134,7 @@ export default function CustomerAvatar({ userId = "", phone = "", name = "", pho
       }
     });
     return () => { alive = false; };
-  }, [userId, phone, photoUrl]);
+  }, [userId, phone, photoUrl, disableLookup]);
 
   const showImage = Boolean(url && !failed);
   const styleDim = { width: size, height: size };

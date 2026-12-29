@@ -244,11 +244,11 @@ describe("Admin Overview 1d / 3d / multi-range analytics", () => {
 
 // Pure wallet tier bucketing & source aggregation invariant checks (mirrors AdminWallets.jsx)
 const WALLET_TIER_BUCKETS = [
-  { id: "t1", label: "₹1–99", min: 1, max: 99 },
-  { id: "t2", label: "₹100–299", min: 100, max: 299 },
-  { id: "t3", label: "₹300–499", min: 300, max: 499 },
-  { id: "t4", label: "₹500–999", min: 500, max: 999 },
-  { id: "t5", label: "₹1k–2.5k", min: 1000, max: 2499 },
+  { id: "t1", label: "₹0.01–99", min: 0.01, max: 100 },
+  { id: "t2", label: "₹100–299", min: 100, max: 300 },
+  { id: "t3", label: "₹300–499", min: 300, max: 500 },
+  { id: "t4", label: "₹500–999", min: 500, max: 1000 },
+  { id: "t5", label: "₹1k–2.5k", min: 1000, max: 2500 },
   { id: "t6", label: "₹2.5k+", min: 2500, max: null },
 ];
 
@@ -257,7 +257,7 @@ function bucketWallets(wallets) {
   for (const w of wallets) {
     const bal = Number(w.balance) || 0;
     if (bal <= 0) continue;
-    const hit = out.find((b) => bal >= b.min && (b.max === null || bal <= b.max));
+    const hit = out.find((b) => bal >= b.min && (b.max === null || bal < b.max));
     if (hit) {
       hit.count += 1;
       hit.total += bal;
@@ -299,5 +299,60 @@ describe("Customer Wallets intelligence invariants", () => {
     const stats = { ownMoney: 10500, cashback: 1200, schemes: 800, referral: 500, refund: 400, adminCredit: 100 };
     const total = Object.values(stats).reduce((s, v) => s + Math.max(0, v), 0);
     expect(total).toBe(13500);
+  });
+
+  test("half-open fractional wallet tiers classify paise balances with zero gaps", () => {
+    const fractional = [
+      { uid: "f1", balance: 0.5 },
+      { uid: "f2", balance: 99.5 },
+      { uid: "f3", balance: 299.5 },
+      { uid: "f4", balance: 999.99 },
+      { uid: "f5", balance: 1000 },
+    ];
+    const buckets = bucketWallets(fractional);
+    expect(buckets.map((b) => b.count)).toEqual([2, 1, 0, 1, 1, 0]);
+    expect(buckets.reduce((s, b) => s + b.count, 0)).toBe(5);
+    expect(buckets.reduce((s, b) => s + b.total, 0)).toBeCloseTo(2399.49, 2);
+  });
+
+  test("forecast7d uses true 14-day trailing baseline on 1d and 3d windows", () => {
+    const trailingOrders = Array.from({ length: 14 }, (_, i) => {
+      const d = new Date(Date.parse("2026-12-29T12:00:00+05:30") - i * 86400000);
+      const day = d.toISOString().slice(0, 10);
+      return {
+        id: `ord_trail_${i}`,
+        type: "regular",
+        status: "delivered",
+        date: day,
+        createdAt: `${day}T06:00:00Z`,
+        deliveredAt: `${day}T10:00:00Z`,
+        totalCost: i === 0 ? 1400 : 100, // spike today, calm prior 13 days
+        weight: 2,
+        service: "Wash & Fold",
+        channel: "App",
+        customerName: `Cust ${i}`,
+        paymentStatus: "paid",
+        storeId: "kothrud-dark-store",
+      };
+    });
+    const res1d = computeCanonicalAnalytics({
+      orders: trailingOrders,
+      storeId: "kothrud-dark-store",
+      periodDays: 1,
+      nowMs: FIXED_NOW,
+    });
+    const res3d = computeCanonicalAnalytics({
+      orders: trailingOrders,
+      storeId: "kothrud-dark-store",
+      periodDays: 3,
+      nowMs: FIXED_NOW,
+    });
+    // Both 1d and 3d forecast off the full 14-day total (1400 + 13*100 = 2700 -> avg ~192.86/day -> 7d ~1350)
+    const sum1d = res1d.forecast7d.reduce((s, d) => s + d.predictedRevenue, 0);
+    const sum3d = res3d.forecast7d.reduce((s, d) => s + d.predictedRevenue, 0);
+    expect(res1d.forecast7d).toHaveLength(7);
+    expect(sum1d).toBeGreaterThan(1000);
+    expect(sum1d).toBeLessThan(2000);
+    expect(sum3d).toBe(sum1d);
   });
 });

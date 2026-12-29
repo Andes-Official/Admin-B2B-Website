@@ -5,6 +5,7 @@ import { firebaseConfig } from "../firebase";
 
 export const LOCK_STORAGE_PREFIX = "andes_admin_screen_lock_v1:";
 export const LOCK_SESSION_PREFIX = "andes_admin_locked_v1:";
+export const LOCK_COOLDOWN_PREFIX = "andes_admin_lock_cooldown_v1:";
 export const DEFAULT_LOCK_TIMEOUT_SECONDS = 120;
 
 export const LOCK_TIMEOUT_OPTIONS = Object.freeze([
@@ -146,6 +147,33 @@ export function writeSessionLocked(uid, locked) {
   try {
     if (locked) ss.setItem(`${LOCK_SESSION_PREFIX}${uid}`, "1");
     else ss.removeItem(`${LOCK_SESSION_PREFIX}${uid}`);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function readLockCooldown(uid) {
+  if (!uid) return 0;
+  const ls = getLocalStorageSafe();
+  if (!ls) return 0;
+  try {
+    const val = Number(ls.getItem(`${LOCK_COOLDOWN_PREFIX}${uid}`) || 0);
+    return Number.isFinite(val) && val > Date.now() ? val : 0;
+  } catch {
+    return 0;
+  }
+}
+
+export function writeLockCooldown(uid, untilMs) {
+  if (!uid) return;
+  const ls = getLocalStorageSafe();
+  if (!ls) return;
+  try {
+    if (untilMs && untilMs > Date.now()) {
+      ls.setItem(`${LOCK_COOLDOWN_PREFIX}${uid}`, String(Math.round(untilMs)));
+    } else {
+      ls.removeItem(`${LOCK_COOLDOWN_PREFIX}${uid}`);
+    }
   } catch {
     // ignore storage errors
   }

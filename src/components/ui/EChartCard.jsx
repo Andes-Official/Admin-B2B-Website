@@ -12,9 +12,10 @@ function mergeAxisDefaults(axis, themeColors) {
   const applyOne = (ax) => {
     if (!ax || typeof ax !== "object") return ax;
     return {
+      ...ax,
       axisLine: {
-        lineStyle: { color: themeColors.border, ...(ax.axisLine?.lineStyle || {}) },
         ...(ax.axisLine || {}),
+        lineStyle: { color: themeColors.border, ...(ax.axisLine?.lineStyle || {}) },
       },
       axisTick: { show: false, ...(ax.axisTick || {}) },
       axisLabel: {
@@ -24,14 +25,13 @@ function mergeAxisDefaults(axis, themeColors) {
         ...(ax.axisLabel || {}),
       },
       splitLine: {
+        ...(ax.splitLine || {}),
         lineStyle: {
           color: themeColors.gridLine,
           type: "dashed",
           ...(ax.splitLine?.lineStyle || {}),
         },
-        ...(ax.splitLine || {}),
       },
-      ...ax,
     };
   };
   return Array.isArray(axis) ? axis.map(applyOne) : applyOne(axis);
@@ -60,36 +60,39 @@ function applyThemeToOption(option, isDark) {
       };
 
   const merged = {
+    ...option,
     backgroundColor: "transparent",
     textStyle: {
       fontFamily: "Inter, Plus Jakarta Sans, system-ui, sans-serif",
-      color: themeColors.text,
       ...(option.textStyle || {}),
+      color: option.textStyle?.color || themeColors.text,
     },
     tooltip: {
-      backgroundColor: themeColors.tooltipBg,
-      borderColor: themeColors.tooltipBorder,
-      borderWidth: 1,
+      ...(option.tooltip || {}),
+      backgroundColor: option.tooltip?.backgroundColor || themeColors.tooltipBg,
+      borderColor: option.tooltip?.borderColor || themeColors.tooltipBorder,
+      borderWidth: option.tooltip?.borderWidth ?? 1,
       textStyle: {
-        color: themeColors.tooltipText,
         fontSize: 12,
         fontFamily: "Inter, system-ui, sans-serif",
         ...(option.tooltip?.textStyle || {}),
+        color: option.tooltip?.textStyle?.color || themeColors.tooltipText,
       },
-      extraCssText: isDark
-        ? "border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,0.45);"
-        : "border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,0.12);",
-      ...(option.tooltip || {}),
+      extraCssText:
+        option.tooltip?.extraCssText ||
+        (isDark
+          ? "border-radius: 10px; box-shadow: 0 12px 32px rgba(0,0,0,0.45);"
+          : "border-radius: 10px; box-shadow: 0 10px 28px rgba(15,23,42,0.12);"),
     },
     legend: option.legend
       ? {
+          ...(option.legend || {}),
           textStyle: {
-            color: themeColors.muted,
             fontSize: 11.5,
             fontFamily: "Inter, system-ui, sans-serif",
             ...(option.legend?.textStyle || {}),
+            color: option.legend?.textStyle?.color || themeColors.muted,
           },
-          ...(option.legend || {}),
         }
       : undefined,
     grid: option.grid
@@ -97,7 +100,6 @@ function applyThemeToOption(option, isDark) {
       : option.xAxis || option.yAxis
         ? { left: 10, right: 14, top: 24, bottom: 8, containLabel: true }
         : undefined,
-    ...option,
   };
 
   if (option.xAxis) merged.xAxis = mergeAxisDefaults(option.xAxis, themeColors);
@@ -147,10 +149,17 @@ export default function EChartCard({
   // Mount & dispose ECharts cleanly
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || loading || empty || !themedOption) return undefined;
+    if (!el || loading || empty || !themedOption) {
+      if (chartRef.current && !chartRef.current.isDisposed()) {
+        chartRef.current.dispose();
+        chartRef.current = null;
+      }
+      return undefined;
+    }
 
     let chart = chartRef.current;
-    if (!chart || chart.isDisposed()) {
+    if (!chart || chart.isDisposed() || (typeof chart.getDom === "function" && chart.getDom() !== el)) {
+      if (chart && !chart.isDisposed()) chart.dispose();
       chart = echarts.init(el, undefined, { renderer: "canvas" });
       chartRef.current = chart;
     }
@@ -162,21 +171,20 @@ export default function EChartCard({
         onChartClickRef.current?.(params);
       });
     }
-
-    const ro =
-      typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(() => {
-            if (chartRef.current && !chartRef.current.isDisposed()) {
-              chartRef.current.resize();
-            }
-          })
-        : null;
-    ro?.observe(el);
-
-    return () => {
-      ro?.disconnect();
-    };
+    return undefined;
   }, [themedOption, loading, empty]);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || loading || empty || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(() => {
+      if (chartRef.current && !chartRef.current.isDisposed()) {
+        chartRef.current.resize();
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [loading, empty]);
 
   // Always dispose on unmount or when switching to empty/loading
   useEffect(() => {

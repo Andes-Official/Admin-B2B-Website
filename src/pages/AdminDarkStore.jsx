@@ -1208,7 +1208,7 @@ export default function AdminDarkStore() {
       }
     }
 
-    // Sweep orphan references even when bag.current_order_id was already empty
+    // Sweep orphan references even when bag.current_order_id was already empty (targeted query only)
     const aliasArr = Array.from(allAliases);
     const sweepAliases = Array.from(expandBagAliasSet(aliasArr)).slice(0, 8);
     for (const colName of ["cartdetails", "hostels_orders"]) {
@@ -1219,10 +1219,6 @@ export default function AdminDarkStore() {
             qs.docs.forEach((d) => tryPatchOrder(colName, d.id, d.data() || {}, aliasArr));
           }
         }
-      }
-      const recentSnap = await getDocs(query(collection(db, colName), orderBy("updatedAt", "desc"), limit(150))).catch(() => null);
-      if (recentSnap) {
-        recentSnap.docs.forEach((d) => tryPatchOrder(colName, d.id, d.data() || {}, aliasArr));
       }
     }
 
@@ -1282,9 +1278,10 @@ export default function AdminDarkStore() {
               deliveredReason: "manual_rack_inspection",
               juteBagsDelivered: true,
               juteBagsDeliveredAt: serverTimestamp(),
-              deliveredJuteBagIds: allAliases.length > 0 ? arrayUnion(...allAliases) : arrayUnion(bag.id),
+              deliveredJuteBagIds: arrayUnion(bag.id),
               juteBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),
               deliveryJuteBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),
+              readyBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),
               bags: nextBags,
               conflictFlag: false,
               conflictStatus: "resolved",
@@ -1572,16 +1569,27 @@ export default function AdminDarkStore() {
         current_order_id: null,
         current_collection: null,
         current_customer_name: null,
+        current_customer_phone: null,
         current_service: null,
+        service_lane: null,
+        is_store_pickup: false,
         bag_stage: null,
         slot_id: null,
         slot_placed_at: null,
+        delivery_rack_override: null,
         assigned_worker_id: null,
         assigned_worker_name: null,
         assigned_worker_at: null,
         assigned_worker_by: null,
         priority_pinned: false,
         priority_pin_note: "",
+        conflict_flag: false,
+        conflict_status: null,
+        conflict_order_id: null,
+        conflict_reason: null,
+        bag_notes: [],
+        latest_bag_note: null,
+        awaiting_crate_return: true,
       };
       await setDoc(
         doc(db, "jute_bags", bag.id),

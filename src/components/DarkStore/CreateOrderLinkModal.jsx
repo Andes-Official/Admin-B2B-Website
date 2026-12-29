@@ -204,14 +204,11 @@ function activeWashGroupInLines(list = [], excludeIdx = -1) {
 }
 
 function nextAvailableLineTemplate(currentLines = [], serviceOptions = CORE_SERVICES) {
-  const activeWash = activeWashGroupInLines(currentLines);
-  const opposing = activeWash === "wash_fold" ? "wash_iron" : activeWash === "wash_iron" ? "wash_fold" : "";
   const pool = Array.isArray(serviceOptions) && serviceOptions.length > 0 ? serviceOptions : CORE_SERVICES;
   const next =
-    pool.find((s) => s.group !== opposing && !currentLines.some((l) => l.group === s.group)) ||
-    pool.find((s) => s.group !== opposing) ||
+    pool.find((s) => !currentLines.some((l) => l.group === s.group)) ||
     pool[0];
-  return { ...next, kg: "", qty: 1 };
+  return { ...next, kg: "", qty: 0 };
 }
 
 function syncBagsWithOrderLines(nextLines = [], prevBags = []) {
@@ -804,14 +801,19 @@ const validateCustomerName = (raw) => {
       const actorEmail = user?.email || "admin";
 
       const resolvedStatus = initialOrderStatus === "reached store" ? "reached laundry facility" : (initialOrderStatus || (selectedBags.length > 0 || ch.isWalkIn ? "reached laundry facility" : "pending"));
-      const rawCleanLines = lines.map((l) => ({
-        name: l.name || "Service",
-        group: l.group || "other",
-        kg: Math.round((Number(l.kg) || 0) * 100) / 100,
-        qty: Number(l.qty) || 1,
-        rate: Number(l.rate) || 0,
-      }));
-      const cleanLines = reconcileExclusiveWashLines(rawCleanLines);
+      const rawCleanLines = lines.map((l) => {
+        const isKgLine = l.group === "wash_fold" || l.group === "wash_iron" || Boolean(l.isKg);
+        const parsedQty = Number(l.qty);
+        return {
+          name: l.name || "Service",
+          group: l.group || "other",
+          kg: Math.round((Number(l.kg) || 0) * 100) / 100,
+          qty: Number.isFinite(parsedQty) && parsedQty >= 0 ? Math.round(parsedQty) : (isKgLine ? 0 : 1),
+          rate: Number(l.rate) || 0,
+        };
+      });
+      // Allow Wash & Fold and Wash & Iron together on the same order.
+      const cleanLines = rawCleanLines;
 
       const perKgDetails = {};
       const serviceItems = cleanLines.map((l) => {
@@ -861,20 +863,17 @@ const validateCustomerName = (raw) => {
         const parsedCount = sb.clothCount !== "" && sb.clothCount !== null && sb.clothCount !== undefined
           ? Math.max(0, Math.round(Number(sb.clothCount) || 0))
           : (syncedSubmitBags.length === 1 && totalClothes > 0 ? totalClothes : null);
-        let bagLane = String(sb.lane || primaryLane).trim();
-        let bagSvc = String(sb.service || primaryService).trim();
-        const bagWb = washBucketFromHint(bagLane || bagSvc);
-        if (singleWashBucket && bagWb && singleWashBucket !== bagWb) {
-          bagLane = primaryLane;
-          bagSvc = primaryService;
-        }
+        const bagLane = String(sb.lane || primaryLane).trim();
+        const bagSvc = String(sb.service || primaryService).trim();
+        const normSlot = String(sb.slotId || "").trim().toUpperCase();
         return {
           bagId: sb.bagId,
           bag_id: sb.bagId,
           bagCode: sb.bagCode || sb.bagId,
           service: bagSvc,
           lane: bagLane,
-          slotId: String(sb.slotId || "").trim() || null,
+          slotId: normSlot || null,
+          prevSlotId: String(sb.prevSlotId || "").trim().toUpperCase() || null,
           clothCount: parsedCount,
           linkedAt: nowIso,
         };
@@ -978,12 +977,41 @@ const validateCustomerName = (raw) => {
         needsManualAssignment: false,
       };
 
-      // Pre-read chosen slots
-      const uniqueSlots = [...new Set(linkedBagEntries.map((b) => b.slotId).filter(Boolean))];
+      // Pre-read chosen slots + any prior slots (incl. CR1/CR2) for safe capacity checks & detachment
+      const bagSnaps = await Promise.all(
+        linkedBagEntries.map((lb) => getDoc(doc(db, "jute_bags", lb.bagId)).catch(() => null))
+      );
+      const prevSlotByBag = {};
+      bagSnaps.forEach((bs, idx) => {
+        const sid = String(bs?.exists() ? bs.data()?.slot_id || "" : "").trim().toUpperCase();
+        if (sid) prevSlotByBag[linkedBagEntries[idx].bagId] = sid;
+      });
+      const allSlotsToRead = [
+        ...new Set([
+          ...linkedBagEntries.map((b) => b.slotId).filter(Boolean),
+          ...Object.values(prevSlotByBag),
+        ]),
+      ];
       const slotMap = {};
-      if (uniqueSlots.length > 0) {
-        const sSnaps = await Promise.all(uniqueSlots.map((sid) => getDoc(doc(db, "dark_store_slots", sid)).catch(() => null)));
+      if (allSlotsToRead.length > 0) {
+        const sSnaps = await Promise.all(allSlotsToRead.map((sid) => getDoc(doc(db, "dark_store_slots", sid)).catch(() => null)));
         sSnaps.forEach((s) => { if (s?.exists()) slotMap[s.id] = s.data() || {}; });
+      }
+      // Enforce 3/3 non-crate slot cap across existing + newly added bags
+      const projectedAddedBySlot = {};
+      for (const lb of linkedBagEntries) {
+        if (!lb.slotId || lb.slotId === "CR1" || lb.slotId === "CR2") continue;
+        if (!projectedAddedBySlot[lb.slotId]) projectedAddedBySlot[lb.slotId] = new Set();
+        projectedAddedBySlot[lb.slotId].add(lb.bagId);
+      }
+      for (const [sid, addedSet] of Object.entries(projectedAddedBySlot)) {
+        const existing = Array.isArray(slotMap[sid]?.bagIds) ? slotMap[sid].bagIds : [];
+        const merged = new Set([...existing, ...addedSet]);
+        if (merged.size > 3) {
+          setError(`Slot ${sid} would exceed capacity (${merged.size}/3 bags). Pick another slot.`);
+          setSaving(false);
+          return;
+        }
       }
 
       const batch = writeBatch(db);
@@ -992,7 +1020,13 @@ const validateCustomerName = (raw) => {
       const bagStageOnLink = resolvedStatus === "ready for delivery" ? "ready_for_dispatch" : "at_store_intake";
       const isSingleBag = linkedBagEntries.length === 1;
       const slotAdded = {};
+      const slotRemoved = {};
       linkedBagEntries.forEach((lb) => {
+        const prevSlot = prevSlotByBag[lb.bagId] || "";
+        if (prevSlot && prevSlot !== lb.slotId) {
+          if (!slotRemoved[prevSlot]) slotRemoved[prevSlot] = [];
+          slotRemoved[prevSlot].push(lb.bagId);
+        }
         batch.set(
           doc(db, "jute_bags", lb.bagId),
           {
@@ -1008,7 +1042,8 @@ const validateCustomerName = (raw) => {
             area_zone: defaultAddr || "",
             current_service: lb.service,
             service_lane: lb.lane,
-            slot_id: lb.slotId || "",
+            slot_id: lb.slotId || null,
+            is_store_pickup: Boolean(ch.isWalkIn && !deliverySelected),
             cloth_count: lb.clothCount,
             cloth_count_verified: lb.clothCount,
             verified_cloth_count: lb.clothCount,
@@ -1018,6 +1053,18 @@ const validateCustomerName = (raw) => {
             service_breakdown: compactBreakdown,
             order_source: ch.source,
             subscription_order: isSubLinked,
+            awaiting_crate_return: false,
+            conflict_flag: false,
+            conflict_status: null,
+            conflict_order_id: null,
+            conflict_reason: null,
+            priority_pinned: false,
+            priority_pin_note: "",
+            assigned_worker_id: null,
+            assigned_worker_name: null,
+            delivery_rack_override: null,
+            bag_notes: [],
+            latest_bag_note: null,
             updated_at: serverTimestamp(),
             updated_by: actorEmail,
           },
@@ -1029,12 +1076,20 @@ const validateCustomerName = (raw) => {
         }
       });
 
-      Object.entries(slotAdded).forEach(([sid, added]) => {
+      const allDirtySlots = new Set([...Object.keys(slotRemoved), ...Object.keys(slotAdded)]);
+      allDirtySlots.forEach((sid) => {
         const curIds = Array.isArray(slotMap[sid]?.bagIds) ? slotMap[sid].bagIds : [];
-        const nextIds = [...new Set([...curIds, ...added])];
+        const remSet = new Set(slotRemoved[sid] || []);
+        const nextIds = [...new Set([...curIds.filter((id) => !remSet.has(id)), ...(slotAdded[sid] || [])])];
         batch.set(
           doc(db, "dark_store_slots", sid),
-          { bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+          {
+            slotId: sid,
+            bagIds: nextIds,
+            usedUnits: nextIds.length,
+            ...(sid === "CR1" || sid === "CR2" ? { isCrate: true, capacity: 25 } : {}),
+            updatedAt: serverTimestamp(),
+          },
           { merge: true }
         );
       });

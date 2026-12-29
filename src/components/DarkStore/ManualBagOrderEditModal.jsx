@@ -1083,11 +1083,8 @@ export default function ManualBagOrderEditModal({
       let chosenService = splitService.trim() || canonicalServiceDisplay(chosenLane) || "Wash & Fold";
       const activeOrderWash =
         washBucketFromHint(form.service_lane || form.current_service || freshOrder?.service || activeBag.service_lane);
-      const splitWash = washBucketFromHint(chosenLane || chosenService);
-      if (activeOrderWash && splitWash && activeOrderWash !== splitWash) {
-        chosenLane = activeOrderWash === "wash_and_iron" ? "wash_iron" : "wash_fold";
-        chosenService = canonicalServiceDisplay(chosenLane);
-      }
+      // Allow Wash & Fold and Wash & Iron together on the same order (do not coerce split bag lane/service).
+      void activeOrderWash;
       const rawSplitCnt = String(splitClothCount ?? "").trim();
       const parsedSplitCnt =
         rawSplitCnt !== "" && Number.isFinite(Number(rawSplitCnt)) && Number(rawSplitCnt) >= 0
@@ -1117,9 +1114,7 @@ export default function ManualBagOrderEditModal({
         current_collection: targetCol,
         current_customer_name: syncedSplit.current_customer_name || activeBag.current_customer_name || freshOrder?.userName || freshOrder?.customerName || "",
         current_service: canonicalServiceDisplay(chosenLane) || syncedSplit.current_service || chosenService,
-        ...(syncedSplit.service_breakdown
-          ? { service_breakdown: reconcileExclusiveWashBreakdown(syncedSplit.service_breakdown, washBucketFromHint(chosenLane)) }
-          : {}),
+        ...(syncedSplit.service_breakdown ? { service_breakdown: syncedSplit.service_breakdown } : {}),
         area_zone: syncedSplit.area_zone || activeBag.area_zone || freshOrder?.area || "",
         split_note: splitNote.trim(),
         ...(parsedSplitCnt !== null
@@ -1139,7 +1134,13 @@ export default function ManualBagOrderEditModal({
         const nextIds = Array.from(new Set([...(sl?.bagIds || []), newBag.id]));
         batch.set(
           doc(db, "dark_store_slots", cleanSlot),
-          { slotId: cleanSlot, bagIds: nextIds, usedUnits: nextIds.length, updatedAt: serverTimestamp() },
+          {
+            slotId: cleanSlot,
+            bagIds: nextIds,
+            usedUnits: nextIds.length,
+            ...(cleanSlot === "CR1" || cleanSlot === "CR2" ? { isCrate: true, capacity: 25 } : {}),
+            updatedAt: serverTimestamp(),
+          },
           { merge: true }
         );
       }
@@ -1845,7 +1846,7 @@ export default function ManualBagOrderEditModal({
         batch.set(doc(db, prevOrderLoaded.col, pd.id), prevPatch, { merge: true });
         touchedOrderKeys.add(`${prevOrderLoaded.col}::${pd.id}`);
       }
-      // Sweep orphan order refs when saving as unassigned (even if current_order_id was already blank)
+      // Sweep orphan order refs when saving as unassigned (targeted query only — no 150-doc full scan)
       if (effectiveStatus === "unassigned") {
         const rawAliasArr = Array.from(aliasSet);
         const sweepAliases = Array.from(expandBagAliasSet(rawAliasArr)).slice(0, 8);
@@ -1864,17 +1865,6 @@ export default function ManualBagOrderEditModal({
                 });
               }
             }
-          }
-          const recentSnap = await getDocs(query(collection(db, colName), orderBy("updatedAt", "desc"), limit(150))).catch(() => null);
-          if (recentSnap) {
-            recentSnap.docs.forEach((d) => {
-              const key = `${colName}::${d.id}`;
-              if (touchedOrderKeys.has(key)) return;
-              const { changed, patch: oPatch } = stripBagAliasesFromOrderDoc(d.data() || {}, rawAliasArr);
-              if (!changed) return;
-              touchedOrderKeys.add(key);
-              batch.set(doc(db, colName, d.id), { ...oPatch, updatedAt: serverTimestamp() }, { merge: true });
-            });
           }
         }
       }

@@ -14,7 +14,7 @@ export function getPortalEnvironment(hostname) {
 export function applyPreviewHeadMeta(baseTitle = "Andes Admin & B2B Portal") {
   if (typeof document === "undefined" || !isPortalPreviewHost()) return;
   const current = String(document.title || baseTitle || "").trim();
-  if (current && !current.startsWith("[Preview]")) {
+  if (current && !current.startsWith("[Preview]") && !/preview/i.test(current)) {
     document.title = `[Preview] ${current}`;
   }
   let meta = document.querySelector('meta[name="robots"]');

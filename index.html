@@ -24,11 +24,11 @@
           if (theme === 'dark') root.classList.add('dark');
           else root.classList.remove('dark');
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', theme === 'dark' ? '#000000' : '#f5f5f7');
+          if (meta) meta.setAttribute('content', theme === 'dark' ? '#101115' : '#f5f5f7');
           var r = localStorage.getItem('andes_admin_rail_collapsed');
           root.setAttribute('data-rail', r === '1' ? 'collapsed' : 'expanded');
           if (location.hostname.indexOf('preview.') === 0) {
-            document.title = 'Andes Admin · Preview';
+            document.title = '[Preview] Andes Admin';
           }
         } catch (e) {}
       })();

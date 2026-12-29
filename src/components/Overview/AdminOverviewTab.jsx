@@ -433,7 +433,8 @@ function RevenueHeroSpline({ series = [], isDark, mode = "combo", isIntraday = f
     if (!el || !option) return undefined;
 
     let chart = chartRef.current;
-    if (!chart || chart.isDisposed()) {
+    if (!chart || chart.isDisposed() || (typeof chart.getDom === "function" && chart.getDom() !== el)) {
+      if (chart && !chart.isDisposed()) chart.dispose();
       chart = echarts.init(el, undefined, { renderer: "canvas" });
       chartRef.current = chart;
     }
@@ -523,7 +524,7 @@ function ChannelRoseChart({ channels = [], isDark, selectedChannel, onSelectChan
         borderColor: tooltipBd,
         borderWidth: 1,
         textStyle: { color: tooltipText, fontSize: 12, fontFamily: "Inter, system-ui, sans-serif" },
-        formatter: (p) => `<b>${p.name}</b><br/>${inr(p.value)} · ${p.data.sharePct}% share<br/>${p.data.placed} orders`,
+        formatter: (p) => `<b>${p.name}</b><br/>${inr(p.data.rawRevenue)} · ${p.data.sharePct}% share<br/>${p.data.placed} orders`,
       },
       legend: {
         bottom: 0,
@@ -543,6 +544,7 @@ function ChannelRoseChart({ channels = [], isDark, selectedChannel, onSelectChan
           label: { show: false },
           data: active.map((c, idx) => ({
             value: Math.max(1, Number(c.netRevenue) || 0),
+            rawRevenue: Number(c.netRevenue) || 0,
             name: c.channel,
             placed: c.placed,
             sharePct: c.sharePct,
@@ -560,7 +562,8 @@ function ChannelRoseChart({ channels = [], isDark, selectedChannel, onSelectChan
     const el = ref.current;
     if (!el || !option) return undefined;
     let chart = chartRef.current;
-    if (!chart || chart.isDisposed()) {
+    if (!chart || chart.isDisposed() || (typeof chart.getDom === "function" && chart.getDom() !== el)) {
+      if (chart && !chart.isDisposed()) chart.dispose();
       chart = echarts.init(el, undefined, { renderer: "canvas" });
       chartRef.current = chart;
     }
@@ -1045,6 +1048,13 @@ export default function AdminOverviewTab({
   const { activeStoreId, setActiveStoreId, getManagerPortalUrl } = useStore();
   const { isDark } = useTheme();
   const [periodOverride, setPeriodOverride] = useState(null);
+  const prevDatesRef = useRef({ dateFrom, dateTo });
+  useEffect(() => {
+    if (prevDatesRef.current.dateFrom !== dateFrom || prevDatesRef.current.dateTo !== dateTo) {
+      prevDatesRef.current = { dateFrom, dateTo };
+      Promise.resolve().then(() => setPeriodOverride(null));
+    }
+  }, [dateFrom, dateTo]);
   const [selected, setSelected] = useState(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
   const [hoveredDay, setHoveredDay] = useState(null);
@@ -1263,7 +1273,7 @@ export default function AdminOverviewTab({
 
             {/* Spring-animated Period Switcher */}
             <div
-              className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-1"
+              className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-1"
               role="group"
               aria-label="Revenue period"
             >
@@ -1274,7 +1284,7 @@ export default function AdminOverviewTab({
                     key={p.id}
                     type="button"
                     onClick={() => handleSelectPeriod(p.id)}
-                    className={`relative rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                    className={`relative shrink-0 rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                       active
                         ? "text-[var(--text-primary)]"
                         : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -1415,7 +1425,7 @@ export default function AdminOverviewTab({
         </div>
 
         {/* Right 5 Cols: 2×2 Sculpted Metric Bento Grid */}
-        <div className="grid grid-cols-2 gap-3.5 lg:col-span-5">
+        <div className="grid grid-cols-1 gap-3.5 min-[420px]:grid-cols-2 lg:col-span-5">
           {/* Card 1: Orders Placed */}
           <div
             role="button"

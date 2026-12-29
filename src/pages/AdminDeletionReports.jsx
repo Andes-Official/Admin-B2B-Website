@@ -66,13 +66,14 @@ function dedupeReports(list = []) {
 
 function getRestoreTarget(report) {
   if (!report || report.restoredAt) return null;
-  const payload = report.restorePayload;
+  const firstRec = Array.isArray(report.records) ? report.records[0] : null;
+  const payload = report.restorePayload || firstRec?.restorePayload;
   if (!payload || typeof payload !== "object") return null;
   const collectionName = String(
-    report.targetCollection || report.restoreCollection || report.collection || ""
+    report.targetCollection || report.restoreCollection || report.collection || firstRec?.collection || ""
   ).trim();
   const docId = String(
-    report.targetId || report.restoreDocId || report.docId || payload.id || report.records?.[0]?.id || report.records?.[0]?.uid || ""
+    report.targetId || report.restoreDocId || report.docId || payload.id || firstRec?.id || firstRec?.uid || ""
   ).trim();
   if (!collectionName || !docId) return null;
   return { collectionName, docId, payload };

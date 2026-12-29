@@ -124,27 +124,29 @@ function DeltaText({ pct, label = "vs prior" }) {
 
 function ExecutiveRevenueTab({ data, isDark }) {
   const pal = chartPalette(isDark);
-  const { kpis, dailySeries, waterfall, channels } = data;
+  const { kpis, dailySeries, hourlySeries, hourlyMeta, waterfall, channels, meta } = data;
+  const isIntraday = meta?.spanDays === 1 && hourlyMeta?.hasTimedData && Array.isArray(hourlySeries) && hourlySeries.length > 0;
+  const chartSeries = isIntraday ? hourlySeries : dailySeries;
 
   const revenueAreaOption = useMemo(() => {
-    if (!dailySeries.length) return null;
-    const revVals = dailySeries.map((d) => Number(d.netRevenue) || 0);
-    const ordVals = dailySeries.map((d) => Number(d.delivered) || 0);
+    if (!chartSeries.length) return null;
+    const revVals = chartSeries.map((d) => Number(d.netRevenue) || 0);
+    const ordVals = chartSeries.map((d) => Number(d.delivered) || 0);
     let peakIdx = 0;
     for (let i = 1; i < revVals.length; i++) {
       if (revVals[i] > revVals[peakIdx]) peakIdx = i;
     }
     const peakVal = revVals[peakIdx] || 0;
     const avgVal = revVals.length ? Math.round(revVals.reduce((s, v) => s + v, 0) / revVals.length) : 0;
-    const peakAlign = dailySeries.length <= 2 ? "center" : peakIdx <= 1 ? "left" : peakIdx >= dailySeries.length - 2 ? "right" : "center";
+    const peakAlign = chartSeries.length <= 2 ? "center" : peakIdx <= 1 ? "left" : peakIdx >= chartSeries.length - 2 ? "right" : "center";
 
     return {
-      grid: { left: 10, right: 16, top: 38, bottom: dailySeries.length > 14 ? 48 : 30, containLabel: true },
+      grid: { left: 10, right: 16, top: 38, bottom: chartSeries.length > 14 ? 48 : 30, containLabel: true },
       tooltip: {
         trigger: "axis",
       },
-      legend: { bottom: dailySeries.length > 14 ? 22 : 0, itemWidth: 10, itemHeight: 8 },
-      ...(dailySeries.length > 14
+      legend: { bottom: chartSeries.length > 14 ? 22 : 0, itemWidth: 10, itemHeight: 8 },
+      ...(chartSeries.length > 14
         ? {
             dataZoom: [
               { type: "inside", throttle: 40 },
@@ -162,8 +164,8 @@ function ExecutiveRevenueTab({ data, isDark }) {
         : {}),
       xAxis: {
         type: "category",
-        data: dailySeries.map((d) => d.label),
-        boundaryGap: dailySeries.length <= 2,
+        data: chartSeries.map((d) => d.label),
+        boundaryGap: chartSeries.length <= 2,
       },
       yAxis: [
         {
@@ -195,9 +197,10 @@ function ExecutiveRevenueTab({ data, isDark }) {
         },
         {
           name: "Net Revenue",
-          type: "line",
+          type: chartSeries.length === 1 ? "bar" : "line",
+          barMaxWidth: 36,
           smooth: 0.4,
-          showSymbol: dailySeries.length <= 7,
+          showSymbol: chartSeries.length <= 7,
           symbol: "circle",
           symbolSize: 6,
           data: revVals,
@@ -519,7 +522,7 @@ function ExecutiveRevenueTab({ data, isDark }) {
             subtitle={`${data.meta.start} to ${data.meta.end} · IST`}
             option={revenueAreaOption}
             height={290}
-            empty={!dailySeries.length || kpis.netRevenue === 0}
+            empty={!chartSeries.length || (kpis.netRevenue === 0 && kpis.ordersDelivered === 0)}
             emptyText="No delivered revenue recorded in this window."
           />
         </div>
@@ -938,6 +941,7 @@ function CustomersCohortsTab({ data, isDark }) {
   const navigate = useNavigate();
   const pal = chartPalette(isDark);
   const { kpis, cohorts, sources, subscriptions } = data;
+  const [mountNow] = useState(() => Date.now());
 
   const cachedWalletPulse = useMemo(() => {
     try {
@@ -948,20 +952,25 @@ function CustomersCohortsTab({ data, isDark }) {
       const parsed = JSON.parse(raw);
       const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.wallets) ? parsed.wallets : null;
       if (!list || !list.length) return null;
+      const savedAt = Number(parsed?.savedAt) || 0;
+      if (savedAt && mountNow - savedAt > 5 * 60 * 1000) return null;
       let funded = 0;
       let totalBal = 0;
       let totalHeld = 0;
       for (const w of list) {
         const b = Number(w?.balance) || 0;
-        if (b > 0) funded += 1;
-        totalBal += b;
-        totalHeld += Number(w?.held) || 0;
+        const h = Number(w?.held) || 0;
+        if (b > 0) {
+          funded += 1;
+          totalBal += b;
+        }
+        if (h > 0) totalHeld += h;
       }
       return { count: list.length, funded, totalBal: Math.round(totalBal), totalHeld: Math.round(totalHeld) };
     } catch {
       return null;
     }
-  }, []);
+  }, [mountNow]);
 
   const cohortCurveOption = useMemo(() => {
     const active = cohorts.filter((c) => c.size > 0);
@@ -1710,7 +1719,7 @@ function RidersZonesTab({ data, isDark, getManagerPortalUrl }) {
                   Under works · Launches 15 January 2027. Bhugaon area pickups and deliveries are fulfilled by Kothrud HQ.
                 </div>
               ) : (
-                <div className="mt-5 grid grid-cols-4 gap-3 border-t border-[var(--border-hairline)] pt-4">
+                <div className="mt-5 grid grid-cols-2 gap-3 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-4">
                   <div>
                     <p className="text-[11px] font-medium text-[var(--text-muted)]">Revenue</p>
                     <p className="tabular mt-1 text-[15px] font-bold text-[var(--text-primary)]">{inr(st.revenue)}</p>
@@ -2160,7 +2169,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
       {/* Shared Top Filter Bar (hairline strip, zero floating box soup) */}
       <div className="flex flex-wrap items-center gap-2 border-b border-[var(--border-hairline)] pb-4">
         <div
-          className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5"
+          className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5"
           role="group"
           aria-label="Period"
         >
@@ -2169,7 +2178,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
               key={opt.value}
               type="button"
               onClick={() => setDays(opt.value)}
-              className={`rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
+              className={`shrink-0 rounded-md px-2.5 py-1 text-[12px] font-semibold transition-colors ${
                 String(days) === opt.value
                   ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
@@ -2275,17 +2284,26 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
   );
 }
 
+let cachedPricesCatalog = null;
+let cachedPricesAt = 0;
+
 export default function AdminAnalytics() {
   const navigate = useNavigate();
   const { client, logout } = useHostelAuth();
   const { orders, isDataLoaded, permissions } = useHostelOrders();
-  const [catalog, setCatalog] = useState(null);
+  const [catalog, setCatalog] = useState(() => (cachedPricesCatalog && Date.now() - cachedPricesAt < 10 * 60 * 1000 ? cachedPricesCatalog : null));
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
+    if (cachedPricesCatalog && Date.now() - cachedPricesAt < 10 * 60 * 1000) return undefined;
     getDocs(collection(db, "prices"))
-      .then((snap) => live && setCatalog(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+      .then((snap) => {
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        cachedPricesCatalog = list;
+        cachedPricesAt = Date.now();
+        if (live) setCatalog(list);
+      })
       .catch(() => live && setCatalog([]));
     return () => {
       live = false;

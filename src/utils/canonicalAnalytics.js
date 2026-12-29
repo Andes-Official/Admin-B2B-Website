@@ -1032,9 +1032,21 @@ export function computeCanonicalAnalytics({
   const hourlySeries = Array.from(hourlyMap.values());
   const hourlyHasData = hourlySeries.some((h) => h.placed > 0 || h.delivered > 0);
 
-  // 14-day moving average forecast with damped weekend multiplier
-  const trailLen = Math.min(14, dailySeries.length);
-  const trailing = dailySeries.slice(-trailLen);
+  // 14-day moving average forecast with damped weekend multiplier computed from scopedAll so 1d/3d stay accurate
+  const fcStart = addIstDays(end, -13);
+  const fcMap = new Map();
+  for (let i = 0; i < 14; i++) {
+    const day = addIstDays(fcStart, i);
+    fcMap.set(day, { day, placed: 0, netRevenue: 0 });
+  }
+  for (const r of scopedAll) {
+    const slot = fcMap.get(r.dayStr);
+    if (!slot) continue;
+    slot.placed += 1;
+    if (r.isDelivered) slot.netRevenue += r.net;
+  }
+  const trailing = Array.from(fcMap.values());
+  const trailLen = trailing.length;
   const avgDailyOrders = trailLen > 0 ? trailing.reduce((s, d) => s + d.placed, 0) / trailLen : 0;
   const avgDailyRev = trailLen > 0 ? trailing.reduce((s, d) => s + d.netRevenue, 0) / trailLen : 0;
   const wkndDays = trailing.filter((d) => {
