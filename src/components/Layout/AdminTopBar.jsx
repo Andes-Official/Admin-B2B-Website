@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
-import { FiCalendar, FiMenu, FiMoon, FiSearch, FiSun } from "react-icons/fi";
+import { useMemo, useState } from "react";
+import { FiCalendar, FiEye, FiEyeOff, FiHelpCircle, FiMenu, FiMoon, FiSearch, FiSun } from "react-icons/fi";
 import { useTheme } from "../../context/ThemeContext";
 import { useStore } from "../../context/StoreContext";
+import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
 import ExportCSV from "../Shared/ExportCSV";
+import AdminLogicGuideDrawer from "../Shared/AdminLogicGuideDrawer";
 import { getShortcutLabels } from "../../utils/platformShortcuts";
 
 function getDateStr(date) {
@@ -27,18 +29,16 @@ export default function AdminTopBar({
   hideStoreSwitcher = false,
   onOpenCommandPalette,
 }) {
-  const [activePreset, setActivePreset] = useState(null);
+  const [guideOpen, setGuideOpen] = useState(false);
   const { isDark, toggleTheme } = useTheme();
   const { storeOptions, activeStoreId, setActiveStoreId } = useStore();
+  const { showMetricFormulas, toggleMetricFormulas } = useConsolePreferences();
   const shortcuts = getShortcutLabels();
 
   const optionLabel = (opt) => opt.shortLabel || opt.shortName || opt.label || opt.name || opt.id;
 
-  useEffect(() => {
-    if (!dateFrom || !dateTo) {
-      setActivePreset(null);
-      return;
-    }
+  const activePreset = useMemo(() => {
+    if (!dateFrom || !dateTo) return null;
     const now = new Date();
     const todayStr = getDateStr(now);
     const monthStart = getDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
@@ -46,10 +46,10 @@ export default function AdminTopBar({
     sevenDaysAgo.setDate(now.getDate() - 6);
     const sevenDaysStr = getDateStr(sevenDaysAgo);
 
-    if (dateFrom === todayStr && dateTo === todayStr) setActivePreset("today");
-    else if (dateFrom === sevenDaysStr && dateTo === todayStr) setActivePreset("7days");
-    else if (dateFrom === monthStart && dateTo === todayStr) setActivePreset("month");
-    else setActivePreset(null);
+    if (dateFrom === todayStr && dateTo === todayStr) return "today";
+    if (dateFrom === sevenDaysStr && dateTo === todayStr) return "7days";
+    if (dateFrom === monthStart && dateTo === todayStr) return "month";
+    return null;
   }, [dateFrom, dateTo]);
 
   const applyPreset = (preset) => {
@@ -221,6 +221,33 @@ export default function AdminTopBar({
           </span>
         </button>
 
+        {/* Formula Eye Toggle */}
+        <button
+          type="button"
+          onClick={toggleMetricFormulas}
+          aria-pressed={showMetricFormulas}
+          aria-label={showMetricFormulas ? "Hide metric formulas" : "Show metric formulas"}
+          title={showMetricFormulas ? "Hide metric formulas (this session)" : "Show metric formulas (this session)"}
+          className={`hidden h-8 w-8 items-center justify-center rounded-lg border transition-colors sm:inline-flex ${
+            showMetricFormulas
+              ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+              : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+          }`}
+        >
+          {showMetricFormulas ? <FiEye size={13.5} /> : <FiEyeOff size={13.5} />}
+        </button>
+
+        {/* Logic & Algorithms Guide */}
+        <button
+          type="button"
+          onClick={() => setGuideOpen(true)}
+          aria-label="Open logic and algorithms guide"
+          title="Logic & Algorithms Guide"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]"
+        >
+          <FiHelpCircle size={13.5} />
+        </button>
+
         {/* Light / Dark Toggle */}
         <button
           type="button"
@@ -241,6 +268,7 @@ export default function AdminTopBar({
           </div>
         )}
       </div>
+      <AdminLogicGuideDrawer open={guideOpen} onClose={() => setGuideOpen(false)} />
     </header>
   );
 }

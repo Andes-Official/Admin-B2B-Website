@@ -1189,7 +1189,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         {/* Footer */}
         <div className="p-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)] space-y-3">
           {isB2COrder && (() => {
-            const itemsSub = (isEditing ? pricingPreview?.serviceBreakdown : pricedOrder.serviceBreakdown || [])
+            const itemsSub = ((isEditing ? pricingPreview?.serviceBreakdown : pricedOrder.serviceBreakdown) || [])
               .reduce((s, it) => s + (Number(it.amount) || 0), 0);
             const rawDelFee = Number(order.deliveryFee ?? order.deliveryCharge ?? order.breakdown?.fees?.chargesSubtotal ?? 0) || 0;
             const delFee = isEditing

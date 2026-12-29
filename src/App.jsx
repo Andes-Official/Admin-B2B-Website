@@ -14,6 +14,7 @@ import ConsoleNoticeHost from "./components/Shared/ConsoleNoticeHost";
 import DeployUpdateBanner from "./components/Shared/DeployUpdateBanner";
 import PreviewEnvBadge from "./components/Shared/PreviewEnvBadge";
 import ScreenLockOverlay from "./components/Shared/ScreenLockOverlay";
+import SectionErrorBoundary from "./components/Shared/SectionErrorBoundary";
 import { CommandPalette, ConsoleSkeleton } from "./components/ui";
 import { lazyWithRetry } from "./utils/lazyWithRetry";
 
@@ -141,6 +142,19 @@ function RouteTitleSync() {
   return null;
 }
 
+function RouteErrorBoundary({ children }) {
+  const location = useLocation();
+  return (
+    <SectionErrorBoundary
+      section="portal-route"
+      title="This page ran into a problem"
+      resetKey={`${location.pathname}${location.search}`}
+    >
+      {children}
+    </SectionErrorBoundary>
+  );
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -151,7 +165,8 @@ export default function App() {
             <ConsolePreferencesProvider>
               <ScreenLockProvider>
                 <StoreProvider>
-                  <Suspense fallback={<RouteFallback />}>
+                  <RouteErrorBoundary>
+                    <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {/* Public */}
                 <Route path="/" element={<Navigate to="/login" replace />} />
@@ -204,8 +219,13 @@ export default function App() {
                 <Route path="*" element={<NotFound />} />
               </Routes>
             </Suspense>
-                <GlobalCommandPalette />
-                <ScreenLockOverlay />
+                  </RouteErrorBoundary>
+                <SectionErrorBoundary section="command-palette" title="Search overlay could not load">
+                  <GlobalCommandPalette />
+                </SectionErrorBoundary>
+                <SectionErrorBoundary section="screen-lock" title="Screen lock overlay could not load">
+                  <ScreenLockOverlay />
+                </SectionErrorBoundary>
                 <ConsoleNoticeHost />
                 <DeployUpdateBanner />
                 <PreviewEnvBadge />

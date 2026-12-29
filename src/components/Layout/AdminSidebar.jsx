@@ -140,17 +140,21 @@ export default function AdminSidebar({
       >
         {/* Brand + Collapse Control */}
         <div
-          className={`flex h-12 shrink-0 items-center border-b border-[var(--border-sidebar)] ${
-            railCollapsed ? "lg:justify-center lg:px-0 px-3 justify-between" : "justify-between px-3"
+          className={`flex shrink-0 items-center border-b border-[var(--border-sidebar)] ${
+            railCollapsed
+              ? "h-12 justify-between px-3 lg:h-auto lg:flex-col lg:justify-center lg:gap-2 lg:px-0 lg:py-2.5"
+              : "h-12 justify-between px-3"
           }`}
         >
           <button
             type="button"
             onClick={() => open("overview")}
             title="Andes Admin Console"
-            className="flex min-w-0 items-center gap-2 text-left focus:outline-none"
+            className={`flex min-w-0 items-center gap-2 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] rounded-md ${
+              railCollapsed ? "lg:h-8 lg:w-8 lg:justify-center lg:gap-0" : ""
+            }`}
           >
-            <AndesLogo size={22} />
+            <AndesLogo size={railCollapsed ? 24 : 22} />
             <span className={`flex min-w-0 flex-col ${railCollapsed ? "lg:hidden" : ""}`}>
               <span className="font-display text-[15px] font-bold leading-none tracking-[-0.03em] text-[var(--text-sidebar-active)]">
                 andes
@@ -166,8 +170,10 @@ export default function AdminSidebar({
             onClick={() => setRailCollapsed((v) => !v)}
             aria-label={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
             title={railCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-            className={`hidden h-6 w-6 shrink-0 items-center justify-center rounded-md text-[var(--text-sidebar-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-sidebar-active)] lg:inline-flex ${
-              railCollapsed ? "absolute -right-3 top-3 z-50 border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-xs" : ""
+            className={`hidden shrink-0 items-center justify-center rounded-md text-[var(--text-sidebar-muted)] transition-colors hover:bg-[var(--bg-hover)] hover:text-[var(--text-sidebar-active)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] lg:inline-flex ${
+              railCollapsed
+                ? "h-7 w-7 border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                : "h-6 w-6"
             }`}
           >
             {railCollapsed ? <FiChevronRight size={13} /> : <FiChevronLeft size={14} />}

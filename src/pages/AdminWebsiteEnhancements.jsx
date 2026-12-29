@@ -1032,7 +1032,8 @@ export default function AdminWebsiteEnhancements() {
   const handleOneSwitchAll = async (overrideEndMs = 0) => {
     if (!canEditProduction || savingKey) return false;
     const nextOn = overrideEndMs ? true : !allPlatformsOn;
-    const nextTheme = nextOn ? "winter_christmas" : "none";
+    const preferredTheme = configs.production.active_seasonal_theme === "new_year" ? "new_year" : "winter_christmas";
+    const nextTheme = nextOn ? preferredTheme : "none";
     const effectiveEndMs = Number(
       overrideEndMs || configs.production.end_at_ms || istInputToMs(schedEndInput) || schedule.endAtMs || 0
     );
@@ -1058,9 +1059,9 @@ export default function AdminWebsiteEnhancements() {
       const docPayload = {
         website_enhancements: {
           winter_christmas_enabled: nextTheme === "winter_christmas",
-          new_year_enabled: false,
+          new_year_enabled: nextTheme === "new_year",
           active_seasonal_theme: nextTheme,
-          production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextTheme === "winter_christmas", new_year_enabled: false, active_seasonal_theme: nextTheme, ...(nextOn ? { end_at_ms: effectiveEndMs } : {}), updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
+          production: { ...pickWritableFields(configs.production), winter_christmas_enabled: nextTheme === "winter_christmas", new_year_enabled: nextTheme === "new_year", active_seasonal_theme: nextTheme, ...(nextOn ? { end_at_ms: effectiveEndMs } : {}), updated_at: serverTimestamp(), updated_at_ms: Date.now(), updated_by_email: actorEmail, updated_by_name: actorName },
         },
         ...(nextOn && overrideEndMs ? { festive_schedule: { endAtMs: effectiveEndMs } } : {}),
       };
