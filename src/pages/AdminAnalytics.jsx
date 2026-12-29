@@ -886,11 +886,17 @@ function CustomersCohortsTab({ data, isDark }) {
         </div>
         <section className="console-card min-w-0 overflow-hidden lg:col-span-6">
           <div className="border-b border-[var(--border-hairline)] px-4 py-3.5 sm:px-5">
-            <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Subscriptions & Pass redemptions</h3>
-            <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">
-              <span className="tabular">{subscriptions.planRedemptions}</span> plan orders ({subscriptions.redeemingCustomers} customers, {subscriptions.redeemedWeightKg.toFixed(1)} kg) ·{" "}
-              <span className="tabular">{subscriptions.passOrders}</span> Pass orders
-            </p>
+            <h3 className="font-display text-[15px] font-bold text-[var(--text-primary)]">Subscriptions &amp; Andes Pass</h3>
+            <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-[var(--text-muted)]">
+              <span>
+                <strong className="font-semibold text-[var(--text-primary)]">Monthly plans:</strong>{" "}
+                <span className="tabular">{subscriptions.planRedemptions}</span> orders ({subscriptions.redeemingCustomers} customers, {subscriptions.redeemedWeightKg.toFixed(1)} kg)
+              </span>
+              <span>
+                <strong className="font-semibold text-[var(--text-primary)]">Andes Pass:</strong>{" "}
+                <span className="tabular">{subscriptions.passOrders}</span> perk orders ({subscriptions.passCustomers} customers)
+              </span>
+            </div>
           </div>
           {subscriptions.byService.length === 0 ? (
             <div className="px-5 py-10 text-center text-[12.5px] text-[var(--text-muted)]">

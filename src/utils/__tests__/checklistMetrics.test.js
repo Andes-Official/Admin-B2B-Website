@@ -233,10 +233,14 @@ describe("computeDailyChecklistMetrics", () => {
     ];
     const subscribers = [
       { uid: "sub1", name: "Real Buyer", amount: 499, active: true, startMs: ms("2026-12-24T11:00:00+05:30") },
+      { uid: "sub_legacy_pass", name: "Legacy Pass", planKind: "perks", planId: "andes_pass", amount: 49, active: true, startMs: ms("2026-12-24T10:00:00+05:30") },
       { uid: "sub_int", name: "Testing", email: "dev@andes.co.in", amount: 1, active: true, startMs: ms("2026-12-24T11:00:00+05:30") },
     ];
     const passHolders = [
-      { uid: "p1", phone: "9876543210", pass: { active: true, amountPaid: 49, startedAtMs: ms("2026-12-24T08:00:00+05:30") } },
+      { uid: "p1", phone: "9876543210", pass: { active: true, amountPaid: 49, startMs: ms("2026-12-24T08:00:00+05:30") } },
+      { uid: "p_prev", phone: "9876543211", pass: { active: true, amountPaid: 49, startMs: ms("2026-12-23T22:00:00+05:30") } },
+      { uid: "p_sandbox", phone: "9876543212", pass: { active: true, sandboxActive: true, amountPaid: 49, startMs: ms("2026-12-24T09:00:00+05:30") } },
+      { uid: "p_emp", phone: "9876543213", pass: { active: true, inheritedFromEmployeeBenefit: true, amountPaid: 0, startMs: ms("2026-12-24T09:00:00+05:30") } },
     ];
 
     const m = computeDailyChecklistMetrics({

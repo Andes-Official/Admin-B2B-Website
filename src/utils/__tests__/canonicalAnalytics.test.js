@@ -284,4 +284,39 @@ describe("computeCanonicalAnalytics reconciliation", () => {
     expect(res.riders[0].onTimePct).toBeNull();
     expect(res.riders[0].slaSampleSize).toBe(0);
   });
+
+  test("keeps Andes Pass orders strictly separate from monthly subscription plan redemptions", () => {
+    const res = computeCanonicalAnalytics({
+      orders: [
+        {
+          id: "sub_ord_1",
+          type: "regular",
+          status: "delivered",
+          date: "2026-12-27",
+          totalCost: 0,
+          weight: 4,
+          customerName: "Plan User",
+          planId: "plus_15kg",
+          subscriptionOrder: true,
+        },
+        {
+          id: "pass_ord_1",
+          type: "regular",
+          status: "delivered",
+          date: "2026-12-27",
+          totalCost: 220,
+          weight: 2,
+          customerName: "Pass User",
+          planId: "andes_pass",
+          andesPassApplied: true,
+        },
+      ],
+      periodDays: 30,
+      nowMs: FIXED_NOW,
+    });
+    expect(res.subscriptions.planRedemptions).toBe(1);
+    expect(res.subscriptions.redeemedWeightKg).toBe(4);
+    expect(res.subscriptions.passOrders).toBe(1);
+    expect(res.subscriptions.passCustomers).toBe(1);
+  });
 });

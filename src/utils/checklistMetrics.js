@@ -514,6 +514,14 @@ function isRewashQualityIssue(issue) {
   return /(rewash|re-wash|reiron|re-iron|re-press|poor washing|stain|quality)/.test(hay);
 }
 
+function isPerksPassSubscription(s) {
+  if (!s) return false;
+  const kind = lower(s.planKind || s.kind);
+  const pid = lower(s.planId || s.subscriptionPlanId);
+  const label = lower(s.planLabel || s.label);
+  return kind === "perks" || pid === "andes_pass" || pid.startsWith("andes_pass") || label.includes("andes pass");
+}
+
 function isInternalSubscriber(s) {
   if (!s) return false;
   if (typeof s.isInternal === "boolean") return s.isInternal;
@@ -1108,7 +1116,7 @@ export function computeDailyChecklistMetrics({
     const seenSubKeys = new Set();
 
     for (const s of subscribers || []) {
-      if (isInternalSubscriber(s)) continue;
+      if (isInternalSubscriber(s) || isPerksPassSubscription(s)) continue;
       if (s.active) activeSubsTotal += 1;
       const sMs = tsValueToMs(s.startMs || s.startedAt || s.createdAt);
       if (sMs && msToIstDay(sMs) === targetDay) {
@@ -1165,9 +1173,17 @@ export function computeDailyChecklistMetrics({
     for (const h of passHolders || []) {
       const pass = h?.pass || h;
       if (!pass) continue;
+      if (
+        isInternalSubscriber(h) ||
+        pass.sandboxActive === true ||
+        pass.inheritedFromEmployeeBenefit === true ||
+        pass.revoked === true
+      ) {
+        continue;
+      }
       if (pass.active === true) activePassTotal += 1;
       const pMs = tsValueToMs(
-        pass.startedAtMs || pass.activatedAtMs || pass.purchasedAtMs || pass.startedAt || pass.createdAt
+        pass.startMs || pass.startedAtMs || pass.activatedAtMs || pass.purchasedAtMs || pass.startedAt || pass.createdAt
       );
       if (pMs && msToIstDay(pMs) === targetDay) {
         const amt = Number(pass.amountPaid ?? pass.pricePaid ?? pass.amount ?? pass.price ?? 0);

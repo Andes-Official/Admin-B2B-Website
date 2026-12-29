@@ -753,10 +753,12 @@ function normalizeOrderRow(o, nowMs, todayStr) {
   const docId = String(o.id || o.orderId || orderId).trim();
 
   const isRewash = Boolean(o.isRewash || o.rewash || (Number(o.rewashCount) || 0) > 0 || lower(o.service).includes("rewash"));
-  const isSubscription = Boolean(
-    o.source === "subscription_form" || o.type === "subscription" || o.isSubscription === true || o.subscriptionId || o.planId
+  const planIdLower = lower(o.planId || o.subscriptionPlanId);
+  const isPerksPlan = lower(o.planKind) === "perks" || planIdLower === "andes_pass" || planIdLower.startsWith("andes_pass");
+  const isSubscription = !isPerksPlan && Boolean(
+    o.source === "subscription_form" || o.type === "subscription" || o.isSubscription === true || o.subscriptionOrder === true || o.usesSubscription === true || o.subscriptionId || (o.planId && !isPerksPlan)
   );
-  const isPass = Boolean(o.isPassOrder || o.passApplied || o.andesPass);
+  const isPass = Boolean(o.isPassOrder || o.passApplied || o.andesPassApplied || o.andesPass || o.passPlanId || isPerksPlan);
 
   const onTimeEligible = Boolean(isDelivered && deliveredMs && promisedMs);
   const onTime = onTimeEligible ? deliveredMs <= promisedMs : null;
