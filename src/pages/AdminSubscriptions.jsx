@@ -208,7 +208,15 @@ function GuardedSubscriptionCouponsPanel({ isViewer, plans, canOverride, actorEm
             />
             <select className="console-input" value={form.planId} onChange={(e) => setForm((f) => ({ ...f, planId: e.target.value }))}>
               <option value="">Plan…</option>
-              {(plans || []).map((p) => (
+              {(plans || [])
+                .filter(
+                  (p) =>
+                    p &&
+                    p.kind !== "perks" &&
+                    String(p.id || "").toLowerCase() !== "andes_pass" &&
+                    !/^andes\s*pass$/i.test(String(p.label || p.name || "").trim())
+                )
+                .map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.label || p.id} (₹{Number(p.price).toLocaleString("en-IN")})
                 </option>

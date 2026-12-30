@@ -6,6 +6,10 @@ import { logStaffActivity } from "../../utils/staffActivityLog";
 import { directActivatedMatch, resolveActivatedArea } from "../../utils/puneAreas";
 import { isTerminalOrderStatus } from "../../utils/darkStore";
 import { getOrderPartialMeta } from "../../utils/partialDelivery";
+import { isTestOrder as isCanonicalTestOrder } from "../../utils/canonicalAnalytics";
+import { isActiveDispatchRider, isPureStoreWalkInOrder, isTestRiderLike } from "../../utils/orderPricing";
+
+export { isActiveDispatchRider, isPureStoreWalkInOrder, isTestRiderLike };
 
 export function canonicalAreaForOrder(order) {
   if (!order) return "";
@@ -103,11 +107,17 @@ export function getOrderActiveLeg(order) {
   if (!order || order.deleted === true || order.isDeleted === true || order.archived === true) {
     return null;
   }
-  const st = String(order.rawStatus || order.status || order.zoneStatus || "")
-    .toLowerCase()
-    .trim();
+  if (isCanonicalTestOrder(order) || order.isStorePickup === true || isPureStoreWalkInOrder(order)) {
+    return null;
+  }
+  const primarySt = String(order.rawStatus || order.status || "").toLowerCase().trim();
+  const zoneSt = String(order.zoneStatus || "").toLowerCase().trim();
+  const st = primarySt || zoneSt;
   const isPartial = st.includes("partial") || order.partialDelivery === true;
   if (!isPartial && (TERMINAL_RIDER_STATUSES.has(st) || isTerminalOrderStatus(st))) return null;
+  if (!isPartial && zoneSt && (TERMINAL_RIDER_STATUSES.has(zoneSt) || isTerminalOrderStatus(zoneSt))) {
+    if (!primarySt || IN_STORE_STATUSES.has(primarySt)) return null;
+  }
   if (
     order.partialDeliveryReady === true ||
     st.includes("ready for delivery") ||
@@ -124,7 +134,14 @@ export function getActiveRiderIdForOrder(order) {
   const leg = getOrderActiveLeg(order);
   if (!leg) return "";
   if (leg === "delivery") {
-    return String(order.deliveryRiderId || order.riderId || "").trim();
+    const explicitDelivId = String(order.deliveryRiderId || "").trim();
+    const explicitDelivName = String(order.deliveryRiderName || "").trim();
+    const rawGenericId = String(order.riderId || "").trim();
+    const pickupId = String(order.pickupRiderId || "").trim();
+    if (!explicitDelivId && !explicitDelivName && !order.deliveryRiderAssignedAt && pickupId && rawGenericId === pickupId) {
+      return "";
+    }
+    return explicitDelivId || rawGenericId;
   }
   return String(order.riderId || order.pickupRiderId || "").trim();
 }
@@ -179,7 +196,7 @@ export default function RiderAssignModal({
   const activeRiders = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (riders || [])
-      .filter((r) => r && !r.removedAt && r.isActive !== false && r.role !== "admin" && r.role !== "riderManager")
+      .filter((r) => isActiveDispatchRider(r))
       .filter((r) => {
         if (!q) return true;
         return [r.name, r.phone, ...(r.assignedAreas || [])].some((v) => String(v || "").toLowerCase().includes(q));

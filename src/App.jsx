@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { ADMIN_TAB_CONFIG } from "./config/adminTabs";
+import { ADMIN_TAB_CONFIG, ADMIN_TAB_ROUTES } from "./config/adminTabs";
 import { HostelAuthProvider, useHostelAuth } from "./context/HostelAuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { StoreProvider, useStore } from "./context/StoreContext";
@@ -115,29 +115,33 @@ function GlobalCommandPalette() {
   );
 }
 
+export function resolveAdminPageTitle(pathname = "", search = "") {
+  const params = new URLSearchParams(search || "");
+  const tabParam = params.get("tab");
+  let pageTitle = "";
+
+  const routeEntries = Object.entries(ADMIN_TAB_ROUTES).sort((a, b) => b[1].length - a[1].length);
+  const routeMatch = routeEntries.find(([, route]) => pathname === route || pathname.startsWith(`${route}/`));
+  if (routeMatch) {
+    const cfg = ADMIN_TAB_CONFIG[routeMatch[0]];
+    pageTitle = cfg?.navLabel || cfg?.title || "";
+  } else if (pathname === "/admin") {
+    const cfg = tabParam ? ADMIN_TAB_CONFIG[tabParam] : null;
+    pageTitle = cfg?.navLabel || cfg?.title || "Overview";
+  } else if (pathname === "/login") {
+    pageTitle = "Sign In";
+  } else if (pathname.startsWith("/client")) {
+    pageTitle = "Client Portal";
+  }
+  return pageTitle;
+}
+
 function RouteTitleSync() {
   const { pathname, search } = useLocation();
   useEffect(() => {
     const isPreview = typeof window !== "undefined" && /^preview\./i.test(window.location.hostname || "");
     const prefix = isPreview ? "[PREVIEW] " : "";
-    const params = new URLSearchParams(search || "");
-    const tabParam = params.get("tab");
-    let pageTitle = "";
-
-    const pathMatch = Object.values(ADMIN_TAB_CONFIG).find(
-      (t) => t.path && t.path !== "/admin" && pathname.startsWith(t.path)
-    );
-    if (pathMatch) {
-      pageTitle = pathMatch.label;
-    } else if (pathname.startsWith("/admin/order-editor")) {
-      pageTitle = "Order Editor";
-    } else if (pathname === "/admin") {
-      pageTitle = (tabParam && ADMIN_TAB_CONFIG[tabParam]?.label) || "Overview";
-    } else if (pathname === "/login") {
-      pageTitle = "Sign In";
-    } else if (pathname.startsWith("/client")) {
-      pageTitle = "Client Portal";
-    }
+    const pageTitle = resolveAdminPageTitle(pathname, search);
     document.title = pageTitle ? `${prefix}${pageTitle} · Andes Admin` : `${prefix}Andes Admin`;
   }, [pathname, search]);
   return null;

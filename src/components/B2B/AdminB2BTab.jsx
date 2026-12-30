@@ -787,7 +787,7 @@ export default function AdminB2BTab() {
                       <td className="text-center whitespace-nowrap">
                         <StatusPill
                           tone={isVerified ? "emerald" : isCancelled ? "rose" : "amber"}
-                          label={e.status || "pending"}
+                          label={isVerified ? "Verified" : isCancelled ? "Cancelled" : "Pending"}
                           size="xs"
                         />
                       </td>
@@ -849,7 +849,7 @@ export default function AdminB2BTab() {
                       </div>
                       <StatusPill
                         tone={isVerified ? "emerald" : isCancelled ? "rose" : "amber"}
-                        label={e.status || "pending"}
+                        label={isVerified ? "Verified" : isCancelled ? "Cancelled" : "Pending"}
                         size="xs"
                         className="mt-1"
                       />

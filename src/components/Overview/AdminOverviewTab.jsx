@@ -1843,7 +1843,7 @@ export default function AdminOverviewTab({
                 <IconMedallion tone="blue" icon={FiLayers} size={14} />
                 <div className="flex items-center gap-1.5">
                   <h2 className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-                    {visibleChannels.length}-channel yield
+                    Channel yield
                   </h2>
                   <MetricFormulaEye
                     title={`${visibleChannels.length}-channel yield share`}

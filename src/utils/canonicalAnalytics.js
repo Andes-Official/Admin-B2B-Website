@@ -355,6 +355,10 @@ export function isTestOrder(order) {
     .filter(Boolean)
     .join(" ");
 
+  const phoneRaw = String(order.customerNumber || order.userMobile || order.phoneNumber || order.phone || "").replace(/\D/g, "");
+  const phone10 = phoneRaw.length > 10 ? phoneRaw.slice(-10) : phoneRaw;
+  if (phoneRaw && (/^0{8,}$/.test(phoneRaw) || /^9{10}$/.test(phone10) || /^123456789/.test(phone10))) return true;
+
   if (!text) return false;
   if (/\+test@/i.test(text)) return true;
   if (/test\s*order\s*\(\s*₹?\s*1\s*\)/i.test(text)) return true;

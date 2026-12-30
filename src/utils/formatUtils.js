@@ -132,3 +132,62 @@ export function formatTimeSlot(raw) {
 
   return "—";
 }
+
+const RAW_ORDER_STATUS_LABELS = {
+  pending: "Pending",
+  "order placed": "Order Placed",
+  order_placed: "Order Placed",
+  placed: "Order Placed",
+  confirmed: "Confirmed",
+  assigned: "Assigned",
+  "pickup partner on the way": "Pickup on the Way",
+  pickup_partner_on_the_way: "Pickup on the Way",
+  "out for pickup": "Out for Pickup",
+  out_for_pickup: "Out for Pickup",
+  "order picked up": "Picked Up",
+  order_picked_up: "Picked Up",
+  "reached laundry facility": "At Store",
+  reached_laundry_facility: "At Store",
+  reached_laundry: "At Store",
+  reached_store: "At Store",
+  at_store: "At Store",
+  in_store: "At Store",
+  processing: "Processing",
+  "in progress": "In Progress",
+  in_progress: "In Progress",
+  "ready for delivery": "Ready for Delivery",
+  ready_for_delivery: "Ready for Delivery",
+  "order ready": "Order Ready",
+  order_ready: "Order Ready",
+  "delivery partner on the way": "Out for Delivery",
+  delivery_partner_on_the_way: "Out for Delivery",
+  "out for delivery": "Out for Delivery",
+  out_for_delivery: "Out for Delivery",
+  "partial delivery": "Partially Delivered",
+  partial_delivery: "Partially Delivered",
+  "part delivered": "Partially Delivered",
+  delivered: "Delivered",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  canceled: "Cancelled",
+  abandoned: "Abandoned",
+  resolved: "Resolved",
+};
+
+export function humanizeOrderStatus(raw) {
+  const s = String(raw ?? "").trim();
+  if (!s) return "Pending";
+  const key = s.toLowerCase().replace(/\s+/g, " ");
+  if (RAW_ORDER_STATUS_LABELS[key]) return RAW_ORDER_STATUS_LABELS[key];
+  const snakeKey = key.replace(/_/g, " ");
+  if (RAW_ORDER_STATUS_LABELS[snakeKey]) return RAW_ORDER_STATUS_LABELS[snakeKey];
+  if (s === s.toLowerCase() || s === s.toUpperCase() || s.includes("_")) {
+    return snakeKey
+      .split(" ")
+      .filter(Boolean)
+      .map((w) => (["on", "for", "at", "in", "of", "the", "to"].includes(w) ? w : w.charAt(0).toUpperCase() + w.slice(1)))
+      .join(" ")
+      .replace(/^./, (c) => c.toUpperCase());
+  }
+  return s;
+}

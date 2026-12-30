@@ -29,7 +29,9 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { db } from "../firebase";
-import { computeRiderOpenOrderCounts, getOrderActiveLeg } from "../components/Shared/RiderAssignModal";
+import { computeRiderOpenOrderCounts, getOrderActiveLeg, isActiveDispatchRider, isPureStoreWalkInOrder } from "../components/Shared/RiderAssignModal";
+import { isTestOrder as isCanonicalTestOrder } from "../utils/canonicalAnalytics";
+import { humanizeOrderStatus } from "../utils/formatUtils";
 import { isTerminalOrderStatus } from "../utils/darkStore";
 import { loadGoogleMaps, resolveGoogleMapsApiKey } from "../utils/googleMapsLoader";
 import {
@@ -381,7 +383,11 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
     let cartOrders = [];
     let hostelOrders = [];
     const syncOpen = () => {
-      setOpenOrders([...cartOrders, ...hostelOrders].filter((o) => getOrderActiveLeg(o) !== null));
+      setOpenOrders(
+        [...cartOrders, ...hostelOrders].filter(
+          (o) => !isCanonicalTestOrder(o) && !isPureStoreWalkInOrder(o) && getOrderActiveLeg(o) !== null
+        )
+      );
     };
     const unsubOrders = onSnapshot(
       query(collection(db, "cartdetails"), where("status", "not-in", CLOSED_QUERY_STATUSES)),
@@ -547,6 +553,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       for (const r of liveRows) {
         seen.add(r.id);
         const profile = ridersMap.get(r.id) || {};
+        if (Object.keys(profile).length > 0 && !isActiveDispatchRider(profile)) continue;
         if (profile.removedAt || profile.role === "admin" || profile.role === "riderManager") continue;
         const updatedMs = toMs(r.updatedAt) || Number(r.updatedAtMs) || toMs(profile.locationUpdatedAt);
         const isFresh = updatedMs > 0 && nowMs - updatedMs <= RIDER_LIVE_WINDOW_MS;
@@ -555,17 +562,20 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         const lat = typeof rawLat === "number" ? rawLat : (rawLat != null ? Number(rawLat) : null);
         const lng = typeof rawLng === "number" ? rawLng : (rawLng != null ? Number(rawLng) : null);
         const validCoords = Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0);
-        const activeOrderId = r.activeOrderId || "";
-        const trackingMode = r.trackingMode || (activeOrderId ? "transit" : "on_duty");
+        const isOnDuty = typeof profile.onDuty === "boolean" ? profile.onDuty : Boolean(r.onDuty);
         const trackingActive = Boolean(r.trackingActive !== false && isFresh && validCoords);
+        const allowFallback = trackingActive && isOnDuty;
+        const activeOrderId = allowFallback ? (r.activeOrderId || "") : "";
+        const trackingMode = r.trackingMode || (activeOrderId ? "transit" : "on_duty");
         const trail = mergeTrailPoints(r.trail, routeHistoryMap.get(r.id));
-        const inTransit = trackingActive && (trackingMode === "transit" || Boolean(activeOrderId));
+        const inTransit = trackingActive && isOnDuty && (trackingMode === "transit" || Boolean(activeOrderId));
         const rShift = activeShifts.get(r.id) || null;
         const checkInMs = Number(rShift?.check_in_at_ms || 0) || toMs(rShift?.check_in_at);
         const taskBucket = riderTasksMap.get(r.id) || { pickups: [], deliveries: [], total: 0, activeTask: null };
         const activeTask = taskBucket.activeTask;
-        const rawLeg = String(r.activeLeg || "").toLowerCase().trim();
-        const activeLeg = activeTask?.leg || rawLeg || (/deliver/i.test(String(r.activeStage || "")) ? "delivery" : (activeOrderId ? "pickup" : ""));
+        const rawLeg = allowFallback ? String(r.activeLeg || "").toLowerCase().trim() : "";
+        const rawFallbackStage = allowFallback ? String(r.activeStage || "") : "";
+        const activeLeg = activeTask?.leg || rawLeg || (/deliver/i.test(rawFallbackStage) ? "delivery" : (activeOrderId ? "pickup" : ""));
         list.push({
           key: `rider:${r.id}`,
           entityType: "rider",
@@ -585,29 +595,28 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
           speed: r.speed ?? null,
           isLive: trackingActive,
           inTransit,
-          isOnShift: Boolean(r.onDuty || profile.onDuty),
+          isOnShift: isOnDuty,
           isOnBreak: false,
-          statusBucket: inTransit ? "in_transit" : trackingActive ? "rider_live" : (r.onDuty || profile.onDuty) ? "standby" : "offline",
-          statusLabel: inTransit ? "IN TRANSIT · 2m" : trackingActive ? "ON DUTY · LIVE" : (r.onDuty || profile.onDuty) ? "Standby" : "Offline",
+          statusBucket: inTransit ? "in_transit" : trackingActive && isOnDuty ? "rider_live" : isOnDuty ? "standby" : "offline",
+          statusLabel: inTransit ? "IN TRANSIT · 2m" : trackingActive && isOnDuty ? "ON DUTY · LIVE" : isOnDuty ? "Standby" : "Offline",
           updatedMs,
           activeOrderId: activeTask?.id || activeOrderId,
-          activeOrderNumber: activeTask?.orderNumber || r.activeOrderNumber || activeOrderId || "",
-          activeStage: activeTask?.status || r.activeStage || "",
+          activeOrderNumber: activeTask?.orderNumber || (allowFallback ? (r.activeOrderNumber || activeOrderId || "") : ""),
+          activeStage: activeTask?.status ? humanizeOrderStatus(activeTask.status) : (rawFallbackStage ? humanizeOrderStatus(rawFallbackStage) : ""),
           activeLeg,
-          activeCustomerName: activeTask?.customerName || r.activeCustomerName || "",
+          activeCustomerName: activeTask?.customerName || (allowFallback ? (r.activeCustomerName || "") : ""),
           activeArea: activeTask?.area || "",
-          activeAddress: r.activeAddress || "",
+          activeAddress: allowFallback ? (r.activeAddress || "") : "",
           pickups: taskBucket.pickups,
           deliveries: taskBucket.deliveries,
-          pickupCount: taskBucket.pickups.length || Number(r.activePickupCount || 0),
-          deliveryCount: taskBucket.deliveries.length || Number(r.activeDeliveryCount || 0),
+          pickupCount: taskBucket.pickups.length,
+          deliveryCount: taskBucket.deliveries.length,
           trail,
         });
       }
     }
     for (const [id, profile] of ridersMap.entries()) {
-      if (seen.has(id) || profile.removedAt || profile.isActive === false) continue;
-      if (profile.role === "admin" || profile.role === "riderManager") continue;
+      if (seen.has(id) || !isActiveDispatchRider(profile)) continue;
       const histTrail = mergeTrailPoints(routeHistoryMap.get(id));
       const tail = histTrail.length > 0 ? histTrail[histTrail.length - 1] : null;
       const lat = isTodaySelected
@@ -654,7 +663,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         updatedMs,
         activeOrderId: activeTask?.id || "",
         activeOrderNumber: activeTask?.orderNumber || "",
-        activeStage: activeTask?.status || "",
+        activeStage: activeTask?.status ? humanizeOrderStatus(activeTask.status) : "",
         activeLeg: activeTask?.leg || "",
         activeCustomerName: activeTask?.customerName || "",
         activeArea: activeTask?.area || "",

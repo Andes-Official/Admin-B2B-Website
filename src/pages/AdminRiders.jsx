@@ -14,7 +14,8 @@ import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModa
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
 import RiderAreaMap from "../components/Riders/RiderAreaMap";
 import AdminRiderOrdersDrawer from "../components/Riders/AdminRiderOrdersDrawer";
-import { computeRiderOpenOrderCounts, getOrderActiveLeg } from "../components/Shared/RiderAssignModal";
+import { computeRiderOpenOrderCounts, getOrderActiveLeg, isPureStoreWalkInOrder, isTestRiderLike } from "../components/Shared/RiderAssignModal";
+import { isTestOrder as isCanonicalTestOrder } from "../utils/canonicalAnalytics";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { useUrlState } from "../hooks/useUrlState";
@@ -32,7 +33,7 @@ import { buildRiderTasksMap } from "../utils/riderRouteChronology";
 // permanently deletes rider accounts.
 
 const isRiderDisabled = (r) =>
-  Boolean(r?.removedAt || r?.isActive === false || (r?.isActive === undefined && r?.active === false));
+  Boolean(r?.deleted === true || r?.isDeleted === true || r?.removedAt || r?.isActive === false || r?.active === false);
 
 const SKIP_AUTO_LOG_CALLS = new Set(["adminRiderOpenOrders", "adminDeleteRider"]);
 const ACTION_NAME_MAP = {
@@ -1188,7 +1189,7 @@ function RidersPanel({
     let disabled = 0;
     for (const r of riders || []) {
       if (isRiderDisabled(r)) disabled += 1;
-      else active += 1;
+      else if (!isTestRiderLike(r)) active += 1;
     }
     return { activeCount: active, disabledCount: disabled };
   }, [riders]);
@@ -1196,7 +1197,7 @@ function RidersPanel({
   const list = useMemo(() => (riders || [])
     .filter((r) => {
       const dis = isRiderDisabled(r);
-      if (statusFilter === "active") return !dis;
+      if (statusFilter === "active") return !dis && !isTestRiderLike(r);
       if (statusFilter === "disabled") return dis;
       return true;
     })
@@ -2625,7 +2626,10 @@ export default function AdminRiders() {
   }, []);
 
   const openOrders = useMemo(
-    () => [...cartOrders, ...hostelOrders].filter((o) => getOrderActiveLeg(o) !== null),
+    () =>
+      [...cartOrders, ...hostelOrders].filter(
+        (o) => !isCanonicalTestOrder(o) && !isPureStoreWalkInOrder(o) && getOrderActiveLeg(o) !== null
+      ),
     [cartOrders, hostelOrders]
   );
 

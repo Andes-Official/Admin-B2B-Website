@@ -24,7 +24,8 @@ import FilterPills from "../Shared/FilterPills";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { useRiderDailyCap } from "../../hooks/useRiderDailyCap";
-import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
+import { formatTimeSlot, humanizeOrderStatus, humanizeServiceLabel } from "../../utils/formatUtils";
+import { isTestRiderLike } from "../../utils/orderPricing";
 import { calculateTAT } from "../../utils/dateUtils";
 import { normalizeOrder } from "../../utils/orderNormalization";
 import { useHostelAuth } from "../../context/HostelAuthContext";
@@ -52,11 +53,22 @@ const CHANNEL_COLORS = {
 };
 const STATUS_TONE = {
   Delivered: "emerald",
+  Completed: "emerald",
   Confirmed: "blue",
   Pending: "amber",
+  "Order Placed": "amber",
+  Assigned: "blue",
+  "Pickup on the Way": "blue",
+  "Out for Pickup": "blue",
   Processing: "violet",
+  "At Store": "violet",
   "Pickup Done": "blue",
+  "Picked Up": "blue",
   "In Progress": "violet",
+  "Ready for Delivery": "emerald",
+  "Order Ready": "emerald",
+  "Out for Delivery": "blue",
+  "Partially Delivered": "amber",
   Cancelled: "rose",
   Resolved: "emerald",
   Abandoned: "slate",
@@ -255,7 +267,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         if (!q.split(/\s+/).filter(Boolean).every((t) => hay.includes(t))) continue;
       }
       const rn = String(o.deliveryRiderName || o.pickupRiderName || o.riderName || "").trim();
-      if (rn && rn !== "Assigned Rider" && rn !== "Not assigned") {
+      if (rn && rn !== "Assigned Rider" && rn !== "Not assigned" && !isTestRiderLike({ name: rn })) {
         counts.set(rn, (counts.get(rn) || 0) + 1);
       }
     }
@@ -604,7 +616,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                 </span>
                 {!isZero && (
                   <span className="tabular text-[10.5px] opacity-80">
-                    ₹{stats.revenue.toLocaleString("en-IN")}
+                    ₹{Math.round(Number(stats.revenue) || 0).toLocaleString("en-IN")}
                   </span>
                 )}
               </button>
@@ -1090,6 +1102,18 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                           <p className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--text-primary)" }}>
                             {order.customerName || "Anonymous"}
                           </p>
+                          <span
+                            className="tabular rounded border px-1.5 py-[1px] font-mono text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: "var(--bg-surface-2)",
+                              borderColor: "var(--border-hairline)",
+                              color: "var(--text-secondary)",
+                            }}
+                          >
+                            {order.globalOrderNumber && /^\d+$/.test(String(order.globalOrderNumber).replace(/^#/, ""))
+                              ? `#${String(order.globalOrderNumber).replace(/^#/, "")}`
+                              : `Ref ${String(order.id || "").slice(-6).toUpperCase()}`}
+                          </span>
                           {isTestOrderRow(order) && <StatusPill tone="amber" label="Test Order" size="xs" />}
                           {order.priorityAutoEscalated && (
                             <span
@@ -1142,7 +1166,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                       <td>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <p className="text-[12.5px] font-medium" style={{ color: "var(--text-primary)" }}>
-                            {getServiceLabel(order.service)}
+                            {order.serviceBreakdown?.length > 1
+                              ? getServiceLabel(order.service).replace(/\s*\+\s*\d+\s+more$/i, "").trim()
+                              : getServiceLabel(order.service)}
                           </p>
                           {order.serviceBreakdown?.length > 1 && (
                             <button
@@ -1263,7 +1289,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                       {/* Status */}
                       <td className="text-center">
                         <div className="inline-flex flex-col items-center gap-1">
-                          <StatusPill tone={STATUS_TONE[order.status] || "slate"} label={order.status} size="xs" />
+                          <StatusPill tone={STATUS_TONE[humanizeOrderStatus(order.status)] || STATUS_TONE[order.status] || "slate"} label={humanizeOrderStatus(order.status)} size="xs" />
                           {(() => {
                             const d = classifyOrderDelay(order);
                             if (!d.isOperationalDelay && !d.isCustomerHold) return null;
@@ -1495,6 +1521,18 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                       <h4 className="text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                         {order.customerName || "Anonymous"}
                       </h4>
+                      <span
+                        className="tabular rounded border px-1.5 py-[1px] font-mono text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: "var(--bg-surface-2)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }}
+                      >
+                        {order.globalOrderNumber && /^\d+$/.test(String(order.globalOrderNumber).replace(/^#/, ""))
+                          ? `#${String(order.globalOrderNumber).replace(/^#/, "")}`
+                          : `Ref ${String(order.id || "").slice(-6).toUpperCase()}`}
+                      </span>
                       {order.priorityAutoEscalated && (
                         <span className="rounded px-1.5 py-[1px] text-[8.5px] font-bold uppercase text-white" style={{ backgroundColor: "#a21caf" }}>
                           AUTO-SLA
@@ -1537,7 +1575,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                   </div>
 
                   <div className="flex shrink-0 flex-col items-end gap-1">
-                    <StatusPill tone={STATUS_TONE[order.status] || "slate"} label={order.status} size="xs" />
+                    <StatusPill tone={STATUS_TONE[humanizeOrderStatus(order.status)] || STATUS_TONE[order.status] || "slate"} label={humanizeOrderStatus(order.status)} size="xs" />
                     {isTestOrderRow(order) && <StatusPill tone="amber" label="Test Order" size="xs" />}
                     {(() => {
                       const d = classifyOrderDelay(order);

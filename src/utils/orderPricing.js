@@ -246,6 +246,30 @@ export function isPureStoreWalkInOrder(order = {}) {
   return !addr || PURE_STORE_ADDR_RE.test(addr.trim());
 }
 
+/** Detect test / QA / demo rider accounts consistently across Admin views. */
+export function isTestRiderLike(rider) {
+  if (!rider || typeof rider !== "object") return false;
+  if (rider.isTestRider === true || rider.isTest === true || rider.testRider === true || rider.isDemo === true) {
+    return true;
+  }
+  const name = String(rider.name || rider.fullName || rider.displayName || rider.riderName || "").trim().toLowerCase();
+  const email = String(rider.email || "").trim().toLowerCase();
+  if (/\b(test|qa|dummy|demo)\b/i.test(name)) return true;
+  if (/(^|[._+-])(test|qa|dummy|demo)([._+-]|@)/i.test(email)) return true;
+  return false;
+}
+
+/** Active non-test field rider predicate aligned with Manager Dashboard. */
+export function isActiveDispatchRider(rider) {
+  if (!rider || typeof rider !== "object") return false;
+  if (rider.deleted === true || rider.isDeleted === true || rider.removedAt) return false;
+  if (rider.isActive === false || rider.active === false) return false;
+  const role = String(rider.role || "").toLowerCase().trim();
+  if (role === "ridermanager" || role === "admin" || role === "developer") return false;
+  if (isTestRiderLike(rider)) return false;
+  return true;
+}
+
 /** Mirrors backend `delivery_policy.ts` fee resolution so portals never retain stale ₹30 fees. */
 export function resolveB2cDeliveryFee(order = {}, itemSubtotal = 0, policy = null) {
   const p = { ...DEFAULT_DELIVERY_POLICY, ...(policy && typeof policy === "object" ? policy : {}) };

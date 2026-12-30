@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { humanizeServiceLabel } from "../utils/formatUtils";
+import { isTestOrder as isCanonicalTestOrder } from "../utils/canonicalAnalytics";
 
 export const REGULAR_CHANNELS = ["All", "App", "Website", "WhatsApp", "Outlet", "Call", "Student"];
 export const REGULAR_SERVICE_TYPES = ["Wash & Fold", "Wash & Iron", "Wash & Fold + Iron", "Dry Clean", "Other"];
@@ -96,12 +97,17 @@ export function useRegularOrders(orders, channelFilter, searchQuery = "") {
     );
 
     for (const order of regularOrders) {
+      if (isCanonicalTestOrder(order)) continue;
       const isCancelled = order.status === "Cancelled" || order.status === "Abandoned" || order.type === "abandoned";
       const bucket = stats[isCancelled ? "Cancelled" : order.channel];
       if (bucket) {
         bucket.count += 1;
-        bucket.revenue += order.amount || 0;
+        bucket.revenue += Number(order.amount) || 0;
       }
+    }
+
+    for (const bucket of Object.values(stats)) {
+      bucket.revenue = Math.round(bucket.revenue);
     }
 
     return stats;

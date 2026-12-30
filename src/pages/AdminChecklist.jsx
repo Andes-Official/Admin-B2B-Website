@@ -2470,11 +2470,15 @@ export default function AdminChecklist() {
                                     <span className="text-[13px] font-extrabold text-[var(--text-primary)]">
                                       {cb.customerName}
                                     </span>
-                                    {cb.orderNumber && !/missing/i.test(String(cb.orderNumber)) && (
-                                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                                        #{String(cb.orderNumber).replace(/^#/, "")}
-                                      </span>
-                                    )}
+                                    {cb.orderNumber && !/missing/i.test(String(cb.orderNumber)) && (() => {
+                                      const cleanRef = String(cb.orderNumber).replace(/^#/, "").trim();
+                                      const displayRef = /^\d+$/.test(cleanRef) ? `#${cleanRef}` : `Ref ${cleanRef}`;
+                                      return (
+                                        <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                          {displayRef}
+                                        </span>
+                                      );
+                                    })()}
                                     {cb.isPassHolder && (
                                       <span
                                         className="rounded-full border px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider"
@@ -2512,7 +2516,7 @@ export default function AdminChecklist() {
                                     )}
                                   </div>
                                   <p className="mt-1 line-clamp-2 text-[12px] text-[var(--text-secondary)]">
-                                    {String(cb.comment || "").replace(/#?missing\s+(order|item)/gi, "").trim() || "Follow-up requested"}
+                                    {String(cb.comment || "").replace(/^#?missing\s+(order|item)\s*[:\-–—]?\s*/i, "").trim() || "Follow-up requested"}
                                   </p>
                                   <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">{cb.date}</p>
                                 </div>

@@ -286,7 +286,7 @@ export default function OrderAcceptanceToggle() {
     ? "Paused"
     : limitEnabled
       ? `Accepting · ${countText}/${maxOrders}`
-      : `Accepting · ${countText}`;
+      : `Accepting · ${countText} today`;
 
   return (
     <div ref={wrapRef} className="relative console-font">

@@ -27,7 +27,7 @@ import {
   resolveEffectiveBagLane,
 } from "./darkStore";
 import { isTestOrder as isCanonicalTestOrder } from "./canonicalAnalytics";
-import { isWalkInOrder } from "./orderPricing";
+import { isActiveDispatchRider, isPureStoreWalkInOrder, isTestRiderLike, isWalkInOrder } from "./orderPricing";
 import { calculateDailyCost, isThursday } from "./salaryEngine";
 
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
@@ -73,9 +73,12 @@ function getActiveOrderLeg(order) {
   if (!order || order.deleted === true || order.isDeleted === true || order.archived === true) {
     return null;
   }
-  const st = String(order.rawStatus || order.status || order.zoneStatus || "")
-    .toLowerCase()
-    .trim();
+  if (isCanonicalTestOrder(order) || order.isStorePickup === true || isPureStoreWalkInOrder(order)) {
+    return null;
+  }
+  const primarySt = String(order.rawStatus || order.status || "").toLowerCase().trim();
+  const zoneSt = String(order.zoneStatus || "").toLowerCase().trim();
+  const st = primarySt || zoneSt;
   const isPartial = st.includes("partial") || order.partialDelivery === true;
   if (!isPartial && (TERMINAL_LEG_STATUSES.has(st) || isTerminalOrderStatus(st))) return null;
   if (
@@ -98,9 +101,7 @@ function getActiveRiderId(order) {
     const explicitDelivName = String(order.deliveryRiderName || "").trim();
     const rawGenericId = String(order.riderId || "").trim();
     const pickupId = String(order.pickupRiderId || "").trim();
-    const st = String(order.rawStatus || order.status || order.zoneStatus || "").toLowerCase();
-    const isReadyOnly = st.includes("ready for delivery") && !st.includes("out for delivery") && !st.includes("delivery partner");
-    if (isReadyOnly && !explicitDelivId && !explicitDelivName && !order.deliveryRiderAssignedAt && pickupId && rawGenericId === pickupId) {
+    if (!explicitDelivId && !explicitDelivName && !order.deliveryRiderAssignedAt && pickupId && rawGenericId === pickupId) {
       return "";
     }
     return explicitDelivId || rawGenericId;
@@ -556,12 +557,7 @@ function isRiderRoleWorker(worker) {
 }
 
 function isActiveRiderAccount(rider) {
-  if (!rider) return false;
-  if (rider.removedAt || rider.isActive === false || (rider.isActive === undefined && rider.active === false)) {
-    return false;
-  }
-  const role = lower(rider.role || "rider");
-  return role !== "admin" && role !== "ridermanager";
+  return isActiveDispatchRider(rider);
 }
 
 function safeExpenseDay(exp) {
@@ -827,7 +823,7 @@ export function computeDailyChecklistMetrics({
         if (isDeliveryForDay) {
           deliveriesPlanned += 1;
           deliveryPlannedItems.push(toDrillItem(o, { timeMs: deliveredMs || bookedMs, note: `Drop: ${formatDayShort(dropDay || deliveredDay)}` }));
-          if (delivered) {
+          if (delivered && (!deliveredDay || deliveredDay === targetDay)) {
             deliveriesCompleted += 1;
             deliveryDoneItems.push(toDrillItem(o, { timeMs: deliveredMs, note: deliveredDay ? `Delivered ${formatDayShort(deliveredDay)}` : "Delivered" }));
             const slaMs = tsValueToMs(o.slaDeadline);
@@ -840,7 +836,7 @@ export function computeDailyChecklistMetrics({
               deliveriesDelayedOrFailed += 1;
               deliveryDelayedItems.push(toDrillItem(o, { timeMs: deliveredMs, note: `Delivered late (${formatDayShort(deliveredDay)} vs ${formatDayShort(dropDay)})` }));
             }
-          } else if ((delayInfo?.isOperationalDelay && delayInfo?.category === "delivery_delay") || (resolveOrderPhase(o) === "delivery" && isDeliveryFailedOrHeld(o))) {
+          } else if (!delivered && ((delayInfo?.isOperationalDelay && delayInfo?.category === "delivery_delay") || (resolveOrderPhase(o) === "delivery" && isDeliveryFailedOrHeld(o)))) {
             deliveriesDelayedOrFailed += 1;
             deliveryDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo?.delayText || "Delivery delayed / held" }));
           }
@@ -1780,7 +1776,9 @@ export function computeDailyChecklistMetrics({
     }
 
     if (activeRid) {
-      const rs = ensureRiderStat(activeRid, o.riderName || o.pickupRiderName || "Rider");
+      const riderNameFallback = o.deliveryRiderName || o.riderName || o.pickupRiderName || "Rider";
+      if (!riderStatsMap.has(activeRid) && isTestRiderLike({ name: riderNameFallback })) continue;
+      const rs = ensureRiderStat(activeRid, riderNameFallback);
       if (activeLeg) {
         rs.activePending += 1;
         rs.orders.push(toDrillItem(o, { note: `Open ${activeLeg}` }));
