@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { FiArrowLeft, FiDelete, FiLock, FiLogOut, FiShield } from "react-icons/fi";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useScreenLock } from "../../context/ScreenLockContext";
-import { readLockCooldown, writeLockCooldown } from "../../utils/screenLock";
+import { readLockCooldown, shouldAnimateLockKey, writeLockCooldown } from "../../utils/screenLock";
 import AndesLogo from "./AndesLogo";
 
 function formatIstClock() {
@@ -98,6 +98,7 @@ export default function ScreenLockOverlay() {
   const [showOverride, setShowOverride] = useState(false);
 
   const [pressedMap, setPressedMap] = useState({});
+  const [kbPulseSeq, setKbPulseSeq] = useState(0);
   const releaseTimersRef = useRef({});
   const isVerifyingRef = useRef(false);
 
@@ -149,6 +150,7 @@ export default function ScreenLockOverlay() {
       Promise.resolve().then(() => {
         if (!active) return;
         setPressedMap({});
+        setKbPulseSeq(0);
         setPin("");
         setError("");
         setUnlockSuccess(false);
@@ -237,30 +239,43 @@ export default function ScreenLockOverlay() {
   }, [isLocked, showOverride, cooldownLeft, pin, submitPin]);
 
   const appendDigit = useCallback(
-    (d) => {
+    (d, { animateKey = false } = {}) => {
       if (showOverride || cooldownLeft > 0 || isVerifyingRef.current) return;
-      flashKey(d);
+      if (animateKey) flashKey(d);
+      else setKbPulseSeq((s) => s + 1);
       setError("");
       setPin((prev) => (prev.length >= 4 ? prev : `${prev}${d}`));
     },
     [showOverride, cooldownLeft, flashKey]
   );
 
-  const backspace = useCallback(() => {
+  const backspace = useCallback(({ animateKey = false } = {}) => {
     if (showOverride || cooldownLeft > 0) return;
-    flashKey("backspace");
+    if (animateKey) flashKey("backspace");
+    else setKbPulseSeq((s) => s + 1);
     setError("");
     setPin((prev) => prev.slice(0, -1));
   }, [showOverride, cooldownLeft, flashKey]);
 
-  const clearDigits = useCallback(() => {
+  const clearDigits = useCallback(({ animateKey = false } = {}) => {
     if (showOverride || cooldownLeft > 0) return;
-    flashKey("clear");
+    if (animateKey) flashKey("clear");
+    else setKbPulseSeq((s) => s + 1);
     setPin("");
     setError("");
   }, [showOverride, cooldownLeft, flashKey]);
 
-  // Physical keyboard digit entry with virtual keypad press animation
+  const handleKeyClick = useCallback((e, action) => {
+    const animateKey = shouldAnimateLockKey({
+      source: "click",
+      detail: e?.detail,
+      pointerType: e?.nativeEvent?.pointerType,
+    });
+    action({ animateKey });
+    if (animateKey) e?.currentTarget?.blur?.();
+  }, []);
+
+  // Physical keyboard digit entry without highlighting keypad buttons (screen-share safe)
   useEffect(() => {
     if (!isLocked || showOverride) return undefined;
     const onKeyDown = (e) => {
@@ -271,26 +286,16 @@ export default function ScreenLockOverlay() {
       e.stopPropagation();
       if (cooldownLeft > 0) return;
       if (keyId === "backspace") {
-        backspace();
+        backspace({ animateKey: false });
       } else if (keyId === "clear") {
-        clearDigits();
+        clearDigits({ animateKey: false });
       } else {
-        appendDigit(keyId);
+        appendDigit(keyId, { animateKey: false });
       }
     };
-    const onKeyUp = (e) => {
-      const keyId = resolveKeyId(e);
-      if (!keyId || releaseTimersRef.current[keyId]) return;
-      setPressedMap((prev) => {
-        if (!prev[keyId]?.active) return prev;
-        return { ...prev, [keyId]: { ...prev[keyId], active: false } };
-      });
-    };
     window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("keyup", onKeyUp);
     };
   }, [isLocked, showOverride, cooldownLeft, appendDigit, backspace, clearDigits]);
 
@@ -385,9 +390,26 @@ export default function ScreenLockOverlay() {
                   key={shakeKey}
                   animate={shakeKey > 0 ? { x: [0, -10, 10, -7, 7, 0] } : { x: 0 }}
                   transition={{ duration: 0.32 }}
-                  className="mt-6 flex items-center justify-center gap-4"
+                  className="relative mt-6 flex items-center justify-center gap-4 px-3.5 py-1.5"
                   aria-label="PIN digits entered"
                 >
+                  <AnimatePresence>
+                    {kbPulseSeq > 0 && (
+                      <motion.span
+                        key={`kb-pulse-${kbPulseSeq}`}
+                        aria-hidden="true"
+                        initial={{ opacity: 0.35, scale: 0.94 }}
+                        animate={{ opacity: 0, scale: 1.08 }}
+                        exit={{ opacity: 0 }}
+                        transition={{ duration: 0.24, ease: "easeOut" }}
+                        className="pointer-events-none absolute -inset-0.5 rounded-full"
+                        style={{
+                          background:
+                            "radial-gradient(60% 100% at 50% 50%, rgba(46, 160, 255, 0.32), transparent 72%)",
+                        }}
+                      />
+                    )}
+                  </AnimatePresence>
                   {[0, 1, 2, 3].map((idx) => {
                     const filled = unlockSuccess || idx < pin.length;
                     return (
@@ -430,7 +452,7 @@ export default function ScreenLockOverlay() {
                   )}
                 </div>
 
-                {/* 3×4 Animated Keypad */}
+                {/* 3×4 Pointer-Only Animated Keypad */}
                 <div className="mt-3 grid w-full grid-cols-3 gap-2.5">
                   {["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((d) => (
                     <AnimatedKeyButton
@@ -438,7 +460,7 @@ export default function ScreenLockOverlay() {
                       keyId={d}
                       pressedInfo={pressedMap[d]}
                       disabled={cooldownLeft > 0}
-                      onClick={() => appendDigit(d)}
+                      onClick={(e) => handleKeyClick(e, (opts) => appendDigit(d, opts))}
                       className="tabular flex h-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-[#18181b] text-[20px] font-semibold text-white transition-colors hover:border-white/20 hover:bg-[#222226] disabled:opacity-40"
                     >
                       {d}
@@ -449,7 +471,7 @@ export default function ScreenLockOverlay() {
                     isGhost
                     pressedInfo={pressedMap.clear}
                     disabled={cooldownLeft > 0}
-                    onClick={clearDigits}
+                    onClick={(e) => handleKeyClick(e, clearDigits)}
                     className="flex h-14 items-center justify-center rounded-2xl border border-transparent bg-transparent text-[12px] font-medium text-zinc-400 transition-colors hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
                   >
                     Clear
@@ -458,7 +480,7 @@ export default function ScreenLockOverlay() {
                     keyId="0"
                     pressedInfo={pressedMap["0"]}
                     disabled={cooldownLeft > 0}
-                    onClick={() => appendDigit("0")}
+                    onClick={(e) => handleKeyClick(e, (opts) => appendDigit("0", opts))}
                     className="tabular flex h-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-[#18181b] text-[20px] font-semibold text-white transition-colors hover:border-white/20 hover:bg-[#222226] disabled:opacity-40"
                   >
                     0
@@ -468,7 +490,7 @@ export default function ScreenLockOverlay() {
                     isGhost
                     pressedInfo={pressedMap.backspace}
                     disabled={cooldownLeft > 0}
-                    onClick={backspace}
+                    onClick={(e) => handleKeyClick(e, backspace)}
                     ariaLabel="Delete digit"
                     className="flex h-14 items-center justify-center rounded-2xl border border-transparent bg-transparent text-zinc-300 transition-colors hover:bg-white/[0.06] hover:text-white disabled:opacity-40"
                   >

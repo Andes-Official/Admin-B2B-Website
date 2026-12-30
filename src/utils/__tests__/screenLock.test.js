@@ -6,6 +6,7 @@ import {
   hashPin,
   isValidPin,
   readLockConfig,
+  shouldAnimateLockKey,
   writeLockConfig,
 } from "../screenLock";
 
@@ -55,5 +56,14 @@ describe("screenLock utilities", () => {
     });
     expect(writeLockConfig("", { enabled: true, pinHash: "x" })).toBe(false);
     expect(() => clearLockConfig("missing-uid")).not.toThrow();
+  });
+
+  test("shouldAnimateLockKey animates only pointer clicks and never physical keyboard events", () => {
+    expect(shouldAnimateLockKey({ source: "keyboard", detail: 1, pointerType: "mouse" })).toBe(false);
+    expect(shouldAnimateLockKey({ source: "click", detail: 0, pointerType: "" })).toBe(false);
+    expect(shouldAnimateLockKey({ source: "click", detail: 1, pointerType: "mouse" })).toBe(true);
+    expect(shouldAnimateLockKey({ source: "click", detail: 0, pointerType: "touch" })).toBe(true);
+    expect(shouldAnimateLockKey({ source: "click", detail: 0, pointerType: "pen" })).toBe(true);
+    expect(shouldAnimateLockKey({ source: "click", detail: 1, pointerType: "" })).toBe(true);
   });
 });

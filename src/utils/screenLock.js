@@ -20,6 +20,13 @@ export function isValidPin(pin) {
   return /^\d{4}$/.test(String(pin ?? ""));
 }
 
+export function shouldAnimateLockKey({ source = "click", detail = 0, pointerType = "" } = {}) {
+  if (source === "keyboard") return false;
+  const pt = String(pointerType || "").toLowerCase();
+  if (pt === "mouse" || pt === "touch" || pt === "pen") return true;
+  return Number(detail) > 0;
+}
+
 // Pure JS fallback hash if crypto.subtle is unavailable (e.g. non-HTTPS local LAN dev).
 function fallbackHashHex(input) {
   let h1 = 0xdeadbeef ^ input.length;
