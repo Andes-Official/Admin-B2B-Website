@@ -294,7 +294,7 @@ export default function AdminActivityLog() {
   };
 
   const bucketCards = [
-    { key: "all", label: "Total Events", value: portalCounts.totalCount, sub: entries.length >= 600 ? "Showing latest 600 events" : "All portals combined", color: "var(--text-muted)" },
+    { key: "all", label: "Total Events", value: portalCounts.totalCount, sub: entries.length >= 600 ? `Showing latest ${entries.length} events` : "All portals combined", color: "var(--text-muted)" },
     { key: "b2b", label: "Admin Portal", value: portalCounts.adminCount, sub: "Admin web actions", color: "var(--sem-emerald-fg)" },
     { key: "manager", label: "Manager Dashboard", value: portalCounts.managerCount, sub: "Manager web actions", color: "var(--accent-ink)" },
     { key: "store_app", label: "Store App", value: portalCounts.storeAppCount, sub: "Dark store app events", color: "var(--sem-amber-fg)" },

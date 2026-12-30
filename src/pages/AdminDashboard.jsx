@@ -257,7 +257,7 @@ export default function AdminDashboard() {
       <AdminSidebar
         activeTab={activeTab}
         setActiveTab={handleTabChange}
-        issuesCount={stats.openIssuesCount}
+        issuesCount={isIssuesLoaded && isDataLoaded ? stats.openIssuesCount : 0}
         user={client}
         onLogout={logout}
         isCollapsed={isSidebarCollapsed}

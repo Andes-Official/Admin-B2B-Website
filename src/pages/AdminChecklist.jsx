@@ -1908,7 +1908,9 @@ export default function AdminChecklist() {
                                   </span>
                                 </div>
                                 <p className="mt-0.5 line-clamp-2 text-[var(--text-muted)]">
-                                  {inc.customerName}: {inc.description || inc.orderRef}
+                                  {inc.customerName && !String(inc.description || "").trim().toLowerCase().startsWith(String(inc.customerName).trim().toLowerCase())
+                                    ? `${inc.customerName}: ${inc.description || inc.orderRef}`
+                                    : (inc.description || inc.orderRef)}
                                 </p>
                               </div>
                             ))}
