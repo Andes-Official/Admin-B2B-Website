@@ -12,13 +12,16 @@ import { calculateBatchRevenue } from "../../metrics/shared/rateCard";
 import { calculateMonthSummary, calculateDashboardMetrics } from "../salaryEngine";
 import { isWalkInOrder } from "../orderPricing";
 import { computeCanonicalAnalytics } from "../canonicalAnalytics";
+import { scorePriorityBag } from "../darkStore";
+import { isDeveloperWithAdminAccess } from "../../config/adminTabs";
+import { formatMembershipExpiry, resolveClientActivationMeta } from "../../components/Services/ActivationSourcePill";
 
 describe("Audit Fixes — core invariants", () => {
-  test("payment allowlist rejects status/AUTO-SLA leaks and preserves Cash/COD labels", () => {
+  test("payment allowlist rejects status/AUTO-SLA leaks and maps doorstep payments to UPI-only labels", () => {
     expect(resolvePaymentInfo({ paymentMethod: "ready for delivery" }).paymentMethodLabel).toBe("Pending");
     expect(resolvePaymentInfo({ paymentMethod: "AUTO-SLA" }).paymentMethodLabel).toBe("Pending");
-    expect(resolvePaymentInfo({ paymentMethod: "COD" }).paymentMethodLabel).toBe("Cash (COD)");
-    expect(resolvePaymentInfo({ paymentMethodOnDelivery: "Cash" }).paymentMethodLabel).toBe("Cash (Rider)");
+    expect(resolvePaymentInfo({ paymentMethod: "COD" }).paymentMethodLabel).toBe("UPI (Doorstep)");
+    expect(resolvePaymentInfo({ paymentMethodOnDelivery: "Cash" }).paymentMethodLabel).toBe("UPI (Doorstep)");
     expect(resolvePaymentInfo({ paymentMethod: "UPI" }).paymentMethodLabel).toBe("UPI");
     expect(resolvePaymentInfo({ paymentMethod: "Wallet" }).paymentMethodLabel).toBe("Wallet");
   });
@@ -139,5 +142,62 @@ describe("Audit Fixes — core invariants", () => {
     expect(res.kpis.b2cRevenue + res.kpis.b2bRevenue).toBe(res.kpis.netRevenue);
     const pctSum = res.channels.reduce((s, c) => s + c.sharePct, 0);
     expect(pctSum).toBe(100);
+  });
+
+  test("formatMembershipExpiry and resolveClientActivationMeta handle Employee Benefit & Tier Test", () => {
+    const empMs = Date.parse("2099-12-31T23:59:59.000Z");
+    expect(formatMembershipExpiry(empMs, { isEmployeeBenefit: true })).toBe("Ongoing (Employee)");
+
+    const tierTestEmp = resolveClientActivationMeta({
+      generation: "employee",
+      planId: "soc_employee_benefit",
+      activation: { channel: "tier_test", byName: "Satya", label: "Tier Test", isEmployeeBenefit: true },
+    });
+    expect(tierTestEmp.label).toBe("Tier Test · by Satya");
+    expect(tierTestEmp.isEmployeeBenefit).toBe(true);
+
+    const manualPass = resolveClientActivationMeta(
+      { passActivatedByName: "Aryan", source: "manual" },
+      { kind: "pass" }
+    );
+    expect(manualPass.label).toBe("Manual · by Aryan");
+  });
+
+  test("scorePriorityBag excludes walk-ins from isDelayed", () => {
+    const oldMs = Date.parse("2026-12-20T09:00:00+05:30");
+    const nowMs = Date.parse("2026-12-30T18:00:00+05:30");
+    const res = scorePriorityBag({
+      bag: { id: "b1", assigned_at: oldMs, service_lane: "wash_fold" },
+      order: { id: "walkin_123", orderSource: "OUTLET", status: "pending" },
+      nowMs,
+      todayIst: "2026-12-30",
+    });
+    expect(res.isDelayed).toBe(false);
+    expect(res.needsSameDayStart).toBe(false);
+    expect(res.isOverdueStartInIntake).toBe(false);
+  });
+
+  test("canonicalAnalytics reconciles deliveredBreakdown & unpaidDeliveredCount", () => {
+    const res = computeCanonicalAnalytics({
+      orders: [
+        { id: "p1", type: "regular", status: "delivered", date: "2026-12-29", deliveredAt: "2026-12-29T10:30:00+05:30", totalCost: 250, weight: 2, isPaid: true, channel: "App" },
+        { id: "u1", type: "regular", status: "delivered", date: "2026-12-29", deliveredAt: "2026-12-29T11:30:00+05:30", totalCost: 180, weight: 1.5, isPaid: false, channel: "App" },
+        { id: "r1", type: "regular", status: "ready for delivery", date: "2026-12-29", totalCost: 300, weight: 3, isPaid: false, channel: "App" },
+      ],
+      periodDays: 1,
+      nowMs: Date.parse("2026-12-29T18:00:00+05:30"),
+    });
+    expect(res.kpis.ordersDelivered).toBe(2);
+    expect(res.kpis.unpaidDeliveredCount).toBe(1);
+    expect(res.kpis.deliveredBreakdown.paidB2c).toBe(1);
+    expect(res.kpis.deliveredBreakdown.unpaidB2c).toBe(1);
+    expect(res.kpis.deliveredBreakdown.total).toBe(2);
+  });
+
+  test("isDeveloperWithAdminAccess strictly requires developer role + adminPermissions + active", () => {
+    expect(isDeveloperWithAdminAccess({ role: "developer", adminPermissions: true, disabled: false })).toBe(true);
+    expect(isDeveloperWithAdminAccess({ role: "developer", adminPermissions: true, disabled: true })).toBe(false);
+    expect(isDeveloperWithAdminAccess({ role: "developer", adminPermissions: false })).toBe(false);
+    expect(isDeveloperWithAdminAccess({ role: "admin", adminPermissions: true })).toBe(false);
   });
 });

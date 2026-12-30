@@ -1195,14 +1195,22 @@ export function scorePriorityBag({ bag, order = null, nowMs = Date.now(), todayI
   const laneKey = String(bag?.service_lane || "").trim();
   const isExpress = Boolean(bag?.is_express || order?.isExpress || String(order?.speed || "").toLowerCase() === "express");
   const slaHours = isExpress ? 4 : laneMeta(laneKey).slaHours || 24;
-  const isDelayed = ageHours > slaHours;
+  const isWalkIn = Boolean(
+    order?.isWalkIn === true ||
+    order?.walkIn === true ||
+    String(order?.id || bag?.current_order_id || "").toLowerCase().startsWith("walkin_") ||
+    /^(walk[_\s-]*in|walkin|store[_\s-]*walk[_\s-]*in|outlet|counter)$/i.test(
+      String(order?.source || order?.orderSource || order?.channel || order?.leadSource || "").trim()
+    )
+  );
+  const isDelayed = !isWalkIn && ageHours > slaHours;
 
   const stage = String(bag?.bag_stage || "").trim().toLowerCase();
   const isIntake = stage === "at_store_intake";
   const arrivalVal = bag?.received_at_store_at || bag?.intake_at || bag?.at_store_at || bag?.assigned_at || bag?.updated_at;
   const arrivedDateIst = toIstDateStr(arrivalVal);
-  const needsSameDayStart = isIntake && Boolean(arrivedDateIst) && arrivedDateIst === istToday;
-  const isOverdueStartInIntake = isIntake && Boolean(arrivedDateIst) && arrivedDateIst < istToday;
+  const needsSameDayStart = !isWalkIn && isIntake && Boolean(arrivedDateIst) && arrivedDateIst === istToday;
+  const isOverdueStartInIntake = !isWalkIn && isIntake && Boolean(arrivedDateIst) && arrivedDateIst < istToday;
 
   const orderPriorityHigh =
     String(order?.priority || "").toLowerCase() === "high" ||

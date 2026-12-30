@@ -448,14 +448,14 @@ const ANDES_PASS_PRESET = {
   eyebrowText: "INTRODUCING",
   passPillText: "pass",
   validityStripText: "",
-  promoTag: "CHRISTMAS WEEK · 50% OFF",
+  promoTag: "INTRO OFFER · 50% OFF",
   featuredSectionTitle: "EXCLUSIVE BENEFITS",
   calloutText: "Pays for itself in 1 order",
   vipSectionTitle: "PLUS 4 MORE VIP PERKS",
   vipRightLabel: "All included in ₹49",
   trustBadges: ["Instant Activation", "Save up to ₹500/mo"],
   trustRightTag: "Limited Time Offer",
-  offerLabel: "Limited Christmas Offer",
+  offerLabel: "Limited Time Offer",
   savingsText: "Save up to ₹500/mo",
   ctaLabel: "Unlock Pass Now",
   heroBgStart: "#0A3A82",
@@ -1175,7 +1175,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
                     </div>
                     <div>
                       <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Promo ribbon</span>
-                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={60} value={form.promoTag} onChange={set("promoTag")} placeholder="e.g. CHRISTMAS WEEK · 50% OFF" />
+                      <input className={`${field} bg-[var(--bg-surface)]`} maxLength={60} value={form.promoTag} onChange={set("promoTag")} placeholder="e.g. INTRO OFFER · 50% OFF" />
                     </div>
                     <div className="sm:col-span-2">
                       <span className="mb-1 block text-[11px] font-medium text-[var(--text-secondary)]">Custom validity strip (optional, blank = auto)</span>
@@ -2598,7 +2598,11 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                                 {p.label || `${p.kg} kg Plan`}
                               </h3>
                               {kindOf(p) === "perks" && (
-                                <StatusPill tone="amber" label="Legacy Bridge" size="xs" />
+                                <StatusPill
+                                  tone="amber"
+                                  label={p.active === false ? "Legacy Benefits Pass (Inactive)" : "Legacy Benefits Pass"}
+                                  size="xs"
+                                />
                               )}
                             </div>
                             <p className="mt-0.5 text-[12px] text-[var(--text-muted)]">

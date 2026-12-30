@@ -18,6 +18,7 @@ import { useNavigate } from "react-router-dom";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { DangerZoneModal, RollingNumber, SlidingTabs, StatusPill } from "../components/ui";
+import ActivationSourcePill, { formatMembershipExpiry } from "../components/Services/ActivationSourcePill";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, functions } from "../firebase";
@@ -123,6 +124,7 @@ export default function AdminAndesPass() {
   const [holders, setHolders] = useState([]);
   const [holderStats, setHolderStats] = useState({ activeCount: 0, stackedWithSubCount: 0, expiringSoonCount: 0, legacyCount: 0, totalRevenue: 0 });
   const [loadingHolders, setLoadingHolders] = useState(false);
+  const [holderScope, setHolderScope] = useState("customers"); // customers | internal | all
   const [holderSearch, setHolderSearch] = useState("");
   const [revokeTarget, setRevokeTarget] = useState(null);
   const [revokeReason, setRevokeReason] = useState("");
@@ -359,24 +361,58 @@ export default function AdminAndesPass() {
           : `u:${h.uid}`;
       const existing = byKey.get(key);
       if (!existing) {
-        byKey.set(key, { ...h, duplicateAccountsCount: 1 });
+        const count = Math.max(1, Number(h.linkedProfilesCount) || 1);
+        byKey.set(key, { ...h, linkedProfilesCount: count, linkedProfiles: Array.isArray(h.linkedProfiles) ? h.linkedProfiles : [] });
       } else {
         const pickNew = Boolean(h.pass?.active && !existing.pass?.active);
         const merged = pickNew ? { ...h } : { ...existing };
-        merged.duplicateAccountsCount = (existing.duplicateAccountsCount || 1) + 1;
+        merged.linkedProfilesCount = Math.max(
+          (existing.linkedProfilesCount || 1) + 1,
+          Number(h.linkedProfilesCount) || 0
+        );
+        const combinedProfiles = [
+          ...(Array.isArray(existing.linkedProfiles) ? existing.linkedProfiles : []),
+          ...(Array.isArray(h.linkedProfiles) ? h.linkedProfiles : []),
+        ];
+        const seenUid = new Set();
+        merged.linkedProfiles = combinedProfiles.filter((p) => {
+          if (!p?.uid || seenUid.has(p.uid)) return false;
+          seenUid.add(p.uid);
+          return true;
+        });
         byKey.set(key, merged);
       }
     }
     return Array.from(byKey.values());
   }, [holders]);
 
+  const isPassInternal = (h) =>
+    Boolean(
+      h?.isInternal ||
+      h?.pass?.inheritedFromEmployeeBenefit ||
+      h?.activation?.channel === "tier_test" ||
+      h?.activation?.channel === "employee_benefit" ||
+      String(h?.email || "").toLowerCase().endsWith("@andes.co.in")
+    );
+
+  const holderScopeCounts = useMemo(() => {
+    const internal = dedupedHolders.filter(isPassInternal).length;
+    return { total: dedupedHolders.length, internal, customers: dedupedHolders.length - internal };
+  }, [dedupedHolders]);
+
   const filteredHolders = useMemo(() => {
     const q = holderSearch.trim().toLowerCase();
-    if (!q) return dedupedHolders;
-    return dedupedHolders.filter((h) =>
-      [h.name, h.phone, h.email, h.uid, h.subscriptionLabel].filter(Boolean).join(" ").toLowerCase().includes(q)
-    );
-  }, [dedupedHolders, holderSearch]);
+    return dedupedHolders.filter((h) => {
+      if (holderScope === "customers" && isPassInternal(h)) return false;
+      if (holderScope === "internal" && !isPassInternal(h)) return false;
+      if (!q) return true;
+      return [h.name, h.phone, h.email, h.uid, h.subscriptionLabel, h.activation?.label, h.internalTag]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
+    });
+  }, [dedupedHolders, holderScope, holderSearch]);
 
   const labelCls = "mb-1 block text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]";
 
@@ -535,7 +571,7 @@ export default function AdminAndesPass() {
                     </div>
                     <div>
                       <label className={labelCls}>Promo Tag</label>
-                      <input className="console-input" disabled={isViewer} value={form.promoTag} onChange={(e) => setForm((f) => ({ ...f, promoTag: e.target.value }))} placeholder="CHRISTMAS WEEK · ₹49 ONLY" />
+                      <input className="console-input" disabled={isViewer} value={form.promoTag} onChange={(e) => setForm((f) => ({ ...f, promoTag: e.target.value }))} placeholder="INTRO OFFER · ₹49 ONLY" />
                     </div>
                     <div className="sm:col-span-2">
                       <label className={labelCls}>Subtitle</label>
@@ -737,30 +773,52 @@ export default function AdminAndesPass() {
                   <div key={lbl} className="p-4">
                     <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">{lbl}</p>
                     <p className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color }}>
-                      <RollingNumber value={Number(val) || 0} formatINR />
+                      {loadingHolders && holders.length === 0 ? "—" : <RollingNumber value={Number(val) || 0} formatINR />}
                     </p>
                   </div>
                 ))}
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="relative min-w-[220px] max-w-md flex-1">
-                  <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
-                  <input
-                    className="console-input pl-9"
-                    placeholder="Search name, phone, email, or UID…"
-                    value={holderSearch}
-                    onChange={(e) => setHolderSearch(e.target.value)}
-                  />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    ["customers", `Real Customers (${holderScopeCounts.customers})`],
+                    ["internal", `Staff & Dev (${holderScopeCounts.internal})`],
+                    ["all", `All (${holderScopeCounts.total})`],
+                  ].map(([k, lbl]) => (
+                    <button
+                      key={k}
+                      type="button"
+                      onClick={() => setHolderScope(k)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition-colors ${
+                        holderScope === k
+                          ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
+                          : "border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      {lbl}
+                    </button>
+                  ))}
                 </div>
-                <button
-                  type="button"
-                  onClick={loadHolders}
-                  disabled={loadingHolders}
-                  className="console-btn-secondary"
-                >
-                  <FiRefreshCw size={13} className={loadingHolders ? "animate-spin" : ""} /> Refresh
-                </button>
+                <div className="flex min-w-[220px] max-w-md flex-1 items-center gap-2">
+                  <div className="relative flex-1">
+                    <FiSearch size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" />
+                    <input
+                      className="console-input pl-9"
+                      placeholder="Search name, phone, email, or activator…"
+                      value={holderSearch}
+                      onChange={(e) => setHolderSearch(e.target.value)}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={loadHolders}
+                    disabled={loadingHolders}
+                    className="console-btn-secondary shrink-0"
+                  >
+                    <FiRefreshCw size={13} className={loadingHolders ? "animate-spin" : ""} /> Refresh
+                  </button>
+                </div>
               </div>
 
               <div className="console-card overflow-hidden">
@@ -787,41 +845,57 @@ export default function AdminAndesPass() {
                             <td>
                               <div className="flex flex-wrap items-center gap-1.5">
                                 <p className="font-semibold text-[var(--text-primary)]">{h.name || "Unnamed customer"}</p>
-                                {h.duplicateAccountsCount > 1 && (
+                                {h.linkedProfilesCount > 1 && (
                                   <span
                                     className="rounded-full border border-[var(--sem-amber-bd)] bg-[var(--sem-amber-bg)] px-1.5 py-0.5 text-[9.5px] font-semibold"
                                     style={{ color: "var(--sem-amber-fg)" }}
-                                    title="Multiple accounts matched the same phone or email (read-only grouping)"
+                                    title={
+                                      Array.isArray(h.linkedProfiles) && h.linkedProfiles.length > 0
+                                        ? `${h.linkedProfilesCount} customer profiles share this phone/email: ${h.linkedProfiles.map((p) => p.label || p.email || p.source || p.uid).join(", ")}`
+                                        : `${h.linkedProfilesCount} Firebase user profiles share this phone number or email (read-only grouping).`
+                                    }
                                   >
-                                    {h.duplicateAccountsCount} accounts
+                                    {h.linkedProfilesCount} linked logins
                                   </span>
                                 )}
                               </div>
                               <p className="text-[11px] text-[var(--text-muted)]">{h.phone || (h.email && !h.email.includes("@laundry.app") ? h.email : "—")}</p>
                             </td>
                             <td>
-                              <StatusPill
-                                tone={h.pass.active ? "emerald" : h.pass.revoked ? "rose" : "amber"}
-                                label={
-                                  h.pass.active
-                                    ? h.pass.legacyFromSubscription
-                                      ? "Active (Legacy)"
-                                      : "Active"
-                                    : h.pass.revoked
-                                      ? "Revoked"
-                                      : "Expired"
-                                }
-                                size="xs"
-                              />
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <StatusPill
+                                  tone={h.pass.active ? "emerald" : h.pass.revoked ? "rose" : "amber"}
+                                  label={
+                                    h.pass.active
+                                      ? h.pass.legacyFromSubscription
+                                        ? "Active (Legacy)"
+                                        : "Active"
+                                      : h.pass.revoked
+                                        ? "Revoked"
+                                        : "Expired"
+                                  }
+                                  size="xs"
+                                />
+                                <ActivationSourcePill row={h} kind="pass" size="xs" />
+                              </div>
                             </td>
                             <td>
                               {h.hasSubscription ? (
-                                <StatusPill tone="blue" label={h.subscriptionLabel} size="xs" />
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <StatusPill tone="blue" label={h.subscriptionLabel} size="xs" />
+                                  {h.subAttribution && (
+                                    <ActivationSourcePill row={{ activation: h.subAttribution }} kind="subscription" size="xs" />
+                                  )}
+                                </div>
                               ) : (
                                 <span className="text-[var(--text-subtle)]">No</span>
                               )}
                             </td>
-                            <td className="tabular text-[var(--text-secondary)]">{fmtDate(h.pass.expiryMs)}</td>
+                            <td className="tabular text-[var(--text-secondary)]">
+                              {formatMembershipExpiry(h.pass.expiryMs, {
+                                isEmployeeBenefit: Boolean(h.pass?.inheritedFromEmployeeBenefit || h.internalTag === "Employee Benefit"),
+                              })}
+                            </td>
                             <td className="tabular text-right font-semibold text-[var(--text-primary)]">₹{h.pass.amount || 0}</td>
                             {!isViewer && (
                               <td className="text-right">
@@ -947,7 +1021,6 @@ export default function AdminAndesPass() {
                       <label className={labelCls}>Payment Mode</label>
                       <select className="console-input bg-[var(--bg-surface)]" value={manualMode} onChange={(e) => setManualMode(e.target.value)}>
                         <option value="UPI">UPI</option>
-                        <option value="Cash">Cash</option>
                         <option value="Online">Online</option>
                         <option value="Promo">Complimentary / Promo</option>
                       </select>

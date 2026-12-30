@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
 
-export const DEFAULT_RIDER_DAILY_CAP = 20;
+export const DEFAULT_RIDER_DAILY_CAP = 30;
 
 let sharedState = { riderDailyCap: DEFAULT_RIDER_DAILY_CAP, loaded: false };
 let unsubFirestore = null;

@@ -205,7 +205,7 @@ function RequestRow({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
               <Phone size={12} /> {r.phone}
             </a>
           )}
-          {r.orderId && (
+          {hasValidOrderRef(r.orderId) && (
             <a
               href={orderHref}
               target="_blank"
@@ -213,7 +213,7 @@ function RequestRow({ r, onSet, busy, isViewer, getManagerPortalUrl }) {
               className="tabular inline-flex items-center gap-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent-ink)] transition-colors hover:border-[var(--accent)]"
               title={`Open order ${r.orderId} in Manager Order Editor`}
             >
-              <span>Order {formatShortOrderRef(r.orderId)}</span>
+              <span>{formatShortOrderRef(r.orderId)}</span>
               <ExternalLink size={11} />
             </a>
           )}
@@ -409,7 +409,12 @@ function BotRequestsList({ adminEmail, isViewer }) {
           </div>
           {collapsedCount > 0 && (
             <span className="tabular text-[11.5px] font-medium text-[var(--text-muted)]">
-              Deduplicated {collapsedCount} repeated retry{collapsedCount === 1 ? "" : "ies"}
+              Deduplicated {collapsedCount} repeated retr{collapsedCount === 1 ? "y" : "ies"}
+            </span>
+          )}
+          {rows.length >= 200 && (
+            <span className="tabular text-[11.5px] font-medium text-[var(--text-muted)]">
+              Showing latest 200 requests
             </span>
           )}
         </div>

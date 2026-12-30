@@ -31,13 +31,14 @@ import {
   ALL_GRANULAR_TABS,
   defaultPermissionsForRole,
   defaultTabsForRole,
+  isDeveloperWithAdminAccess,
   normalizePermissionsObject,
   STAFF_PERMISSION_GROUPS,
 } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useStore } from "../context/StoreContext";
 import { functions } from "../firebase";
-import { fetchStaffActivityLog } from "../utils/staffActivityLog";
+import { fetchStaffActivityLog, formatActivityAction, formatBucketLabel } from "../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../utils/walletExport";
 import { MAX_STAFF_EMAIL_ALIASES, normalizeEmailAliasList } from "../utils/staffEmailAlias";
 
@@ -83,6 +84,7 @@ const ACTION_META = {
   password_changed_self: { label: "Changed Own Password", group: "auth", tone: "amber" },
   disable_staff: { label: "Disabled Account", group: "staff", tone: "rose" },
   enable_staff: { label: "Re-enabled Account", group: "staff", tone: "emerald" },
+  primary_email_changed: { label: "Primary Email Changed", group: "auth", tone: "amber" },
   wallet_clear: { label: "Wallet Cleared", group: "destructive", tone: "rose" },
   wallet_deduct: { label: "Wallet Deducted", group: "destructive", tone: "amber" },
   deletion_report: { label: "Record Deleted", group: "destructive", tone: "rose" },
@@ -138,6 +140,12 @@ function summarizeAuditEntry(e) {
   if (e.action === "enable_staff") {
     return `Re-enabled login for ${e.targetName || e.targetEmail || e.targetUid}`;
   }
+  if (e.action === "primary_email_changed") {
+    const ch = e.changes || {};
+    const prev = ch.previousEmail || e.previousEmail || "previous email";
+    const next = ch.newEmail || e.targetEmail || "new email";
+    return `Changed primary login email for ${e.targetName || e.targetUid}: ${prev} → ${next}${ch.keptOldEmailAsAlias ? " (kept previous email as alias)" : ""} & signed out all sessions`;
+  }
   if (e.action === "update_staff") {
     const parts = [];
     if (e.previousRole && e.role && e.previousRole !== e.role) parts.push(`Role: ${e.previousRole} → ${e.role}`);
@@ -154,7 +162,7 @@ function summarizeAuditEntry(e) {
     }
     return `Updated ${e.targetName || e.targetEmail || e.targetUid}${parts.length ? ` (${parts.join(" · ")})` : ""}`;
   }
-  return e.action;
+  return formatActivityAction(e.action);
 }
 
 export default function AdminStaffAccounts() {
@@ -163,6 +171,7 @@ export default function AdminStaffAccounts() {
   const navigate = useNavigate();
 
   const canManageStaff = Boolean(permissions?.canManageStaff || hasAdminPermissions);
+  const canChangePrimaryEmail = isDeveloperWithAdminAccess(client);
   const canExportAudit = Boolean(permissions?.canExportData);
 
   const canViewAuditTab =
@@ -211,6 +220,8 @@ export default function AdminStaffAccounts() {
   // Edit / Password modal
   const [editing, setEditing] = useState(null);
   const [eName, setEName] = useState("");
+  const [ePrimaryEmail, setEPrimaryEmail] = useState("");
+  const [eKeepOldAsAlias, setEKeepOldAsAlias] = useState(true);
   const [eAliases, setEAliases] = useState([]);
   const [eAliasInput, setEAliasInput] = useState("");
   const [eAliasErr, setEAliasErr] = useState("");
@@ -224,6 +235,7 @@ export default function AdminStaffAccounts() {
   const [eBusy, setEBusy] = useState(false);
   const [eErr, setEErr] = useState("");
   const [confirmPwResetOpen, setConfirmPwResetOpen] = useState(false);
+  const [confirmEmailChangeOpen, setConfirmEmailChangeOpen] = useState(false);
   const [confirmToggleStaff, setConfirmToggleStaff] = useState(null);
 
   const showToast = useCallback((type, message) => {
@@ -437,6 +449,8 @@ export default function AdminStaffAccounts() {
   const openEdit = (s) => {
     setEditing(s);
     setEName(s.name || "");
+    setEPrimaryEmail(String(s.email || "").trim().toLowerCase());
+    setEKeepOldAsAlias(true);
     setEAliases(Array.isArray(s.emailAliases) ? s.emailAliases : []);
     setEAliasInput("");
     setEAliasErr("");
@@ -451,18 +465,23 @@ export default function AdminStaffAccounts() {
     setENewPw("");
     setEErr("");
     setConfirmPwResetOpen(false);
+    setConfirmEmailChangeOpen(false);
   };
 
   const executeUpdate = async () => {
     if (!editing) return;
     setEErr("");
     setEAliasErr("");
-    const finalAliases = addAliasesFromInput(eAliasInput, eAliases, setEAliases, setEAliasInput, setEAliasErr, editing.email);
+    const normalizedCurrentPrimary = String(editing.email || "").trim().toLowerCase();
+    const normalizedRequestedPrimary = String(ePrimaryEmail || "").trim().toLowerCase();
+    const emailChanged = canChangePrimaryEmail && Boolean(normalizedRequestedPrimary) && normalizedRequestedPrimary !== normalizedCurrentPrimary;
+    const targetPrimaryForAliasCheck = emailChanged ? normalizedRequestedPrimary : normalizedCurrentPrimary;
+    const finalAliases = addAliasesFromInput(eAliasInput, eAliases, setEAliases, setEAliasInput, setEAliasErr, targetPrimaryForAliasCheck);
     if (finalAliases === null) return;
     setEBusy(true);
     try {
       const selectedStore = stores.find((st) => st.id === eStoreId) || stores[0];
-      await call("adminUpdateStaff", {
+      const payload = {
         uid: editing.uid,
         name: eName.trim(),
         emailAliases: finalAliases,
@@ -474,23 +493,31 @@ export default function AdminStaffAccounts() {
         storeId: selectedStore?.id || eStoreId || "kothrud-dark-store",
         storeType: selectedStore?.type || "dark_store",
         ...(eNewPw ? { newPassword: eNewPw } : {}),
-      });
-      if (eNewPw && editing.uid === client?.uid) {
+        ...(emailChanged ? { newEmail: normalizedRequestedPrimary, keepOldEmailAsAlias: eKeepOldAsAlias } : {}),
+      };
+      await call("adminUpdateStaff", payload);
+      if ((eNewPw || emailChanged) && editing.uid === client?.uid) {
         setEditing(null);
         setConfirmPwResetOpen(false);
+        setConfirmEmailChangeOpen(false);
         await logout();
         return;
       }
+      const notes = [];
+      if (emailChanged) notes.push(`primary email changed to ${normalizedRequestedPrimary}${eKeepOldAsAlias ? " (previous kept as alias)" : ""}`);
+      if (eNewPw) notes.push("password reset");
+      if (emailChanged || eNewPw) notes.push("all active sessions signed out");
       showToast(
         "success",
-        `Updated ${eName.trim() || editing.email}${eNewPw ? " — password reset and all active sessions signed out" : ""}.`,
+        `Updated ${eName.trim() || editing.email}${notes.length ? ` — ${notes.join(", ")}` : ""}.`,
       );
       setEditing(null);
+      setConfirmEmailChangeOpen(false);
       loadStaff();
       if (activeTab === "audit") loadAudit(true);
     } catch (err) {
       setEErr(err?.message || "Could not update account.");
-      if (confirmPwResetOpen) throw err;
+      if (confirmPwResetOpen || confirmEmailChangeOpen) throw err;
     } finally {
       setEBusy(false);
     }
@@ -506,6 +533,17 @@ export default function AdminStaffAccounts() {
     }
     if (eNewPw && eNewPw.length < 6) {
       setEErr("New password must be at least 6 characters.");
+      return;
+    }
+    const normalizedCurrentPrimary = String(editing.email || "").trim().toLowerCase();
+    const normalizedRequestedPrimary = String(ePrimaryEmail || "").trim().toLowerCase();
+    const emailChanged = canChangePrimaryEmail && Boolean(normalizedRequestedPrimary) && normalizedRequestedPrimary !== normalizedCurrentPrimary;
+    if (emailChanged) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedRequestedPrimary)) {
+        setEErr("Enter a valid primary login email address.");
+        return;
+      }
+      setConfirmEmailChangeOpen(true);
       return;
     }
     if (eNewPw) {
@@ -642,25 +680,25 @@ export default function AdminStaffAccounts() {
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Accounts</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={stats.total} />
+                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.total} />}
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-emerald-fg)" }}>Active Logins</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={stats.active} />
+                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.active} />}
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-violet-fg)" }}>Developers</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={stats.devCount} />
+                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.devCount} />}
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">Manager Portal Access</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={stats.managerCount} />
+                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.managerCount} />}
               </p>
             </div>
           </div>
@@ -933,6 +971,8 @@ export default function AdminStaffAccounts() {
                     <option value="b2b">Admin Portal</option>
                     <option value="manager">Manager Dashboard</option>
                     <option value="store_app">Store App</option>
+                    <option value="rider_app">Rider App</option>
+                    <option value="system">System / Functions</option>
                   </select>
                 </div>
 
@@ -990,7 +1030,18 @@ export default function AdminStaffAccounts() {
                             </td>
                           </tr>
                         ) : filteredAudit.map((e) => {
-                          const meta = ACTION_META[e.action] || { label: e.action, tone: "slate" };
+                          const meta = ACTION_META[e.action] || { label: formatActivityAction(e.action), tone: "slate" };
+                          const portalKey = String(e.portal || "b2b").toLowerCase();
+                          const portalTone =
+                            portalKey === "manager" || portalKey === "manager_dashboard"
+                              ? "blue"
+                              : portalKey === "store_app"
+                                ? "amber"
+                                : portalKey === "rider_app"
+                                  ? "slate"
+                                  : portalKey === "admin_functions" || portalKey === "system"
+                                    ? "violet"
+                                    : "emerald";
                           return (
                             <tr key={e.id}>
                               <td className="tabular whitespace-nowrap text-[var(--text-muted)]">
@@ -1024,8 +1075,8 @@ export default function AdminStaffAccounts() {
                               </td>
                               <td className="whitespace-nowrap">
                                 <StatusPill
-                                  tone={e.portal === "manager" ? "blue" : e.portal === "store_app" ? "amber" : "emerald"}
-                                  label={e.portal === "manager" ? "Manager Dashboard" : e.portal === "store_app" ? "Store App" : "Admin Portal"}
+                                  tone={portalTone}
+                                  label={formatBucketLabel(e.portal || "b2b")}
                                   size="xs"
                                 />
                               </td>
@@ -1365,6 +1416,41 @@ export default function AdminStaffAccounts() {
               <input className="console-input" required value={eName} onChange={(e) => setEName(e.target.value)} />
             </div>
 
+            {canChangePrimaryEmail && (
+              <div className="space-y-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)]/35 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <label className={labelCls + " !mb-0"}>Primary Login Email</label>
+                  <span className="rounded-full border border-[var(--sem-violet-bd)] bg-[var(--sem-violet-bg)] px-2 py-0.5 text-[9.5px] font-semibold uppercase" style={{ color: "var(--sem-violet-fg)" }}>
+                    Dev + Admin only
+                  </span>
+                </div>
+                <input
+                  className="console-input bg-[var(--bg-surface)]"
+                  type="email"
+                  required
+                  value={ePrimaryEmail}
+                  onChange={(e) => setEPrimaryEmail(e.target.value)}
+                  placeholder="primary@andes.co.in"
+                />
+                {String(ePrimaryEmail || "").trim().toLowerCase() !== String(editing.email || "").trim().toLowerCase() && (
+                  <>
+                    <label className="flex cursor-pointer items-center gap-2 pt-0.5 text-[11.5px] font-medium text-[var(--text-primary)]">
+                      <input
+                        type="checkbox"
+                        className="accent-[var(--accent)]"
+                        checked={eKeepOldAsAlias}
+                        onChange={(e) => setEKeepOldAsAlias(e.target.checked)}
+                      />
+                      <span>Keep previous email ({editing.email}) as a secondary alias</span>
+                    </label>
+                    <p className="text-[11px] font-medium" style={{ color: "var(--sem-amber-fg)" }}>
+                      Warning: changing the primary email signs out all active sessions for this account immediately.
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1.5">
               <label className={labelCls}>Secondary Login Emails (Aliases)</label>
               <div className="flex gap-2">
@@ -1657,6 +1743,29 @@ export default function AdminStaffAccounts() {
         confirmLabel="Reset Password & Sign Out All Sessions"
         onConfirm={executeUpdate}
         onClose={() => setConfirmPwResetOpen(false)}
+      />
+
+      <DestructiveConfirmModal
+        open={confirmEmailChangeOpen}
+        tone="warning"
+        confirmKeyword=""
+        title={editing?.uid === client?.uid ? "Change Your Own Primary Email?" : "Change Primary Login Email?"}
+        subtitle="Developer + Admin security action (logged in audit trail)"
+        targetLabel={editing ? `${editing.email} → ${String(ePrimaryEmail || "").trim().toLowerCase()}` : ""}
+        consequences={[
+          "Immediately updates the Firebase Authentication sign-in email for this account.",
+          eKeepOldAsAlias
+            ? `Keeps ${editing?.email || "the previous email"} as a secondary login alias so they can still sign in with either address.`
+            : `Removes ${editing?.email || "the previous email"} from signing into this account.`,
+          "Revokes all active sessions everywhere so every open Admin Portal, Manager Dashboard, and Store App signs out immediately with a warning.",
+          ...(eNewPw ? ["Also applies the new password you entered."] : []),
+          ...(editing?.uid === client?.uid
+            ? ["Because this is your own account, your current session will sign out right away."]
+            : []),
+        ]}
+        confirmLabel="Change Email & Sign Out All Sessions"
+        onConfirm={executeUpdate}
+        onClose={() => setConfirmEmailChangeOpen(false)}
       />
     </div>
   );

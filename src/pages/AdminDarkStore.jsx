@@ -746,7 +746,7 @@ export default function AdminDarkStore() {
         }
       }
       await batch.commit();
-      showToast("Applied 10-rack B2C blueprint (A–J · 150 rack slots + 2 crates)");
+      showToast("Applied 10-rack B2C blueprint (A–J · 150 rack slots + 2 crates (152 total))");
     } catch (err) {
       showToast(formatActionableError(err, "Apply 10-rack blueprint"));
     }
@@ -1960,7 +1960,7 @@ export default function AdminDarkStore() {
       <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="Dark Store Operations"
-          subtitle="Ground Floor Racks (A–J · 150 rack slots + 2 crates), 5-Lane Service Routing, Jute Bag QR Studio (60×60 mm default) & Worker 4-Digit PINs."
+          subtitle="Ground Floor Racks (A–J · 150 rack slots + 2 crates (152 total)), 5-Lane Service Routing, Jute Bag QR Studio (60×60 mm default) & Worker 4-Digit PINs."
           onMenuClick={() => setMobileMenuOpen(true)}
           actions={(
             <div className="flex items-center gap-1.5">
@@ -2440,7 +2440,7 @@ export default function AdminDarkStore() {
                   <option value="pinned">Pinned / High Priority</option>
                   <option value="overdue_start">Overdue Start (Intake)</option>
                   <option value="start_today">Start Today (Intake)</option>
-                  <option value="auto_sla">AUTO-SLA Escalated</option>
+                  <option value="auto_sla">Priority Escalated</option>
                   <option value="delayed">Delayed past SLA</option>
                   <option value="express">Express only</option>
                   <option value="at_store">At Store</option>
@@ -2632,7 +2632,7 @@ export default function AdminDarkStore() {
                                 }}
                                 title={b.priorityReason || "SLA Auto-Escalated"}
                               >
-                                Auto-SLA
+                                Priority Escalated
                               </span>
                             )}
                             {b.waSent && (

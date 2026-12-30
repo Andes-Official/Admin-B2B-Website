@@ -819,7 +819,7 @@ export default function AdminServiceCoverage() {
             </div>
             <div className="console-bento px-4 py-3.5 lg:px-5 lg:py-4">
               <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Off / Upcoming
+                Inactive / Upcoming
               </p>
               <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none text-[var(--text-secondary)]">
                 <RollingNumber value={counts.inactive} />
@@ -829,7 +829,7 @@ export default function AdminServiceCoverage() {
             <div className="console-bento px-4 py-3.5 lg:px-5 lg:py-4">
               <div className="flex flex-wrap items-center justify-between gap-1">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                  HQ Radius
+                  Core Radius
                 </p>
                 <span
                   className="rounded-full border px-1.5 py-0.5 text-[9.5px] font-semibold"
@@ -839,20 +839,20 @@ export default function AdminServiceCoverage() {
                     color: "var(--accent-ink)",
                   }}
                 >
-                  10km backstop
+                  Extended zones allowed
                 </span>
               </div>
               <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none text-[var(--text-primary)]">
                 {serviceRadiusKm} km
               </p>
-              <p className="mt-1 text-[11px] text-[var(--text-muted)]">Hard-capped server-side</p>
+              <p className="mt-1 text-[11px] text-[var(--text-muted)]">Core HQ radius · extended areas tracked separately</p>
             </div>
             <div className="console-bento col-span-2 px-4 py-3.5 lg:col-span-1 lg:px-5 lg:py-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
                   Live Ordering
                 </p>
-                <StatusPill tone="violet" label="Admin Only" size="xs" />
+                <StatusPill tone="violet" label="Admin-managed" size="xs" />
               </div>
               <p
                 className="font-display mt-1.5 text-[24px] font-bold leading-none"
@@ -861,7 +861,7 @@ export default function AdminServiceCoverage() {
                 {isAcceptingOrders ? "OPEN" : "PAUSED"}
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                Instant: {instantEnabled ? "ON" : "OFF"} · Plans: {subscriptionsEnabled ? "ON" : "OFF"}
+                Instant: {instantEnabled ? "Active" : "Inactive"} · Plans: {subscriptionsEnabled ? "Active" : "Inactive"}
               </p>
             </div>
           </div>

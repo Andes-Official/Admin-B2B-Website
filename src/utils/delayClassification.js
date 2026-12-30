@@ -311,6 +311,8 @@ export function isTestLikeOrder(order) {
   return false;
 }
 
+const DELAYED_CLEARED_BEFORE = "2026-11-17";
+
 export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDay(), nowMs = Date.now() } = {}) {
   const bookedMs = resolveBookedMs(order);
   const pickupDay = resolvePickupDay(order);
@@ -403,7 +405,8 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
       const delayHours = slaMs && effectiveNowMs > slaMs
         ? Math.max(1, Math.floor((effectiveNowMs - slaMs) / 3600e3))
         : delayDays * 24;
-      const isStuckLegacy = delayDays >= 3 || delayHours >= 72;
+      const isLegacyCutoff = Boolean(pickupDay && pickupDay < DELAYED_CLEARED_BEFORE);
+      const isStuckLegacy = isLegacyCutoff || delayDays >= 3 || delayHours >= 72;
       const dayWord = delayDays === 1 ? "day" : "days";
       return {
         ...base,
@@ -438,7 +441,8 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
         delayHours = Math.max(1, Math.floor((effectiveNowMs - dueMs) / 3600e3));
         delayDays = delayHours >= 24 ? Math.floor(delayHours / 24) : 0;
       }
-      const isStuckLegacy = delayDays >= 3 || delayHours >= 72;
+      const isLegacyCutoff = Boolean((dropDay || pickupDay) && (dropDay || pickupDay) < DELAYED_CLEARED_BEFORE);
+      const isStuckLegacy = isLegacyCutoff || delayDays >= 3 || delayHours >= 72;
       const dayWord = delayDays === 1 ? "day" : "days";
       return {
         ...base,
@@ -471,7 +475,8 @@ export function classifyOrderDelay(order, { bags = [], referenceDay = todayIstDa
         delayHours = Math.max(1, Math.floor((effectiveNowMs - slaMs) / 3600e3));
         delayDays = delayHours >= 24 ? Math.floor(delayHours / 24) : 0;
       }
-      const isStuckLegacy = delayDays >= 3 || delayHours >= 72;
+      const isLegacyCutoff = Boolean((dropDay || pickupDay) && (dropDay || pickupDay) < DELAYED_CLEARED_BEFORE);
+      const isStuckLegacy = isLegacyCutoff || delayDays >= 3 || delayHours >= 72;
       const dayWord = delayDays === 1 ? "day" : "days";
       return {
         ...base,

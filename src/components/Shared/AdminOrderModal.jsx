@@ -31,7 +31,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   const [isGeneratingInvoice, setIsGeneratingInvoice] = useState(false);
   const [copiedPayId, setCopiedPayId] = useState(false);
   const [localRiders, setLocalRiders] = useState([]);
-  const [localCap, setLocalCap] = useState(20);
+  const [localCap, setLocalCap] = useState(30);
   const [deliveryPolicy, setDeliveryPolicy] = useState(null);
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [assignNotice, setAssignNotice] = useState("");
@@ -58,6 +58,19 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       order.source === "cartdetails" ||
       order.source === "website"
     : false;
+
+  // Close modal on Escape key
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setIsEditing(false);
+        onClose?.();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   // Load the current order data into the edit form whenever the modal opens
   useEffect(() => {
@@ -749,7 +762,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                 <FiEdit2 size={18} />
               </button>
             )}
-            <button onClick={() => { setIsEditing(false); onClose(); }} className="p-2 text-slate-400 hover:text-[#DC2626] hover:bg-red-50 rounded-xl transition-colors">
+            <button type="button" aria-label="Close" onClick={() => { setIsEditing(false); onClose(); }} className="p-2 text-slate-400 hover:text-[#DC2626] hover:bg-red-50 rounded-xl transition-colors">
               <FiX size={20} />
             </button>
           </div>
@@ -844,18 +857,21 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                     </div>
                   ) : (
                     <p className="text-[18px] font-black text-[var(--text-primary)]">
-                      {(Number(order.items) || 0) > 0
-                        ? order.items
-                        : (Number(order.clothesCount) || 0) > 0
-                          ? order.clothesCount
-                          : (order.service_breakdown && typeof order.service_breakdown === "object"
-                              ? ["wash_and_iron", "wash_and_fold", "only_iron", "dry_clean", "other"].reduce(
-                                  (sum, k) => sum + (Number(order.service_breakdown[k]?.qty ?? order.service_breakdown[k]?.pieces) || 0),
-                                  0
-                                )
-                              : 0) ||
-                            Object.values(order.details || {}).reduce((s, v) => s + v, 0) ||
-                            0}{" "}
+                      {(() => {
+                        const rawCount = Math.max(Number(order.items) || 0, Number(order.clothesCount) || 0);
+                        const sbLinesSum = Array.isArray(pricedOrder?.serviceBreakdown)
+                          ? pricedOrder.serviceBreakdown.reduce((sum, l) => sum + (Number(l?.quantity ?? l?.qty) || 0), 0)
+                          : 0;
+                        const sbObjSum =
+                          order.service_breakdown && typeof order.service_breakdown === "object"
+                            ? ["wash_and_iron", "wash_and_fold", "only_iron", "dry_clean", "other"].reduce(
+                                (sum, k) => sum + (Number(order.service_breakdown[k]?.qty ?? order.service_breakdown[k]?.pieces) || 0),
+                                0
+                              )
+                            : 0;
+                        const detailsSum = Object.values(order.details || {}).reduce((s, v) => s + (Number(v) || 0), 0);
+                        return Math.max(rawCount, sbLinesSum, sbObjSum, detailsSum, 0);
+                      })()}{" "}
                       <span className="text-[12px] text-slate-500">pcs</span>
                     </p>
                   )}

@@ -756,8 +756,8 @@ export function resolvePaymentInfo(rawOrder = {}) {
     isRiderPayment = true;
     const rLower = riderMethod.toLowerCase();
     if (rLower.includes("cash") || rLower.includes("cod")) {
-      paymentMode = "cash";
-      paymentMethodLabel = walletUsed > 0 ? "Wallet + Cash (Rider)" : "Cash (Rider)";
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI (Doorstep)" : "UPI (Doorstep)";
     } else if (paymentGateway) {
       paymentMode = "online";
       paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
@@ -789,8 +789,8 @@ export function resolvePaymentInfo(rawOrder = {}) {
       paymentMode = "online";
       paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
     } else if (iLower === "cod" || iLower.includes("cash") || iLower.includes("doorstep")) {
-      paymentMode = "cash";
-      paymentMethodLabel = walletUsed > 0 ? "Wallet + Cash (COD)" : "Cash (COD)";
+      paymentMode = "online";
+      paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI (Doorstep)" : "UPI (Doorstep)";
     } else if (iLower.includes("upi") || iLower.includes("qr") || iLower.includes("gpay") || iLower.includes("paytm")) {
       paymentMode = "online";
       paymentMethodLabel = walletUsed > 0 ? "Wallet + UPI" : "UPI";

@@ -1088,17 +1088,39 @@ export function computeCanonicalAnalytics({
   const prevEnd = addIstDays(start, -1);
   const prevStart = addIstDays(prevEnd, -(spanDays - 1));
 
+  // For single-day operational views (1d / Today), delivered & revenue follow delivery date (IST)
+  // excluding manual backdated old-order cleanups, matching Manager & Checklist.
+  const isSingleDayView = spanDays === 1 && !isAllTime;
+  const isManualBackdatedRow = (r) => {
+    if (!r.isDelivered || !r.deliveredMs) return false;
+    const delDay = msToIstDay(r.deliveredMs);
+    const baseline = r.dropDay || r.dayStr;
+    if (!delDay || !baseline) return false;
+    return dayDiffIst(baseline, delDay) >= 3;
+  };
+  const revDayOf = (r) => {
+    if (r.b2b) return r.dayStr;
+    if (r.isDelivered && r.deliveredMs) return msToIstDay(r.deliveredMs);
+    return r.dayStr;
+  };
+
   const periodRows = scopedAll.filter((r) => r.dayStr >= start && r.dayStr <= end);
   const prevRows = isAllTime ? [] : scopedAll.filter((r) => r.dayStr >= prevStart && r.dayStr <= prevEnd);
 
-  const deliveredRows = periodRows.filter((r) => r.isDelivered);
-  const revenueRows = periodRows.filter((r) => r.isRevenueEligible);
+  const deliveredRows = isSingleDayView
+    ? scopedAll.filter((r) => r.isDelivered && r.deliveredMs && msToIstDay(r.deliveredMs) === end && !isManualBackdatedRow(r))
+    : periodRows.filter((r) => r.isDelivered);
+  const revenueRows = isSingleDayView
+    ? scopedAll.filter((r) => r.isRevenueEligible && revDayOf(r) === end && !isManualBackdatedRow(r))
+    : periodRows.filter((r) => r.isRevenueEligible);
   const cancelledRows = periodRows.filter((r) => r.isCancelled);
   const openRows = periodRows.filter((r) => r.isOpen);
   const overdueRows = openRows.filter((r) => r.isOverdue);
   const stuckLegacyRows = openRows.filter((r) => r.isStuckLegacy);
 
-  const prevRevenueRows = prevRows.filter((r) => r.isRevenueEligible);
+  const prevRevenueRows = isSingleDayView
+    ? scopedAll.filter((r) => r.isRevenueEligible && revDayOf(r) === prevEnd && !isManualBackdatedRow(r))
+    : prevRows.filter((r) => r.isRevenueEligible);
 
   // Reconciled Headline KPIs — exact sum of revenueRows so B2C + B2B === Net Revenue identically
   const grossRevenueRaw = revenueRows.reduce((s, r) => s + r.gross, 0);
@@ -1126,11 +1148,30 @@ export function computeCanonicalAnalytics({
   const ordersStuckLegacy = stuckLegacyRows.length;
 
   const paidDeliveredCount = deliveredRows.filter((r) => r.payment.paid).length;
-  // Unpaid Due matches Manager & Checklist: B2C only, weighed, non-zero, Ready/OFD/Delivered, unpaid or part-paid
-  const unpaidDeliveredRows = b2cRevRows.filter((r) => !r.payment.paid && (r.partialMeta?.hasExplicitSplitDue ? r.partialMeta.amountDue > 0 : r.net > 0) && r.isWeighed !== false);
+  // Unpaid Due strictly counts truly DELIVERED B2C orders (weighed, unpaid or part-due > 0)
+  // so Unpaid Delivered matches the Ledger "Unpaid" filter 1-to-1.
+  const isUnpaidOrderRow = (r) =>
+    !r.b2b &&
+    !r.payment.paid &&
+    (r.partialMeta?.hasExplicitSplitDue ? r.partialMeta.amountDue > 0 : r.net > 0) &&
+    r.isWeighed !== false;
+  const unpaidDeliveredRows = b2cDelivered.filter(isUnpaidOrderRow);
   const unpaidDeliveredAmount = Math.round(
     unpaidDeliveredRows.reduce((s, r) => s + (r.partialMeta?.hasExplicitSplitDue ? r.partialMeta.amountDue : r.net), 0)
   );
+  const unpaidActiveDeliveryRows = b2cRevRows.filter((r) => !r.isDelivered && isUnpaidOrderRow(r));
+  const unpaidActiveDeliveryAmount = Math.round(
+    unpaidActiveDeliveryRows.reduce((s, r) => s + (r.partialMeta?.hasExplicitSplitDue ? r.partialMeta.amountDue : r.net), 0)
+  );
+  const paidB2cDeliveredCount = b2cDelivered.filter((r) => r.payment.paid).length;
+  const zeroOrPlanB2cDeliveredCount = Math.max(0, b2cDelivered.length - paidB2cDeliveredCount - unpaidDeliveredRows.length);
+  const deliveredBreakdown = {
+    total: ordersDelivered,
+    paidB2c: paidB2cDeliveredCount,
+    unpaidB2c: unpaidDeliveredRows.length,
+    zeroOrPlanB2c: zeroOrPlanB2cDeliveredCount,
+    b2b: b2bDelivered.length,
+  };
 
   const prevNetRevenue = Math.round(prevRevenueRows.reduce((s, r) => s + r.net, 0));
   const prevOrdersPlaced = prevRows.length;
@@ -1843,6 +1884,9 @@ export function computeCanonicalAnalytics({
       paidSharePct: roundPct(paidDeliveredCount, ordersDelivered),
       unpaidDeliveredCount: unpaidDeliveredRows.length,
       unpaidDeliveredAmount,
+      unpaidActiveDeliveryCount: unpaidActiveDeliveryRows.length,
+      unpaidActiveDeliveryAmount,
+      deliveredBreakdown,
       b2cRevenue,
       b2bRevenue,
       prevNetRevenue,

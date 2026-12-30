@@ -291,9 +291,21 @@ export default function AdminStaffs() {
     const claimedRiders = new Set();
 
     const portalByEmail = new Map();
+    const portalByPhone = new Map();
+    const portalByName = new Map();
     for (const p of portalStaff) {
       const em = String(p.email || "").trim().toLowerCase();
       if (em) portalByEmail.set(em, p);
+      if (Array.isArray(p.emailAliases)) {
+        for (const al of p.emailAliases) {
+          const cleanAl = String(al || "").trim().toLowerCase();
+          if (cleanAl) portalByEmail.set(cleanAl, p);
+        }
+      }
+      const ph = phone10(p.phone || p.mobile);
+      if (ph) portalByPhone.set(ph, p);
+      const nk = normName(p.name);
+      if (nk && nk.length >= 4 && !portalByName.has(nk)) portalByName.set(nk, p);
     }
 
     const rows = activeDir.map((d) => {
@@ -301,7 +313,7 @@ export default function AdminStaffs() {
       const candidateUid = d.linkedStaffAccountUid || worker?.linked_staff_uid || "";
       let portal = candidateUid ? portalByUid.get(candidateUid) || null : null;
       if (!portal) {
-        const emailCandidates = [d.linkedStaffEmail, d.personalEmail, worker?.linked_staff_email, d.email]
+        const emailCandidates = [d.linkedStaffEmail, d.personalEmail, d.customerEmail, worker?.linked_staff_email, d.email]
           .map((x) => String(x || "").trim().toLowerCase())
           .filter(Boolean);
         for (const em of emailCandidates) {
@@ -309,6 +321,21 @@ export default function AdminStaffs() {
             portal = portalByEmail.get(em);
             break;
           }
+        }
+      }
+      if (!portal) {
+        const phoneCandidates = [d.staffPhone, d.customerPhone, worker?.phone].map(phone10).filter(Boolean);
+        for (const ph of phoneCandidates) {
+          if (portalByPhone.has(ph)) {
+            portal = portalByPhone.get(ph);
+            break;
+          }
+        }
+      }
+      if (!portal) {
+        const nk = normName(d.name);
+        if (nk && nk.length >= 4 && portalByName.has(nk)) {
+          portal = portalByName.get(nk);
         }
       }
       if (portal?.uid) claimedPortal.add(portal.uid);
@@ -358,6 +385,20 @@ export default function AdminStaffs() {
 
     for (const w of workers) {
       if (claimedWorkers.has(w.id) || removedWorkerIds.has(w.id)) continue;
+      const wPhone = phone10(w.phone);
+      const wName = normName(w.name);
+      const existingMatch = rows.find((row) =>
+        !row.worker && (
+          (wPhone && (phone10(row.staffPhone) === wPhone || phone10(row.customerPhone) === wPhone)) ||
+          (wName && wName.length >= 4 && normName(row.name) === wName && normFirstWord(row.name) === normFirstWord(w.name))
+        )
+      );
+      if (existingMatch) {
+        existingMatch.worker = w;
+        existingMatch.linkedWorkerId = existingMatch.linkedWorkerId || w.id;
+        claimedWorkers.add(w.id);
+        continue;
+      }
       rows.push({
         staffId: "",
         persisted: false,
@@ -382,6 +423,20 @@ export default function AdminStaffs() {
       if (r.removedAt || r.isActive === false || claimedRiders.has(r.id) || removedRiderIds.has(r.id)) continue;
       const email = String(r.email || "").toLowerCase();
       if (email === "rider@andes.co.in" || email === "andesrider1@gmail.com" || email === "testing@andes.co.in") continue;
+      const rPhone = phone10(r.phone || r.mobile);
+      const rName = normName(r.name);
+      const existingMatch = rows.find((row) =>
+        (rPhone && (phone10(row.staffPhone) === rPhone || phone10(row.customerPhone) === rPhone)) ||
+        (rName && rName.length >= 4 && normName(row.name) === rName && normFirstWord(row.name) === normFirstWord(r.name))
+      );
+      if (existingMatch) {
+        if (!existingMatch.linkedRiderIds.includes(r.id)) {
+          existingMatch.linkedRiderIds = [...existingMatch.linkedRiderIds, r.id];
+          existingMatch.linkedRiders = [...existingMatch.linkedRiders, r];
+        }
+        claimedRiders.add(r.id);
+        continue;
+      }
       rows.push({
         staffId: "",
         persisted: false,

@@ -538,7 +538,7 @@ export default function AdminB2BTab() {
           >
             <option value="All">All B2B Clients ({uniqueClients.length})</option>
             {uniqueClients.map((c) => (
-              <option key={c} value={c}>{c}</option>
+              <option key={c} value={c}>{formatB2bClientDisplay(c)}</option>
             ))}
           </select>
 
@@ -732,10 +732,18 @@ export default function AdminB2BTab() {
                       </td>
 
                       <td className="tabular text-right whitespace-nowrap">
-                        <div className="text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
-                          ₹{(e.calculatedRevenue || 0).toLocaleString("en-IN", {
-                            minimumFractionDigits: Number.isInteger(e.calculatedRevenue) ? 0 : 2,
-                            maximumFractionDigits: 2,
+                        <div
+                          className="text-[13.5px] font-semibold"
+                          style={{ color: "var(--text-primary)" }}
+                          title={
+                            isHostel99
+                              ? `Hostel 99 flat monthly share: ₹28,000 ÷ ${daysInMonth} days${e.h99BatchesOnDate > 1 ? ` ÷ ${e.h99BatchesOnDate} same-day batches` : ""} = ₹${(e.calculatedRevenue || 0).toFixed(2)}`
+                              : undefined
+                          }
+                        >
+                          ₹{(isHostel99 ? Math.round(e.calculatedRevenue || 0) : (e.calculatedRevenue || 0)).toLocaleString("en-IN", {
+                            minimumFractionDigits: !isHostel99 && !Number.isInteger(e.calculatedRevenue) ? 2 : 0,
+                            maximumFractionDigits: isHostel99 ? 0 : 2,
                           })}
                         </div>
                         {isOne8 && (
@@ -1047,6 +1055,14 @@ function B2BPropertiesModal({ onClose, canDelete = true, derivedClients = [] }) 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   useEffect(
     () =>
       onSnapshot(
@@ -1139,7 +1155,7 @@ function B2BPropertiesModal({ onClose, canDelete = true, derivedClients = [] }) 
               The manager sees these each day and enters their orders
             </p>
           </div>
-          <button type="button" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+          <button type="button" aria-label="Close" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
             <FiX size={16} />
           </button>
         </div>
@@ -1310,6 +1326,14 @@ function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSu
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === "Escape") onClose?.();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   const set = (patch) => setForm((f) => ({ ...f, ...patch }));
 
   const dates = useMemo(() => {
@@ -1409,7 +1433,7 @@ function B2BAddModal({ clients, defaultDate, actorEmail = "admin", onClose, onSu
               One date, or the same batch for every date in a range
             </p>
           </div>
-          <button type="button" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+          <button type="button" aria-label="Close" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
             <FiX size={16} />
           </button>
         </div>
@@ -1723,7 +1747,7 @@ function B2BEditModal({ entry, onClose, onSuccess, canDelete = true, actorEmail 
               {entry.client} · Batch #{entry.batchNo} · {entry.date}
             </p>
           </div>
-          <button type="button" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
+          <button type="button" aria-label="Close" onClick={onClose} className="console-btn-secondary h-8 w-8 p-0">
             <FiX size={16} />
           </button>
         </div>

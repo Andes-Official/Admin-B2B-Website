@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { detectAcquisitionSource } from '../api/customerAcquisitionApi';
 import { isPlaceholderPhone } from '../utils/phoneUtils';
+import { isTestOrder as isCanonicalTestOrder, msToIstDay, tsToMs } from '../utils/canonicalAnalytics';
 
 // Module-level constant — avoids array recreation inside every useMemo invocation
 const ANALYTICS_CHANNELS = ["App", "Auto", "Website", "WhatsApp", "Outlet", "Call", "Student", "Referral"];
@@ -20,18 +21,18 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
         (o.source === 'admin' && o.type === 'regular'))
     );
 
-    // Explicitly exclude Cancelled, Abandoned, and Test orders from all metric calculations.
-    const isTestFlag = (o) => Boolean(o && (o.isTestOrder === true || o.isTest === true || o.testOrder === true || o.isDemo === true));
+    // Explicitly exclude Cancelled, Abandoned, and Test orders using canonical isTestOrder.
+    const isTestFlag = (o) => isCanonicalTestOrder(o);
     const EXCLUDED_STATUSES = new Set(['Cancelled', 'Abandoned', 'cancelled', 'canceled']);
     const regularOrders = allRegularOrders.filter(
       (o) => !EXCLUDED_STATUSES.has(o.status) && o.type !== 'abandoned' && !isTestFlag(o)
     );
 
-    // 2. Parse dates for periods
-    const from = new Date(dateFrom);
-    from.setHours(0, 0, 0, 0);
-    const to = new Date(dateTo);
-    to.setHours(23, 59, 59, 999);
+    // 2. Parse dates strictly in IST YYYY-MM-DD so browser timezone never shifts December orders
+    const fromDayStr = String(dateFrom || '').slice(0, 10) || msToIstDay(Date.now());
+    const toDayStr = String(dateTo || '').slice(0, 10) || fromDayStr;
+    const from = new Date(`${fromDayStr}T00:00:00+05:30`);
+    const to = new Date(`${toDayStr}T23:59:59.999+05:30`);
     
     const periodDurationMs = to.getTime() - from.getTime();
     
@@ -65,33 +66,11 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
 
     const getOrderDate = (o) => {
       if (!o) return new Date(0);
-      if (o.date) {
-        const trimmed = String(o.date).trim();
-        const dmyMatch = trimmed.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})/);
-        if (dmyMatch) {
-          const [, day, month, year] = dmyMatch;
-          const d = new Date(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`);
-          if (!isNaN(d.getTime())) return d;
-        }
-        const d = new Date(trimmed);
-        if (!isNaN(d.getTime())) return d;
+      if (/^\d{4}-\d{2}-\d{2}$/.test(String(o.date || '').trim())) {
+        return new Date(`${String(o.date).trim()}T12:00:00+05:30`);
       }
-      if (o.pickupDate) {
-        const trimmed = String(o.pickupDate).trim();
-        const dmyMatch = trimmed.match(/^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})/);
-        if (dmyMatch) {
-          const [, day, month, year] = dmyMatch;
-          const d = new Date(`${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`);
-          if (!isNaN(d.getTime())) return d;
-        }
-        const d = new Date(trimmed);
-        if (!isNaN(d.getTime())) return d;
-      }
-      if (o.createdAtRaw) {
-        const d = typeof o.createdAtRaw.toDate === "function" ? o.createdAtRaw.toDate() : new Date(o.createdAtRaw);
-        if (!isNaN(d.getTime())) return d;
-      }
-      return new Date(0); // Treat missing/invalid date as epoch so it doesn't pollute current stats
+      const ms = tsToMs(o.createdAtRaw || o.createdAt || o.orderTimestamp || o.date || o.pickupDate);
+      return ms ? new Date(ms) : new Date(0);
     };
 
     // 3. Segment orders by timeframe
@@ -140,7 +119,14 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
       return `order_${order.id || addr || 'unknown'}`;
     };
 
-    // 4. Calculate User Metrics
+    const isRevEligible = (o) => {
+      const rawSt = String(o.rawStatus || o.status || o.zoneStatus || "").toLowerCase();
+      if (o.isRewash || o.rewash || isCanonicalTestOrder(o) || o.isSubscription || o.subscriptionOrder || o.usesSubscription) return false;
+      if (/cancel|reject|refund|abandon/.test(rawSt)) return false;
+      return /ready for delivery|ready_for_delivery|out for delivery|out_for_delivery|delivery partner on the way|delivered|completed/.test(rawSt);
+    };
+
+    // 4. Calculate User Metrics (only revenue-eligible orders count toward customer totalRevenue!)
     const allTimeUserMap = new Map();
     regularOrders.forEach(o => {
         const uid = getUserId(o);
@@ -151,7 +137,9 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
         const oDate = getOrderDate(o);
         if (oDate < user.firstOrderDate) user.firstOrderDate = oDate;
         user.orders.push(o);
-        user.totalRevenue += (o.amount || 0);
+        if (isRevEligible(o)) {
+            user.totalRevenue += (Number(o.amount) || 0);
+        }
     });
 
     const totalUsersCount = allTimeUserMap.size;
@@ -287,18 +275,10 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
       };
     });
 
-    // 5. Calculate Revenue & Order Metrics
-    // Align B2C retail revenue to Manager formula: Ready + Out for Delivery + Delivered,
-    // excluding cancelled, rewash, test, and subscription orders.
-    const isRevEligible = (o) => {
-      const rawSt = String(o.rawStatus || o.status || o.zoneStatus || "").toLowerCase();
-      if (o.isRewash || o.rewash || o.isTest || o.isTestOrder || o.testOrder || o.isDemo || o.isSubscription || o.subscriptionOrder || o.usesSubscription) return false;
-      if (/cancel|reject|refund|abandon/.test(rawSt)) return false;
-      return /ready for delivery|ready_for_delivery|out for delivery|out_for_delivery|delivery partner on the way|delivered|completed/.test(rawSt);
-    };
+    // 5. Calculate Revenue & Order Metrics (isRevEligible already declared above)
     const currentRevenue = currentOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
     const previousRevenue = previousOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
-    const currentKg = currentOrders.reduce((sum, o) => sum + (o.weight || 0), 0);
+    const currentKg = currentOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.weight) || 0), 0);
     
     const aov = currentOrders.length > 0 ? currentRevenue / currentOrders.length : 0;
     const arpu = activeUsersCount > 0 ? currentRevenue / activeUsersCount : 0;
@@ -314,9 +294,14 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     const repeatPurchaseRate = activeUsersCount > 0 ? (returningUsers.length / activeUsersCount) * 100 : 0;
     const avgOrdersPerUser = activeUsersCount > 0 ? currentOrders.length / activeUsersCount : 0;
 
-    // Order Stats
+    // Order Stats — completed counts ONLY truly delivered/completed orders (never "Pickup Done")
+    const isTrulyDelivered = (o) => {
+      const st = String(o.rawStatus || o.status || o.zoneStatus || '').toLowerCase();
+      if (/cancel|partial/.test(st)) return false;
+      return o.status === 'Delivered' || o.status === 'Completed' || st === 'delivered' || st === 'delivered_at_next_door' || st === 'completed';
+    };
     const totalOrdersCount = currentOrders.length;
-    const completedOrdersCount = currentOrders.filter(o => o.status === 'Delivered' || o.status === 'Pickup Done').length;
+    const completedOrdersCount = currentOrders.filter(isTrulyDelivered).length;
 
     // Overview order counts — all orders placed in the period, cancelled included,
     // so Total = Active + Delivered + Cancelled.
@@ -358,7 +343,9 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
         const channel = o.channel || 'App';
         if (channelStats[channel]) {
             channelStats[channel].orders += 1;
-            channelStats[channel].revenue += (o.amount || 0);
+            if (isRevEligible(o)) {
+                channelStats[channel].revenue += (Number(o.amount) || 0);
+            }
             const uid = getUserId(o);
             channelStats[channel].uniqueUsers.add(uid);
             // O(1) Set lookup instead of O(n) Array.some()
@@ -373,19 +360,21 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     const channelData = ANALYTICS_CHANNELS.map(c => ({
         channel: c,
         orders: channelStats[c].orders,
-        revenue: channelStats[c].revenue,
+        revenue: Math.round(channelStats[c].revenue),
         uniqueUsers: channelStats[c].uniqueUsers.size,
         newUsers: channelStats[c].newUsers,
         returningUsers: channelStats[c].returningUsers,
         aov: channelStats[c].orders > 0 ? channelStats[c].revenue / channelStats[c].orders : 0
     }));
 
-    // 7. Graph Trends
+    // 7. Graph Trends (only revenue-eligible orders sum to match Total Revenue)
     const dailyRevenueMap = new Map();
     const dailyOrdersMap = new Map();
     currentOrders.forEach(o => {
         const dateStr = o.date;
-        dailyRevenueMap.set(dateStr, (dailyRevenueMap.get(dateStr) || 0) + (o.amount || 0));
+        if (isRevEligible(o)) {
+            dailyRevenueMap.set(dateStr, (dailyRevenueMap.get(dateStr) || 0) + (Number(o.amount) || 0));
+        }
         dailyOrdersMap.set(dateStr, (dailyOrdersMap.get(dateStr) || 0) + 1);
     });
     

@@ -17,6 +17,8 @@ import RiderAssignModal, {
   getActiveRiderIdForOrder,
 } from "../Shared/RiderAssignModal";
 import { classifyOrderDelay } from "../../utils/delayClassification";
+import { isTestOrder as isCanonicalTestOrder } from "../../utils/canonicalAnalytics";
+import { isWalkInOrder } from "../../utils/orderPricing";
 import { ALL_AREA_NAMES } from "../../utils/puneAreas";
 import FilterPills from "../Shared/FilterPills";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
@@ -223,13 +225,12 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     const st = String(o?.status || o?.rawStatus || "").toLowerCase();
     return st.includes("delivered") || st.includes("completed") || st === "resolved";
   };
-  const isTestOrderRow = (o) =>
-    Boolean(o && (o.isTestOrder === true || o.isTest === true || o.testOrder === true || o.isDemo === true));
+  const isTestOrderRow = (o) => isCanonicalTestOrder(o);
   const regularPool = useMemo(() => (currentOrders || []).filter((o) => o.type === "regular"), [currentOrders]);
   const hiddenCancelledCount = useMemo(() => regularPool.filter(isOrderCancelled).length, [regularPool]);
   const hiddenTestCount = useMemo(() => regularPool.filter(isTestOrderRow).length, [regularPool]);
   const unassignedActiveCount = useMemo(
-    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !isTestOrderRow(o) && !getActiveRiderIdForOrder(o)).length,
+    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !isTestOrderRow(o) && !isWalkInOrder(o) && !classifyOrderDelay(o).isStuckLegacy && !getActiveRiderIdForOrder(o)).length,
     [regularPool]
   );
   const conflictCount = useMemo(() => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag) && !isTestOrderRow(o)).length, [currentOrders]);

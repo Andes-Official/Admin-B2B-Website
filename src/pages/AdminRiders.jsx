@@ -1054,7 +1054,7 @@ function RidersPanel({
   todayRiderShifts = [],
   openOrders = [],
   bagsByOrder = new Map(),
-  dailyCap = 20,
+  dailyCap = 30,
   error,
   setError,
   say,
@@ -1384,12 +1384,12 @@ function RidersPanel({
       if (res?.authPreservedForStaff) summaryParts.push("Auth preserved (staff portal account)");
       else if (res?.authDeleted) summaryParts.push("Auth deleted");
       else if (res?.authAlreadyMissing) summaryParts.push("Auth already missing");
-      if (unassignedCount > 0) summaryParts.push(`${unassignedCount} open order(s) unassigned`);
-      if (res?.deletedShiftsCount > 0) summaryParts.push(`${res.deletedShiftsCount} shift(s)`);
-      if (res?.deletedDeviceTokensCount > 0) summaryParts.push(`${res.deletedDeviceTokensCount} push token(s)`);
-      if (res?.deletedStorageFilesCount > 0) summaryParts.push(`${res.deletedStorageFilesCount} doc file(s)`);
-      if (res?.unlinkedWorkersCount > 0) summaryParts.push(`${res.unlinkedWorkersCount} worker link(s) cleared`);
-      if (res?.unlinkedStaffDirectoryCount > 0) summaryParts.push(`${res.unlinkedStaffDirectoryCount} staff link(s) cleared`);
+      if (unassignedCount > 0) summaryParts.push(`${unassignedCount} open order${unassignedCount === 1 ? "" : "s"} unassigned`);
+      if (res?.deletedShiftsCount > 0) summaryParts.push(`${res.deletedShiftsCount} shift${res.deletedShiftsCount === 1 ? "" : "s"}`);
+      if (res?.deletedDeviceTokensCount > 0) summaryParts.push(`${res.deletedDeviceTokensCount} push token${res.deletedDeviceTokensCount === 1 ? "" : "s"}`);
+      if (res?.deletedStorageFilesCount > 0) summaryParts.push(`${res.deletedStorageFilesCount} doc file${res.deletedStorageFilesCount === 1 ? "" : "s"}`);
+      if (res?.unlinkedWorkersCount > 0) summaryParts.push(`${res.unlinkedWorkersCount} worker link${res.unlinkedWorkersCount === 1 ? "" : "s"} cleared`);
+      if (res?.unlinkedStaffDirectoryCount > 0) summaryParts.push(`${res.unlinkedStaffDirectoryCount} staff link${res.unlinkedStaffDirectoryCount === 1 ? "" : "s"} cleared`);
 
       const report = await recordDeletionReport({
         category: "rider_delete",
@@ -2483,7 +2483,7 @@ export default function AdminRiders() {
   const [hostelOrders, setHostelOrders] = useState([]);
   const [bags, setBags] = useState([]);
   const [autoAssignmentEnabled, setAutoAssignmentEnabled] = useState(false);
-  const [dailyCap, setDailyCap] = useState(20);
+  const [dailyCap, setDailyCap] = useState(30);
   const [error, setErrorRaw] = useState("");
   const [riderPasswords, setRiderPasswords] = useState({});
   const [passwordsLoading, setPasswordsLoading] = useState(false);
@@ -2558,7 +2558,7 @@ export default function AdminRiders() {
           const d = snap.data() || {};
           setAutoAssignmentEnabled(d.autoAssignmentEnabled === true);
           const rawCap = Number(d.riderDailyOrderCap);
-          setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+          setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 30);
         },
         () => {}
       ),

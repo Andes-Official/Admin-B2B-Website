@@ -43,6 +43,8 @@ import { ConsoleSkeleton, RollingNumber, SlidingTabs, StatusPill } from "../comp
 import { useHostelAuth } from "../context/HostelAuthContext";
 import HomeScreenManager from "../components/Offers/HomeScreenManager";
 import CashbackSettings from "../components/Offers/CashbackSettings";
+import { resolvePaymentInfo } from "../utils/orderNormalization";
+import { tsToMs } from "../utils/canonicalAnalytics";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 function formatDisplayDate(val) {
@@ -528,11 +530,16 @@ export default function AdminCouponsOffers() {
   const discountLabelOf = (coupon) => {
     const isPercentage = Number(coupon.discountPercentage) > 0;
     const isFlat = Number(coupon.discount) > 0;
-    const isFreeDel = coupon.freeDelivery === true;
+    const isFreeDel = coupon.freeDelivery === true || /^free[_\s-]*del/i.test(String(coupon.code || ""));
+    const perClothRate = Number(coupon.pricePerCloth ?? coupon.ratePerCloth ?? coupon.fixedClothPrice ?? 0);
+    const hay = `${coupon.title || ""} ${coupon.description || ""}`;
+    if (perClothRate > 0) return `₹${perClothRate} / cloth`;
     if (isPercentage) return `${coupon.discountPercentage}% OFF${Number(coupon.upto) > 0 ? ` (up to ₹${coupon.upto})` : ""}`;
     if (isFlat) return `Flat ₹${coupon.discount} OFF`;
     if (isFreeDel) return "Free Delivery";
-    return "Special Promotion";
+    const clothMatch = hay.match(/₹\s*(\d+)\s*(?:per|\/)\s*(?:cloth|pc|piece|item)/i);
+    if (clothMatch) return `₹${clothMatch[1]} / cloth`;
+    return "Special Offer";
   };
 
   return (
@@ -1507,22 +1514,37 @@ export default function AdminCouponsOffers() {
                     </thead>
                     <tbody>
                       {filteredOrders.map((order) => {
-                        const total = Number(order.totalCost || order.total || order.amount || 0);
-                        const subtotal = Number(order.subtotal || order.itemsTotal || total + (order.couponDiscount || 0));
+                        const total = Number(order.totalCost ?? order.total ?? order.amount ?? 0);
+                        const discSum = (Number(order.couponDiscount) || 0) + (Number(order.promotionDiscount) || 0);
+                        const delFee = Number(order.deliveryFee ?? order.deliveryCharge ?? order.breakdown?.fees?.chargesSubtotal ?? 0) || 0;
+                        const convFee = Number(order.convenienceFee ?? order.breakdown?.fees?.convenienceFee ?? 0) || 0;
+                        const subtotal = Number(order.breakdown?.subtotal ?? order.itemsTotal ?? order.subtotal) || Math.max(0, total - delFee - convFee + discSum);
+                        const rawDateMs = tsToMs(order.createdAt || order.orderTimestamp || order.orderDate || order.date);
+                        const dateLabel = rawDateMs
+                          ? new Date(rawDateMs).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", year: "numeric" })
+                          : "—";
+                        const ordLabel = order.globalOrderNumber && Number(order.globalOrderNumber) > 0
+                          ? `#${order.globalOrderNumber}`
+                          : order.orderNumber && /^\d+$/.test(String(order.orderNumber).trim())
+                            ? `#${String(order.orderNumber).trim()}`
+                            : `#${String(order.id || "").slice(-6).toUpperCase()}`;
+                        const payInfo = resolvePaymentInfo(order);
+                        const isFreeDelCode = /^free[_\s-]*del/i.test(String(order.couponCode || ""));
+                        const couponLabel = isFreeDelCode ? "Free Delivery" : order.couponCode;
                         return (
                           <tr key={order.id}>
                             <td className="font-mono font-bold text-[var(--accent-ink)] select-all">
-                              {order.id.slice(0, 10)}…
+                              {ordLabel}
                             </td>
                             <td className="tabular whitespace-nowrap text-[var(--text-muted)]">
-                              {order.orderDate ? formatDisplayDate(order.orderDate) : "Recent"}
+                              {dateLabel}
                             </td>
                             <td>
-                              <div className="font-semibold text-[var(--text-primary)]">{order.name || order.userName || "Customer"}</div>
-                              <div className="tabular text-[11px] text-[var(--text-muted)]">{order.phone || order.userPhone || "—"}</div>
+                              <div className="font-semibold text-[var(--text-primary)]">{order.name || order.userName || order.customerName || "Customer"}</div>
+                              <div className="tabular text-[11px] text-[var(--text-muted)]">{order.phone || order.userPhone || order.userMobile || "—"}</div>
                             </td>
                             <td>
-                              {order.couponCode ? (
+                              {couponLabel ? (
                                 <span
                                   className="rounded-md border px-2 py-0.5 font-mono text-[11px] font-bold"
                                   style={{
@@ -1531,26 +1553,26 @@ export default function AdminCouponsOffers() {
                                     color: "var(--accent-ink)",
                                   }}
                                 >
-                                  {order.couponCode}
+                                  {couponLabel}
                                 </span>
                               ) : (
                                 <StatusPill tone="violet" label="Category Deal" size="xs" />
                               )}
                             </td>
                             <td className="tabular text-right font-mono text-[var(--text-secondary)]">
-                              ₹{subtotal.toLocaleString("en-IN")}
+                              ₹{Math.round(subtotal).toLocaleString("en-IN")}
                             </td>
                             <td
                               className="tabular whitespace-nowrap text-right font-mono font-bold"
                               style={{ color: "var(--sem-emerald-fg)" }}
                             >
-                              −₹{((order.couponDiscount || 0) + (order.promotionDiscount || 0)).toLocaleString("en-IN")}
+                              {discSum > 0 ? `−₹${Math.round(discSum).toLocaleString("en-IN")}` : isFreeDelCode ? "Free Del" : "—"}
                             </td>
                             <td className="tabular whitespace-nowrap text-right font-mono font-bold text-[var(--text-primary)]">
-                              ₹{total.toLocaleString("en-IN")}
+                              ₹{Math.round(total).toLocaleString("en-IN")}
                             </td>
                             <td className="text-center">
-                              <StatusPill tone={order.isPaid ? "emerald" : "amber"} label={order.isPaid ? "Paid" : "Pending"} size="xs" />
+                              <StatusPill tone={payInfo.isPaid ? "emerald" : "amber"} label={payInfo.isPaid ? "Paid" : payInfo.paymentStatus || "Pending"} size="xs" />
                             </td>
                           </tr>
                         );

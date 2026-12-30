@@ -29,7 +29,7 @@ import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
 import { StatusPill } from "../ui";
 
 const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v1";
-const PAYMENT_MODES = ["PhonePe", "UPI", "Cash", "Bank Transfer", "Card", "Other"];
+const PAYMENT_MODES = ["PhonePe", "UPI", "Bank Transfer", "Card", "Other"];
 const PIECE_KEYS = [
   { key: "iron", label: "Iron pieces" },
   { key: "dry_cleaning", label: "Dry cleaning pcs" },

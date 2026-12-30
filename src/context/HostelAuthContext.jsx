@@ -117,6 +117,9 @@ function revokeReasonMessage(reason) {
   if (reason === "account_disabled") {
     return "Your account has been disabled by an administrator. All active sessions were signed out.";
   }
+  if (reason === "email_changed") {
+    return "Your primary login email was changed. For security, all active sessions were signed out. Please sign in with your new email address.";
+  }
   return "Your password was changed or reset. For security, all active sessions were signed out. Please sign in with your new password.";
 }
 
@@ -446,7 +449,9 @@ export function HostelAuthProvider({ children }) {
       }, 50);
     };
 
-    const ISSUE_COLLECTIONS = ["b2b_admin_edits", "normal_complaint", "complaint", "manager_issues"];
+    const ISSUE_COLLECTIONS = ADMIN_PORTAL_ROLES.has(resolvedRole)
+      ? ["b2b_admin_edits", "normal_complaint", "complaint", "manager_issues", "cartdetails"]
+      : ["b2b_admin_edits", "normal_complaint", "complaint", "manager_issues"];
     const markCollectionLoaded = (name) => {
       loadedSetsRef.current.add(name);
       if (ISSUE_COLLECTIONS.every((c) => loadedSetsRef.current.has(c))) {

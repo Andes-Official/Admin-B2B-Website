@@ -284,14 +284,20 @@ export default function PrintSettingsModal({ open, onClose }) {
           )}
 
           <div className="flex items-center justify-between gap-2 pt-1">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => applyPreset(DEFAULT_QR_PRINT_DIMS)}
-              className="console-btn-secondary px-3 py-2 text-xs disabled:opacity-40"
-            >
-              <FiRotateCcw size={13} /> Reset 60×60
-            </button>
+            {(Number(previewDims.widthMm) !== DEFAULT_QR_PRINT_DIMS.widthMm ||
+              Number(previewDims.heightMm) !== DEFAULT_QR_PRINT_DIMS.heightMm ||
+              Number(previewDims.marginMm) !== DEFAULT_QR_PRINT_DIMS.marginMm) ? (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => applyPreset(DEFAULT_QR_PRINT_DIMS)}
+                className="console-btn-secondary px-3 py-2 text-xs disabled:opacity-40"
+              >
+                <FiRotateCcw size={13} /> Reset to 60×60 mm default
+              </button>
+            ) : (
+              <span className="text-[11px] font-medium text-[var(--text-muted)]">Using 60×60 mm default</span>
+            )}
             <div className="flex gap-2">
               <button
                 type="button"

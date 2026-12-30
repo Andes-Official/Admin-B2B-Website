@@ -13,6 +13,8 @@ import { db } from "../../firebase";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { logStaffActivity } from "../../utils/staffActivityLog";
+import { isTestOrder } from "../../utils/canonicalAnalytics";
+import { isWalkInOrder } from "../../utils/orderPricing";
 import { FiCheck, FiChevronDown, FiClock } from "react-icons/fi";
 
 function getStartOfTodayIST() {
@@ -123,7 +125,7 @@ export default function OrderAcceptanceToggle() {
             const id = String(d.id || "").toLowerCase();
             if (data.isB2bRoomSync === true || id.startsWith("rider_tracking")) return false;
             if (data.deleted === true || data.isDeleted === true || data.archived === true) return false;
-            if (data.isTestOrder === true || data.isTest === true) return false;
+            if (isTestOrder(data) || isWalkInOrder({ id: d.id, ...data })) return false;
             const status = String(data.status || "").toLowerCase().trim();
             if (["cancelled", "canceled", "rejected", "abandoned", "initiated", "failed", "deleted", "archived"].includes(status)) {
               return false;

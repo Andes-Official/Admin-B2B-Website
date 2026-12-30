@@ -30,19 +30,17 @@ export default function AdminRegularTab({ orders, registeredUserIds, totalRegist
   const [editingOrder, setEditingOrder] = useState(null);
   const [toast, setToast] = useState("");
 
-  // Split walk-ins into their own tab so delivery metrics & customer lists stay clean
-  const { deliveryOrders, walkInOrders } = useMemo(() => {
-    const del = [];
+  // Compute B2C Overview/Analytics metrics over ALL non-test regular B2C orders (delivery + walk-in)
+  // so December B2C revenue matches Overview, Analytics, Investor, and Manager identically.
+  const { walkInOrders } = useMemo(() => {
     const wi = [];
     for (const o of orders || []) {
       if (isWalkInOrder(o)) wi.push(o);
-      else del.push(o);
     }
-    return { deliveryOrders: del, walkInOrders: wi };
+    return { walkInOrders: wi };
   }, [orders]);
 
-  // All historical non-walk-in orders are passed in — analytics hook handles current vs previous period internally
-  const analytics = useRegularAnalytics(deliveryOrders, localDateFrom, localDateTo);
+  const analytics = useRegularAnalytics(orders || [], localDateFrom, localDateTo);
   const walkInAnalytics = useRegularAnalytics(walkInOrders, localDateFrom, localDateTo);
 
   const handleOpenEditModal = (order) => {

@@ -16,6 +16,7 @@ import { useTheme } from "../context/ThemeContext";
 import { useUrlState } from "../hooks/useUrlState";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import SubscriptionsPassTab from "../components/Analytics/SubscriptionsPassTab";
 import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import {
   ConsoleSkeleton,
@@ -47,6 +48,7 @@ const ANALYTICS_TABS = [
   { id: "executive", label: "Executive & Revenue" },
   { id: "orders", label: "Orders & Leakage" },
   { id: "customers", label: "Customers & Cohorts" },
+  { id: "memberships", label: "Subscriptions & Pass" },
   { id: "services", label: "Services & Ops" },
   { id: "riders", label: "Riders & Zones" },
   { id: "ledger", label: "Order Ledger" },
@@ -59,7 +61,7 @@ const LEGACY_SLUG_TO_TAB = {
   "forecasting-and-alerts": "orders",
   "customer-acquisition-and-orders": "customers",
   "retention-and-cohorts": "customers",
-  "subscription-analytics": "customers",
+  "subscription-analytics": "memberships",
   "marketing-and-conversion": "customers",
   "service-intelligence": "services",
   "dark-store-and-processing": "services",
@@ -478,12 +480,21 @@ function ExecutiveRevenueTab({ data, isDark }) {
           value={kpis.paidSharePct}
           suffix="%"
           decimals={1}
-          sub={<span className="tabular">{paidDeliveredCount.toLocaleString("en-IN")} of {kpis.ordersDelivered.toLocaleString("en-IN")} delivered paid</span>}
+          sub={
+            <span className="tabular">
+              {paidDeliveredCount.toLocaleString("en-IN")} paid · {kpis.unpaidDeliveredCount.toLocaleString("en-IN")} unpaid
+              {kpis.deliveredBreakdown
+                ? ` · ${kpis.deliveredBreakdown.zeroOrPlanB2c + kpis.deliveredBreakdown.b2b} plan/₹0/B2B`
+                : ""}
+            </span>
+          }
           formula={{
             title: "Paid Share %",
             formula: "Paid Delivered Orders ÷ Total Delivered Orders × 100",
-            calculation: `${paidDeliveredCount.toLocaleString("en-IN")} ÷ ${kpis.ordersDelivered.toLocaleString("en-IN")} = ${kpis.paidSharePct}%`,
-            source: "Counts PhonePe, UPI, Wallet, Cash, Card & settled payments.",
+            calculation: kpis.deliveredBreakdown
+              ? `${kpis.ordersDelivered.toLocaleString("en-IN")} delivered = ${kpis.deliveredBreakdown.paidB2c} paid B2C + ${kpis.deliveredBreakdown.unpaidB2c} unpaid B2C + ${kpis.deliveredBreakdown.zeroOrPlanB2c} ₹0/plan B2C + ${kpis.deliveredBreakdown.b2b} B2B`
+              : `${paidDeliveredCount.toLocaleString("en-IN")} ÷ ${kpis.ordersDelivered.toLocaleString("en-IN")} = ${kpis.paidSharePct}%`,
+            source: "Counts PhonePe, UPI, Wallet, Card & settled payments.",
           }}
         />
         <KpiTile
@@ -491,12 +502,17 @@ function ExecutiveRevenueTab({ data, isDark }) {
           value={kpis.unpaidDeliveredAmount}
           prefix="₹"
           formatINR
-          sub={<span className="tabular">{kpis.unpaidDeliveredCount.toLocaleString("en-IN")} delivered order{kpis.unpaidDeliveredCount === 1 ? "" : "s"} awaiting collection</span>}
+          sub={
+            <span className="tabular">
+              {kpis.unpaidDeliveredCount.toLocaleString("en-IN")} delivered order{kpis.unpaidDeliveredCount === 1 ? "" : "s"} awaiting collection
+              {kpis.unpaidActiveDeliveryCount > 0 ? ` · ${kpis.unpaidActiveDeliveryCount} out/ready` : ""}
+            </span>
+          }
           formula={{
             title: "Unpaid Delivered",
-            formula: "Σ Net Revenue where Delivered = true & Paid = false",
-            calculation: `${inr(kpis.unpaidDeliveredAmount)} across ${kpis.unpaidDeliveredCount.toLocaleString("en-IN")} delivered order(s)`,
-            source: "Collection reconciliation queue; excludes cancelled & open orders.",
+            formula: "Σ Net Revenue where B2C Delivered = true & Paid = false",
+            calculation: `${inr(kpis.unpaidDeliveredAmount)} across ${kpis.unpaidDeliveredCount.toLocaleString("en-IN")} delivered B2C order(s)${kpis.unpaidActiveDeliveryCount > 0 ? ` (excludes ${kpis.unpaidActiveDeliveryCount} in-transit/ready totaling ${inr(kpis.unpaidActiveDeliveryAmount)})` : ""}`,
+            source: "Matches Order Ledger Unpaid filter 1-to-1; excludes cancelled, open, and B2B.",
           }}
         />
         <KpiTile
@@ -1902,7 +1918,7 @@ function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
       if (quickFilter === "overdue" && !row.isOverdue) return false;
       if (quickFilter === "delivered" && !row.isDelivered) return false;
       if (quickFilter === "cancelled" && !row.isCancelled) return false;
-      if ((quickFilter === "unpaid" || quickFilter === "unpaid-delivered") && (!row.isRevenueEligible || row.paid || row.isCancelled || row.b2b || row.net <= 0 || row.isWeighed === false)) return false;
+      if ((quickFilter === "unpaid" || quickFilter === "unpaid-delivered") && (!row.isDelivered || row.paid || row.isCancelled || row.b2b || (row.isPartPaid ? row.amountDue <= 0 : row.net <= 0) || row.isWeighed === false)) return false;
       if (!q) return true;
       return `${row.orderId} ${row.customerName} ${row.phone} ${row.channel} ${row.service} ${row.storeShortName} ${row.zone} ${row.riderName} ${row.uiStatus}`
         .toLowerCase()
@@ -2278,7 +2294,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
         </div>
       </div>
 
-      {/* 6 SlidingTabs */}
+      {/* 7 SlidingTabs */}
       <div className="max-w-full overflow-x-auto pb-0.5">
         <SlidingTabs
           tabs={ANALYTICS_TABS}
@@ -2295,6 +2311,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
       {resolvedTab === "executive" && <ExecutiveRevenueTab data={data} isDark={isDark} />}
       {resolvedTab === "orders" && <OrdersLeakageTab data={data} isDark={isDark} />}
       {resolvedTab === "customers" && <CustomersCohortsTab data={data} isDark={isDark} />}
+      {resolvedTab === "memberships" && <SubscriptionsPassTab isDark={isDark} />}
       {resolvedTab === "services" && <ServicesOpsTab data={data} isDark={isDark} />}
       {resolvedTab === "riders" && (
         <RidersZonesTab data={data} isDark={isDark} getManagerPortalUrl={getManagerPortalUrl} />

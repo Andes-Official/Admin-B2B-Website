@@ -125,18 +125,19 @@ describe("adminGuardrails", () => {
         { id: "9", portal: "", sourceCollection: "b2b_admin_edits" },
       ];
 
-      const counts = { b2b: 0, manager: 0, store_app: 0, system: 0 };
+      const counts = { b2b: 0, manager: 0, store_app: 0, rider_app: 0, system: 0 };
       for (const e of entries) {
         const bucket = classifyLogPortal(e);
-        expect(["b2b", "manager", "store_app", "system"]).toContain(bucket);
+        expect(["b2b", "manager", "store_app", "rider_app", "system"]).toContain(bucket);
         counts[bucket] += 1;
       }
 
       expect(counts.b2b).toBe(3);
       expect(counts.manager).toBe(1);
       expect(counts.store_app).toBe(1);
-      expect(counts.system).toBe(4);
-      expect(counts.b2b + counts.manager + counts.store_app + counts.system).toBe(entries.length);
+      expect(counts.rider_app).toBe(1);
+      expect(counts.system).toBe(3);
+      expect(counts.b2b + counts.manager + counts.store_app + counts.rider_app + counts.system).toBe(entries.length);
     });
   });
 

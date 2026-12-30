@@ -26,6 +26,8 @@ import {
   isTerminalOrderStatus,
   resolveEffectiveBagLane,
 } from "./darkStore";
+import { isTestOrder as isCanonicalTestOrder } from "./canonicalAnalytics";
+import { isWalkInOrder } from "./orderPricing";
 import { calculateDailyCost, isThursday } from "./salaryEngine";
 
 const IST_OFFSET_MS = 5.5 * 3600 * 1000;
@@ -92,7 +94,16 @@ function getActiveRiderId(order) {
   const leg = getActiveOrderLeg(order);
   if (!leg) return "";
   if (leg === "delivery") {
-    return String(order.deliveryRiderId || order.riderId || "").trim();
+    const explicitDelivId = String(order.deliveryRiderId || "").trim();
+    const explicitDelivName = String(order.deliveryRiderName || "").trim();
+    const rawGenericId = String(order.riderId || "").trim();
+    const pickupId = String(order.pickupRiderId || "").trim();
+    const st = String(order.rawStatus || order.status || order.zoneStatus || "").toLowerCase();
+    const isReadyOnly = st.includes("ready for delivery") && !st.includes("out for delivery") && !st.includes("delivery partner");
+    if (isReadyOnly && !explicitDelivId && !explicitDelivName && !order.deliveryRiderAssignedAt && pickupId && rawGenericId === pickupId) {
+      return "";
+    }
+    return explicitDelivId || rawGenericId;
   }
   return String(order.riderId || order.pickupRiderId || "").trim();
 }
@@ -140,12 +151,13 @@ function safeOrderNumber(order) {
   const raw = order?.globalOrderNumber ?? order?.orderNumber ?? order?.order_id;
   if (raw != null && String(raw).trim()) return String(raw).trim().replace(/^#/, "");
   const id = String(order?.id || "").trim();
-  return id.length > 8 ? id.slice(-6).toUpperCase() : id || "—";
+  return id.length > 8 ? id.slice(-6).toUpperCase() : id || "";
 }
 
 function safeCustomerName(order) {
   const raw = order?.customerName || order?.userName || order?.name || "";
-  return typeof raw === "string" && raw.trim() ? raw.trim() : "Customer";
+  const cleaned = typeof raw === "string" ? raw.trim().replace(/^customer\s*:\s*/i, "").replace(/^customer\s+/i, "").trim() : "";
+  return cleaned || (typeof raw === "string" && raw.trim() ? raw.trim() : "Customer");
 }
 
 function safeCustomerPhone(order) {
@@ -646,8 +658,7 @@ export function computeDailyChecklistMetrics({
     : todayIstDay(nowMs);
   const isToday = day === todayIstDay(nowMs);
 
-  const isTestOrderFlag = (o) =>
-    Boolean(o && (o.isTestOrder === true || o.isTest === true || o.testOrder === true || o.isDemo === true));
+  const isTestOrderFlag = (o) => isCanonicalTestOrder(o);
 
   // Filter individual B2C customer orders only (explicitly exclude business/B2B, tracking, abandoned, deleted, test).
   const b2cOrders = (orders || []).filter((o) => {
@@ -795,14 +806,14 @@ export function computeDailyChecklistMetrics({
             pickupsDelayed += 1;
             pickupDelayedItems.push(toDrillItem(o, { timeMs: pickupDoneMs, note: `Picked late (${formatDayShort(pickupDoneDay)} vs ${formatDayShort(pickupDay)})` }));
           }
-        } else if (delayInfo?.category === "pickup_delay") {
+        } else if (delayInfo?.isOperationalDelay && delayInfo?.category === "pickup_delay") {
           pickupsDelayed += 1;
           pickupDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo.delayText || "Pickup overdue" }));
         }
         if (isPickupMissedOrRescheduled(o)) {
           pickupsMissedOrRescheduled += 1;
         }
-      } else if (targetDay === day && delayInfo?.category === "pickup_delay") {
+      } else if (targetDay === day && delayInfo?.isOperationalDelay && delayInfo?.category === "pickup_delay") {
         pickupsDelayed += 1;
         pickupDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo.delayText || "Pickup overdue" }));
       }
@@ -829,11 +840,11 @@ export function computeDailyChecklistMetrics({
               deliveriesDelayedOrFailed += 1;
               deliveryDelayedItems.push(toDrillItem(o, { timeMs: deliveredMs, note: `Delivered late (${formatDayShort(deliveredDay)} vs ${formatDayShort(dropDay)})` }));
             }
-          } else if (delayInfo?.category === "delivery_delay" || isDeliveryFailedOrHeld(o)) {
+          } else if ((delayInfo?.isOperationalDelay && delayInfo?.category === "delivery_delay") || (resolveOrderPhase(o) === "delivery" && isDeliveryFailedOrHeld(o))) {
             deliveriesDelayedOrFailed += 1;
             deliveryDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo?.delayText || "Delivery delayed / held" }));
           }
-        } else if (targetDay === day && (delayInfo?.category === "delivery_delay" || (resolveOrderPhase(o) === "delivery" && isDeliveryFailedOrHeld(o)))) {
+        } else if (targetDay === day && ((delayInfo?.isOperationalDelay && delayInfo?.category === "delivery_delay") || (resolveOrderPhase(o) === "delivery" && isDeliveryFailedOrHeld(o) && !delayInfo?.isStuckLegacy))) {
           deliveriesDelayedOrFailed += 1;
           deliveryDelayedItems.push(toDrillItem(o, { timeMs: bookedMs, note: delayInfo?.delayText || "Delivery delayed / held" }));
         }
@@ -1053,7 +1064,7 @@ export function computeDailyChecklistMetrics({
             cashCount += 1;
             cashWalletItems.push(toDrillItem(o, {
               amount: ev.amount,
-              paymentLabel: "Cash (Part Delivery)",
+              paymentLabel: "UPI (Part Delivery)",
               timeMs: ev.atMs || bMs,
               note: pMeta.moneySplitLabel || `Part payment ₹${round2(ev.amount)}`,
             }));
@@ -1537,7 +1548,14 @@ export function computeDailyChecklistMetrics({
   }
 
   // ── PILLAR 5 (compute issues early so Pillar 3 quality incidents can reuse) ─
-  const allB2cIssues = (orders || []).filter((o) => isIssueItem(o) && isB2cIssue(o));
+  const seenIssueFingerprints = new Set();
+  const allB2cIssues = (orders || []).filter((o) => {
+    if (!isIssueItem(o) || !isB2cIssue(o)) return false;
+    const fp = `${lower(safeCustomerName(o))}|${lower(o.orderId || "")}|${lower(o.service || o.description || o.title || "").slice(0, 60)}`;
+    if (fp !== "||" && seenIssueFingerprints.has(fp)) return false;
+    seenIssueFingerprints.add(fp);
+    return true;
+  });
   const issueCreatedDay = (iss) => {
     const ms = tsValueToMs(iss.createdAt || iss.createdAtRaw);
     if (ms) return msToIstDay(ms);
@@ -1745,7 +1763,7 @@ export function computeDailyChecklistMetrics({
     const activeLeg = getActiveOrderLeg(o);
     const delayInfo = delayById.get(String(o.id));
 
-    if (activeLeg && !activeRid) {
+    if (activeLeg && !activeRid && !isWalkInOrder(o) && !delayInfo?.isStuckLegacy) {
       unassignedOrders.push({
         id: String(o.id),
         orderNumber: safeOrderNumber(o),
@@ -1767,7 +1785,7 @@ export function computeDailyChecklistMetrics({
         rs.activePending += 1;
         rs.orders.push(toDrillItem(o, { note: `Open ${activeLeg}` }));
       }
-      if (delayInfo?.category === "pickup_delay" || delayInfo?.category === "delivery_delay" || isPickupMissedOrRescheduled(o) || isDeliveryFailedOrHeld(o)) {
+      if (delayInfo?.isOperationalDelay && (delayInfo?.category === "pickup_delay" || delayInfo?.category === "delivery_delay") || isPickupMissedOrRescheduled(o) || isDeliveryFailedOrHeld(o)) {
         rs.lateOrMissedSlots += 1;
       }
     }
@@ -1848,6 +1866,7 @@ export function computeDailyChecklistMetrics({
 
   const slaDenom = finishedWithin48h + crossed48hDelivered;
   const slaRatePct = slaDenom > 0 ? Math.round((finishedWithin48h / slaDenom) * 100) : null;
+  const slaUnmeasuredDelivered = Math.max(0, todaySlice.deliveriesCompleted - slaDenom);
 
   const problemAreas = [
     problemAreaBuckets.late,
@@ -1877,7 +1896,7 @@ export function computeDailyChecklistMetrics({
         receivedToday: receivedOrderIds.size,
         onRacksWaiting,
         inProcess: {
-          total: inWashingDrying + inIroningFolding + inDryCleaning,
+          total: onRacksWaiting + inWashingDrying + inIroningFolding + inDryCleaning,
           washingDrying: inWashingDrying,
           ironingFolding: inIroningFolding,
           dryCleaning: inDryCleaning,
@@ -2010,6 +2029,7 @@ export function computeDailyChecklistMetrics({
         finishedWithin48h,
         crossed48hDelivered,
         crossed48hOpen,
+        slaUnmeasuredDelivered,
         slaRatePct,
         within48hItems,
         crossed48hDeliveredItems,

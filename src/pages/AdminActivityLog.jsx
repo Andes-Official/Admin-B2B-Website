@@ -35,10 +35,14 @@ export function classifyLogPortal(entry) {
   if (portal === "store_app" || portal === "store") {
     return "store_app";
   }
-  if (portal === "admin_functions" || portal === "system" || portal === "functions" || portal === "cloud_function" || portal === "floor_bags" || portal === "rider_app") {
+  if (portal === "rider_app" || portal === "rider") {
+    return "rider_app";
+  }
+  if (portal === "admin_functions" || portal === "system" || portal === "functions" || portal === "cloud_function" || portal === "floor_bags") {
     return "system";
   }
   if (source.includes("store_app")) return "store_app";
+  if (source.includes("rider")) return "rider_app";
   if (source.includes("manager")) return "manager";
   if (source.startsWith("b2b") || source.includes("staff_admin")) return "b2b";
   return "system";
@@ -48,6 +52,7 @@ const PORTAL_BUCKET_META = {
   b2b: { label: "Admin Portal", tone: "emerald" },
   manager: { label: "Manager Dashboard", tone: "blue" },
   store_app: { label: "Store App", tone: "amber" },
+  rider_app: { label: "Rider App", tone: "slate" },
   system: { label: "System / Functions", tone: "violet" },
 };
 
@@ -230,16 +235,18 @@ export default function AdminActivityLog() {
     let adminCount = 0;
     let managerCount = 0;
     let storeAppCount = 0;
+    let riderAppCount = 0;
     let systemCount = 0;
     for (const e of entries) {
       const bucket = classifyLogPortal(e);
       if (bucket === "b2b") adminCount += 1;
       else if (bucket === "manager") managerCount += 1;
       else if (bucket === "store_app") storeAppCount += 1;
+      else if (bucket === "rider_app") riderAppCount += 1;
       else systemCount += 1;
     }
-    const totalCount = adminCount + managerCount + storeAppCount + systemCount;
-    return { adminCount, managerCount, storeAppCount, systemCount, totalCount };
+    const totalCount = adminCount + managerCount + storeAppCount + riderAppCount + systemCount;
+    return { adminCount, managerCount, storeAppCount, riderAppCount, systemCount, totalCount };
   }, [entries]);
 
   const shown = filtered.slice(0, visibleCount);
@@ -287,11 +294,12 @@ export default function AdminActivityLog() {
   };
 
   const bucketCards = [
-    { key: "all", label: "Total Events", value: portalCounts.totalCount, sub: "Exact sum of 4 buckets", color: "var(--text-muted)" },
-    { key: "b2b", label: "Admin Portal", value: portalCounts.adminCount, sub: "b2b bucket", color: "var(--sem-emerald-fg)" },
-    { key: "manager", label: "Manager Dashboard", value: portalCounts.managerCount, sub: "manager bucket", color: "var(--accent-ink)" },
-    { key: "store_app", label: "Store App", value: portalCounts.storeAppCount, sub: "store_app bucket", color: "var(--sem-amber-fg)" },
-    { key: "system", label: "System / Functions", value: portalCounts.systemCount, sub: "system bucket", color: "var(--sem-violet-fg)" },
+    { key: "all", label: "Total Events", value: portalCounts.totalCount, sub: entries.length >= 600 ? "Showing latest 600 events" : "All portals combined", color: "var(--text-muted)" },
+    { key: "b2b", label: "Admin Portal", value: portalCounts.adminCount, sub: "Admin web actions", color: "var(--sem-emerald-fg)" },
+    { key: "manager", label: "Manager Dashboard", value: portalCounts.managerCount, sub: "Manager web actions", color: "var(--accent-ink)" },
+    { key: "store_app", label: "Store App", value: portalCounts.storeAppCount, sub: "Dark store app events", color: "var(--sem-amber-fg)" },
+    { key: "rider_app", label: "Rider App", value: portalCounts.riderAppCount, sub: "Rider deliveries & pings", color: "var(--sem-slate-fg)" },
+    { key: "system", label: "System / Functions", value: portalCounts.systemCount, sub: "Automated server events", color: "var(--sem-violet-fg)" },
   ];
 
   return (
@@ -360,7 +368,7 @@ export default function AdminActivityLog() {
 
         {/* Hairline Mutually Exclusive Portal Counter Band */}
         <section className="console-band console-hero-aura hairline-t">
-          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] lg:grid-cols-5 lg:divide-y-0">
+          <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] sm:grid-cols-3 lg:grid-cols-6 lg:divide-y-0">
             {bucketCards.map((card, idx) => {
               const isAll = card.key === "all";
               const isSelected = isAll ? portalFilter === "all" : portalFilter === card.key;
@@ -370,7 +378,7 @@ export default function AdminActivityLog() {
                   type="button"
                   onClick={() => setPortalFilter(isAll ? "all" : portalFilter === card.key ? "all" : card.key)}
                   className={`px-4 py-3.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)] lg:px-5 lg:py-4 ${
-                    idx === 0 ? "col-span-2 lg:col-span-1" : ""
+                    idx === 0 ? "col-span-2 sm:col-span-1" : ""
                   } ${isSelected && !isAll ? "bg-[var(--accent-soft)]/50" : ""}`}
                 >
                   <p
@@ -380,7 +388,7 @@ export default function AdminActivityLog() {
                     {card.label}
                   </p>
                   <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                    <RollingNumber value={card.value} />
+                    {loading && entries.length === 0 ? "—" : <RollingNumber value={card.value} />}
                   </p>
                   <p className="mt-1.5 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                     <span>{card.sub}</span>
@@ -498,8 +506,9 @@ export default function AdminActivityLog() {
                 ["b2b", `Admin Portal (${portalCounts.adminCount})`],
                 ["manager", `Manager (${portalCounts.managerCount})`],
                 ["store_app", `Store App (${portalCounts.storeAppCount})`],
+                ["rider_app", `Rider App (${portalCounts.riderAppCount})`],
                 ["system", `System (${portalCounts.systemCount})`],
-                ...(includeFloorAndBags ? [["floor_bags", "Floor & Bags"], ["rider_app", "Rider App"]] : []),
+                ...(includeFloorAndBags ? [["floor_bags", "Floor & Bags"]] : []),
               ].map(([key, label]) => (
                 <button
                   key={key}
@@ -601,9 +610,9 @@ export default function AdminActivityLog() {
                                     <div className="space-y-2 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3.5 text-[11.5px]">
                                       <div className="flex flex-wrap items-center gap-3 text-[var(--text-secondary)]">
                                         <span><strong>Category:</strong> {cMeta.label}</span>
-                                        <span><strong>Raw Portal:</strong> {PORTAL_META[e.portal]?.label || e.portal || "system"}</span>
-                                        <span><strong>Source:</strong> {e.sourceCollection}</span>
-                                        {e.device && <span><strong>Device:</strong> {e.device}</span>}
+                                        <span><strong>Raw Portal:</strong> {formatBucketLabel(e.portal) || "System"}</span>
+                                        <span><strong>Source:</strong> {formatSourceCollection(e.sourceCollection)}</span>
+                                        {e.device && <span><strong>Device:</strong> {formatDeviceVia(e.device)}</span>}
                                         <span className="tabular font-mono"><strong>ID:</strong> {e.id}</span>
                                       </div>
                                       <div className="text-[var(--text-primary)]"><strong>Full Details:</strong> {e.details}</div>

@@ -650,7 +650,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
           : (histTrail.length > 0 || rShift ? "standby" : "offline"),
         statusLabel: isTodaySelected
           ? (profile.onDuty ? "Standby" : "Offline")
-          : (histTrail.length > 0 ? `${histTrail.length} pings` : rShift ? "Worked Shift" : "No Data"),
+          : (histTrail.length > 0 ? `${histTrail.length} ping${histTrail.length === 1 ? "" : "s"}` : rShift ? "Worked Shift" : "No Data"),
         updatedMs,
         activeOrderId: activeTask?.id || "",
         activeOrderNumber: activeTask?.orderNumber || "",
@@ -1289,7 +1289,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
             />
           </div>
           <p className="text-[11.5px] text-[var(--text-muted)]">
-            Riders: {Math.round((flagConfig.intervalSeconds || 300) / 60)}m on duty · 2m transit · 15m parked. Workers: shift check-ins &amp; 15m pings.
+            Riders: 2m transit · {Math.round((flagConfig.intervalSeconds || 300) / 60)}m standby · 15m parked. Workers: shift check-ins &amp; 15m pings.
           </p>
         </div>
       </div>
@@ -1806,10 +1806,10 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
                       </span>
                       {focusedItem.entityType === "rider" && focusedChronology && (
                         <div className="flex flex-wrap gap-1 text-[10px] font-semibold">
-                          <StatusPill size="xs" tone="slate" label={`${focusedChronology.events.length} events`} />
-                          <StatusPill size="xs" tone="amber" label={`${focusedChronology.pickupsDone} pickups`} />
-                          <StatusPill size="xs" tone="violet" label={`${focusedChronology.deliveriesDone} deliveries`} />
-                          <StatusPill size="xs" tone="blue" label={`${focusedChronology.pingCount} pings`} />
+                          <StatusPill size="xs" tone="slate" label={`${focusedChronology.events.length} event${focusedChronology.events.length === 1 ? "" : "s"}`} />
+                          <StatusPill size="xs" tone="amber" label={`${focusedChronology.pickupsDone} pickup${focusedChronology.pickupsDone === 1 ? "" : "s"}`} />
+                          <StatusPill size="xs" tone="violet" label={`${focusedChronology.deliveriesDone} deliver${focusedChronology.deliveriesDone === 1 ? "y" : "ies"}`} />
+                          <StatusPill size="xs" tone="blue" label={`${focusedChronology.pingCount} ping${focusedChronology.pingCount === 1 ? "" : "s"}`} />
                           <StatusPill size="xs" tone="emerald" label={`${focusedChronology.totalKm.toFixed(1)} km`} />
                         </div>
                       )}

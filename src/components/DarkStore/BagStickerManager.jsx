@@ -36,6 +36,7 @@ import {
   subscribeQrPrintDimsEvent,
 } from "../../utils/qrPrintSettings";
 import DestructiveConfirmModal from "../Shared/DestructiveConfirmModal";
+import { formatOrderRef } from "../../utils/staffActivityLog";
 
 const FILTERS = [
   { id: "all", label: "All Bags" },
@@ -625,7 +626,7 @@ export default function BagStickerManager({
             <div>
               <div className="font-extrabold">
                 {bagIsInCirculation(scannedBag)
-                  ? `${scannedBag.current_customer_name || "Customer"} · Order #${scannedBag.current_order_id}`
+                  ? `${scannedBag.current_customer_name || "Customer"} · Order ${formatOrderRef(scannedBag.current_order_id, scannedBag.current_order_number || scannedBag.order_global_number) || `#${String(scannedBag.current_order_id).slice(-6).toUpperCase()}`}`
                   : "Free / Unassigned Bag — Keep in Crate 1 (CR1) or Crate 2 (CR2)"}
               </div>
               <div className="text-[11px] text-slate-300">
@@ -993,9 +994,9 @@ export default function BagStickerManager({
                                   onInspectBag?.(b);
                                 }}
                                 className="inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 font-mono text-[10.5px] font-extrabold text-emerald-800 hover:bg-emerald-100"
-                                title="Click to view order contents & all linked bags"
+                                title={`Order ${b.current_order_id} · Click to view order contents & all linked bags`}
                               >
-                                #{b.current_order_id}
+                                {formatOrderRef(b.current_order_id, b.current_order_number || b.order_global_number) || `#${String(b.current_order_id).slice(-6).toUpperCase()}`}
                                 {(orderBagCounts.get(String(b.current_order_id).trim())?.length || 0) > 1 && (
                                   <span className="rounded bg-indigo-600 px-1 text-[9px] font-black text-white">
                                     {orderBagCounts.get(String(b.current_order_id).trim()).length} bags

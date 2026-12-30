@@ -10,6 +10,7 @@ import { useUrlState } from "../../hooks/useUrlState";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
 import { RollingNumber, StatusPill } from "../ui";
+import ActivationSourcePill, { formatMembershipExpiry } from "./ActivationSourcePill";
 
 const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v3";
 const SUBS_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -270,8 +271,10 @@ function isInternalRow(s) {
 function internalTagOf(s) {
   if (s?.internalTag) return s.internalTag;
   if (generationOf(s) === "employee") return "Employee Benefit";
-  if (/\[Dev Tier Test\]/i.test(String(s?.note || ""))) return "Dev Sandbox";
-  return "Internal / Test";
+  if (/\[Dev Tier Test\]/i.test(String(s?.note || ""))) return "Dev Tier Test";
+  const email = String(s?.email || "").trim().toLowerCase();
+  if (email.endsWith("@andes.co.in") || email.startsWith("andesrider")) return "Staff Account";
+  return "Test Account";
 }
 
 function generationBadge(gen) {
@@ -1072,10 +1075,10 @@ export default function SubscribersLivePanel() {
             Active Subscribers
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
-            <RollingNumber value={stats.active} formatINR />
+            {loading && !subs ? "—" : <RollingNumber value={stats.active} formatINR />}
           </div>
           <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
-            {stats.total} total ({stats.expired} expired{stats.deactivated > 0 ? ` · ${stats.deactivated} deactivated` : ""})
+            {loading && !subs ? "Loading…" : `${stats.total} total (${stats.expired} expired${stats.deactivated > 0 ? ` · ${stats.deactivated} deactivated` : ""})`}
           </div>
         </div>
         <div className="p-4">
@@ -1083,10 +1086,10 @@ export default function SubscribersLivePanel() {
             Active Previous Plans
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-amber-fg)" }}>
-            <RollingNumber value={stats.activeLegacyCount} formatINR />
+            {loading && !subs ? "—" : <RollingNumber value={stats.activeLegacyCount} formatINR />}
           </div>
           <div className="tabular text-[11.5px] text-[var(--text-muted)]">
-            {stats.latestLegacyExpiryMs ? `Last ends ${fmtDate(stats.latestLegacyExpiryMs)}` : "None active"}
+            {loading && !subs ? "Loading…" : stats.latestLegacyExpiryMs ? `Last ends ${fmtDate(stats.latestLegacyExpiryMs)}` : "None active"}
           </div>
         </div>
         <div className="p-4">
@@ -1094,10 +1097,10 @@ export default function SubscribersLivePanel() {
             Dec 2026 Plans
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--accent-ink)" }}>
-            <RollingNumber value={stats.activeNewCount} formatINR />
+            {loading && !subs ? "—" : <RollingNumber value={stats.activeNewCount} formatINR />}
           </div>
           <div className="tabular text-[11.5px] text-[var(--text-muted)]">
-            {stats.dec2026Count} total on ₹499/₹999
+            {loading && !subs ? "Loading…" : `${stats.dec2026Count} total on ₹499/₹999`}
           </div>
         </div>
         <div className="p-4">
@@ -1105,7 +1108,7 @@ export default function SubscribersLivePanel() {
             Plan Revenue
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight text-[var(--text-primary)]">
-            <RollingNumber value={Math.round(stats.revenue)} prefix="₹" formatINR />
+            {loading && !subs ? "—" : <RollingNumber value={Math.round(stats.revenue)} prefix="₹" formatINR />}
           </div>
           <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
             {cachedAt ? `Updated ${fmtDate(cachedAt)}` : "Live data"}
@@ -1411,7 +1414,7 @@ export default function SubscribersLivePanel() {
                         {s.name || "(no name)"}
                       </p>
                       <p className="text-[11.5px] text-[var(--text-muted)]">
-                        {s.phone || s.email || s.studentEmail || s.uid}
+                        {s.phone || s.email || s.studentEmail || "—"}
                       </p>
                     </div>
                     {revoked ? (
@@ -1423,7 +1426,10 @@ export default function SubscribersLivePanel() {
                         onClose={() => setOpenAuditUid(null)}
                       />
                     ) : (
-                      <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                      <div className="flex flex-col items-end gap-1">
+                        <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                        <ActivationSourcePill row={s} kind="subscription" size="xs" />
+                      </div>
                     )}
                   </div>
 
@@ -1472,7 +1478,9 @@ export default function SubscribersLivePanel() {
                     </div>
                     <div>
                       <span className="block text-[9.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">End Date</span>
-                      <span className="tabular font-semibold text-[var(--text-primary)]">{fmtDate(s.expiryMs)}</span>
+                      <span className="tabular font-semibold text-[var(--text-primary)]">
+                        {formatMembershipExpiry(s.expiryMs, { isEmployeeBenefit: gen === "employee" })}
+                      </span>
                     </div>
                     <div className="text-right">
                       <span className="block text-[9.5px] font-semibold uppercase tracking-[0.04em] text-[var(--text-subtle)]">Status</span>
@@ -1532,7 +1540,7 @@ export default function SubscribersLivePanel() {
                             {s.name || <span className="font-normal text-[var(--text-subtle)]">(no name)</span>}
                           </div>
                           <div className="text-[10.5px] text-[var(--text-muted)]">
-                            {[s.email || s.studentEmail, s.uid].filter(Boolean).join(" · ")}
+                            {s.email || s.studentEmail || "—"}
                           </div>
                         </td>
                         <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
@@ -1573,14 +1581,19 @@ export default function SubscribersLivePanel() {
                               onClose={() => setOpenAuditUid(null)}
                             />
                           ) : (
-                            <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                            <div className="inline-flex flex-col items-center gap-1">
+                              <StatusPill tone={s.active ? "emerald" : "slate"} label={s.active ? "Active" : "Expired"} size="xs" />
+                              <ActivationSourcePill row={s} kind="subscription" size="xs" />
+                            </div>
                           )}
                         </td>
                         <td className="tabular whitespace-nowrap text-[var(--text-secondary)]">
                           {fmtDate(s.startMs)}
                         </td>
                         <td className="whitespace-nowrap">
-                          <div className="tabular font-semibold text-[var(--text-primary)]">{fmtDate(s.expiryMs)}</div>
+                          <div className="tabular font-semibold text-[var(--text-primary)]">
+                            {formatMembershipExpiry(s.expiryMs, { isEmployeeBenefit: gen === "employee" })}
+                          </div>
                           <div className="tabular text-[11px] font-medium" style={{ color: cd.color }}>{cd.text}</div>
                         </td>
                         <td className="tabular whitespace-nowrap text-right">

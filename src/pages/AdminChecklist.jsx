@@ -624,6 +624,17 @@ export default function AdminChecklist() {
             return false;
           }),
         ]);
+        if (!callResults[0]) {
+          // Graceful Firestore fallback if callable briefly fails so active count never reads 0 falsely
+          await getDocs(query(collection(db, "users"), where("subscriptionActive", "==", true), limit(200)))
+            .then((snap) => setSubscribers(snap.docs.map((d) => ({ uid: d.id, ...d.data(), active: true, status: "active" }))))
+            .catch(() => {});
+        }
+        if (!callResults[1]) {
+          await getDocs(query(collection(db, "users"), where("passActive", "==", true), limit(200)))
+            .then((snap) => setPassHolders(snap.docs.map((d) => ({ uid: d.id, ...d.data(), pass: { active: true }, status: "active" }))))
+            .catch(() => {});
+        }
         if (callResults.every(Boolean)) {
           callablesLoadedRef.current = true;
         }
@@ -784,7 +795,7 @@ export default function AdminChecklist() {
   const pageLoading = !isDataLoaded || !isIssuesLoaded;
 
   const stagePipeline = [
-    { label: "Received today", count: metrics.orders.darkStore.receivedToday, color: "#2563eb" },
+    { label: `Received ${dayWord}`, count: metrics.orders.darkStore.receivedToday, color: "#2563eb" },
     { label: "Waiting on racks", count: metrics.orders.darkStore.onRacksWaiting, color: "#64748b" },
     { label: "Washing / drying", count: metrics.orders.darkStore.inProcess.washingDrying, color: "#0284c7" },
     { label: "Ironing / folding", count: metrics.orders.darkStore.inProcess.ironingFolding, color: "#7c3aed" },
@@ -1080,7 +1091,7 @@ export default function AdminChecklist() {
                     <MiniStat
                       label="Pickups done"
                       value={metrics.orders.pickups.completedTotal}
-                      sub={`${metrics.orders.pickups.completedOnTime} / ${metrics.orders.pickups.planned} on time`}
+                      sub={`${metrics.orders.pickups.completedOnTime} on time of ${metrics.orders.pickups.planned} planned`}
                       tone={metrics.orders.pickups.delayed > 0 ? "warn" : "good"}
                       onClick={() =>
                         openDrilldown(
@@ -1375,7 +1386,7 @@ export default function AdminChecklist() {
                           formula="Total spent = Rider cost + Worker cost + Logged expenses"
                           calculation={`Accrual: Riders ${inr(metrics.money.expenses.riderPayouts.accruedToday)} + Workers ${inr(metrics.money.expenses.workerCostToday.accruedToday)} · Logged exp: ${inr(metrics.money.expenses.detergentChemicalPackaging.amount + metrics.money.expenses.smallExpenseAndRepairs.amount + (metrics.money.expenses.otherLoggedExpenses?.amount || 0))} · Total ${inr(metrics.money.expenses.totalSpentToday)}`}
                           source="Cash payouts (reference only)"
-                          note={`Cash paid today: Riders ${inr(metrics.money.expenses.riderPayouts.paidToday)}, Workers ${inr(metrics.money.expenses.workerCostToday.paidToday)}. ${metrics.money.balance.holidayPolicyNote}.`}
+                          note={`Cash paid ${dayWord}: Riders ${inr(metrics.money.expenses.riderPayouts.paidToday)}, Workers ${inr(metrics.money.expenses.workerCostToday.paidToday)}. ${metrics.money.balance.holidayPolicyNote}.`}
                         />
                       </div>
                       <p className="mt-2 font-display text-[30px] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)] tabular">
@@ -1496,13 +1507,13 @@ export default function AdminChecklist() {
                         valueTone={metrics.money.inflow.zohoToday.amount > 0 ? "default" : "muted"}
                       />
                       <LedgerRow
-                        label="Cash collected & wallet applied"
-                        value={inr(metrics.money.inflow.walletAndCashToday.cashAmount)}
-                        sub={`${metrics.money.inflow.walletAndCashToday.cashCount} cash · ${inr(metrics.money.inflow.walletAndCashToday.walletAmount)} wallet balance used`}
+                        label="Wallet balance applied"
+                        value={inr(metrics.money.inflow.walletAndCashToday.walletAmount)}
+                        sub={`${metrics.money.inflow.walletAndCashToday.cashCount > 0 ? `${metrics.money.inflow.walletAndCashToday.cashCount} legacy cash (${inr(metrics.money.inflow.walletAndCashToday.cashAmount)}) · ` : ""}Applied from customer wallet (UPI-only policy)`}
                         onClick={() =>
                           openDrilldown(
-                            `Cash & Wallet (${formatDayShort(selectedDate)})`,
-                            "Cash collections and wallet-only orders on this date",
+                            `Wallet Applied (${formatDayShort(selectedDate)})`,
+                            "Orders paid using customer wallet balance on this date",
                             metrics.money.inflow.walletAndCashToday.items
                           )
                         }
@@ -1510,7 +1521,7 @@ export default function AdminChecklist() {
                       <LedgerRow
                         label="Subscriptions"
                         value={inr(metrics.money.inflow.subscriptionsToday.amount)}
-                        sub={`${metrics.money.inflow.subscriptionsToday.count} new today · ${metrics.money.inflow.subscriptionsToday.activeTotal} active`}
+                        sub={`${metrics.money.inflow.subscriptionsToday.count} new ${dayWord} · ${metrics.money.inflow.subscriptionsToday.activeTotal} active`}
                         onClick={() =>
                           openDrilldown(
                             `Subscriptions (${formatDayShort(selectedDate)})`,
@@ -1522,7 +1533,7 @@ export default function AdminChecklist() {
                       <LedgerRow
                         label="Andes Pass"
                         value={inr(metrics.money.inflow.andesPassToday.amount)}
-                        sub={`${metrics.money.inflow.andesPassToday.count} new today · ${metrics.money.inflow.andesPassToday.activeTotal} active`}
+                        sub={`${metrics.money.inflow.andesPassToday.count} new ${dayWord} · ${metrics.money.inflow.andesPassToday.activeTotal} active`}
                         onClick={() =>
                           openDrilldown(
                             `Andes Pass (${formatDayShort(selectedDate)})`,
@@ -1558,7 +1569,7 @@ export default function AdminChecklist() {
                       <LedgerRow
                         label="Store worker daily wage cost"
                         value={inr(metrics.money.expenses.workerCostToday.total)}
-                        sub={`Daily wage accrual: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} worked) · Cash paid ref: ${inr(metrics.money.expenses.workerCostToday.paidToday)}`}
+                        sub={`Scheduled payroll: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} on roster) · Cash paid ref: ${inr(metrics.money.expenses.workerCostToday.paidToday)}`}
                         formulaEye={
                           <MetricFormulaEye
                             title="Store worker daily wage accrual vs paid"
@@ -1606,7 +1617,7 @@ export default function AdminChecklist() {
                         {metrics.money.balance.holidayPolicyNote}.
                         {metrics.money.balance.isThursdayOff && (
                           <span className="ml-1 font-medium">
-                            Today: {metrics.money.expenses.workerCostToday.thursdayOffCount} off,{" "}
+                            {isTodayView ? "Today" : formatDayShort(selectedDate)}: {metrics.money.expenses.workerCostToday.thursdayOffCount} off,{" "}
                             {metrics.money.expenses.workerCostToday.thursdayWorkedCount} worked overtime.
                           </span>
                         )}
@@ -1651,7 +1662,7 @@ export default function AdminChecklist() {
                       </div>
                       <div className="mt-3 grid grid-cols-2 gap-2.5">
                         <MiniStat
-                          label="Unpaid today"
+                          label={`Unpaid ${dayWord}`}
                           value={inr(metrics.money.pendingPayments.unpaidDeliveriesToday.amount)}
                           sub={`${metrics.money.pendingPayments.unpaidDeliveriesToday.count} deliveries`}
                           tone={metrics.money.pendingPayments.unpaidDeliveriesToday.count > 0 ? "warn" : "good"}
@@ -1732,7 +1743,7 @@ export default function AdminChecklist() {
                   icon={FiLayers}
                   badge={
                     <span className="rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-1 text-[11px] font-bold text-[var(--text-primary)]">
-                      {metrics.darkStoreWork.workload.bagsHandledToday} bags scanned today
+                      {metrics.darkStoreWork.workload.bagsHandledToday} bags scanned {dayWord}
                     </span>
                   }
                 >
@@ -1740,12 +1751,12 @@ export default function AdminChecklist() {
                     <MiniStat
                       label="Garments processed"
                       value={metrics.darkStoreWork.workload.garmentsProcessedToday}
-                      sub="Pieces finished / delivered today"
+                      sub={`Pieces finished / delivered ${dayWord}`}
                     />
                     <MiniStat
                       label="Weight processed"
                       value={kgFmt(metrics.darkStoreWork.workload.weightProcessedTodayKg)}
-                      sub="Total kilos handled today"
+                      sub={`Total kilos handled ${dayWord}`}
                     />
                     <MiniStat
                       label="Pending for tomorrow"
@@ -1853,6 +1864,11 @@ export default function AdminChecklist() {
                             <p className="text-[10.5px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>Open &gt;48h</p>
                           </button>
                         </div>
+                        {Number(metrics.darkStoreWork.sla48h.slaUnmeasuredDelivered || 0) > 0 && (
+                          <p className="mt-2.5 text-[11px] leading-snug text-[var(--text-muted)]">
+                            {metrics.darkStoreWork.sla48h.slaUnmeasuredDelivered} delivered order{metrics.darkStoreWork.sla48h.slaUnmeasuredDelivered === 1 ? "" : "s"} excluded from 48h SLA (missing pickup/ready timestamp).
+                          </p>
+                        )}
                       </div>
 
                       <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/70 p-4">
@@ -1916,7 +1932,7 @@ export default function AdminChecklist() {
                             <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: chartTickColor }} axisLine={false} tickLine={false} />
                             <Tooltip content={<ChartTooltip />} />
                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                            <Bar dataKey="processedToday" name="Processed today" fill={chartPrimary} radius={[4, 4, 0, 0]} />
+                            <Bar dataKey="processedToday" name={isTodayView ? "Processed today" : `Processed ${formatDayShort(selectedDate)}`} fill={chartPrimary} radius={[4, 4, 0, 0]} />
                             <Bar dataKey="active" name="Active in store" fill="#64748b" radius={[4, 4, 0, 0]} />
                           </BarChart>
                         </ResponsiveContainer>
@@ -1949,7 +1965,7 @@ export default function AdminChecklist() {
                     <MiniStat
                       label="Riders present"
                       value={`${metrics.riders.attendance.presentCount} / ${metrics.riders.attendance.totalActive}`}
-                      sub={`${metrics.riders.attendance.absentCount} absent today`}
+                      sub={`${metrics.riders.attendance.absentCount} absent ${dayWord}`}
                       tone={metrics.riders.attendance.presentCount > 0 ? "good" : "warn"}
                     />
                     <MiniStat
@@ -1980,7 +1996,7 @@ export default function AdminChecklist() {
                       sub={
                         metrics.riders.deliveryCost.riderDailyWageTotal > 0
                           ? `Pool: ${inr(metrics.riders.deliveryCost.riderDailyWageTotal)}/day`
-                          : "No rider wage data today"
+                          : `No rider wage data ${dayWord}`
                       }
                       formulaEye={
                         <MetricFormulaEye
@@ -2142,11 +2158,11 @@ export default function AdminChecklist() {
                           </span>
                         </div>
                         <p className="mt-2 text-[12.5px] text-[var(--text-secondary)]">
-                          Plug in today&apos;s charging bill to split the juice per stop alongside rider wage cost.
+                          Plug in {isTodayView ? "today's" : `${formatDayShort(selectedDate)}'s`} charging bill to split the juice per stop alongside rider wage cost.
                         </p>
                         <div className="mt-3">
                           <label className="mb-1 block text-[11px] font-semibold text-[var(--text-muted)]">
-                            Electricity / charging today (₹)
+                            Electricity / charging {dayWord} (₹)
                           </label>
                           <input
                             type="number"
@@ -2322,12 +2338,12 @@ export default function AdminChecklist() {
                 >
                   <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
                     <MiniStat
-                      label="Received today"
+                      label={`Received ${dayWord}`}
                       value={metrics.customerIssues.totals.receivedToday}
                       sub="New complaints"
                     />
                     <MiniStat
-                      label="Solved today"
+                      label={`Solved ${dayWord}`}
                       value={metrics.customerIssues.totals.solvedToday}
                       sub="Closed on this date"
                       tone="good"
@@ -2361,7 +2377,7 @@ export default function AdminChecklist() {
                     <MiniStat
                       label="Refunds & credits"
                       value={inr(metrics.customerIssues.refundsAndCreditsToday.totalAmount)}
-                      sub={`${metrics.customerIssues.refundsAndCreditsToday.count} issued today`}
+                      sub={`${metrics.customerIssues.refundsAndCreditsToday.count} issued ${dayWord}`}
                     />
                   </div>
 
@@ -2390,7 +2406,7 @@ export default function AdminChecklist() {
                             />
                             <Tooltip content={<ChartTooltip />} />
                             <Legend wrapperStyle={{ fontSize: 11 }} />
-                            <Bar dataKey="todayCount" name="Today" fill={chartPrimary} radius={[0, 4, 4, 0]} />
+                            <Bar dataKey="todayCount" name={isTodayView ? "Today" : formatDayShort(selectedDate)} fill={chartPrimary} radius={[0, 4, 4, 0]} />
                             <Bar dataKey="openCount" name="Open now" fill={ROSE} radius={[0, 4, 4, 0]} />
                           </BarChart>
                         </ResponsiveContainer>
@@ -2399,7 +2415,7 @@ export default function AdminChecklist() {
                       {metrics.customerIssues.refundsAndCreditsToday.items.length > 0 && (
                         <div className="mt-4 border-t border-[var(--border-hairline)] pt-3">
                           <p className="mb-2 text-[11.5px] font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
-                            Refunds &amp; wallet credits today
+                            Refunds &amp; wallet credits {dayWord}
                           </p>
                           <div className="space-y-1.5">
                             {metrics.customerIssues.refundsAndCreditsToday.items.map((rf) => (
@@ -2452,9 +2468,11 @@ export default function AdminChecklist() {
                                     <span className="text-[13px] font-extrabold text-[var(--text-primary)]">
                                       {cb.customerName}
                                     </span>
-                                    <span className="text-[11px] font-semibold text-[var(--text-muted)]">
-                                      #{cb.orderNumber}
-                                    </span>
+                                    {cb.orderNumber && !/missing/i.test(String(cb.orderNumber)) && (
+                                      <span className="text-[11px] font-semibold text-[var(--text-muted)]">
+                                        #{String(cb.orderNumber).replace(/^#/, "")}
+                                      </span>
+                                    )}
                                     {cb.isPassHolder && (
                                       <span
                                         className="rounded-full border px-2 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider"
@@ -2491,7 +2509,9 @@ export default function AdminChecklist() {
                                       </span>
                                     )}
                                   </div>
-                                  <p className="mt-1 line-clamp-2 text-[12px] text-[var(--text-secondary)]">{cb.comment}</p>
+                                  <p className="mt-1 line-clamp-2 text-[12px] text-[var(--text-secondary)]">
+                                    {String(cb.comment || "").replace(/#?missing\s+(order|item)/gi, "").trim() || "Follow-up requested"}
+                                  </p>
                                   <p className="mt-0.5 text-[10.5px] text-[var(--text-muted)]">{cb.date}</p>
                                 </div>
                                 <div className="flex shrink-0 items-center gap-1.5">

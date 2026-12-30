@@ -32,6 +32,7 @@ import {
   fmtInr,
   fmtIstDateTime,
   getCategoryMeta,
+  validateAuditReason,
 } from "../utils/deletionReports";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
@@ -130,7 +131,13 @@ export default function AdminDeletionReports() {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return dedupedReports.filter((r) => {
-      if (categoryFilter !== "all" && r.category !== categoryFilter) return false;
+      if (categoryFilter !== "all") {
+        if (categoryFilter === "b2c_orders") {
+          if (r.category !== "b2c_orders" && r.category !== "cartdetails") return false;
+        } else if (r.category !== categoryFilter) {
+          return false;
+        }
+      }
       if (appFilter !== "all" && (r.app || "b2b_portal") !== appFilter) return false;
       if (!q) return true;
       const hay = [
@@ -161,7 +168,7 @@ export default function AdminDeletionReports() {
         totalAmount += Number(r.totalAmount);
       }
       if (r.category === "wallet_clear" || r.category === "wallet_deduct") walletReports += 1;
-      if (String(r.reason || "").trim().length < 15) briefReasons += 1;
+      if (!validateAuditReason(r.reason).valid) briefReasons += 1;
     }
     return {
       count: filtered.length,
@@ -334,7 +341,7 @@ export default function AdminDeletionReports() {
                 <RollingNumber value={stats.totalRecords} />
               </p>
               <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
-                {stats.briefReasons > 0 ? `${stats.briefReasons} with brief/legacy reason` : "All reasons ≥ 15 chars"}
+                {stats.briefReasons > 0 ? `${stats.briefReasons} with invalid / junk reason` : "All reasons pass audit"}
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6 lg:py-5">
@@ -379,9 +386,14 @@ export default function AdminDeletionReports() {
                 aria-label="Filter by deletion category"
               >
                 <option value="all">All categories</option>
-                {Object.entries(DELETION_CATEGORIES).map(([k, v]) => (
-                  <option key={k} value={k}>{v.label}</option>
-                ))}
+                {Object.entries(DELETION_CATEGORIES)
+                  .filter(([k], idx, arr) => {
+                    const label = DELETION_CATEGORIES[k].label;
+                    return arr.findIndex(([, v]) => v.label === label) === idx;
+                  })
+                  .map(([k, v]) => (
+                    <option key={k} value={k}>{v.label}</option>
+                  ))}
               </select>
 
               <select
@@ -420,7 +432,8 @@ export default function AdminDeletionReports() {
                 {filtered.map((report) => {
                   const cat = getCategoryMeta(report.category);
                   const reasonText = String(report.reason || "").trim();
-                  const isReasonValid = reasonText.length >= 15;
+                  const reasonCheck = validateAuditReason(reasonText);
+                  const isReasonValid = reasonCheck.valid;
                   const restoreTarget = getRestoreTarget(report);
                   const previewNames = (report.records || [])
                     .slice(0, 4)
@@ -482,9 +495,9 @@ export default function AdminDeletionReports() {
                                   <span
                                     className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold"
                                     style={{ color: "var(--sem-amber-fg)" }}
-                                    title="Legacy or brief reason (< 15 chars)"
+                                    title={reasonCheck.error || "Invalid or non-descriptive audit reason"}
                                   >
-                                    <AlertTriangle size={11} /> Vague reason (&lt;15 chars)
+                                    <AlertTriangle size={11} /> Invalid / junk reason
                                   </span>
                                 )}
                               </span>

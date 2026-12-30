@@ -121,7 +121,7 @@ export default function InvestorDashboard() {
         excludeTestOrders: true,
         excludeTestRiders: true,
       }),
-    [orders, catalog, activeStoreId]
+    [orders, catalog]
   );
 
   // Trailing 90-day vs preceding 90-day QoQ growth
@@ -386,14 +386,14 @@ export default function InvestorDashboard() {
                         ? ` · MoM (${momGrowth.latest.label} vs ${momGrowth.prior.label}): ${momGrowth.deltaPct >= 0 ? "+" : ""}${momGrowth.deltaPct.toFixed(1)}%`
                         : ""
                     }`}
-                    source="IST trailing 30d / 90d / monthly series"
+                    source={`IST window: ${last30.meta.start} to ${last30.meta.end}`}
                   />
                 </div>
                 <div className="mt-4 font-display text-[clamp(26px,2.8vw,34px)] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
                   <RollingNumber value={annualizedRunRate} prefix="₹" formatINR />
                 </div>
                 <p className="tabular mt-2.5 text-[12px] text-[var(--text-muted)]">
-                  {inr(last30.kpis.netRevenue)} trailing 30d × 12
+                  {inr(last30.kpis.netRevenue)} ({last30.meta.start.slice(5)} to {last30.meta.end.slice(5)}) × 12
                   {qoq.deltaPct !== null && (
                     <>
                       {" · "}

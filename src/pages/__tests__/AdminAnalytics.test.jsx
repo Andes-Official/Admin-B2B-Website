@@ -91,10 +91,10 @@ describe("legacy analyticsData compatibility", () => {
   });
 });
 
-describe("AdminAnalytics 6-tab suite", () => {
-  it("renders all 6 tabs cleanly via AnalyticsView named export", async () => {
+describe("AdminAnalytics 7-tab suite", () => {
+  it("renders all 7 tabs cleanly via AnalyticsView named export", async () => {
     const { AnalyticsView } = await import("../AdminAnalytics");
-    const tabs = ["executive", "orders", "customers", "services", "riders", "ledger"];
+    const tabs = ["executive", "orders", "customers", "memberships", "services", "riders", "ledger"];
 
     for (const tab of tabs) {
       const html = renderToString(
@@ -108,16 +108,18 @@ describe("AdminAnalytics 6-tab suite", () => {
       expect(html).toContain("Executive &amp; Revenue");
       expect(html).toContain("Orders &amp; Leakage");
       expect(html).toContain("Customers &amp; Cohorts");
+      expect(html).toContain("Subscriptions &amp; Pass");
       expect(html).toContain("Services &amp; Ops");
       expect(html).toContain("Riders &amp; Zones");
       expect(html).toContain("Order Ledger");
     }
   }, 15000);
 
-  it("maps legacy report slugs onto the new 6-tab suite", async () => {
+  it("maps legacy report slugs onto the new 7-tab suite", async () => {
     const { AnalyticsView } = await import("../AdminAnalytics");
     const cases = [
       ["retention-and-cohorts", "4-month retention cohort grid"],
+      ["subscription-analytics", "Active Subscriptions"],
       ["order-intelligence", "Order leakage funnel"],
       ["rider-and-logistics", "Rider performance"],
       ["order-records", "Order Ledger"],

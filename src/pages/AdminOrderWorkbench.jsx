@@ -124,9 +124,8 @@ const PAYMENT_STATUSES = [
 
 const PAYMENT_METHODS = [
   { id: "Doorstep Payment", label: "Doorstep Payment" },
-  { id: "Cash", label: "Cash" },
-  { id: "Online", label: "Online" },
   { id: "UPI", label: "UPI" },
+  { id: "Online", label: "Online" },
   { id: "PhonePe", label: "PhonePe" },
   { id: "Wallet", label: "Wallet" },
 ];

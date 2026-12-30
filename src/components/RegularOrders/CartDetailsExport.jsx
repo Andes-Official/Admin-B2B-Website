@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { collection, getDocs, orderBy, query, Timestamp, where } from "firebase/firestore";
 import { FiDownload, FiX } from "react-icons/fi";
 import { db } from "../../firebase";
@@ -89,6 +89,15 @@ function download(rows, filename) {
 
 export default function CartDetailsExport({ defaultFrom, defaultTo }) {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
   const [from, setFrom] = useState(defaultFrom || todayIST());
   const [to, setTo] = useState(defaultTo || todayIST());
   const [busy, setBusy] = useState(false);
@@ -145,7 +154,7 @@ export default function CartDetailsExport({ defaultFrom, defaultTo }) {
           <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl shadow-2xl border border-slate-100 z-50 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[12px] font-black text-slate-500 uppercase tracking-widest">Export all orders</span>
-              <button type="button" onClick={() => setOpen(false)} className="text-slate-400 hover:text-slate-700"><FiX size={14} /></button>
+              <button type="button" onClick={() => setOpen(false)} aria-label="Close" className="text-slate-400 hover:text-slate-700"><FiX size={14} /></button>
             </div>
             <p className="text-[11px] text-slate-400">Every order placed in this period, from the app's order records. For one day, pick the same date twice.</p>
             <label className="block text-[11px] font-bold text-slate-500">From
