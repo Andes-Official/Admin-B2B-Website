@@ -34,7 +34,7 @@ const TIER_BADGE = {
   student: { label: "Student", pill: "bg-[#edf2fa] text-[#1d3e73] border-[#c5d3ea]", code: "EDU" },
   plus: { label: "Plus", pill: "bg-[#0c253d] text-[#cbe5ff] border-[#214566]", code: "PLUS" },
   premium: { label: "Premium", pill: "bg-[#0a1324] text-[#e6cfa0] border-[#c7a664]/45", code: "PREMIUM" },
-  employee: { label: "Employee Benefit", pill: "bg-[#0d0f13] text-[#e7d4aa] border-[#d6be8a]/45", code: "ATELIER" },
+  employee: { label: "Employee Benefit", pill: "bg-[#0d0f13] text-[#e7d4aa] border-[#d6be8a]/45", code: "TEAM" },
 };
 
 const STATE_PRESETS = [
@@ -699,7 +699,7 @@ export default function AdminTierTesting() {
       key: "employee",
       tierKey: "employee",
       title: "Employee Benefit",
-      code: "ATELIER",
+      code: "TEAM",
       desc: "₹0 unlimited across all services",
       action: { mode: "employee" },
       disabled: false,
