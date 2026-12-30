@@ -641,8 +641,13 @@ export function HostelAuthProvider({ children }) {
     const aliasMap = new Map(); // maps orderId / globalOrderNumber / alternate id -> primary id
 
     const STATUS_PRIORITY = {
-      Delivered: 5,
-      Completed: 5,
+      Delivered: 6,
+      Completed: 6,
+      "Out for Delivery": 5,
+      "Delivery Partner on the Way": 5,
+      "Partially Delivered": 4.5,
+      "Ready for Delivery": 4.2,
+      "Reached Laundry Facility": 3.5,
       "Pickup Done": 4,
       Processing: 3,
       Confirmed: 2,
@@ -652,16 +657,41 @@ export function HostelAuthProvider({ children }) {
       Cancelled: -2,
     };
 
-    const smartMergeOrders = (existing, order) => {
+    const LIVE_PARTIAL_FIELDS = new Set([
+      "partialDelivery",
+      "partiallyDelivered",
+      "isPartiallyDelivered",
+      "partialDeliveryReady",
+      "partialDeliveries",
+      "partialBill",
+      "partialPending",
+      "deliveredJuteBagIds",
+      "pendingJuteBagIds",
+      "readyBagIds",
+      "deliveryJuteBagIds",
+      "receivedJuteBagIds",
+      "amountPaid",
+      "amountDue",
+    ]);
+
+    const smartMergeOrders = (existing, order, { isAdminEditOverlay = false } = {}) => {
       const merged = { ...existing };
-      
+
       for (const [key, val] of Object.entries(order)) {
         if (val === undefined || val === null || val === "" || Number.isNaN(val)) continue;
         if (Array.isArray(val) && val.length === 0) continue;
-        
+
+        // Never let stale b2b_admin_edits snapshots clobber live server part-delivery fields
+        if (isAdminEditOverlay && LIVE_PARTIAL_FIELDS.has(key) && existing[key] !== undefined && existing[key] !== null) {
+          continue;
+        }
+        if (key === "partialDeliveries" && Array.isArray(existing.partialDeliveries) && Array.isArray(val) && val.length < existing.partialDeliveries.length) {
+          continue;
+        }
+
         if (key === "service" && ["Web Store Order", "Regular Service", "Order"].includes(val) && existing.service) continue;
         if (key === "customerName" && ["Website Customer", "Regular Customer"].includes(val) && existing.customerName) continue;
-        
+
         if ((key === "amount" || key === "weight" || key === "items") && val === 0 && (existing[key] > 0)) continue;
 
         // Preserve higher operational status unless explicitly cancelled
@@ -679,7 +709,7 @@ export function HostelAuthProvider({ children }) {
 
         merged[key] = val;
       }
-      
+
       return merged;
     };
 
@@ -819,7 +849,7 @@ export function HostelAuthProvider({ children }) {
     firestoreEdits.forEach(order => {
       const existingKey = findExistingKey(order);
       if (existingKey) {
-        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), order));
+        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), order, { isAdminEditOverlay: true }));
         registerAliases(existingKey, order);
       } else {
         primaryRecordsMap.set(order.id, order);

@@ -13,6 +13,7 @@ import { extractOrderCoordinates, resolveActivatedArea } from "./puneAreas";
 import { calculateB2bWeight } from "../metrics/shared/rateCard";
 import { classifyOrderDelay } from "./delayClassification";
 import { isWalkInOrder } from "./orderPricing";
+import { getOrderPartialMeta, getOrderRevenueEvents, isTerminalOrderStatus as isPartialSafeTerminal } from "./partialDelivery";
 
 export const IST_OFFSET_MS = 5.5 * 3600 * 1000;
 export const DAY_MS = 86400 * 1000;
@@ -634,8 +635,11 @@ function extractPaymentInfo(order) {
     pm.includes("online") ||
     Boolean(order.upi || order.upiRef);
 
-  const isPaid = Boolean(
-    order.isPaid === true ||
+  const partialMeta = getOrderPartialMeta(order);
+  const hasExplicitDue = partialMeta.hasExplicitSplitDue && partialMeta.amountDue > 0;
+  const isPaid = !hasExplicitDue && Boolean(
+    partialMeta.isFullyPaid ||
+      order.isPaid === true ||
       order.payment?.isPaid === true ||
       order.paymentDoneOnDelivery === true ||
       order.paymentRecordedAt ||
@@ -651,10 +655,21 @@ function extractPaymentInfo(order) {
   else if (pm.includes("card")) methodLabel = "Card";
   else if (pm.includes("online") || pm.includes("zoho") || pm.includes("razorpay")) methodLabel = pm.includes("zoho") ? "Zoho" : pm.includes("razorpay") ? "Razorpay" : "Online";
   else if (isPaid) methodLabel = "Paid";
+  else if (hasExplicitDue) methodLabel = "Part Paid";
 
   return {
     paid: isPaid,
-    paymentStatusLabel: isPaid ? (hasUpi ? "UPI Paid" : "Paid") : rawPayStatus === "failed" ? "Failed" : "Unpaid",
+    isPartPaid: hasExplicitDue,
+    amountPaid: partialMeta.amountPaid,
+    amountDue: partialMeta.amountDue,
+    moneySplitLabel: partialMeta.moneySplitLabel,
+    paymentStatusLabel: hasExplicitDue
+      ? `Part Paid (₹${Math.round(partialMeta.amountDue).toLocaleString("en-IN")} due)`
+      : isPaid
+        ? (hasUpi ? "UPI Paid" : "Paid")
+        : rawPayStatus === "failed"
+          ? "Failed"
+          : "Unpaid",
     methodLabel,
     isUpi: hasUpi,
   };
@@ -721,9 +736,12 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     stLower === "rejected" ||
     stLower === "refunded";
   const deliveredMs = tsToMs(o.deliveredAt || o.deliveryOtpVerifiedAt || o.completedAt);
+  const isPartialOrder = stLower.includes("partial") || zoneLower.includes("partial");
   const isDelivered =
     !isCancelled &&
-    (o.status === "Delivered" ||
+    !isPartialOrder &&
+    (isPartialSafeTerminal(o) ||
+      o.status === "Delivered" ||
       o.status === "Completed" ||
       stLower === "delivered" ||
       stLower === "delivered_at_next_door" ||
@@ -756,10 +774,14 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     (dropDayRaw ? Date.parse(`${dropDayRaw}T23:59:59+05:30`) : null);
 
   const isWalkIn = isWalkInOrder(o);
+  const partialMeta = o.partialMeta || getOrderPartialMeta(o);
   const isReadyOrOfd =
     !isCancelled &&
     !isDelivered &&
-    (stLower.includes("ready for delivery") ||
+    (partialMeta.isPartReady ||
+      partialMeta.isPartDelivered ||
+      o.partialDeliveryReady === true ||
+      stLower.includes("ready for delivery") ||
       stLower.includes("ready_for_delivery") ||
       stLower.includes("out for delivery") ||
       stLower.includes("out_for_delivery") ||
@@ -889,6 +911,20 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     ? !isCancelled
     : Boolean(!isCancelled && !isRewash && !isSubscription && (isDelivered || isReadyOrOfd));
 
+  const effectiveRevNet = !b2b && partialMeta.trips.length > 0 && !partialMeta.prepaid && !isDelivered && !isReadyOrOfd
+    ? partialMeta.tripsPaidSum
+    : net;
+  const revEvents = !b2b && partialMeta.trips.length > 0 && !partialMeta.prepaid
+    ? getOrderRevenueEvents(o, {
+        total: net,
+        isEligible: isRevenueEligible,
+        defaultRevDay: isDelivered && deliveredMs ? msToIstDay(deliveredMs) : dayStr,
+        isDelivered,
+        isFinalReadyOrOfd: Boolean(isReadyOrOfd && !partialMeta.isPartDelivered),
+        isFullyPaid: payment.paid,
+      })
+    : null;
+
   const onTimeEligible = Boolean(isDelivered && deliveredMs && promisedMs);
   const onTime = onTimeEligible ? deliveredMs <= promisedMs : null;
 
@@ -912,6 +948,9 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     isWalkIn,
     isReadyOrOfd,
     isRevenueEligible,
+    partialMeta,
+    revEvents,
+    effectiveRevNet,
     isWeighed,
     isPickedUp,
     isInProcessing: isOpen && isPickedUp,
@@ -1077,9 +1116,11 @@ export function computeCanonicalAnalytics({
   const ordersStuckLegacy = stuckLegacyRows.length;
 
   const paidDeliveredCount = deliveredRows.filter((r) => r.payment.paid).length;
-  // Unpaid Due matches Manager & Checklist: B2C only, weighed, non-zero, Ready/OFD/Delivered, unpaid
-  const unpaidDeliveredRows = b2cRevRows.filter((r) => !r.payment.paid && r.net > 0 && r.isWeighed !== false);
-  const unpaidDeliveredAmount = Math.round(unpaidDeliveredRows.reduce((s, r) => s + r.net, 0));
+  // Unpaid Due matches Manager & Checklist: B2C only, weighed, non-zero, Ready/OFD/Delivered, unpaid or part-paid
+  const unpaidDeliveredRows = b2cRevRows.filter((r) => !r.payment.paid && (r.partialMeta?.hasExplicitSplitDue ? r.partialMeta.amountDue > 0 : r.net > 0) && r.isWeighed !== false);
+  const unpaidDeliveredAmount = Math.round(
+    unpaidDeliveredRows.reduce((s, r) => s + (r.partialMeta?.hasExplicitSplitDue ? r.partialMeta.amountDue : r.net), 0)
+  );
 
   const prevNetRevenue = Math.round(prevRevenueRows.reduce((s, r) => s + r.net, 0));
   const prevOrdersPlaced = prevRows.length;
@@ -1743,6 +1784,11 @@ export function computeCanonicalAnalytics({
       paymentStatus: r.payment.paymentStatusLabel,
       isUpi: r.payment.isUpi,
       paid: r.payment.paid,
+      isPartPaid: Boolean(r.payment.isPartPaid),
+      amountPaid: r.payment.amountPaid || 0,
+      amountDue: r.payment.amountDue || 0,
+      moneySplitLabel: r.payment.moneySplitLabel || "",
+      partReadyLabel: r.partialMeta?.partReadyLabel || "",
       riderName: r.riderName || "Unassigned",
       zone: r.zone,
       isTest: r.isTest,

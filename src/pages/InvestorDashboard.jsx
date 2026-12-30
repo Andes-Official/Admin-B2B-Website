@@ -130,7 +130,7 @@ export default function InvestorDashboard() {
       orders,
       catalog,
       periodDays: 90,
-      storeId: activeStoreId || "all",
+      storeId: "all",
       excludeTestOrders: true,
       excludeTestRiders: true,
     });
@@ -139,7 +139,7 @@ export default function InvestorDashboard() {
       prevRevenue90d: cur90.kpis.prevNetRevenue,
       deltaPct: cur90.kpis.prevPeriodDeltaPct,
     };
-  }, [orders, catalog, activeStoreId]);
+  }, [orders, catalog]);
 
   const momGrowth = useMemo(() => {
     const series = allTime.monthlySeries;

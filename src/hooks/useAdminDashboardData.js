@@ -6,6 +6,7 @@ import { recordDeletionReport } from "../utils/deletionReports";
 import { logStaffActivity } from "../utils/staffActivityLog";
 import { ORDER_CATEGORIES, ORDER_TYPES } from "../constants/orders";
 import { getTodayString, getMonthStartString } from "../utils/dateUtils";
+import { canCancelOrDeleteOrder } from "../utils/partialDelivery";
 
 // getTodayString and getMonthStartString are imported from ../utils/dateUtils
 
@@ -467,6 +468,13 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
   const handleDeleteData = useCallback((item) => {
     if (!item?.id) return;
     const isIssue = item.type === "issue" || item.isIssue || getTargetCollection(item) === "complaint";
+    if (!isIssue) {
+      const guard = canCancelOrDeleteOrder(item);
+      if (!guard.allowed) {
+        window.alert(guard.reason);
+        return;
+      }
+    }
     const id = String(item.id);
     const label = isIssue
       ? `${item.title || item.subject || id}`

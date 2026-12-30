@@ -290,7 +290,7 @@ export default function DelayedOnHoldPanel({
         }
       }
       if (tab === "denied" && holdFilter !== "all") {
-        const r = String(d.holdReason || o.holdReason || "").toLowerCase();
+        const r = String(d.subReason || d.holdReason || o.holdReason || "").toLowerCase();
         if (holdFilter === "rescheduled") {
           if (r !== "rescheduled" && r !== "customer_denied") return false;
         } else if (r !== holdFilter) {
@@ -659,7 +659,7 @@ export default function DelayedOnHoldPanel({
           {visibleList.map((o) => {
             const linked = o._linked || [];
             const d = o._delay;
-            const reason = String(d.holdReason || o.holdReason || "").toLowerCase();
+            const reason = String(d.subReason || d.holdReason || o.holdReason || "").toLowerCase();
             const label = orderLabel(o);
             const phone = o.userMobile || o.phone || o.mobile || "";
             const bagCodes = linked.map((b) => bagDisplayCode(b)).filter(Boolean);

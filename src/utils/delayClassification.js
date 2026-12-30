@@ -250,22 +250,31 @@ export function resolveOrderPhase(order) {
   const joined = candidates.join(" ");
   const norm = raw.replace(/_/g, " ");
 
+  const isPartialOrder =
+    candidates.some((c) => c.includes("partial")) ||
+    order.partialDelivery === true ||
+    (Array.isArray(order.partialDeliveries) && order.partialDeliveries.length > 0);
+  const nonPartialTerminal =
+    candidates.some((c) => !c.includes("partial") && (TERMINAL_ORDER_STATUSES.has(c) || TERMINAL_ORDER_STATUSES.has(c.replace(/_/g, " ")))) ||
+    candidates.some((c) => !c.includes("partial") && /cancel|complet|archiv/.test(c));
+
   if (
-    candidates.some((c) => TERMINAL_ORDER_STATUSES.has(c) || TERMINAL_ORDER_STATUSES.has(c.replace(/_/g, " "))) ||
-    /cancel|deliver|complet|archiv/.test(joined)
+    nonPartialTerminal ||
+    (!isPartialOrder && /deliver/.test(joined))
   ) {
     if (joined.includes("ready for delivery") || joined.includes("delivery partner") || joined.includes("out for delivery")) {
       return "delivery";
     }
     if (
       candidates.some((c) => c === "delivered_at_next_door") ||
-      /\b(delivered|completed|cancelled|canceled|archived|abandoned|rejected|refunded)\b/.test(joined)
+      candidates.some((c) => !c.includes("partial") && /\b(delivered|completed|cancelled|canceled|archived|abandoned|rejected|refunded)\b/.test(c))
     ) {
       return "terminal";
     }
   }
 
   if (
+    order.partialDeliveryReady === true ||
     candidates.some((c) => DELIVERY_ORDER_STATUSES.has(c)) ||
     norm.includes("ready for delivery") ||
     norm.includes("delivery partner") ||
@@ -279,6 +288,7 @@ export function resolveOrderPhase(order) {
   }
 
   if (
+    isPartialOrder ||
     candidates.some((c) => PROCESSING_ORDER_STATUSES.has(c)) ||
     /picked up|reached store|reached laundry|at store|processing|washing|drying|ironing|folding/.test(joined.replace(/_/g, " "))
   ) {

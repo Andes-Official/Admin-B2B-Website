@@ -21,7 +21,12 @@ export function isRiderTracking(o: any): boolean {
 }
 
 export function isPaid(o: any): boolean {
+  const dueRaw = o.amountDue;
+  if (dueRaw !== undefined && dueRaw !== null && dueRaw !== "" && Number(dueRaw) > 0) {
+    return false;
+  }
   const status = String(o.paymentStatus || o.payment_status || "").toLowerCase();
+  if (status === "partial") return false;
   return o.paymentDoneOnDelivery === true || o.payment_done_on_delivery === true ||
     ["completed", "paid", "success"].includes(status) ||
     !!(o.paymentRecordedAt || o.payment_recorded_at);

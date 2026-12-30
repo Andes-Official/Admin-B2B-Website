@@ -4,6 +4,7 @@ import { getTodayString } from "./dateUtils";
 import { ITEM_RATE_MAP, STUDENT_RATE_PER_KG, HOSTEL_99_MONTHLY_REVENUE, calculateBatchRevenue, calculateB2bWeight, calculateLinenWeight } from "../config/orderRateCard";
 import { normalizePhone, isPlaceholderPhone } from "./phoneUtils";
 import { detectAcquisitionSource, normalizeOrderChannel } from "../api/customerAcquisitionApi";
+import { getOrderPartialMeta } from "./partialDelivery";
 
 export function getDaysInMonthForDate(dateStr) {
   if (!dateStr || typeof dateStr !== "string") {
@@ -814,8 +815,17 @@ export function resolvePaymentInfo(rawOrder = {}) {
     paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
   }
 
-  const isPaid = isPaidOnDelivery || ["completed", "paid", "success", "captured"].includes(rawStatus) || hasPaymentTimestamp;
-  const paymentStatus = isPaid ? "Paid" : (rawStatus === "failed" ? "Failed" : "Pending");
+  const partialMeta = getOrderPartialMeta(rawOrder);
+  const hasExplicitDue = partialMeta.hasExplicitSplitDue && partialMeta.amountDue > 0;
+  const isPaid = !hasExplicitDue && (
+    partialMeta.isFullyPaid ||
+    isPaidOnDelivery ||
+    ["completed", "paid", "success", "captured"].includes(rawStatus) ||
+    hasPaymentTimestamp
+  );
+  const paymentStatus = hasExplicitDue
+    ? "Part Paid"
+    : (isPaid ? "Paid" : (rawStatus === "failed" ? "Failed" : "Pending"));
 
   return {
     paymentMode,
@@ -826,9 +836,14 @@ export function resolvePaymentInfo(rawOrder = {}) {
     isCashPayment: paymentMode === "cash",
     isOnlinePayment: paymentMode === "online",
     isPaid,
+    isPartPaid: hasExplicitDue,
+    amountPaid: partialMeta.amountPaid,
+    amountDue: partialMeta.amountDue,
+    hasExplicitSplitDue: partialMeta.hasExplicitSplitDue,
+    moneySplitLabel: partialMeta.moneySplitLabel,
     paymentStatus,
     paymentMethodOnDelivery: riderMethod || null,
-    paymentDoneOnDelivery: isPaidOnDelivery,
+    paymentDoneOnDelivery: hasExplicitDue ? false : isPaidOnDelivery,
     paymentRecordedAt: rawOrder.paymentRecordedAt || rawOrder.payment_recorded_at || null,
     paymentRecordedBy: rawOrder.paymentRecordedBy || rawOrder.payment_recorded_by || null,
   };
@@ -1071,9 +1086,7 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
         rawOrder.cashCollected,
         rawOrder.paymentData?.cashCollected,
         rawOrder.cashAmount,
-        rawOrder.amountPaid,
         rawOrder.collectedAmount,
-        rawOrder.paidAmount,
         rawOrder.paymentData?.totalWithFee,
         rawOrder.paymentData?.originalAmount,
         rawOrder.totalWithFee,
@@ -1091,9 +1104,7 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
         rawOrder.cashCollected,
         rawOrder.paymentData?.cashCollected,
         rawOrder.cashAmount,
-        rawOrder.amountPaid,
         rawOrder.collectedAmount,
-        rawOrder.paidAmount,
         rawOrder.totalCost,
         rawOrder.originalTotalCost,
         bdTotal,
@@ -1496,6 +1507,23 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     normalized.billingNote = `Fixed ₹28,000/mo (₹${normalized.amount.toFixed(2)}/day)`;
     normalized.ratePerKg = 0;
   }
+
+  const pMeta = getOrderPartialMeta(rawOrder, { totalOverride: normalized.amount > 0 ? normalized.amount : null });
+  normalized.partialMeta = pMeta;
+  normalized.amountPaid = pMeta.amountPaid;
+  normalized.amountDue = pMeta.amountDue;
+  normalized.isPartPaid = pMeta.isPartPaid;
+  normalized.isPartReady = pMeta.isPartReady;
+  normalized.isPartDelivered = pMeta.isPartDelivered;
+  normalized.hadPartialDeliveries = pMeta.hadPartialDeliveries;
+  normalized.partialDelivery = Boolean(rawOrder.partialDelivery || pMeta.hadPartialDeliveries);
+  normalized.partialDeliveryReady = Boolean(rawOrder.partialDeliveryReady || pMeta.isPartReady);
+  if (Array.isArray(rawOrder.partialDeliveries)) normalized.partialDeliveries = rawOrder.partialDeliveries;
+  if (rawOrder.partialBill && typeof rawOrder.partialBill === "object") normalized.partialBill = rawOrder.partialBill;
+  if (Array.isArray(rawOrder.deliveredJuteBagIds)) normalized.deliveredJuteBagIds = rawOrder.deliveredJuteBagIds;
+  if (Array.isArray(rawOrder.pendingJuteBagIds)) normalized.pendingJuteBagIds = rawOrder.pendingJuteBagIds;
+  if (Array.isArray(rawOrder.readyBagIds)) normalized.readyBagIds = rawOrder.readyBagIds;
+  if (Array.isArray(rawOrder.deliveryJuteBagIds)) normalized.deliveryJuteBagIds = rawOrder.deliveryJuteBagIds;
 
   return normalized;
 }

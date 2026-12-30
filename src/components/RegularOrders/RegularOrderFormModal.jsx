@@ -14,6 +14,7 @@ import {
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
 import { recalculateB2COrderTotal, getServiceRatePerKg } from "../../utils/orderPricing";
 import { isValidCustomerName } from "../../utils/customerName";
+import { fmtInrPlain, previewEditedTotalDue } from "../../utils/partialDelivery";
 
 const POSITIVE_NUMERIC_FIELDS = new Set(["amount"]);
 const SERVICE_LINE_NUMERIC_FIELDS = ["weight", "quantity", "amount"];
@@ -200,8 +201,9 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
       });
     });
 
+    // Never spread ...baseOrder back to cartdetails (preserves server-only / assignment / partial-delivery fields)
+    const editPreview = previewEditedTotalDue(baseOrder, finalAmount);
     const nextOrder = {
-      ...baseOrder,
       ...pricingUpdates,
       id: form.id || `reg-new-${Date.now()}`,
       property: "Regular Customers",
@@ -213,6 +215,11 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
       total: finalAmount,
       amount: finalAmount,
       totalCost: finalAmount,
+      ...(editPreview.hasPartialPayment ? {
+        amountPaid: editPreview.alreadyPaid,
+        amountDue: editPreview.newDue,
+        paymentStatus: editPreview.newDue > 0 ? "partial" : "completed",
+      } : {}),
       totalAmount: finalAmount,
       finalAmount,
       originalTotalCost: pricingUpdates.originalTotalCost || finalAmount,
@@ -540,6 +547,25 @@ export default function RegularOrderFormModal({ isOpen, onClose, initialOrder, o
                   placeholder="0"
                 />
               </div>
+              {(() => {
+                if (!form.originalOrder) return null;
+                const prev = previewEditedTotalDue(form.originalOrder, parseNumberValue(displayedAmountValue));
+                if (!prev.hasPartialPayment) return null;
+                return (
+                  <p
+                    className="mt-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold"
+                    style={{
+                      backgroundColor: prev.needsRefund ? "var(--sem-rose-bg)" : "var(--sem-amber-bg)",
+                      borderColor: prev.needsRefund ? "var(--sem-rose-bd)" : "var(--sem-amber-bd)",
+                      color: prev.needsRefund ? "var(--sem-rose-fg)" : "var(--sem-amber-fg)",
+                    }}
+                  >
+                    {prev.needsRefund
+                      ? `₹${fmtInrPlain(prev.alreadyPaid)} already paid. Lower total needs ₹${fmtInrPlain(prev.overpaidBy)} refund.`
+                      : `₹${fmtInrPlain(prev.alreadyPaid)} already paid. New due: ₹${fmtInrPlain(prev.newDue)}.`}
+                  </p>
+                );
+              })()}
             </div>
           </div>
 

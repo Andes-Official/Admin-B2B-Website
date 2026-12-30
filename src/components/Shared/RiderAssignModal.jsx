@@ -5,6 +5,7 @@ import { functions } from "../../firebase";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import { directActivatedMatch, resolveActivatedArea } from "../../utils/puneAreas";
 import { isTerminalOrderStatus } from "../../utils/darkStore";
+import { getOrderPartialMeta } from "../../utils/partialDelivery";
 
 export function canonicalAreaForOrder(order) {
   if (!order) return "";
@@ -105,15 +106,17 @@ export function getOrderActiveLeg(order) {
   const st = String(order.rawStatus || order.status || order.zoneStatus || "")
     .toLowerCase()
     .trim();
-  if (TERMINAL_RIDER_STATUSES.has(st) || isTerminalOrderStatus(st)) return null;
-  if (IN_STORE_STATUSES.has(st)) return null;
+  const isPartial = st.includes("partial") || order.partialDelivery === true;
+  if (!isPartial && (TERMINAL_RIDER_STATUSES.has(st) || isTerminalOrderStatus(st))) return null;
   if (
+    order.partialDeliveryReady === true ||
     st.includes("ready for delivery") ||
     st.includes("out for delivery") ||
     st.includes("delivery partner")
   ) {
     return "delivery";
   }
+  if (isPartial || IN_STORE_STATUSES.has(st)) return null;
   return "pickup";
 }
 
@@ -254,6 +257,23 @@ export default function RiderAssignModal({
         </div>
 
         <div className="flex-1 space-y-3 overflow-y-auto p-5 text-xs">
+          {(() => {
+            const pm = getOrderPartialMeta(order);
+            if (!pm.restAssignBanner && !pm.partReadyLabel) return null;
+            return (
+              <div
+                className="rounded-xl border px-3 py-2 text-[11.5px] font-semibold"
+                style={{
+                  backgroundColor: pm.amountDue > 0 ? "var(--sem-amber-bg)" : "var(--accent-soft)",
+                  borderColor: pm.amountDue > 0 ? "var(--sem-amber-bd)" : "var(--accent-border)",
+                  color: pm.amountDue > 0 ? "var(--sem-amber-fg)" : "var(--accent-ink)",
+                }}
+              >
+                {pm.restAssignBanner || pm.partReadyLabel}
+                {pm.partReadyLabel && pm.restAssignBanner ? ` · ${pm.partReadyLabel}` : ""}
+              </div>
+            );
+          })()}
           {/* Full Address + Canonical Area Pill */}
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">

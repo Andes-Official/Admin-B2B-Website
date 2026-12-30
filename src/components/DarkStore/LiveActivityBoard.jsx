@@ -29,6 +29,7 @@ import { useTheme } from "../../context/ThemeContext";
 import { applyLeafletEsriBasemap, MAP_THEME_OPTIONS } from "../../utils/mapThemes";
 import { db } from "../../firebase";
 import { bagDisplayCode, effectiveOrderStatus, isTerminalOrderStatus, laneMeta, resolveOrderRouteDate, stageMeta, todayIstStr } from "../../utils/darkStore";
+import { collectRiderPartialTrips, fmtInrPlain } from "../../utils/partialDelivery";
 import { canonicalAreaForOrder, fullAddressForOrder } from "../Shared/RiderAssignModal";
 import {
   formatBreakPolicySummary,
@@ -746,6 +747,7 @@ export default function LiveActivityBoard({
           if (pickedDay === selectedDate && (o.riderId === rid || o.pickupRiderId === rid) && ["picked up", "reached laundry facility", "processing", "ready for delivery"].some((k) => st.includes(k))) return true;
           return false;
         });
+        const partialInfo = collectRiderPartialTrips(r, orders, { dateFrom: selectedDate, dateTo: selectedDate });
 
         const pendingPickups = myOrders.filter((o) => {
           const st = effectiveOrderStatus(o);
@@ -791,6 +793,14 @@ export default function LiveActivityBoard({
             detail: `${o.userName || o.customerName || "Customer"}${bagByOrder.get(o.id)?.length ? ` · ${bagByOrder.get(o.id).map(bagDisplayCode).join(", ")}` : ""}`,
             location: null,
           })),
+          ...partialInfo.trips.map((t, idx) => ({
+            id: `part_${t.orderId}_${idx}`,
+            kind: "order",
+            time: t.atMs || null,
+            title: `Part delivery #${t.globalOrderNumber || t.orderId.slice(-6).toUpperCase()} (${t.bagIds.length} bag${t.bagIds.length === 1 ? "" : "s"})`,
+            detail: `${t.bagIds.join(", ") || "Bags"} · Paid ₹${fmtInrPlain(t.amountPaid)}${t.amountLeft > 0 ? ` · Left ₹${fmtInrPlain(t.amountLeft)}` : ""}`,
+            location: null,
+          })),
           ...myBagScans.map((ev) => ({
             id: `bag_${ev.id}`,
             kind: "bag",
@@ -831,7 +841,9 @@ export default function LiveActivityBoard({
           onDuty: Boolean(r.onDuty),
           column,
           subStatus,
-          ordersCompleted: completedOrders.length,
+          ordersCompleted: completedOrders.length + partialInfo.totalTrips,
+          partialTrips: partialInfo.totalTrips,
+          partialCollected: partialInfo.totalCollected,
           bagsDone: myBagScans.length,
           pendingCount: pendingPickups.length + activeDeliveries.length,
           timeline,
@@ -930,6 +942,8 @@ export default function LiveActivityBoard({
       "Areas",
       "Current Board Column",
       "Orders Completed",
+      "Part Delivery Trips",
+      "Part Delivery Collected (₹)",
       "Bag Scans",
       "Pending Pickups / Deliveries",
     ];
@@ -940,6 +954,8 @@ export default function LiveActivityBoard({
       r.areas.join(", ") || "—",
       r.subStatus,
       r.ordersCompleted,
+      r.partialTrips || 0,
+      r.partialCollected || 0,
       r.bagsDone,
       r.pendingItems.join("; ") || "None",
     ]);

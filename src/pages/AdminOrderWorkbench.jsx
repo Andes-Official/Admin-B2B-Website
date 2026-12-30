@@ -57,6 +57,13 @@ import { formatIst24h, formatSlot24h } from "../utils/timeFormat";
 import { logStaffActivity } from "../utils/staffActivityLog";
 import { cleanFirestoreData } from "../utils/cleanFirestoreData";
 import { resolveB2cDeliveryFee } from "../utils/orderPricing";
+import {
+  canCancelOrDeleteOrder,
+  fmtInrPlain,
+  getOrderPartialMeta,
+  isTerminalOrderStatus as isTerminalOrderObj,
+  previewEditedTotalDue,
+} from "../utils/partialDelivery";
 import OrderEditHistory from "../components/Shared/OrderEditHistory";
 
 // Hard safety sets mirroring Firestore rules (never write these directly to cartdetails).
@@ -640,15 +647,26 @@ export default function AdminOrderWorkbench() {
 
     const totalRaw = toNum(ord.totalCost ?? ord.totalAmount ?? ord.finalAmount ?? ord.amount ?? ver?.payment?.amount ?? 0);
     const walletRaw = toNum(ord.walletAmountUsed ?? ord.breakdown?.fees?.walletAmountUsed ?? ver?.payment?.walletUsed ?? 0);
+    const ordMeta = getOrderPartialMeta(ord, { liveBags: bags, verification: ver });
     const rawPayStatus = String(ord.paymentStatus || ver?.payment?.status || "").toLowerCase().trim();
-    const isPaidBool = rawPayStatus === "paid" || rawPayStatus === "completed" || ord.paymentDoneOnDelivery === true || ord.isPaid === true;
-    const explicitPaid = ord.paidAmount ?? ord.amountPaid ?? ord.manualPaidAmount ?? ver?.payment?.paidAmount;
-    const alreadyPaid = explicitPaid !== undefined && explicitPaid !== null && explicitPaid !== ""
-      ? toNum(explicitPaid)
+    const isPaidBool = !ordMeta.hasExplicitSplitDue && (ordMeta.isFullyPaid || rawPayStatus === "paid" || rawPayStatus === "completed" || ord.paymentDoneOnDelivery === true || ord.isPaid === true);
+    const explicitNonZeroPaid = ordMeta.amountPaid > 0
+      ? ordMeta.amountPaid
+      : (ord.paidAmount !== undefined && ord.paidAmount !== null && ord.paidAmount !== "" && toNum(ord.paidAmount) > 0
+        ? toNum(ord.paidAmount)
+        : (ord.manualPaidAmount !== undefined && ord.manualPaidAmount !== null && ord.manualPaidAmount !== "" && toNum(ord.manualPaidAmount) > 0
+          ? toNum(ord.manualPaidAmount)
+          : (ver?.payment?.paidAmount !== undefined && ver?.payment?.paidAmount !== null && ver?.payment?.paidAmount !== "" && toNum(ver.payment.paidAmount) > 0
+            ? toNum(ver.payment.paidAmount)
+            : null)));
+    const alreadyPaid = explicitNonZeroPaid !== null
+      ? explicitNonZeroPaid
       : (isPaidBool ? Math.max(0, round0(totalRaw - walletRaw)) : 0);
 
     setPaymentForm({
-      status: rawPayStatus === "paid" || rawPayStatus === "completed" ? "completed" : (rawPayStatus === "partial" ? "partial" : (rawPayStatus === "failed" ? "failed" : "pending")),
+      status: ordMeta.hasExplicitSplitDue && ordMeta.amountDue > 0
+        ? "partial"
+        : (isPaidBool ? "completed" : (rawPayStatus === "partial" ? "partial" : (rawPayStatus === "failed" ? "failed" : "pending"))),
       method: String(ord.paymentMethodOnDelivery || ord.paymentMethod || ver?.payment?.method || "Doorstep Payment").trim() || "Doorstep Payment",
       deliveryFee: String(ord.deliveryFee ?? ord.deliveryCharge ?? ord.breakdown?.fees?.chargesSubtotal ?? 0),
       deliveryFeeManualOverride: Boolean(ord.deliveryFeeManuallyOverridden),
@@ -893,6 +911,16 @@ export default function AdminOrderWorkbench() {
       remainingDue,
     };
   }, [serviceLines, paymentForm, orderDoc, deliveryPolicy]);
+
+  const partialMeta = useMemo(
+    () => getOrderPartialMeta(orderDoc, { liveBags: linkedBagDocs, verification: verDoc }),
+    [orderDoc, linkedBagDocs, verDoc],
+  );
+  const cancelGuard = useMemo(() => canCancelOrDeleteOrder(orderDoc), [orderDoc]);
+  const editPreview = useMemo(
+    () => previewEditedTotalDue(orderDoc, billSummary.totalBill, verDoc),
+    [orderDoc, billSummary.totalBill, verDoc],
+  );
 
   const bagTotals = useMemo(() => {
     let kg = 0;
@@ -1301,14 +1329,18 @@ export default function AdminOrderWorkbench() {
     }
 
     const prevCancelled = String(orderDoc.status || "").toLowerCase().includes("cancel");
-    const prevStatusLower = String(orderDoc.status || "").trim().toLowerCase();
     const nextStatusLower = String(orderForm.status || "").trim().toLowerCase();
     const nextCancelled = nextStatusLower === "cancelled" || nextStatusLower === "canceled";
     const nextDelivered = nextStatusLower === "delivered" || nextStatusLower === "completed";
-    const prevClosed = prevStatusLower.includes("cancel") || prevStatusLower === "delivered" || prevStatusLower === "completed";
+    const prevClosed = prevCancelled || isTerminalOrderObj(orderDoc);
+    const hasPartialTrips = Array.isArray(orderDoc.partialDeliveries) && orderDoc.partialDeliveries.length > 0;
     const shouldReleaseBags = nextCancelled || nextDelivered;
     const isReopeningOrder = prevClosed && !shouldReleaseBags;
     const isReadyForDelivery = nextStatusLower === "ready for delivery";
+    if (nextCancelled && !prevCancelled && !cancelGuard.allowed) {
+      setSaveErr(cancelGuard.reason);
+      return;
+    }
     if (nextCancelled && !prevCancelled && (!orderForm.cancelReasonCode || (orderForm.cancelReasonCode === "other" && !orderForm.cancelNote.trim()))) {
       setSaveErr("Select a cancellation reason (and add a description when choosing Other).");
       return;
@@ -1528,7 +1560,16 @@ export default function AdminOrderWorkbench() {
         walletAmountUsed: billSummary.walletUsed,
         amountPaid: billSummary.alreadyPaid,
         manualPaidAmount: billSummary.alreadyPaid,
+        amountDue: isPaidNow ? 0 : Math.max(0, billSummary.remainingDue),
         remainingDueAmount: billSummary.remainingDue,
+        ...(orderDoc.partialBill && typeof orderDoc.partialBill === "object" ? {
+          partialBill: {
+            ...orderDoc.partialBill,
+            total: billSummary.totalBill,
+            laterAmount: isPaidNow ? 0 : Math.max(0, billSummary.remainingDue),
+            ...(isPaidNow ? { laterPaidAt: serverTimestamp() } : {}),
+          },
+        } : {}),
         paymentStatus: paymentForm.status,
         paymentMethod: paymentForm.method,
         paymentMethodOnDelivery: paymentForm.method,
@@ -1568,10 +1609,15 @@ export default function AdminOrderWorkbench() {
               deliveryReady: false,
               readyBagIds: [],
               deliveryJuteBagIds: [],
-              ...(nextDelivered ? { deliveredJuteBagIds: arrayUnion(...bagEdits.map((b) => b.id)), juteBagsDelivered: true } : {}),
+              ...(nextDelivered ? {
+                pendingJuteBagIds: [],
+                partialDeliveryReady: false,
+                juteBagsDelivered: true,
+                ...(bagEdits.length > 0 ? { deliveredJuteBagIds: arrayUnion(...bagEdits.map((b) => b.id)) } : {}),
+              } : {}),
             }
           : {}),
-        ...(isReopeningOrder
+        ...(isReopeningOrder && !hasPartialTrips
           ? {
               deliveredJuteBagIds: [],
               juteBagsDelivered: false,
@@ -2092,9 +2138,14 @@ export default function AdminOrderWorkbench() {
                       onChange={(e) => { setOrderForm({ ...orderForm, status: e.target.value }); markDirty(); }}
                       className="console-input"
                     >
-                      {CANONICAL_STATUSES.map((st) => (
-                        <option key={st} value={st}>{st}</option>
-                      ))}
+                      {CANONICAL_STATUSES.map((st) => {
+                        const blockCancelOpt = st === "cancelled" && !cancelGuard.allowed && orderForm.status !== "cancelled";
+                        return (
+                          <option key={st} value={st} disabled={blockCancelOpt}>
+                            {blockCancelOpt ? `${st} (blocked: part delivered)` : st}
+                          </option>
+                        );
+                      })}
                     </select>
                   </div>
 
@@ -2316,9 +2367,22 @@ export default function AdminOrderWorkbench() {
                         </span>
                         {!isReadOnly && (() => {
                           const stNorm = String(orderDoc.status || "").toLowerCase().trim();
-                          const blockedNotReady = ["reached laundry facility", "reached store", "processing", "washing", "drying", "ironing", "folding"].includes(stNorm) || orderDoc.readyOnRack === false;
+                          const partReadyOk = Boolean(partialMeta.isPartReady || partialMeta.isRestReady || orderDoc.partialDeliveryReady === true);
+                          const blockedNotReady = !partReadyOk && (["reached laundry facility", "reached store", "processing", "washing", "drying", "ironing", "folding"].includes(stNorm) || orderDoc.readyOnRack === false);
                           return (
                             <>
+                              {(partialMeta.restAssignBanner || partialMeta.partReadyLabel) && (
+                                <span
+                                  className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                                  style={{
+                                    backgroundColor: partialMeta.amountDue > 0 ? "var(--sem-amber-bg)" : "var(--accent-soft)",
+                                    borderColor: partialMeta.amountDue > 0 ? "var(--sem-amber-bd)" : "var(--accent-border)",
+                                    color: partialMeta.amountDue > 0 ? "var(--sem-amber-fg)" : "var(--accent-ink)",
+                                  }}
+                                >
+                                  {partialMeta.restAssignBanner || partialMeta.partReadyLabel}
+                                </span>
+                              )}
                               <button
                                 type="button"
                                 disabled={blockedNotReady}
@@ -2952,6 +3016,59 @@ export default function AdminOrderWorkbench() {
               </section>
 
               {/* Section 4: Payment Editor */}
+              {(partialMeta.hadPartialDeliveries || partialMeta.trips.length > 0) && (
+                <section className="console-card space-y-3 p-4 sm:p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2.5" style={{ borderColor: "var(--border-hairline)" }}>
+                    <div className="flex items-center gap-2">
+                      <FiTruck style={{ color: "var(--accent)" }} size={15} />
+                      <h2 className="font-display text-[14px] font-semibold" style={{ color: "var(--text-primary)" }}>
+                        Delivery Trips ({partialMeta.trips.length})
+                      </h2>
+                    </div>
+                    <span className="tabular text-[11.5px] font-semibold" style={{ color: partialMeta.amountDue > 0 ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)" }}>
+                      {partialMeta.moneySplitLabel || `Delivered ${partialMeta.deliveredCount} · Pending ${partialMeta.pendingCount}`}
+                    </span>
+                  </div>
+                  {partialMeta.trips.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-[12px]">
+                        <thead>
+                          <tr className="border-b" style={{ borderColor: "var(--border-hairline)", color: "var(--text-muted)" }}>
+                            <th className="py-1.5 pr-3">Time (IST)</th>
+                            <th className="py-1.5 pr-3">Rider</th>
+                            <th className="py-1.5 pr-3">Bags</th>
+                            <th className="py-1.5 pr-3">Handed To / Reason</th>
+                            <th className="py-1.5 text-right">Paid / Left</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {partialMeta.trips.map((t) => {
+                            const rObj = riders.find((r) => r.id === t.riderId);
+                            return (
+                              <tr key={t.index} className="border-b" style={{ borderColor: "var(--border-hairline)" }}>
+                                <td className="tabular py-2 pr-3 whitespace-nowrap">{t.atMs ? formatIst24h(t.atMs) : "—"}</td>
+                                <td className="py-2 pr-3">{rObj?.name || t.riderId || "—"}</td>
+                                <td className="py-2 pr-3 font-mono">{t.bags.map((b) => (b.service ? `${b.bagId} (${b.service})` : b.bagId)).join(", ") || "—"}</td>
+                                <td className="py-2 pr-3" style={{ color: "var(--text-secondary)" }}>{[t.handedTo, t.reasonText, t.note].filter(Boolean).join(" · ") || "—"}</td>
+                                <td className="tabular py-2 text-right font-semibold whitespace-nowrap">
+                                  Paid ₹{fmtInrPlain(t.amountPaid)}{t.amountLeft > 0 ? ` · Left ₹${fmtInrPlain(t.amountLeft)}` : ""}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                  {partialMeta.pendingBagIds.length > 0 && (
+                    <p className="text-[11.5px]" style={{ color: "var(--text-secondary)" }}>
+                      <b style={{ color: "var(--text-primary)" }}>Pending bags:</b>{" "}
+                      <span className="font-mono">{partialMeta.pendingBagIds.join(", ")}</span>
+                    </p>
+                  )}
+                </section>
+              )}
+
               <section className="console-card space-y-4 p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-3" style={{ borderColor: "var(--border-hairline)" }}>
                   <div className="flex items-center gap-2">
@@ -2978,10 +3095,24 @@ export default function AdminOrderWorkbench() {
                         color: "var(--sem-emerald-fg)",
                       }}
                     >
-                      Mark Full Balance Paid
+                      {billSummary.alreadyPaid > 0 ? `Mark remaining ₹${fmtInrPlain(billSummary.remainingDue)} paid` : "Mark Full Balance Paid"}
                     </button>
                   )}
                 </div>
+                {editPreview.hasPartialPayment && (
+                  <div
+                    className="rounded-lg border px-3 py-2 text-[11.5px] font-semibold"
+                    style={{
+                      backgroundColor: editPreview.needsRefund ? "var(--sem-rose-bg)" : "var(--sem-amber-bg)",
+                      borderColor: editPreview.needsRefund ? "var(--sem-rose-bd)" : "var(--sem-amber-bd)",
+                      color: editPreview.needsRefund ? "var(--sem-rose-fg)" : "var(--sem-amber-fg)",
+                    }}
+                  >
+                    {editPreview.needsRefund
+                      ? `₹${fmtInrPlain(editPreview.alreadyPaid)} was already paid. New total ₹${fmtInrPlain(editPreview.newTotal)} is lower: refund ₹${fmtInrPlain(editPreview.overpaidBy)} required.`
+                      : `₹${fmtInrPlain(editPreview.alreadyPaid)} was already paid on an earlier delivery trip. Updated balance due will be ₹${fmtInrPlain(editPreview.newDue)}.`}
+                  </div>
+                )}
 
                 <div className="grid gap-3 text-[12px] sm:grid-cols-2">
                   <div>

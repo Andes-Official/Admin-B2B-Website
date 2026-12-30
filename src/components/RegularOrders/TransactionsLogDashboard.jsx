@@ -26,6 +26,7 @@ import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { calculateTAT } from "../../utils/dateUtils";
 import { normalizeOrder } from "../../utils/orderNormalization";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { getOrderPartialMeta } from "../../utils/partialDelivery";
 import { StatusPill } from "../ui";
 
 const CHANNEL_ICONS = {
@@ -395,6 +396,19 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   }, [totalPages, safePage]);
 
   const renderPaymentBadge = (order, compact = false) => {
+    const pMeta = order.partialMeta || getOrderPartialMeta(order);
+    if (pMeta.hasExplicitSplitDue && pMeta.amountDue > 0) {
+      return (
+        <div className={`flex flex-col ${compact ? "items-end" : "items-center"}`}>
+          <StatusPill tone="amber" label="Part Paid" size="xs" />
+          {!compact && (
+            <span className="mt-0.5 text-[10px] font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+              {pMeta.moneySplitLabel}
+            </span>
+          )}
+        </div>
+      );
+    }
     if (order.isCashPayment) {
       return (
         <div className={`flex flex-col ${compact ? "items-end" : "items-center"}`}>

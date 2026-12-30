@@ -19,6 +19,7 @@ import {
   tsValueToMs,
 } from "./delayClassification";
 import { resolvePaymentInfo } from "./orderNormalization";
+import { getOrderPartialMeta, getOrderPaymentEvents } from "./partialDelivery";
 import {
   bagDisplayCode,
   bagIsInCirculation,
@@ -73,15 +74,17 @@ function getActiveOrderLeg(order) {
   const st = String(order.rawStatus || order.status || order.zoneStatus || "")
     .toLowerCase()
     .trim();
-  if (TERMINAL_LEG_STATUSES.has(st) || isTerminalOrderStatus(st)) return null;
-  if (IN_STORE_LEG_STATUSES.has(st)) return null;
+  const isPartial = st.includes("partial") || order.partialDelivery === true;
+  if (!isPartial && (TERMINAL_LEG_STATUSES.has(st) || isTerminalOrderStatus(st))) return null;
   if (
+    order.partialDeliveryReady === true ||
     st.includes("ready for delivery") ||
     st.includes("out for delivery") ||
     st.includes("delivery partner")
   ) {
     return "delivery";
   }
+  if (isPartial || IN_STORE_LEG_STATUSES.has(st)) return null;
   return "pickup";
 }
 
@@ -1033,6 +1036,36 @@ export function computeDailyChecklistMetrics({
       }
 
       const pay = o.payment || resolvePaymentInfo(o);
+      const pMeta = getOrderPartialMeta(o);
+      if (pMeta.trips.length > 0 && !pMeta.prepaid) {
+        const evs = getOrderPaymentEvents(o, {
+          total: safePayableAmount(o),
+          isPaid: Boolean(pay?.isPaid),
+          defaultPaidDay: targetDay,
+        }).filter((e) => e.day === targetDay && e.amount > 0);
+        for (const ev of evs) {
+          if (pay?.isCashPayment) {
+            cashAmt += ev.amount;
+            cashCount += 1;
+            cashWalletItems.push(toDrillItem(o, {
+              amount: ev.amount,
+              paymentLabel: "Cash (Part Delivery)",
+              timeMs: ev.atMs || bMs,
+              note: pMeta.moneySplitLabel || `Part payment ₹${round2(ev.amount)}`,
+            }));
+          } else {
+            directUpiAmt += ev.amount;
+            directUpiCount += 1;
+            directUpiItems.push(toDrillItem(o, {
+              amount: ev.amount,
+              paymentLabel: "UPI (Part Delivery)",
+              timeMs: ev.atMs || bMs,
+              note: pMeta.moneySplitLabel || `Part payment ₹${round2(ev.amount)}`,
+            }));
+          }
+        }
+        continue;
+      }
       if (!pay?.isPaid) continue;
       const pp = extractPhonePeSettlement(o);
       const pMs = resolveOrderPaymentMs(o, pay, pp);
@@ -1342,7 +1375,8 @@ export function computeDailyChecklistMetrics({
   for (const o of b2cOrders) {
     if (isOrderCancelled(o)) continue;
     const pay = o.payment || resolvePaymentInfo(o);
-    const payable = safePayableAmount(o);
+    const pMeta = getOrderPartialMeta(o);
+    const payable = pMeta.hasExplicitSplitDue ? pMeta.amountDue : safePayableAmount(o);
     if (pay?.isPaid || payable <= 0) continue;
 
     const delivered = isOrderDelivered(o);

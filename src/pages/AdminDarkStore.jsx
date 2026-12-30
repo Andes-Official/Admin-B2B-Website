@@ -1267,6 +1267,9 @@ export default function AdminDarkStore() {
             const nextBags = Array.isArray(od.bags)
               ? od.bags.filter((entry) => !aliasSet.has(String(entry?.bagId || entry?.bag_id || "").trim().toUpperCase()))
               : [];
+            const releasedBagIds = linkedOrderBags.map((b) => b.id);
+            const existingDeliveredIds = Array.isArray(od.deliveredJuteBagIds) ? od.deliveredJuteBagIds : [];
+            const mergedDeliveredIds = Array.from(new Set([...existingDeliveredIds, ...releasedBagIds, bag.id]));
             const orderPatch = {
               status: "delivered",
               zoneStatus: "delivered",
@@ -1278,7 +1281,9 @@ export default function AdminDarkStore() {
               deliveredReason: "manual_rack_inspection",
               juteBagsDelivered: true,
               juteBagsDeliveredAt: serverTimestamp(),
-              deliveredJuteBagIds: arrayUnion(bag.id),
+              deliveredJuteBagIds: mergedDeliveredIds,
+              pendingJuteBagIds: [],
+              partialDeliveryReady: false,
               juteBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),
               deliveryJuteBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),
               readyBagIds: allAliases.length > 0 ? arrayRemove(...allAliases) : arrayRemove(bag.id),

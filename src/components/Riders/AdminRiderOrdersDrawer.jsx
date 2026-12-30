@@ -28,6 +28,7 @@ import {
   formatShortIstDate,
   formatShortIstDateTime,
 } from "../../utils/delayClassification";
+import { canCancelOrDeleteOrder, collectRiderPartialTrips, fmtInrPlain } from "../../utils/partialDelivery";
 import RiderAssignModal, {
   canonicalAreaForOrder,
   canonicalRiderAreas,
@@ -223,7 +224,7 @@ export default function AdminRiderOrdersDrawer({
         .some((v) => v && riderKeySet.has(v));
     for (const o of orders || []) {
       const linked = bagsByOrder.get(o.id) || [];
-      const delayInfo = classifyOrderDelay(o, { bags: linked, todayDay: todayIst });
+      const delayInfo = classifyOrderDelay(o, { bags: linked, referenceDay: todayIst });
       const leg = getOrderActiveLeg(o);
       const rawSt = String(o?.rawStatus || o?.status || o?.zoneStatus || "").toLowerCase().trim();
       const anyMatch = matchesAnyKey(o);
@@ -322,6 +323,12 @@ export default function AdminRiderOrdersDrawer({
 
   const handleConfirmCancelOrder = async () => {
     if (!cancelTarget?.order || cancelBusy) return;
+    const guard = canCancelOrDeleteOrder(cancelTarget.order);
+    if (!guard.allowed) {
+      onError?.(guard.reason);
+      setCancelTarget(null);
+      return;
+    }
     const reason = (cancelTarget.reason || "").trim();
     if (reason.length < 3) {
       onError?.("Enter a cancellation reason (at least 3 characters).");
@@ -353,6 +360,12 @@ export default function AdminRiderOrdersDrawer({
 
   const handleConfirmDeleteOrder = async () => {
     if (!canDelete || !deleteTarget?.order || deleteBusy) return;
+    const delGuard = canCancelOrDeleteOrder(deleteTarget.order);
+    if (!delGuard.allowed) {
+      onError?.(delGuard.reason);
+      setDeleteTarget(null);
+      return;
+    }
     const reason = (deleteTarget.reason || "").trim();
     if (reason.length < 3) {
       onError?.("Enter a deletion reason (at least 3 characters).");
@@ -854,7 +867,7 @@ export default function AdminRiderOrdersDrawer({
                   const orderArea = canonicalAreaForOrder(o);
                   const fullAddr = fullAddressForOrder(o);
                   const linkedBags = bagsByOrder.get(o.id) || [];
-                  const delayInfo = o._delay || classifyOrderDelay(o, { bags: linkedBags, todayDay: todayIst });
+                  const delayInfo = o._delay || classifyOrderDelay(o, { bags: linkedBags, referenceDay: todayIst });
                   const isOverdue = delayInfo.isOperationalDelay;
                   const bagCodes = linkedBags.length
                     ? linkedBags.map((b) => bagDisplayCode(b))
@@ -1156,40 +1169,52 @@ export default function AdminRiderOrdersDrawer({
                           >
                             <FiEdit3 size={11} /> Change Status
                           </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setCancelTarget({
-                                order: o,
-                                step: 1,
-                                reason: "",
-                              })
-                            }
-                            className="ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10.5px] font-semibold transition-opacity hover:opacity-85"
-                            style={{
-                              backgroundColor: "var(--sem-rose-bg)",
-                              borderColor: "var(--sem-rose-bd)",
-                              color: "var(--sem-rose-fg)",
-                            }}
-                          >
-                            <FiSlash size={11} /> Cancel Order
-                          </button>
-                          {canDelete && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setDeleteTarget({
-                                  order: o,
-                                  step: 1,
-                                  reason: "",
-                                  confirmWord: "",
-                                })
-                              }
-                              className="console-btn-danger py-1 px-2.5 text-[10.5px]"
-                            >
-                              <FiTrash2 size={11} /> Delete
-                            </button>
-                          )}
+                          {(() => {
+                            const g = canCancelOrDeleteOrder(o);
+                            return (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={!g.allowed}
+                                  title={!g.allowed ? g.reason : "Cancel order"}
+                                  onClick={() => {
+                                    if (!g.allowed) { onError?.(g.reason); return; }
+                                    setCancelTarget({
+                                      order: o,
+                                      reason: "",
+                                    });
+                                  }}
+                                  className="ml-auto inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[10.5px] font-semibold transition-opacity hover:opacity-85 disabled:opacity-45 disabled:cursor-not-allowed"
+                                  style={{
+                                    backgroundColor: "var(--sem-rose-bg)",
+                                    borderColor: "var(--sem-rose-bd)",
+                                    color: "var(--sem-rose-fg)",
+                                  }}
+                                >
+                                  <FiSlash size={11} /> Cancel Order
+                                </button>
+                                {canDelete && (
+                                  <button
+                                    type="button"
+                                    disabled={!g.allowed}
+                                    title={!g.allowed ? g.reason : "Delete order"}
+                                    onClick={() => {
+                                      if (!g.allowed) { onError?.(g.reason); return; }
+                                      setDeleteTarget({
+                                        order: o,
+                                        step: 1,
+                                        reason: "",
+                                        confirmWord: "",
+                                      });
+                                    }}
+                                    className="console-btn-danger py-1 px-2.5 text-[10.5px] disabled:opacity-45 disabled:cursor-not-allowed"
+                                  >
+                                    <FiTrash2 size={11} /> Delete
+                                  </button>
+                                )}
+                              </>
+                            );
+                          })()}
                         </div>
                       )}
                     </div>
@@ -1238,7 +1263,7 @@ export default function AdminRiderOrdersDrawer({
                           </span>
                         </div>
                         <div className="tabular text-[10.5px] text-[var(--text-muted)]">
-                          Booked {formatShortIstDate(o._delay.bookedMs)} · Pickup {formatShortIstDate(o._delay.pickupDay)} · Drop {formatShortIstDate(o._delay.dropDay)}
+                          Booked {formatShortIstDateTime(o._delay.bookedMs)} · Pickup {formatShortIstDate(o._delay.pickupDay)} · Drop {formatShortIstDate(o._delay.dropDay)}
                         </div>
                       </div>
                     ))}

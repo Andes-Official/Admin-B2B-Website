@@ -129,6 +129,8 @@ export function buildRiderRouteChronology({
   gpsTrail = [],
   shiftDoc = null,
   orders = [],
+  riderId = "",
+  partialHistory = null,
   hq = STORE_HQ,
 }) {
   const events = [];
@@ -247,6 +249,50 @@ export function buildRiderRouteChronology({
         subtitle: sub || "Customer drop",
         lat: coords?.lat ?? null,
         lng: coords?.lng ?? null,
+        orderNumber: ordNo,
+      });
+    }
+
+    if (Array.isArray(o?.partialDeliveries)) {
+      for (const trip of o.partialDeliveries) {
+        if (riderId && trip?.riderId && String(trip.riderId).trim() !== riderId) continue;
+        const pMs = toMs(trip?.at ?? trip?.timestamp);
+        if (!onDate(pMs)) continue;
+        const bagIds = Array.isArray(trip?.bags)
+          ? trip.bags.map((b) => (typeof b === "object" && b ? (b.bagId || b.id) : b)).filter(Boolean)
+          : [];
+        events.push({
+          tsMs: pMs,
+          kind: "partial_delivery",
+          pinKind: "delivery",
+          title: `Part Delivery #${ordNo} (${bagIds.length} bag${bagIds.length === 1 ? "" : "s"})`,
+          subtitle: `${bagIds.join(", ") || "Bags"}${Number(trip?.amountPaid) > 0 ? ` · Paid ₹${Math.round(Number(trip.amountPaid))}` : ""}`,
+          lat: coords?.lat ?? null,
+          lng: coords?.lng ?? null,
+          orderNumber: ordNo,
+        });
+      }
+    }
+  }
+
+  if (partialHistory && typeof partialHistory === "object") {
+    for (const [key, val] of Object.entries(partialHistory)) {
+      if (!val || typeof val !== "object") continue;
+      const pMs = toMs(val.at);
+      if (!onDate(pMs)) continue;
+      const oid = String(val.orderId || key.split("__")[0] || "").trim();
+      const ordNo = String(val.globalOrderNumber || oid.slice(-6).toUpperCase());
+      const bagIds = Array.isArray(val.bags)
+        ? val.bags.map((b) => (typeof b === "object" && b ? (b.bagId || b.id) : b)).filter(Boolean)
+        : [];
+      events.push({
+        tsMs: pMs,
+        kind: "partial_delivery",
+        pinKind: "delivery",
+        title: `Part Delivery #${ordNo} (${bagIds.length} bag${bagIds.length === 1 ? "" : "s"})`,
+        subtitle: `${bagIds.join(", ") || "Bags"}${Number(val.amountPaid) > 0 ? ` · Paid ₹${Math.round(Number(val.amountPaid))}` : ""}`,
+        lat: null,
+        lng: null,
         orderNumber: ordNo,
       });
     }

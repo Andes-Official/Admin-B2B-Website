@@ -2,6 +2,7 @@
 // with the money fields every KPI reads. Revenue only ever comes from here.
 import { calculateBatchRevenue, isHostel99Client } from "./rateCard.js";
 import { customerPhone, isB2bRoomSync, isPaid, isRiderTracking, orderKg, paymentRecordedAt } from "./orderShape.js";
+import { getOrderPaymentEvents } from "../../utils/partialDelivery.js";
 
 export interface MetricRecord {
   id: string;
@@ -19,6 +20,8 @@ export interface MetricRecord {
   walletUsed: number;
   isPaid: boolean;
   paidDay: string | null;
+  amountDue?: number;
+  partialPayments?: Array<{ day: string; amount: number }>;
   kg: number;
   source: "cartdetails" | "managerB2bEntries";
 }
@@ -54,6 +57,19 @@ export function b2cRecord(order: any, verification?: any): MetricRecord | null {
   // so the Authoritative Bill is `totalCost` once `breakdownReady`.
   const billReady = order.breakdownReady === true && order.totalCost != null;
   const paid = isPaid(order);
+  const paidDay = paid ? istDay(paymentRecordedAt(order)) || istDay(order.updatedAt) : null;
+  const hasTrips = Array.isArray(order.partialDeliveries) && order.partialDeliveries.length > 0;
+  const rawDue = order.amountDue;
+  const amountDue = rawDue !== undefined && rawDue !== null && rawDue !== "" ? Math.max(0, num(rawDue)) : undefined;
+  const partialPayments = hasTrips && billReady
+    ? getOrderPaymentEvents(order, {
+        total: Math.max(0, num(order.totalCost) - num(order.walletAmountUsed)),
+        isPaid: paid,
+        defaultPaidDay: paidDay || istDay(order.updatedAt) || "",
+      })
+        .filter((e: any) => e.day && e.amount > 0)
+        .map((e: any) => ({ day: e.day, amount: e.amount }))
+    : undefined;
 
   return {
     id: order.id,
@@ -70,7 +86,9 @@ export function b2cRecord(order: any, verification?: any): MetricRecord | null {
     promotionDiscount: num(order.promotionDiscount),
     walletUsed: num(order.walletAmountUsed),
     isPaid: paid,
-    paidDay: paid ? istDay(paymentRecordedAt(order)) || istDay(order.updatedAt) : null,
+    paidDay,
+    ...(amountDue !== undefined ? { amountDue } : {}),
+    ...(partialPayments ? { partialPayments } : {}),
     kg: num(v.kg) || orderKg(order),
     source: "cartdetails",
   };

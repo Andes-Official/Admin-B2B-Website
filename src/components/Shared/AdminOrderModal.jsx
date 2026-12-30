@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck, FiPlus, FiTrash2 } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
-import { collection, doc, limit, onSnapshot, query, setDoc } from "firebase/firestore";
+import { collection, doc, limit, onSnapshot, query, serverTimestamp, setDoc } from "firebase/firestore";
 import { CANCELLATION_REASONS } from "../../constants/cancellationReasons";
 import { db } from "../../firebase";
 import RiderAssignModal, { canonicalAreaForOrder, fullAddressForOrder } from "./RiderAssignModal";
@@ -19,6 +19,7 @@ import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import CustomerAvatar from "./CustomerAvatar";
 import OrderEditHistory from "./OrderEditHistory";
+import { canCancelOrDeleteOrder, fmtInrPlain, getOrderPartialMeta, previewEditedTotalDue } from "../../utils/partialDelivery";
 
 export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
   const navigate = useNavigate();
@@ -353,6 +354,17 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       }
 
       const isNewCancel = /cancel/i.test(editForm.status) && !/cancel/i.test(String(order.status || ""));
+      if (isNewCancel) {
+        const guard = canCancelOrDeleteOrder(order);
+        if (!guard.allowed) {
+          notify.warn(guard.reason, {
+            code: "ANDES-PARTIAL-BLOCK",
+            title: "Cannot cancel after part delivery",
+          });
+          setIsSubmitting(false);
+          return;
+        }
+      }
       if (isNewCancel && (!editForm.cancelReasonCode || (editForm.cancelReasonCode === "other" && !editForm.cancelNote.trim()))) {
         notify.warn("Pick a cancellation reason (and describe it for Other).", {
           code: "ANDES-FS-400",
@@ -437,6 +449,23 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         updatedPayload.deliveryFee = delFeeVal;
         updatedPayload.deliveryCharge = delFeeVal;
         updatedPayload.freeDeliveryApplied = delFeeVal <= 0;
+        const editPrev = previewEditedTotalDue(order, finalAmt);
+        if (editPrev.hasPartialPayment) {
+          updatedPayload.amountPaid = editPrev.alreadyPaid;
+          updatedPayload.amountDue = editPrev.newDue;
+          updatedPayload.remainingDueAmount = editPrev.newDue;
+          updatedPayload.paymentStatus = editPrev.newDue > 0 ? "partial" : "completed";
+          updatedPayload.isPaid = editPrev.newDue <= 0;
+          updatedPayload.paymentDoneOnDelivery = editPrev.newDue <= 0;
+          if (order.partialBill && typeof order.partialBill === "object") {
+            updatedPayload.partialBill = {
+              ...order.partialBill,
+              total: finalAmt,
+              laterAmount: editPrev.newDue,
+              ...(editPrev.newDue <= 0 ? { laterPaidAt: serverTimestamp() } : {}),
+            };
+          }
+        }
         updatedPayload.manualAmountOverride =
           Math.abs(finalAmt - Number(recalculateB2COrderTotal(effectiveEditBase || pricedOrder, editForm.weight, null, deliveryPolicy).total || autoCalcTotal)) >= 1;
         if (!order.originalTotalCost) {
@@ -638,18 +667,42 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                 })()}
               </p>
               <span className="w-1 h-1 rounded-full bg-slate-300"></span>
-              {isEditing ? (
-                <select
-                  value={editForm.status}
-                  onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
-                  className="text-[10px] font-black rounded-full uppercase tracking-wider px-2 py-1 border border-slate-300 outline-none focus:ring-2 focus:ring-blue-500"
-                >
-                  <option value="Pending">Pending</option>
-                  <option value="Processing">Processing</option>
-                  <option value="Delivered">Delivered</option>
-                  <option value="Cancelled">Cancelled</option>
-                </select>
-              ) : (
+              {isEditing ? (() => {
+                const cGuard = canCancelOrDeleteOrder(order);
+                const opts = [
+                  "Pending",
+                  "Confirmed",
+                  "Pickup Partner on the Way",
+                  "Order Picked Up",
+                  "Reached Laundry Facility",
+                  "Processing",
+                  "Ready for Delivery",
+                  "Delivery Partner on the Way",
+                  "Out for Delivery",
+                  "Partially Delivered",
+                  "Delivered",
+                  "Cancelled",
+                ];
+                if (editForm.status && !opts.some((x) => x.toLowerCase() === String(editForm.status).toLowerCase())) {
+                  opts.unshift(editForm.status);
+                }
+                return (
+                  <select
+                    value={editForm.status}
+                    onChange={(e) => setEditForm({ ...editForm, status: e.target.value })}
+                    className="text-[10px] font-black rounded-full uppercase tracking-wider px-2 py-1 border border-slate-300 outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    {opts.map((st) => {
+                      const blocked = st === "Cancelled" && !cGuard.allowed && !/cancel/i.test(String(order.status || ""));
+                      return (
+                        <option key={st} value={st} disabled={blocked}>
+                          {blocked ? "Cancelled (blocked)" : st}
+                        </option>
+                      );
+                    })}
+                  </select>
+                );
+              })() : (
                 getStatusBadge(order.status)
               )}
               {isEditing && /cancel/i.test(editForm.status) && !/cancel/i.test(String(order.status || "")) && (
@@ -1118,18 +1171,82 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         )}
 
         {/* Payment Details */}
+        {(() => {
+          const pMeta = getOrderPartialMeta(order);
+          const editPrev = isEditing ? previewEditedTotalDue(order, Number(editForm.amount) || 0) : null;
+          const handleSettleRemaining = async () => {
+            if (!order?.id || pMeta.amountDue <= 0 || isSubmitting) return;
+            setIsSubmitting(true);
+            try {
+              const targetCol = order.source === "hostels" ? "hostels_orders" : (order.source === "website" || order.source === "cartdetails") ? "cartdetails" : "b2b_admin_edits";
+              await setDoc(doc(db, targetCol, String(order.id)), cleanObject({
+                paymentStatus: "completed",
+                isPaid: true,
+                paymentDoneOnDelivery: true,
+                amountPaid: pMeta.total,
+                amountDue: 0,
+                remainingDueAmount: 0,
+                ...(pMeta.partialBill ? { partialBill: { ...pMeta.partialBill, laterAmount: 0, laterPaidAt: serverTimestamp() } } : {}),
+                updatedAt: serverTimestamp(),
+              }), { merge: true });
+              notify.success("Remaining balance settled", { message: `Marked ₹${fmtInrPlain(pMeta.amountDue)} paid.` });
+              onClose();
+            } catch (err) {
+              notify.error(err, { title: "Could not settle balance", action: "AdminOrderModal.settleRemaining" });
+            } finally {
+              setIsSubmitting(false);
+            }
+          };
+          return (
         <div className="p-6 border-t border-slate-100 bg-slate-50/50 space-y-3">
-          <div className="flex items-center justify-between">
+          {pMeta.trips.length > 0 && (
+            <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5 text-[11.5px]">
+              <div className="flex items-center justify-between font-black uppercase tracking-wider text-[10px] text-slate-500">
+                <span>Delivery Trips ({pMeta.trips.length})</span>
+                {pMeta.moneySplitLabel && <span className="text-amber-700">{pMeta.moneySplitLabel}</span>}
+              </div>
+              {pMeta.trips.map((t) => (
+                <div key={t.index} className="flex items-center justify-between gap-2 border-t border-slate-100 pt-1.5">
+                  <span className="font-mono text-[11px] text-slate-700">{t.bagIds.join(", ") || "Bags"}{t.reasonText ? ` · ${t.reasonText}` : ""}</span>
+                  <span className="font-bold text-slate-900 whitespace-nowrap">Paid ₹{fmtInrPlain(t.amountPaid)}{t.amountLeft > 0 ? ` · Left ₹${fmtInrPlain(t.amountLeft)}` : ""}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {editPrev?.hasPartialPayment && (
+            <div className={`rounded-xl border p-2.5 text-[11.5px] font-semibold ${editPrev.needsRefund ? "border-rose-200 bg-rose-50 text-rose-800" : "border-amber-200 bg-amber-50 text-amber-800"}`}>
+              {editPrev.needsRefund
+                ? `₹${fmtInrPlain(editPrev.alreadyPaid)} already paid. New total is lower: refund ₹${fmtInrPlain(editPrev.overpaidBy)} required.`
+                : `₹${fmtInrPlain(editPrev.alreadyPaid)} already paid. Updated due will be ₹${fmtInrPlain(editPrev.newDue)}.`}
+            </div>
+          )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest">Payment Information</span>
-            {order.isPaid ? (
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider">
-                ● Paid
-              </span>
-            ) : (
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200 uppercase tracking-wider">
-                ○ Pending
-              </span>
-            )}
+            <div className="flex items-center gap-2">
+              {!isViewer && pMeta.hasExplicitSplitDue && pMeta.amountDue > 0 && (
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={handleSettleRemaining}
+                  className="px-2.5 py-1 rounded-full text-[10px] font-black bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
+                >
+                  Mark remaining ₹{fmtInrPlain(pMeta.amountDue)} paid
+                </button>
+              )}
+              {pMeta.hasExplicitSplitDue && pMeta.amountDue > 0 ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200 uppercase tracking-wider">
+                  {pMeta.moneySplitLabel}
+                </span>
+              ) : order.isPaid ? (
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-200 uppercase tracking-wider">
+                  ● Paid
+                </span>
+              ) : (
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-200 uppercase tracking-wider">
+                  ○ Pending
+                </span>
+              )}
+            </div>
           </div>
           <div className="grid grid-cols-2 gap-3 text-[13px]">
             <div className="bg-white p-3 rounded-xl border border-slate-100 shadow-sm">
@@ -1185,6 +1302,8 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
             )}
           </div>
         </div>
+          );
+        })()}
 
         {/* Footer */}
         <div className="p-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)] space-y-3">

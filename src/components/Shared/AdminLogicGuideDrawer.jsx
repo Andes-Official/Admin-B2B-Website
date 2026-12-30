@@ -54,8 +54,12 @@ const GUIDE_SECTIONS = [
         detail: "Counts Ready for Delivery, Out for Delivery, and Delivered orders only. Excludes cancelled, rewash, test, and subscription-only covers.",
       },
       {
-        label: "Unpaid Due",
-        detail: "Weighed non-zero B2C orders awaiting payment completion. Pending or unweighed items stay excluded until weighed.",
+        label: "Unpaid Due & Split Payments",
+        detail: "Weighed non-zero B2C orders awaiting payment completion. Part-delivered orders split collections across trip days via partialDeliveries[] and stay Part Paid with live remaining amountDue until settled.",
+      },
+      {
+        label: "Part-Ready Dispatch & Trip Guards",
+        detail: "Orders with any finished active bag expose part-ready delivery assignment and rest-of-part-delivery balance banners. Orders with a completed part delivery cannot be cancelled or deleted until refund rules are agreed.",
       },
       {
         label: "Test & Internal Wallets",

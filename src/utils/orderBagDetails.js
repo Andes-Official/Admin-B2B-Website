@@ -1122,6 +1122,26 @@ export function resolveOrderLinkedBags(orderId, orderDoc, allBags = []) {
       parseBagCode(x).toUpperCase()
     )
   );
+  const deliveredSet = new Set(
+    (Array.isArray(orderDoc?.deliveredJuteBagIds) ? orderDoc.deliveredJuteBagIds : []).map((x) =>
+      parseBagCode(x).toUpperCase()
+    )
+  );
+  if (Array.isArray(orderDoc?.partialDeliveries)) {
+    for (const t of orderDoc.partialDeliveries) {
+      if (Array.isArray(t?.bags)) {
+        for (const b of t.bags) {
+          const bid = typeof b === "object" && b ? (b.bagId || b.bag_id || b.id) : b;
+          if (bid) deliveredSet.add(parseBagCode(bid).toUpperCase());
+        }
+      }
+    }
+  }
+  const pendingSet = new Set(
+    (Array.isArray(orderDoc?.pendingJuteBagIds) ? orderDoc.pendingJuteBagIds : []).map((x) =>
+      parseBagCode(x).toUpperCase()
+    )
+  );
 
   const merged = new Map();
 
@@ -1191,6 +1211,14 @@ export function resolveOrderLinkedBags(orderId, orderDoc, allBags = []) {
         Boolean(prev.isDeliveryBag) ||
         deliverySet.has(upper) ||
         deliverySet.has(String(id).toUpperCase()),
+      isDeliveredBag:
+        Boolean(prev.isDeliveredBag) ||
+        deliveredSet.has(upper) ||
+        deliveredSet.has(String(id).toUpperCase()),
+      isPendingBag:
+        Boolean(prev.isPendingBag) ||
+        pendingSet.has(upper) ||
+        pendingSet.has(String(id).toUpperCase()),
       isLiveLinked: Boolean(prev.isLiveLinked || extra.isLiveLinked || (matched?.current_order_id && matched.current_order_id === cleanOrderId)),
       bagObj: matched || prev.bagObj || null,
     });
@@ -1214,10 +1242,22 @@ export function resolveOrderLinkedBags(orderId, orderDoc, allBags = []) {
     orderDoc?.deliveryJuteBagIds,
     orderDoc?.receivedJuteBagIds,
     orderDoc?.readyBagIds,
+    orderDoc?.deliveredJuteBagIds,
+    orderDoc?.pendingJuteBagIds,
   ]) {
     if (Array.isArray(arr)) {
       for (const bid of arr) {
         if (bid) upsert(bid);
+      }
+    }
+  }
+  if (Array.isArray(orderDoc?.partialDeliveries)) {
+    for (const t of orderDoc.partialDeliveries) {
+      if (Array.isArray(t?.bags)) {
+        for (const b of t.bags) {
+          if (typeof b === "object" && b && (b.bagId || b.id)) upsert(b.bagId || b.id, { service: b.service || "" });
+          else if (typeof b === "string" && b) upsert(b);
+        }
       }
     }
   }

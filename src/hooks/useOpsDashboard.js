@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { calculateB2bWeight } from "../config/orderRateCard";
+import { getOrderPartialMeta } from "../utils/partialDelivery";
 
 // Metrics for the admin Operations & Revenue dashboard.
 //
@@ -248,7 +249,11 @@ function serviceLines(o) {
 
 // ── Metrics ─────────────────────────────────────────────────────────────────
 
-const isPaid = (o) => ["completed", "paid", "success"].includes(lower(o.paymentStatus)) || !!o.paymentRecordedAt || !!o.paymentDoneOnDelivery;
+const isPaid = (o) => {
+  const pm = getOrderPartialMeta(o);
+  if (pm.hasExplicitSplitDue && pm.amountDue > 0) return false;
+  return pm.isFullyPaid || ["completed", "paid", "success"].includes(lower(o.paymentStatus)) || !!o.paymentRecordedAt || !!o.paymentDoneOnDelivery;
+};
 
 function periodMetrics(orders, range) {
   const all = orders.filter((o) => inRange(o, range));
@@ -372,18 +377,26 @@ function periodMetrics(orders, range) {
     { key: "delivered", label: "Delivered", kg: flowKg("delivered") },
   ];
 
-  // Money (only B2C records payment)
-  const collected = sum(b2c.filter(isPaid), (o) => o.amount);
+  // Money (only B2C records payment; part-paid orders split collected vs due)
+  const collected = sum(b2c, (o) => {
+    const pm = getOrderPartialMeta(o);
+    if (pm.hasExplicitSplitDue) return pm.amountPaid;
+    return isPaid(o) ? (Number(o.amount) || 0) : 0;
+  });
   const unpaid = b2c.filter((o) => !isPaid(o));
+  const dueOf = (o) => {
+    const pm = getOrderPartialMeta(o);
+    return pm.hasExplicitSplitDue ? pm.amountDue : (Number(o.amount) || 0);
+  };
   const overdueCutoff = addDays(toDateStr(new Date()), -7);
-  const overdue = sum(unpaid.filter((o) => reached(o, "delivered") && o.date < overdueCutoff), (o) => o.amount);
+  const overdue = sum(unpaid.filter((o) => reached(o, "delivered") && o.date < overdueCutoff), dueOf);
   const money = {
     b2bRevenue, b2cRevenue, totalRevenue,
     b2bPerKg: per(b2bRevenue, b2bWeightTotal),
     b2cPerKg: per(b2cRevenue, b2cWeight),
     blendedPerKg: per(totalRevenue, totalWeight),
     collected,
-    pending: sum(unpaid, (o) => o.amount) - overdue,
+    pending: sum(unpaid, dueOf) - overdue,
     overdue,
   };
 

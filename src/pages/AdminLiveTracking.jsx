@@ -863,6 +863,8 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       gpsTrail: focusedItem.trail || [],
       shiftDoc: focusedItem.shiftDoc || null,
       orders: riderOrdersCache[focusedItem.id] || [],
+      riderId: focusedItem.id || "",
+      partialHistory: focusedItem.rider?.partialHistory || focusedItem.partialHistory || null,
       hq: STORE_HQ,
     });
   }, [focusedItem, selectedDate, riderOrdersCache]);

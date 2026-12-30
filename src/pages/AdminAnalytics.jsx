@@ -225,7 +225,7 @@ function ExecutiveRevenueTab({ data, isDark }) {
             },
           },
           markLine:
-            dailySeries.length >= 3 && avgVal > 0
+            chartSeries.length >= 3 && avgVal > 0
               ? {
                   symbol: "none",
                   silent: true,
@@ -241,7 +241,7 @@ function ExecutiveRevenueTab({ data, isDark }) {
                 }
               : undefined,
           markPoint:
-            peakVal > 0 && dailySeries.length >= 2
+            peakVal > 0 && chartSeries.length >= 2
               ? {
                   symbol: "circle",
                   symbolSize: 8,
@@ -267,7 +267,7 @@ function ExecutiveRevenueTab({ data, isDark }) {
         },
       ],
     };
-  }, [dailySeries, pal, isDark]);
+  }, [chartSeries, dailySeries, pal, isDark]);
 
   const waterfallOption = useMemo(() => {
     const gross = kpis.grossRevenue;

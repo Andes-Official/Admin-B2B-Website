@@ -50,7 +50,10 @@ export function totalsFor(records: MetricRecord[], from: string, to: string, fir
   const isDone = (r: MetricRecord) => r.verificationStatus === "verified" && r.billReady;
   const verified = live.filter(isDone);
   const b2c = verified.filter((r) => r.segment === "B2C");
-  const paid = records.filter((r) => r.segment === "B2C" && !r.cancelled && r.isPaid && r.billReady && inRange(r.paidDay, from, to));
+  const paid = records.filter((r) => r.segment === "B2C" && !r.cancelled && r.isPaid && r.billReady && !r.partialPayments?.length && inRange(r.paidDay, from, to));
+  const partialCash = records
+    .filter((r) => r.segment === "B2C" && !r.cancelled && r.billReady && Array.isArray(r.partialPayments) && r.partialPayments.length > 0)
+    .reduce((acc, r) => acc + r.partialPayments!.filter((e) => inRange(e.day, from, to)).reduce((s, e) => s + e.amount, 0), 0);
   const weighed = verified.filter((r) => r.kg > 0);
   const customerIds = [...new Set(verified.map((r) => r.customerId).filter((c): c is string => !!c))].sort();
 
@@ -60,7 +63,7 @@ export function totalsFor(records: MetricRecord[], from: string, to: string, fir
     revenueB2b: sum(verified.filter((r) => r.segment === "B2B"), (r) => r.bill!),
     discounts: sum(b2c, (r) => Math.max(0, r.grossBeforeDiscounts! - r.bill!)),
     walletRedeemed: sum(b2c, (r) => r.walletUsed),
-    cashCollected: sum(paid, (r) => Math.max(0, r.bill! - r.walletUsed)),
+    cashCollected: sum(paid, (r) => Math.max(0, r.bill! - r.walletUsed)) + partialCash,
     ordersCreated: new Set(records.filter((r) => inRange(r.createdDay, from, to)).map((r) => r.id)).size,
     ordersCompleted: verified.length,
     ordersCancelled: inPeriod.length - live.length,

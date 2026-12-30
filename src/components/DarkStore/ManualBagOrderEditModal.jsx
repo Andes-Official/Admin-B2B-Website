@@ -1777,8 +1777,8 @@ export default function ManualBagOrderEditModal({
           overrideBagId: activeBag.id,
           overrideStage: bagPatch.bag_stage,
         });
-        // Full Delivery ONLY: always enforce partialDeliveryReady = false
-        orderChanges.partialDeliveryReady = false;
+        const isPartReady = !fullCheck.allReady && fullCheck.readyCount > 0;
+        orderChanges.partialDeliveryReady = isPartReady;
 
         const curOrderSt = effectiveOrderStatus(orderDoc);
         const isTerminal = isTerminalOrderStatus(curOrderSt);
@@ -1788,9 +1788,17 @@ export default function ManualBagOrderEditModal({
           String(form.orderZoneStatus || "").toLowerCase().trim() === "ready for delivery";
 
         if (form.orderStatus && form.orderStatus !== orderDoc.status) {
-          // Block manual promotion to "Ready for Delivery" unless ALL active linked bags are ready
-          if (requestedReady && fullCheck.totalCount > 0 && !fullCheck.allReady) {
-            setError(`Full Delivery ONLY: Only ${fullCheck.readyCount}/${fullCheck.totalCount} active bags are ready. Move remaining bags to Ready on Delivery Rack first.`);
+          const nextIsCancel = String(form.orderStatus || "").toLowerCase().includes("cancel");
+          const hasDeliveredTrips =
+            (Array.isArray(orderDoc.partialDeliveries) && orderDoc.partialDeliveries.length > 0) ||
+            (Array.isArray(orderDoc.deliveredJuteBagIds) && orderDoc.deliveredJuteBagIds.length > 0);
+          if (nextIsCancel && hasDeliveredTrips) {
+            setError("Cannot cancel an order after a part delivery. Settle or edit the remaining bags instead.");
+            setSaving(false);
+            return;
+          }
+          if (requestedReady && fullCheck.totalCount > 0 && fullCheck.readyCount === 0) {
+            setError(`No active bags are ready yet (0/${fullCheck.totalCount}). Move at least one bag to Ready on Delivery Rack first.`);
             setSaving(false);
             return;
           }
@@ -1801,15 +1809,15 @@ export default function ManualBagOrderEditModal({
               orderChanges.status = "ready for delivery";
               orderChanges.zoneStatus = "ready for delivery";
               orderChanges.readyForDeliveryAt = serverTimestamp();
-            } else if ((!nextBagIsReady || !fullCheck.allReady) && bagPatch.bag_stage && bagPatch.bag_stage !== "out_for_delivery" && curOrderSt === "ready for delivery") {
+            } else if ((!nextBagIsReady && fullCheck.readyCount === 0) && bagPatch.bag_stage && bagPatch.bag_stage !== "out_for_delivery" && curOrderSt === "ready for delivery") {
               orderChanges.status = "reached laundry facility";
               orderChanges.zoneStatus = "reached laundry facility";
             }
           }
         }
         if ((form.orderZoneStatus || "") !== (orderDoc.zoneStatus || "") && !orderChanges.zoneStatus) {
-          if (requestedReady && fullCheck.totalCount > 0 && !fullCheck.allReady) {
-            setError(`Full Delivery ONLY: Only ${fullCheck.readyCount}/${fullCheck.totalCount} active bags are ready.`);
+          if (requestedReady && fullCheck.totalCount > 0 && fullCheck.readyCount === 0) {
+            setError(`No active bags are ready yet (0/${fullCheck.totalCount}).`);
             setSaving(false);
             return;
           }
@@ -2088,7 +2096,7 @@ export default function ManualBagOrderEditModal({
                 onClick={() => {
                   const qNum = orderDoc?.globalOrderNumber || displayOrderId;
                   onClose?.();
-                  navigate(`/admin/order-workbench?q=${encodeURIComponent(String(qNum || ""))}`);
+                  navigate(`/admin/order-editor?q=${encodeURIComponent(String(qNum || ""))}`);
                 }}
                 className="shrink-0 rounded-lg bg-amber-900 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-amber-950"
               >
