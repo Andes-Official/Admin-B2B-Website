@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, where } from "firebase/firestore";
+import { arrayUnion, collection, deleteField, doc, getDoc, getDocs, limit, onSnapshot, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
 import {
   FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser,
   FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft,
-  FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck,
+  FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck, FiFlag,
 } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { db } from "../../firebase";
@@ -27,6 +27,7 @@ import { calculateTAT } from "../../utils/dateUtils";
 import { normalizeOrder } from "../../utils/orderNormalization";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getOrderPartialMeta } from "../../utils/partialDelivery";
+import { logStaffActivity } from "../../utils/staffActivityLog";
 import { StatusPill } from "../ui";
 
 const CHANNEL_ICONS = {
@@ -100,7 +101,7 @@ function getFormattedCreatedDate(order) {
 
 export default function TransactionsLogDashboard({ currentOrders, onAddOrder, onEditOrder, onDeleteOrder }) {
   const navigate = useNavigate();
-  const { isViewer } = useHostelAuth();
+  const { isViewer, client } = useHostelAuth();
   const [searchParams] = useSearchParams();
   const initialUrlFilter = String(searchParams.get("filter") || "").toLowerCase();
   const [channelFilter, setChannelFilter] = useState("All");
@@ -115,6 +116,11 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [subPassOnly, setSubPassOnly] = useState(false);
   const [hideCancelled, setHideCancelled] = useState(initialUrlFilter !== "cancelled");
+  const [hideTestOrders, setHideTestOrders] = useState(true);
+  const [testOrderTarget, setTestOrderTarget] = useState(null);
+  const [testOrderReason, setTestOrderReason] = useState("");
+  const [testOrderBusy, setTestOrderBusy] = useState(false);
+  const [testOrderError, setTestOrderError] = useState("");
   const [unassignedOnly, setUnassignedOnly] = useState(false);
   const [selectedDrilldownOrder, setSelectedDrilldownOrder] = useState(null);
   const [isDrilldownOpen, setIsDrilldownOpen] = useState(false);
@@ -217,15 +223,18 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     const st = String(o?.status || o?.rawStatus || "").toLowerCase();
     return st.includes("delivered") || st.includes("completed") || st === "resolved";
   };
+  const isTestOrderRow = (o) =>
+    Boolean(o && (o.isTestOrder === true || o.isTest === true || o.testOrder === true || o.isDemo === true));
   const regularPool = useMemo(() => (currentOrders || []).filter((o) => o.type === "regular"), [currentOrders]);
   const hiddenCancelledCount = useMemo(() => regularPool.filter(isOrderCancelled).length, [regularPool]);
+  const hiddenTestCount = useMemo(() => regularPool.filter(isTestOrderRow).length, [regularPool]);
   const unassignedActiveCount = useMemo(
-    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !getActiveRiderIdForOrder(o)).length,
+    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !isTestOrderRow(o) && !getActiveRiderIdForOrder(o)).length,
     [regularPool]
   );
-  const conflictCount = useMemo(() => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag)).length, [currentOrders]);
+  const conflictCount = useMemo(() => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag) && !isTestOrderRow(o)).length, [currentOrders]);
   const overdueCount = useMemo(
-    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && classifyOrderDelay(o).isOperationalDelay).length,
+    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !isTestOrderRow(o) && classifyOrderDelay(o).isOperationalDelay).length,
     [regularPool]
   );
   const riderFilterOptions = useMemo(() => {
@@ -278,6 +287,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
             })
         : searchedOrders;
 
+    if (hideTestOrders) {
+      base = base.filter((o) => !isTestOrderRow(o));
+    }
     if (conflictsOnly) base = base.filter((o) => Boolean(o?.conflictFlag));
     if (statusFilter === "active") {
       base = base.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o));
@@ -334,6 +346,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     regularPool,
     statusFilter,
     hideCancelled,
+    hideTestOrders,
     unassignedOnly,
     channelFilter,
     deferredSearch,
@@ -346,7 +359,73 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [channelFilter, deferredSearch, conflictsOnly, statusFilter, hideCancelled, unassignedOnly, areaFilter, riderFilter, categoryFilter, subPassOnly]);
+  }, [channelFilter, deferredSearch, conflictsOnly, statusFilter, hideCancelled, hideTestOrders, unassignedOnly, areaFilter, riderFilter, categoryFilter, subPassOnly]);
+
+  const confirmToggleTestOrder = async () => {
+    if (!testOrderTarget?.id || testOrderBusy) return;
+    const nextFlag = !isTestOrderRow(testOrderTarget);
+    const cleanReason = testOrderReason.trim() || (nextFlag ? "Marked as test order" : "Restored to real orders");
+    const actorEmail = client?.email || "admin";
+    setTestOrderBusy(true);
+    setTestOrderError("");
+    try {
+      const orderId = String(testOrderTarget.id);
+      const col = testOrderTarget.source === "website" ? "website_orders" : "cartdetails";
+      const fallbackDay = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const pDay = /^\d{4}-\d{2}-\d{2}/.test(String(testOrderTarget.pickupDate || ""))
+        ? String(testOrderTarget.pickupDate).slice(0, 10)
+        : (/^\d{4}-\d{2}-\d{2}/.test(String(testOrderTarget.date || "")) ? String(testOrderTarget.date).slice(0, 10) : fallbackDay);
+      const batch = writeBatch(db);
+      batch.set(doc(db, col, orderId), {
+        isTestOrder: nextFlag,
+        isTest: nextFlag,
+        testOrder: nextFlag,
+        testOrderMarkedAt: nextFlag ? serverTimestamp() : deleteField(),
+        testOrderMarkedBy: nextFlag ? actorEmail : deleteField(),
+        testOrderReason: nextFlag ? cleanReason : deleteField(),
+        updatedAt: serverTimestamp(),
+        updatedBy: actorEmail,
+      }, { merge: true });
+      if (col === "cartdetails") {
+        batch.set(doc(db, "managerVerifications", orderId), {
+          source: "b2c",
+          orderId,
+          pickupDate: pDay,
+          ...(testOrderTarget.customerName ? { customer: testOrderTarget.customerName } : {}),
+          isTestOrder: nextFlag,
+          history: arrayUnion({
+            at: new Date().toISOString(),
+            by: actorEmail,
+            portal: "admin_portal",
+            action: "test_order_flag",
+            reason: cleanReason,
+          }),
+          updatedAt: serverTimestamp(),
+          updatedBy: actorEmail,
+        }, { merge: true });
+      }
+      await batch.commit();
+      logStaffActivity({
+        action: "order_test_flag_updated",
+        details: `${nextFlag ? "Marked" : "Unmarked"} order #${testOrderTarget.globalOrderNumber || orderId} as test order (${cleanReason})`,
+        emailOverride: actorEmail,
+        nameOverride: client?.name || "",
+        role: client?.role || "",
+        metadata: { orderId, isTestOrder: nextFlag, reason: cleanReason },
+      });
+      const msg = nextFlag
+        ? `Order #${testOrderTarget.globalOrderNumber || orderId} marked as test order (excluded from reports).`
+        : `Order #${testOrderTarget.globalOrderNumber || orderId} restored to real orders.`;
+      setAssignToast(msg);
+      window.setTimeout(() => setAssignToast((cur) => (cur === msg ? "" : cur)), 4500);
+      setTestOrderTarget(null);
+      setTestOrderReason("");
+    } catch (err) {
+      setTestOrderError(err?.message || "Could not update test order flag.");
+    } finally {
+      setTestOrderBusy(false);
+    }
+  };
 
   const totalPages = Math.max(1, Math.ceil(displayedOrders.length / ITEMS_PER_PAGE));
   const safePage = Math.min(currentPage, totalPages);
@@ -708,6 +787,26 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
           >
             {hideCancelled ? `Cancelled: Hidden (${hiddenCancelledCount})` : "Cancelled: Shown"}
           </button>
+          <button
+            type="button"
+            onClick={() => setHideTestOrders((v) => !v)}
+            className="tabular rounded-lg border px-2.5 py-1 text-[11.5px] font-semibold transition-colors"
+            style={
+              hideTestOrders
+                ? {
+                    backgroundColor: "var(--bg-surface-2)",
+                    borderColor: "var(--border-strong)",
+                    color: "var(--text-primary)",
+                  }
+                : {
+                    backgroundColor: "var(--sem-amber-bg)",
+                    borderColor: "var(--sem-amber-bd)",
+                    color: "var(--sem-amber-fg)",
+                  }
+            }
+          >
+            {hideTestOrders ? `Test Orders: Hidden (${hiddenTestCount})` : `Test Orders: Shown (${hiddenTestCount})`}
+          </button>
         </div>
       </div>
 
@@ -990,6 +1089,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                           <p className="text-[13px] font-semibold tracking-tight" style={{ color: "var(--text-primary)" }}>
                             {order.customerName || "Anonymous"}
                           </p>
+                          {isTestOrderRow(order) && <StatusPill tone="amber" label="Test Order" size="xs" />}
                           {order.priorityAutoEscalated && (
                             <span
                               className="rounded px-1.5 py-[1px] text-[9px] font-bold uppercase text-white"
@@ -1230,6 +1330,20 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                                 <FiEdit2 size={13.5} />
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setTestOrderError("");
+                                setTestOrderReason("");
+                                setTestOrderTarget(order);
+                              }}
+                              className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-amber-bg)] hover:text-[var(--sem-amber-fg)]"
+                              style={{ color: isTestOrderRow(order) ? "var(--sem-amber-fg)" : "var(--text-muted)" }}
+                              title={isTestOrderRow(order) ? "Unmark Test Order" : "This was a Test Order"}
+                            >
+                              <FiFlag size={13.5} />
+                            </button>
                             {onDeleteOrder && (
                               <button
                                 type="button"
@@ -1423,6 +1537,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
 
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <StatusPill tone={STATUS_TONE[order.status] || "slate"} label={order.status} size="xs" />
+                    {isTestOrderRow(order) && <StatusPill tone="amber" label="Test Order" size="xs" />}
                     {(() => {
                       const d = classifyOrderDelay(order);
                       if (!d.isOperationalDelay && !d.isCustomerHold) return null;
@@ -1531,6 +1646,25 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                setTestOrderError("");
+                                setTestOrderReason("");
+                                setTestOrderTarget(order);
+                              }}
+                              className="rounded border px-2 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                backgroundColor: isTestOrderRow(order) ? "var(--accent-soft)" : "var(--sem-amber-bg)",
+                                borderColor: isTestOrderRow(order) ? "var(--accent-border)" : "var(--sem-amber-bd)",
+                                color: isTestOrderRow(order) ? "var(--accent-ink)" : "var(--sem-amber-fg)",
+                              }}
+                            >
+                              {isTestOrderRow(order) ? "Unmark Test" : "Test?"}
+                            </button>
+                          )}
+                          {!isViewer && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
                                 navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
                               }}
                               className="console-btn-primary px-2 py-0.5 text-[10px]"
@@ -1601,6 +1735,71 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         }}
         onClose={() => setAssignModalOrder(null)}
       />
+
+      {testOrderTarget && (
+        <div
+          className="fixed inset-0 z-[1200] flex items-center justify-center bg-black/60 p-4"
+          onClick={() => { if (!testOrderBusy) setTestOrderTarget(null); }}
+        >
+          <div
+            className="w-full max-w-md space-y-3 rounded-2xl border p-5 shadow-2xl"
+            style={{ backgroundColor: "var(--bg-surface)", borderColor: "var(--border-strong)", color: "var(--text-primary)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <FiFlag size={16} style={{ color: isTestOrderRow(testOrderTarget) ? "var(--accent-ink)" : "var(--sem-amber-fg)" }} />
+                <h3 className="text-[15px] font-bold">
+                  {isTestOrderRow(testOrderTarget) ? "Unmark test order?" : "Mark as test order?"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={testOrderBusy}
+                onClick={() => setTestOrderTarget(null)}
+                style={{ color: "var(--text-muted)" }}
+              >
+                <FiX size={16} />
+              </button>
+            </div>
+            <p className="text-[12.5px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+              Order <b>#{testOrderTarget.globalOrderNumber || String(testOrderTarget.id).slice(-6)}</b> ({testOrderTarget.customerName || "Customer"}).{" "}
+              {isTestOrderRow(testOrderTarget)
+                ? "This will restore the order into revenue, payments, dispatch, and analytics reports."
+                : "This order will be excluded from revenue, UPI & Payments, KPI counts, dispatch stats, delays, checklist, and reports."}
+            </p>
+            <input
+              type="text"
+              disabled={testOrderBusy}
+              value={testOrderReason}
+              onChange={(e) => setTestOrderReason(e.target.value)}
+              placeholder={isTestOrderRow(testOrderTarget) ? "Optional note (e.g. Real customer order)" : "Optional reason (e.g. Internal QA check)"}
+              className="console-input w-full text-[12.5px]"
+            />
+            {testOrderError && (
+              <p className="text-[12px] font-semibold" style={{ color: "var(--sem-rose-fg)" }}>{testOrderError}</p>
+            )}
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={testOrderBusy}
+                onClick={() => setTestOrderTarget(null)}
+                className="console-btn-secondary px-3 py-1.5 text-[12px]"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={testOrderBusy}
+                onClick={confirmToggleTestOrder}
+                className="console-btn-primary px-3.5 py-1.5 text-[12px]"
+              >
+                {testOrderBusy ? "Saving..." : isTestOrderRow(testOrderTarget) ? "Restore to Real Orders" : "Yes, Mark as Test Order"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

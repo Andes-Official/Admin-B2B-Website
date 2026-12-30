@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { arrayUnion,
   addDoc,
   collection,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -639,6 +640,7 @@ export default function AdminOrderWorkbench() {
       isSubscriptionOrder: Boolean(ord.isSubscriptionOrder || ord.subscriptionCovered || ord.usedSubscription),
       subscriptionKgUsed: String(ord.subscriptionKgUsed ?? ""),
       andesPassApplied: Boolean(ord.andesPassApplied),
+      isTestOrder: Boolean(ord.isTestOrder || ord.isTest || ord.testOrder || ord.isDemo),
     });
 
     setServiceLines(extractLinesFromOrder(ord, ver, catalog.byKey));
@@ -674,7 +676,7 @@ export default function AdminOrderWorkbench() {
       discount: String(toNum(ord.couponDiscount ?? ord.breakdown?.couponDiscount ?? 0) + toNum(ord.promotionDiscount ?? ord.promoDiscount ?? ord.breakdown?.promotionDiscount ?? 0)),
       walletUsed: String(walletRaw),
       alreadyPaid: String(alreadyPaid),
-      manualTotalOverride: false,
+      manualTotalOverride: Boolean(ord.manualAmountOverride),
       manualTotal: String(round0(totalRaw)),
       paymentId: String(ord.paymentId || ord.transactionId || ver?.payment?.paymentId || "").trim(),
       notes: String(ord.paymentNotes || ver?.payment?.notes || "").trim(),
@@ -1455,6 +1457,13 @@ export default function AdminOrderWorkbench() {
       });
 
       const isPaidNow = paymentForm.status === "completed";
+      const resolvedAlreadyPaid = isPaidNow && billSummary.totalBill === 0 ? 0 : billSummary.alreadyPaid;
+      const resolvedRemainingDue = isPaidNow ? 0 : round0(billSummary.totalBill - billSummary.walletUsed - resolvedAlreadyPaid);
+      const isTestNow = Boolean(orderForm.isTestOrder);
+      const rawPrevPayStatus = String(orderDoc.paymentStatus || verDoc?.payment?.status || "").toLowerCase();
+      const wasPaidPrev = ["paid", "completed", "success", "captured"].includes(rawPrevPayStatus) || orderDoc.paymentDoneOnDelivery === true || orderDoc.isPaid === true;
+      const hasPriorPaidTs = Boolean(orderDoc.paidAt || orderDoc.paymentRecordedAt || orderDoc.deliveredAt || verDoc?.payment?.paidAt);
+      const stampPaidAtNow = isPaidNow && (!wasPaidPrev || !hasPriorPaidTs);
       const editId = `edt_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
       const actorName = client?.name || actorEmail.split("@")[0] || "Admin";
       const actorRole = client?.role || "admin";
@@ -1505,6 +1514,12 @@ export default function AdminOrderWorkbench() {
         subscriptionCovered: Boolean(orderForm.isSubscriptionOrder),
         ...(String(orderForm.subscriptionKgUsed).trim() !== "" ? { subscriptionKgUsed: Math.max(0, round1(orderForm.subscriptionKgUsed)) } : {}),
         andesPassApplied: Boolean(orderForm.andesPassApplied),
+        isTestOrder: isTestNow,
+        isTest: isTestNow,
+        testOrder: isTestNow,
+        testOrderMarkedAt: isTestNow ? (orderDoc.testOrderMarkedAt || serverTimestamp()) : deleteField(),
+        testOrderMarkedBy: isTestNow ? (orderDoc.testOrderMarkedBy || actorEmail) : deleteField(),
+        ...(!isTestNow ? { testOrderReason: deleteField() } : {}),
         ...(nextCancelled && !prevCancelled
           ? {
               cancellationReasonCode: orderForm.cancelReasonCode,
@@ -1548,6 +1563,7 @@ export default function AdminOrderWorkbench() {
         totalCost: billSummary.totalBill,
         totalAmount: billSummary.totalBill,
         finalAmount: billSummary.totalBill,
+        payableAmount: billSummary.totalBill,
         calculatedAmount: billSummary.totalBill,
         originalTotalCost: billSummary.totalBill,
         deliveryFee: billSummary.deliveryFee,
@@ -1558,15 +1574,16 @@ export default function AdminOrderWorkbench() {
         convenienceFee: billSummary.convenienceFee,
         couponDiscount: billSummary.discount,
         walletAmountUsed: billSummary.walletUsed,
-        amountPaid: billSummary.alreadyPaid,
-        manualPaidAmount: billSummary.alreadyPaid,
-        amountDue: isPaidNow ? 0 : Math.max(0, billSummary.remainingDue),
-        remainingDueAmount: billSummary.remainingDue,
+        amountPaid: resolvedAlreadyPaid,
+        manualPaidAmount: resolvedAlreadyPaid,
+        amountDue: isPaidNow ? 0 : Math.max(0, resolvedRemainingDue),
+        remainingDueAmount: resolvedRemainingDue,
+        ...(stampPaidAtNow ? { paidAt: serverTimestamp() } : {}),
         ...(orderDoc.partialBill && typeof orderDoc.partialBill === "object" ? {
           partialBill: {
             ...orderDoc.partialBill,
             total: billSummary.totalBill,
-            laterAmount: isPaidNow ? 0 : Math.max(0, billSummary.remainingDue),
+            laterAmount: isPaidNow ? 0 : Math.max(0, resolvedRemainingDue),
             ...(isPaidNow ? { laterPaidAt: serverTimestamp() } : {}),
           },
         } : {}),
@@ -1752,13 +1769,16 @@ export default function AdminOrderWorkbench() {
 
       // Mirror into managerVerifications
       const prevHist = Array.isArray(verDoc?.history) ? verDoc.history : [];
+      const fallbackIstToday = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+      const preservedVerPaidAt = verDoc?.payment?.paidAt || (orderDoc.paidAt && typeof orderDoc.paidAt?.toDate === "function" ? orderDoc.paidAt.toDate().toISOString() : (typeof orderDoc.paidAt === "string" ? orderDoc.paidAt : undefined));
       batch.set(
         doc(db, "managerVerifications", orderDoc.id),
         cleanFirestoreData({
           source: col === "hostels_orders" ? "b2b" : "b2c",
           orderId: orderDoc.id,
-          pickupDate: orderForm.pickupDate || verDoc?.pickupDate || "",
+          pickupDate: orderForm.pickupDate || verDoc?.pickupDate || fallbackIstToday,
           customer: orderForm.customerName.trim(),
+          isTestOrder: isTestNow,
           lines: reconciledLines,
           kg: billSummary.totalServiceKg,
           clothes: billSummary.totalServicePcs,
@@ -1767,11 +1787,12 @@ export default function AdminOrderWorkbench() {
             status: paymentForm.status,
             method: paymentForm.method,
             amount: billSummary.totalBill,
-            paidAmount: billSummary.alreadyPaid,
+            paidAmount: resolvedAlreadyPaid,
             walletUsed: billSummary.walletUsed,
-            remainingDue: billSummary.remainingDue,
+            remainingDue: resolvedRemainingDue,
             paymentId: paymentForm.paymentId.trim(),
             notes: paymentForm.notes.trim(),
+            ...(stampPaidAtNow ? { paidAt: new Date().toISOString() } : (preservedVerPaidAt ? { paidAt: preservedVerPaidAt } : {})),
             updatedAt: new Date().toISOString(),
             updatedBy: actorEmail,
           },
@@ -1783,7 +1804,7 @@ export default function AdminOrderWorkbench() {
               portal: "admin_portal",
               editId,
               action: "workbench_edit",
-              reason: `Edited via Admin Order Editor (₹${billSummary.totalBill}, Paid ₹${billSummary.alreadyPaid}, Due ₹${billSummary.remainingDue}, ${bagEdits.length} bag(s))`,
+              reason: `Edited via Admin Order Editor (₹${billSummary.totalBill}, Paid ₹${resolvedAlreadyPaid}, Due ₹${resolvedRemainingDue}, ${bagEdits.length} bag(s))${isTestNow ? " · Test Order" : ""}`,
               changes: diffChanges,
             },
           ],
@@ -2084,6 +2105,7 @@ export default function AdminOrderWorkbench() {
                     {orderForm.collection}
                   </span>
                   <StatusPill status={orderForm.status} size="xs" />
+                  {orderForm.isTestOrder && <StatusPill tone="amber" label="Test Order" size="xs" />}
                   <span className="tabular text-[12px]" style={{ color: "var(--text-muted)" }}>
                     Placed: {formatIst24h(orderDoc.createdAt || orderDoc.orderTimestamp)}
                   </span>
@@ -2353,6 +2375,16 @@ export default function AdminOrderWorkbench() {
                         className="h-4 w-4 accent-[var(--accent)]"
                       />
                       Andes Pass Applied
+                    </label>
+                    <label className="inline-flex items-center gap-2 font-semibold" style={{ color: "var(--sem-amber-fg)" }}>
+                      <input
+                        type="checkbox"
+                        disabled={isReadOnly}
+                        checked={Boolean(orderForm.isTestOrder)}
+                        onChange={(e) => { setOrderForm({ ...orderForm, isTestOrder: e.target.checked }); markDirty(); }}
+                        className="h-4 w-4 accent-amber-500"
+                      />
+                      This order was a test order (exclude from revenue &amp; reports)
                     </label>
                   </div>
 
@@ -3189,10 +3221,15 @@ export default function AdminOrderWorkbench() {
                         disabled={isReadOnly}
                         checked={paymentForm.manualTotalOverride}
                         onChange={(e) => {
+                          const nextOn = e.target.checked;
+                          const nextManual = String(billSummary.computedTotal);
                           setPaymentForm({
                             ...paymentForm,
-                            manualTotalOverride: e.target.checked,
-                            manualTotal: String(billSummary.computedTotal),
+                            manualTotalOverride: nextOn,
+                            manualTotal: nextManual,
+                            ...(nextOn && paymentForm.status === "completed"
+                              ? { alreadyPaid: String(Math.max(0, round0(nextManual || 0))) }
+                              : {}),
                           });
                           markDirty();
                         }}
@@ -3204,7 +3241,17 @@ export default function AdminOrderWorkbench() {
                       min="0"
                       disabled={isReadOnly || !paymentForm.manualTotalOverride}
                       value={paymentForm.manualTotalOverride ? paymentForm.manualTotal : billSummary.computedTotal}
-                      onChange={(e) => { setPaymentForm({ ...paymentForm, manualTotal: e.target.value }); markDirty(); }}
+                      onChange={(e) => {
+                        const nextVal = e.target.value;
+                        setPaymentForm({
+                          ...paymentForm,
+                          manualTotal: nextVal,
+                          ...(paymentForm.status === "completed"
+                            ? { alreadyPaid: String(Math.max(0, round0(nextVal || 0))) }
+                            : {}),
+                        });
+                        markDirty();
+                      }}
                       className="console-input tabular"
                     />
                   </div>

@@ -47,6 +47,15 @@ export function istDay(raw: any): string | null {
  */
 export function b2cRecord(order: any, verification?: any): MetricRecord | null {
   if (isB2bRoomSync(order) || isRiderTracking(order)) return null;
+  if (
+    order?.isTestOrder === true ||
+    order?.isTest === true ||
+    order?.testOrder === true ||
+    order?.isDemo === true ||
+    verification?.isTestOrder === true
+  ) {
+    return null;
+  }
 
   const v = verification || {};
   const cancelled = v.status === "cancelled" || /cancel/i.test(String(order.status || "")) || order.cancelled === true;

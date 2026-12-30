@@ -646,9 +646,13 @@ export function computeDailyChecklistMetrics({
     : todayIstDay(nowMs);
   const isToday = day === todayIstDay(nowMs);
 
-  // Filter individual B2C customer orders only (explicitly exclude business/B2B, tracking, abandoned, deleted).
+  const isTestOrderFlag = (o) =>
+    Boolean(o && (o.isTestOrder === true || o.isTest === true || o.testOrder === true || o.isDemo === true));
+
+  // Filter individual B2C customer orders only (explicitly exclude business/B2B, tracking, abandoned, deleted, test).
   const b2cOrders = (orders || []).filter((o) => {
     if (!o || o.isDeleted === true || o.deleted === true || o.archived === true) return false;
+    if (isTestOrderFlag(o)) return false;
     if (isIssueItem(o)) return false;
     return isB2C(o);
   });

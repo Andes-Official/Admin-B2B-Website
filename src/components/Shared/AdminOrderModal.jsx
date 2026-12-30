@@ -443,6 +443,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         updatedPayload.totalCost = finalAmt;
         updatedPayload.totalAmount = finalAmt;
         updatedPayload.finalAmount = finalAmt;
+        updatedPayload.payableAmount = finalAmt;
         updatedPayload.calculatedAmount = finalAmt;
         const autoCalcTotal = Number(pricingUpdates.breakdown?.total ?? finalAmt);
         const delFeeVal = Number(pricingUpdates.deliveryFee ?? 0);
@@ -450,7 +451,19 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         updatedPayload.deliveryCharge = delFeeVal;
         updatedPayload.freeDeliveryApplied = delFeeVal <= 0;
         const editPrev = previewEditedTotalDue(order, finalAmt);
-        if (editPrev.hasPartialPayment) {
+        if (finalAmt === 0) {
+          updatedPayload.amountPaid = 0;
+          updatedPayload.manualPaidAmount = 0;
+          updatedPayload.amountDue = 0;
+          updatedPayload.remainingDueAmount = 0;
+          if (order.partialBill && typeof order.partialBill === "object") {
+            updatedPayload.partialBill = {
+              ...order.partialBill,
+              total: 0,
+              laterAmount: 0,
+            };
+          }
+        } else if (editPrev.hasPartialPayment) {
           updatedPayload.amountPaid = editPrev.alreadyPaid;
           updatedPayload.amountDue = editPrev.newDue;
           updatedPayload.remainingDueAmount = editPrev.newDue;
@@ -467,7 +480,9 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           }
         }
         updatedPayload.manualAmountOverride =
-          Math.abs(finalAmt - Number(recalculateB2COrderTotal(effectiveEditBase || pricedOrder, editForm.weight, null, deliveryPolicy).total || autoCalcTotal)) >= 1;
+          finalAmt === 0
+            ? true
+            : Math.abs(finalAmt - Number(recalculateB2COrderTotal(effectiveEditBase || pricedOrder, editForm.weight, null, deliveryPolicy).total || autoCalcTotal)) >= 1;
         if (!order.originalTotalCost) {
           updatedPayload.originalTotalCost = finalAmt;
         }

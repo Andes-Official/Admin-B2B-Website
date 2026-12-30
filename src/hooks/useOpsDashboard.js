@@ -100,6 +100,9 @@ const lower = (v) => String(v || "").trim().toLowerCase();
 const B2B_TYPES = new Set(["student", "linen", "airbnb"]);
 const B2B_SOURCES = new Set(["b2b", "hostels", "admin", "manager_b2b"]);
 
+const isTestOrderFlag = (o) =>
+  Boolean(o && (o.isTestOrder === true || o.isTest === true || o.testOrder === true || o.isDemo === true));
+
 export function isB2C(o) {
   if (!o) return false;
   if (o.type === "rider_tracking" || o.type === "abandoned" || o.type === "issue" || o.isB2bRoomSync) return false;
@@ -256,8 +259,8 @@ const isPaid = (o) => {
 };
 
 function periodMetrics(orders, range) {
-  const all = orders.filter((o) => inRange(o, range));
-  const b2cAll = all.filter(isB2C);
+  const all = orders.filter((o) => inRange(o, range) && !isTestOrderFlag(o));
+  const b2cAll = all.filter((o) => isB2C(o) && !isTestOrderFlag(o));
   const b2c = b2cAll.filter((o) => !isCancelled(o));
   const b2b = all.filter((o) => isB2B(o) && !isCancelled(o));
 
@@ -456,7 +459,7 @@ function trendSeries(orders, endDate, days) {
       } else {
         row.b2bRevenue += b2bAmount(o);
       }
-    } else if (isB2C(o)) {
+    } else if (isB2C(o) && !isTestOrderFlag(o)) {
       row.b2cKg += Number(o.weight) || 0;
       row.b2cRevenue += Number(o.amount) || 0;
     }
@@ -481,7 +484,7 @@ function buildAlerts(cur, prev, orders) {
 
   const today = toDateStr(new Date());
   const staleFloor = addDays(today, -30);
-  const delayed = orders.filter((o) => isB2C(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < addDays(today, -3) && o.date >= staleFloor);
+  const delayed = orders.filter((o) => isB2C(o) && !isTestOrderFlag(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < addDays(today, -3) && o.date >= staleFloor);
   if (delayed.length) alerts.push({ level: "bad", text: `${delayed.length} B2C deliver${delayed.length === 1 ? "y" : "ies"} delayed (picked up 3–30 days ago, not delivered)` });
 
   for (const c of cur.b2b.clients) {
@@ -516,7 +519,7 @@ export function useOpsDashboard(orders, range, trendDays) {
     const today = toDateStr(new Date());
     const cutoff = addDays(today, -3);
     const staleFloor = addDays(today, -30);
-    const delayedDeliveries = orders.filter((o) => isB2C(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < cutoff && o.date >= staleFloor).length;
+    const delayedDeliveries = orders.filter((o) => isB2C(o) && !isTestOrderFlag(o) && !isCancelled(o) && reached(o, "pickedUp") && !reached(o, "delivered") && o.date && o.date < cutoff && o.date >= staleFloor).length;
     return { ...cur, prev, alerts, trend, delayedDeliveries };
   }, [orders, range, trendDays]);
 }

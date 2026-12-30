@@ -332,7 +332,8 @@ export function getStoreDisplay(storeId) {
  */
 export function isTestOrder(order) {
   if (!order || typeof order !== "object") return false;
-  if (order.isTestOrder === true || order.isTest === true || order.testOrder === true) return true;
+  if (order.isTestOrder === true || order.isTest === true || order.testOrder === true || order.isDemo === true) return true;
+  if (order.isTestOrder === false && order.isTest !== true && order.testOrder !== true && order.isDemo !== true) return false;
   if (order.environment === "test" || order.environment === "staging") return true;
 
   const text = [
@@ -796,14 +797,23 @@ function normalizeOrderRow(o, nowMs, todayStr) {
   const isStuckLegacy = Boolean(isOpen && !b2b && !isWalkIn && delayInfo.isStuckLegacy);
 
   // Stop double-discounting: o.amount / o.totalCost from Firestore is often ALREADY post-discount.
-  const rawNetCandidate = firstPositive(
-    o.amount,
-    o.totalCost,
-    o.totalAmount,
-    o.finalAmount,
-    o.paymentData?.totalWithFee,
-    o.paidAmount
-  );
+  const hasExplicitZeroOverride =
+    (o.manualAmountOverride === true && (
+      o.totalCost === 0 || o.totalCost === "0" ||
+      o.total === 0 || o.total === "0" ||
+      o.amount === 0 || o.amount === "0"
+    )) ||
+    ((o.totalCost === 0 || o.totalCost === "0") && Boolean(o.paymentUpdatedAt));
+  const rawNetCandidate = hasExplicitZeroOverride
+    ? 0
+    : firstPositive(
+        o.amount,
+        o.totalCost,
+        o.totalAmount,
+        o.finalAmount,
+        o.paymentData?.totalWithFee,
+        o.paidAmount
+      );
   const rawOrig = Number(o.originalTotalCost ?? o.subtotal ?? 0) || 0;
   const rawDiscField = Math.max(0, Number(o.discount ?? o.couponDiscount ?? o.discountAmount ?? 0) || 0);
   const explicitDiscountOnly = o.discount !== undefined && o.couponDiscount === undefined && rawOrig <= 0;

@@ -20,10 +20,11 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
         (o.source === 'admin' && o.type === 'regular'))
     );
 
-    // Explicitly exclude Cancelled and Abandoned orders from all metric calculations.
+    // Explicitly exclude Cancelled, Abandoned, and Test orders from all metric calculations.
+    const isTestFlag = (o) => Boolean(o && (o.isTestOrder === true || o.isTest === true || o.testOrder === true || o.isDemo === true));
     const EXCLUDED_STATUSES = new Set(['Cancelled', 'Abandoned', 'cancelled', 'canceled']);
     const regularOrders = allRegularOrders.filter(
-      (o) => !EXCLUDED_STATUSES.has(o.status) && o.type !== 'abandoned'
+      (o) => !EXCLUDED_STATUSES.has(o.status) && o.type !== 'abandoned' && !isTestFlag(o)
     );
 
     // 2. Parse dates for periods
@@ -291,7 +292,7 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     // excluding cancelled, rewash, test, and subscription orders.
     const isRevEligible = (o) => {
       const rawSt = String(o.rawStatus || o.status || o.zoneStatus || "").toLowerCase();
-      if (o.isRewash || o.rewash || o.isTest || o.isTestOrder || o.isSubscription || o.subscriptionOrder || o.usesSubscription) return false;
+      if (o.isRewash || o.rewash || o.isTest || o.isTestOrder || o.testOrder || o.isDemo || o.isSubscription || o.subscriptionOrder || o.usesSubscription) return false;
       if (/cancel|reject|refund|abandon/.test(rawSt)) return false;
       return /ready for delivery|ready_for_delivery|out for delivery|out_for_delivery|delivery partner on the way|delivered|completed/.test(rawSt);
     };
@@ -319,7 +320,7 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
 
     // Overview order counts — all orders placed in the period, cancelled included,
     // so Total = Active + Delivered + Cancelled.
-    const placedOrders = allCurrentOrders.filter((o) => o.status !== 'Abandoned' && o.type !== 'abandoned');
+    const placedOrders = allCurrentOrders.filter((o) => o.status !== 'Abandoned' && o.type !== 'abandoned' && !isTestFlag(o));
     const isCancelledOrder = (o) => EXCLUDED_STATUSES.has(o.status);
     const overviewCancelledCount = placedOrders.filter(isCancelledOrder).length;
     const cancelledOrdersCount = overviewCancelledCount;

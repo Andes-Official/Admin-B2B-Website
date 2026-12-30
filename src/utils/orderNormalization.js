@@ -1072,8 +1072,27 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     const couponDiscVal = normalizeNumber(rawOrder.couponDiscount ?? rawOrder.breakdown?.couponDiscount ?? rawOrder.breakdown?.fees?.couponDiscount ?? 0);
     normalized.walletAmountUsed = walletUsedVal;
     normalized.couponDiscount = couponDiscVal;
+    if (typeof rawOrder.isTestOrder === "boolean") normalized.isTestOrder = rawOrder.isTestOrder;
+    if (typeof rawOrder.isTest === "boolean") normalized.isTest = rawOrder.isTest;
+    if (typeof rawOrder.testOrder === "boolean") normalized.testOrder = rawOrder.testOrder;
+    if (typeof rawOrder.isDemo === "boolean") normalized.isDemo = rawOrder.isDemo;
+    normalized.manualAmountOverride = Boolean(rawOrder.manualAmountOverride);
+    if (rawOrder.payableAmount !== undefined) normalized.payableAmount = rawOrder.payableAmount;
 
-    if (isWeighed) {
+    const isExplicitZeroOverride =
+      (rawOrder.manualAmountOverride === true && (
+        rawOrder.totalCost === 0 || rawOrder.totalCost === "0" ||
+        rawOrder.total === 0 || rawOrder.total === "0" ||
+        rawOrder.amount === 0 || rawOrder.amount === "0" ||
+        rawOrder.payableAmount === 0 || rawOrder.payableAmount === "0" ||
+        rawOrder.managerVerification?.payment?.amount === 0 ||
+        rawOrder.managerVerification?.payment?.amount === "0"
+      )) ||
+      ((rawOrder.totalCost === 0 || rawOrder.totalCost === "0") && Boolean(rawOrder.paymentUpdatedAt));
+
+    if (isExplicitZeroOverride) {
+      normalized.amount = 0;
+    } else if (isWeighed) {
       // Clothes have been weighed/counted/verified — totalCost is the confirmed service cost.
       normalized.amount = firstPositiveNumber(
         rawOrder.managerVerification?.calculatedPrice,
@@ -1171,7 +1190,7 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     //      Their `services` map only contains `{ servicesConfirmed: false }` (a boolean flag).
     // Rider records must NOT count as B2C orders in any metric.
     const hasCustomerPaymentData = !!(rawOrder.breakdown || rawOrder.paymentData ||
-      rawOrder.totalCost || rawOrder.originalTotalCost);
+      rawOrder.totalCost || rawOrder.originalTotalCost || rawOrder.manualAmountOverride === true);
     const hasNumericServices = rawOrder.services &&
       !Array.isArray(rawOrder.services) &&
       Object.entries(rawOrder.services).some(([, v]) => typeof v === 'number' && v > 0);
@@ -1212,7 +1231,7 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
       ['completed', 'paid', 'success'].includes(paySt)
     );
 
-    if ((normalized.amount === 0 && !hasAnyItems) || isInitiatedUnpaid || (!hasAnyItems && !isCheckoutComplete)) {
+    if ((normalized.amount === 0 && !hasAnyItems && !rawOrder.manualAmountOverride) || isInitiatedUnpaid || (!hasAnyItems && !isCheckoutComplete && !rawOrder.manualAmountOverride)) {
       normalized.category = "ABANDONED_CART";
       normalized.type = "abandoned";
       normalized.status = "Abandoned";
