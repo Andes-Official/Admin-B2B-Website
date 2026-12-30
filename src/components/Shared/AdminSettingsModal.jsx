@@ -864,6 +864,7 @@ export default function AdminSettingsModal({ open, onClose }) {
 
             {/* Security & Password Tab (Strictly Admin-only) */}
             {activeTab === "password" && canEditSecurity && (
+              <>
               <form onSubmit={handleChangePassword} className="space-y-3.5 p-5 text-[12.5px]">
                 <div
                   className="flex items-start gap-2.5 rounded-lg border p-3 text-[11.5px] font-medium leading-relaxed"
@@ -948,6 +949,29 @@ export default function AdminSettingsModal({ open, onClose }) {
                   </button>
                 </div>
               </form>
+              <div className="mt-0 border-t border-[var(--border-hairline)] px-5 pb-5 pt-4 text-[12px]">
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-3.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-[var(--text-primary)]">
+                      Secondary Login Emails (Staff Aliases)
+                    </p>
+                    <p className="mt-0.5 text-[11.5px] leading-relaxed text-[var(--text-muted)]">
+                      Attach extra emails (e.g. aryan@andes.co.in on ceo@andes.co.in) so staff can sign in across every website with the same password.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose?.();
+                      navigate("/admin/staff");
+                    }}
+                    className="console-btn-secondary shrink-0 text-[11.5px]"
+                  >
+                    Manage in Staff Accounts &rarr;
+                  </button>
+                </div>
+              </div>
+              </>
             )}
 
             {/* Maps API Key Tab (Strictly Developer-only) */}

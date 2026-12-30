@@ -2,6 +2,7 @@ import { deleteApp, initializeApp } from "firebase/app";
 import { getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { doc, getDoc, getFirestore } from "firebase/firestore";
 import { firebaseConfig } from "../firebase";
+import { resolveStaffLoginEmail } from "./staffEmailAlias";
 
 export const LOCK_STORAGE_PREFIX = "andes_admin_screen_lock_v1:";
 export const LOCK_SESSION_PREFIX = "andes_admin_locked_v1:";
@@ -239,7 +240,8 @@ export async function verifyDeveloperCredentialsOverride(email, password) {
     tempApp = initializeApp(firebaseConfig, `dev-override-${Date.now()}`);
     tempAuth = getAuth(tempApp);
     const tempDb = getFirestore(tempApp);
-    const cred = await signInWithEmailAndPassword(tempAuth, trimmedEmail, pw);
+    const { resolvedEmail } = await resolveStaffLoginEmail(trimmedEmail);
+    const cred = await signInWithEmailAndPassword(tempAuth, resolvedEmail || trimmedEmail, pw);
     const profileSnap = await getDoc(doc(tempDb, "b2b_managers", cred.user.uid));
     if (!profileSnap.exists()) {
       return { ok: false, error: "Account not authorized as a developer." };

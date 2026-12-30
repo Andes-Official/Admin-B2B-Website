@@ -9,6 +9,7 @@ import { cleanFirestoreData } from "../utils/cleanFirestoreData";
 import { isHostel99Client, calculateBatchRevenue } from "../config/orderRateCard";
 import { B2C_OCTOBER_2026_ORDERS } from "../data/b2cVerifiedLedger";
 import { logStaffActivity, setActivityActorContext } from "../utils/staffActivityLog";
+import { resolveStaffLoginEmail } from "../utils/staffEmailAlias";
 import {
   canAccessTab as checkCanAccessTab,
   getEffectiveAllowedTabs,
@@ -966,7 +967,9 @@ export function HostelAuthProvider({ children }) {
     signingInRef.current = true;
     try {
       await setPersistence(auth, browserLocalPersistence);
-      const userCredential = await signInWithEmailAndPassword(auth, email, password);
+      const enteredEmail = String(email || "").trim().toLowerCase();
+      const { resolvedEmail, isAlias } = await resolveStaffLoginEmail(enteredEmail);
+      const userCredential = await signInWithEmailAndPassword(auth, resolvedEmail, password);
       const userDoc = await getDoc(doc(db, "b2b_managers", userCredential.user.uid));
 
       if (!userDoc.exists()) {
@@ -1001,17 +1004,17 @@ export function HostelAuthProvider({ children }) {
       setActivityActorContext({
         role: clientData.role,
         name: clientData.name || userCredential.user.displayName || "",
-        email: clientData.email || userCredential.user.email || email,
+        email: clientData.email || userCredential.user.email || resolvedEmail,
       });
 
       logStaffActivity({
         action: "login",
         portal: "b2b",
         role: userData.role || "client",
-        emailOverride: userData.email || userCredential.user.email || email,
+        emailOverride: userData.email || userCredential.user.email || resolvedEmail,
         nameOverride: userData.name || userCredential.user.displayName || "",
         uidOverride: userCredential.user.uid,
-        details: `Signed in to Admin Portal as ${userData.role || "client"}`,
+        details: `Signed in to Admin Portal as ${userData.role || "client"}${isAlias && enteredEmail !== resolvedEmail ? ` (via alias ${enteredEmail})` : ""}`,
       });
 
       return { success: true, role: userData.role, client: clientData };

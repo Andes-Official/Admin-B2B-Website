@@ -39,6 +39,7 @@ import { useStore } from "../context/StoreContext";
 import { functions } from "../firebase";
 import { fetchStaffActivityLog } from "../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../utils/walletExport";
+import { MAX_STAFF_EMAIL_ALIASES, normalizeEmailAliasList } from "../utils/staffEmailAlias";
 
 const call = (name, data) => httpsCallable(functions, name, { timeout: 60000 })(data).then((r) => r.data);
 
@@ -144,6 +145,13 @@ function summarizeAuditEntry(e) {
     if (e.adminPermissions === true) parts.push("Granted Admin permissions");
     if (e.adminPermissions === false) parts.push("Removed Admin permissions");
     if (e.portals?.length) parts.push(`Portals: ${e.portals.join(", ")}`);
+    const ch = e.changes || {};
+    if (Array.isArray(ch.emailAliasesAdded) && ch.emailAliasesAdded.length) {
+      parts.push(`Added aliases: ${ch.emailAliasesAdded.join(", ")}`);
+    }
+    if (Array.isArray(ch.emailAliasesRemoved) && ch.emailAliasesRemoved.length) {
+      parts.push(`Removed aliases: ${ch.emailAliasesRemoved.join(", ")}`);
+    }
     return `Updated ${e.targetName || e.targetEmail || e.targetUid}${parts.length ? ` (${parts.join(" · ")})` : ""}`;
   }
   return e.action;
@@ -186,6 +194,9 @@ export default function AdminStaffAccounts() {
   const [createOpen, setCreateOpen] = useState(false);
   const [cName, setCName] = useState("");
   const [cEmail, setCEmail] = useState("");
+  const [cAliases, setCAliases] = useState([]);
+  const [cAliasInput, setCAliasInput] = useState("");
+  const [cAliasErr, setCAliasErr] = useState("");
   const [cPassword, setCPassword] = useState("");
   const [cShowPw, setCShowPw] = useState(true);
   const [cRole, setCRole] = useState("developer");
@@ -200,6 +211,9 @@ export default function AdminStaffAccounts() {
   // Edit / Password modal
   const [editing, setEditing] = useState(null);
   const [eName, setEName] = useState("");
+  const [eAliases, setEAliases] = useState([]);
+  const [eAliasInput, setEAliasInput] = useState("");
+  const [eAliasErr, setEAliasErr] = useState("");
   const [eRole, setERole] = useState("manager");
   const [eAdminPerm, setEAdminPerm] = useState(false);
   const [ePortals, setEPortals] = useState(["manager"]);
@@ -303,7 +317,7 @@ export default function AdminStaffAccounts() {
     return base.filter((s) => {
       if (roleFilter !== "all" && s.role !== roleFilter) return false;
       if (!q) return true;
-      return [s.name, s.email, s.role, s.uid, s.storeId, ...(s.portals || [])].join(" ").toLowerCase().includes(q);
+      return [s.name, s.email, ...(s.emailAliases || []), s.role, s.uid, s.storeId, ...(s.portals || [])].join(" ").toLowerCase().includes(q);
     });
   }, [tabBuckets, activeTab, search, roleFilter]);
 
@@ -358,9 +372,25 @@ export default function AdminStaffAccounts() {
     if (setPermsFn) setPermsFn(defaultPermissionsForRole(nextRole));
   };
 
+  const addAliasesFromInput = (rawText, currentList, setList, setInput, setErrFn, primaryEmail) => {
+    const trimmed = String(rawText || "").trim();
+    if (!trimmed) return currentList;
+    try {
+      const merged = normalizeEmailAliasList([...currentList, trimmed], primaryEmail, MAX_STAFF_EMAIL_ALIASES);
+      setList(merged);
+      setInput("");
+      setErrFn("");
+      return merged;
+    } catch (err) {
+      setErrFn(err?.message || "Invalid email alias.");
+      return null;
+    }
+  };
+
   const handleCreate = async (e) => {
     e.preventDefault();
     setCErr("");
+    setCAliasErr("");
     if (!cName.trim() || !cEmail.trim() || cPassword.length < 6) {
       setCErr("Enter name, valid email, and password (at least 6 characters).");
       return;
@@ -369,12 +399,15 @@ export default function AdminStaffAccounts() {
       setCErr("Select at least one portal (Admin Portal, Manager Dashboard, or Store App).");
       return;
     }
+    const finalAliases = addAliasesFromInput(cAliasInput, cAliases, setCAliases, setCAliasInput, setCAliasErr, cEmail);
+    if (finalAliases === null) return;
     setCBusy(true);
     try {
       const selectedStore = stores.find((st) => st.id === cStoreId) || stores[0];
       await call("adminCreateStaff", {
         name: cName.trim(),
         email: cEmail.trim().toLowerCase(),
+        emailAliases: finalAliases,
         password: cPassword,
         role: cRole,
         adminPermissions: cRole === "developer" ? cAdminPerm : cRole === "admin",
@@ -388,6 +421,9 @@ export default function AdminStaffAccounts() {
       setCreateOpen(false);
       setCName("");
       setCEmail("");
+      setCAliases([]);
+      setCAliasInput("");
+      setCAliasErr("");
       setCPassword("");
       setCAdminPerm(false);
       loadStaff();
@@ -401,6 +437,9 @@ export default function AdminStaffAccounts() {
   const openEdit = (s) => {
     setEditing(s);
     setEName(s.name || "");
+    setEAliases(Array.isArray(s.emailAliases) ? s.emailAliases : []);
+    setEAliasInput("");
+    setEAliasErr("");
     const r = s.role || "client";
     setERole(r);
     setEAdminPerm(Boolean(s.adminPermissions));
@@ -417,12 +456,16 @@ export default function AdminStaffAccounts() {
   const executeUpdate = async () => {
     if (!editing) return;
     setEErr("");
+    setEAliasErr("");
+    const finalAliases = addAliasesFromInput(eAliasInput, eAliases, setEAliases, setEAliasInput, setEAliasErr, editing.email);
+    if (finalAliases === null) return;
     setEBusy(true);
     try {
       const selectedStore = stores.find((st) => st.id === eStoreId) || stores[0];
       await call("adminUpdateStaff", {
         uid: editing.uid,
         name: eName.trim(),
+        emailAliases: finalAliases,
         role: eRole,
         adminPermissions: eRole === "developer" ? eAdminPerm : eRole === "admin",
         portals: ePortals,
@@ -578,6 +621,9 @@ export default function AdminStaffAccounts() {
                   setCAllowedTabs(defaultTabsForRole(initRole));
                   setCPerms(defaultPermissionsForRole(initRole));
                   setCAdminPerm(false);
+                  setCAliases([]);
+                  setCAliasInput("");
+                  setCAliasErr("");
                   setCErr("");
                   setCreateOpen(true);
                 }}
@@ -734,6 +780,19 @@ export default function AdminStaffAccounts() {
                               <td>
                                 <div className="font-semibold text-[var(--text-primary)]">{s.name || "Unnamed"}</div>
                                 <div className="text-[11.5px] text-[var(--text-muted)]">{s.email}</div>
+                                {Array.isArray(s.emailAliases) && s.emailAliases.length > 0 && (
+                                  <div className="mt-1 flex flex-wrap gap-1">
+                                    {s.emailAliases.map((alias) => (
+                                      <span
+                                        key={alias}
+                                        className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-secondary)]"
+                                        title={`Secondary login alias for ${s.email}`}
+                                      >
+                                        alias: {alias}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
                               </td>
                               <td>
                                 <div className="flex flex-wrap items-center gap-1.5">
@@ -1035,6 +1094,56 @@ export default function AdminStaffAccounts() {
               <input className="console-input" type="email" required value={cEmail} onChange={(e) => setCEmail(e.target.value)} placeholder="rahul@andes.co.in" />
             </div>
 
+            <div className="space-y-1.5">
+              <label className={labelCls}>Secondary Login Emails (Aliases, optional)</label>
+              <div className="flex gap-2">
+                <input
+                  className="console-input flex-1 text-[12.5px]"
+                  type="text"
+                  value={cAliasInput}
+                  onChange={(e) => { setCAliasInput(e.target.value); if (cAliasErr) setCAliasErr(""); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      addAliasesFromInput(cAliasInput, cAliases, setCAliases, setCAliasInput, setCAliasErr, cEmail);
+                    }
+                  }}
+                  placeholder="e.g. aryan@andes.co.in"
+                />
+                <button
+                  type="button"
+                  onClick={() => addAliasesFromInput(cAliasInput, cAliases, setCAliases, setCAliasInput, setCAliasErr, cEmail)}
+                  className="console-btn-secondary shrink-0 px-3 text-[12px]"
+                >
+                  Add
+                </button>
+              </div>
+              {cAliases.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {cAliases.map((alias) => (
+                    <span
+                      key={alias}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-ink)]"
+                    >
+                      <span>{alias}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove alias ${alias}`}
+                        onClick={() => setCAliases((list) => list.filter((x) => x !== alias))}
+                        className="opacity-75 hover:opacity-100"
+                      >
+                        <FiX size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {cAliasErr && <p className="text-[11px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>{cAliasErr}</p>}
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Up to {MAX_STAFF_EMAIL_ALIASES} extra emails that sign into this same account with the same password across every website.
+              </p>
+            </div>
+
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Individual Password</label>
@@ -1254,6 +1363,56 @@ export default function AdminStaffAccounts() {
             <div>
               <label className={labelCls}>Full Name</label>
               <input className="console-input" required value={eName} onChange={(e) => setEName(e.target.value)} />
+            </div>
+
+            <div className="space-y-1.5">
+              <label className={labelCls}>Secondary Login Emails (Aliases)</label>
+              <div className="flex gap-2">
+                <input
+                  className="console-input flex-1 text-[12.5px]"
+                  type="text"
+                  value={eAliasInput}
+                  onChange={(e) => { setEAliasInput(e.target.value); if (eAliasErr) setEAliasErr(""); }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === ",") {
+                      e.preventDefault();
+                      addAliasesFromInput(eAliasInput, eAliases, setEAliases, setEAliasInput, setEAliasErr, editing.email);
+                    }
+                  }}
+                  placeholder="e.g. aryan@andes.co.in"
+                />
+                <button
+                  type="button"
+                  onClick={() => addAliasesFromInput(eAliasInput, eAliases, setEAliases, setEAliasInput, setEAliasErr, editing.email)}
+                  className="console-btn-secondary shrink-0 px-3 text-[12px]"
+                >
+                  Add
+                </button>
+              </div>
+              {eAliases.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {eAliases.map((alias) => (
+                    <span
+                      key={alias}
+                      className="inline-flex items-center gap-1 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--accent-ink)]"
+                    >
+                      <span>{alias}</span>
+                      <button
+                        type="button"
+                        aria-label={`Remove alias ${alias}`}
+                        onClick={() => setEAliases((list) => list.filter((x) => x !== alias))}
+                        className="opacity-75 hover:opacity-100"
+                      >
+                        <FiX size={11} />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {eAliasErr && <p className="text-[11px] font-medium" style={{ color: "var(--sem-rose-fg)" }}>{eAliasErr}</p>}
+              <p className="text-[11px] text-[var(--text-muted)]">
+                Up to {MAX_STAFF_EMAIL_ALIASES} extra emails that sign into <b className="text-[var(--text-secondary)]">{editing.email}</b> with the same password across every website.
+              </p>
             </div>
 
             <div>
