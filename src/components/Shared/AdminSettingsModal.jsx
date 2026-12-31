@@ -877,6 +877,9 @@ export default function AdminSettingsModal({ open, onClose }) {
                   <FiAlertTriangle size={15} className="mt-0.5 shrink-0" />
                   <span>
                     Changing your password immediately signs out <strong>all active sessions</strong> across Admin and Manager portals. You will need to sign back in with the new password.
+                    {!(String(client?.role || "").trim() === "developer" && Boolean(client?.adminPermissions))
+                      ? " For security, you also won't be able to change other people's passwords for 24 hours."
+                      : ""}
                   </span>
                 </div>
                 <div>

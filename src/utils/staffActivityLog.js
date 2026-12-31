@@ -81,6 +81,7 @@ export const ACTION_LABELS = {
   enable_staff: "Re-enabled staff login",
   password_reset: "Reset password",
   password_changed_self: "Changed own password",
+  password_change_blocked: "Blocked password change",
   store_accepting_toggled: "Store acceptance toggled",
   daily_limit_toggled: "Daily order cap toggled",
   daily_limit_updated: "Daily order cap updated",
@@ -189,7 +190,7 @@ export function formatOrderRef(raw, globalOrderNumber = null) {
 
 export function inferActivityCategory(action = "", sourceCollection = "") {
   const a = String(action || "").toLowerCase();
-  if (a.includes("security_alert") || a.includes("pin_attempt")) return "security";
+  if (a.includes("security_alert") || a.includes("pin_attempt") || a.includes("password_change_blocked")) return "security";
   if (
     a.includes("cancel") ||
     a.includes("delete") ||
@@ -246,6 +247,12 @@ function summarizeStaffAuditDoc(e) {
   }
   if (e.action === "password_changed_self") {
     return `${e.targetName || e.targetEmail || e.by || e.targetUid} changed their password & signed out all sessions`;
+  }
+  if (e.action === "password_change_blocked") {
+    const why = e.blockReason === "admin_daily_limit"
+      ? "daily 2-admin reset limit reached"
+      : "24h post-password-change cooldown active";
+    return `Blocked password change for ${e.targetName || e.targetEmail || e.targetUid || "account"} (${why})`;
   }
   if (e.action === "disable_staff") {
     return `Disabled login for ${e.targetName || e.targetEmail || e.targetUid}`;
@@ -489,9 +496,14 @@ export async function fetchUnifiedActivityFeed({
       metadata: {
         targetEmail: d.targetEmail || null,
         targetUid: d.targetUid || null,
+        targetRole: d.targetRole || null,
         role: d.role || null,
         previousRole: d.previousRole || null,
         portals: d.portals || null,
+        blockReason: d.blockReason || null,
+        cooldownUntilMs: d.cooldownUntilMs || null,
+        nextSlotAtMs: d.nextSlotAtMs || null,
+        usedAdminTargets24h: d.usedAdminTargets24h ?? null,
       },
       sourceCollection: "staff_admin_audit",
     });

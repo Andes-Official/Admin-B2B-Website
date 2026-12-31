@@ -168,6 +168,9 @@ export default function ChangePasswordModal({ open, onClose }) {
               <p className="font-semibold">All active sessions will be signed out</p>
               <p className="mt-0.5 text-[11px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                 Changing your password immediately signs you out of every open Admin Portal, Manager Dashboard, and connected app session. You will need to sign in again with your new password.
+                {!(String(client?.role || "").trim() === "developer" && Boolean(client?.adminPermissions))
+                  ? " For security, you also won't be able to change other people's passwords for 24 hours."
+                  : ""}
               </p>
             </div>
           </div>

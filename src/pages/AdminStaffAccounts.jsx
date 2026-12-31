@@ -82,6 +82,7 @@ const ACTION_META = {
   update_staff: { label: "Updated Role / Access", group: "staff", tone: "violet" },
   password_reset: { label: "Password Reset", group: "staff", tone: "amber" },
   password_changed_self: { label: "Changed Own Password", group: "auth", tone: "amber" },
+  password_change_blocked: { label: "Blocked Password Change", group: "destructive", tone: "rose" },
   disable_staff: { label: "Disabled Account", group: "staff", tone: "rose" },
   enable_staff: { label: "Re-enabled Account", group: "staff", tone: "emerald" },
   primary_email_changed: { label: "Primary Email Changed", group: "auth", tone: "amber" },
@@ -134,6 +135,12 @@ function summarizeAuditEntry(e) {
   if (e.action === "password_changed_self") {
     return `${e.targetName || e.targetEmail || e.by || e.targetUid} changed their password & signed out all sessions`;
   }
+  if (e.action === "password_change_blocked") {
+    const why = e.blockReason === "admin_daily_limit"
+      ? "daily 2-admin limit reached"
+      : "24h post-password-change cooldown active";
+    return `Blocked password change for ${e.targetName || e.targetEmail || e.targetUid || "account"} (${why})`;
+  }
   if (e.action === "disable_staff") {
     return `Disabled login for ${e.targetName || e.targetEmail || e.targetUid}`;
   }
@@ -172,6 +179,7 @@ export default function AdminStaffAccounts() {
 
   const canManageStaff = Boolean(permissions?.canManageStaff || hasAdminPermissions);
   const canChangePrimaryEmail = isDeveloperWithAdminAccess(client);
+  const canMonitorPasswordGuard = isDeveloperWithAdminAccess(client);
   const canExportAudit = Boolean(permissions?.canExportData);
 
   const canViewAuditTab =
@@ -186,6 +194,9 @@ export default function AdminStaffAccounts() {
   const [activeTab, setActiveTab] = useUrlState("tab", "directory"); // directory | clients | investors | audit
 
   const [staff, setStaff] = useState([]);
+  const [myPasswordGuard, setMyPasswordGuard] = useState(null);
+  const [passwordGuardMonitor, setPasswordGuardMonitor] = useState(null);
+  const [guardNowMs, setGuardNowMs] = useState(() => Date.now());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
@@ -249,6 +260,9 @@ export default function AdminStaffAccounts() {
     try {
       const res = await call("adminListStaff", {});
       setStaff(res.staff || []);
+      setMyPasswordGuard(res.myPasswordGuard || null);
+      setPasswordGuardMonitor(res.passwordGuardMonitor || null);
+      setGuardNowMs(Date.now());
     } catch (err) {
       setError(err?.message || "Could not load staff accounts.");
     }
@@ -365,6 +379,62 @@ export default function AdminStaffAccounts() {
     const managerCount = staff.filter((s) => (s.portals || []).includes("manager") || s.role === "manager" || s.role === "admin" || s.role === "developer").length;
     return { total: staff.length, active, disabled: staff.length - active, devCount, managerCount };
   }, [staff]);
+
+  const guardedStaffRows = useMemo(() => {
+    if (!canMonitorPasswordGuard) return [];
+    return staff
+      .filter((s) => s.passwordGuard && (s.passwordGuard.cooldownActive || s.passwordGuard.adminResetsUsed24h > 0))
+      .sort((a, b) => {
+        const aScore = (a.passwordGuard.cooldownActive ? 10 : 0) + (a.passwordGuard.limitReached ? 5 : 0) + a.passwordGuard.adminResetsUsed24h;
+        const bScore = (b.passwordGuard.cooldownActive ? 10 : 0) + (b.passwordGuard.limitReached ? 5 : 0) + b.passwordGuard.adminResetsUsed24h;
+        return bScore - aScore || String(a.name || a.email).localeCompare(String(b.name || b.email));
+      });
+  }, [canMonitorPasswordGuard, staff]);
+
+  const editingGuardState = useMemo(() => {
+    if (!editing || editing.uid === client?.uid) {
+      return { blocked: false, reason: "", message: "", resetsUsed: 0, targetIsAdmin: false, isSelf: true, isExempt: Boolean(canMonitorPasswordGuard) };
+    }
+    const targetIsAdmin = editing.role === "admin" || Boolean(editing.adminPermissions) || eRole === "admin" || Boolean(eAdminPerm);
+    if (canMonitorPasswordGuard || myPasswordGuard?.isExempt) {
+      return { blocked: false, reason: "", message: "", resetsUsed: myPasswordGuard?.adminResetsUsed24h || 0, targetIsAdmin, isSelf: false, isExempt: true };
+    }
+    const cdUntil = Number(myPasswordGuard?.cooldownUntilMs || 0);
+    if (myPasswordGuard?.cooldownActive && cdUntil > guardNowMs) {
+      return {
+        blocked: true,
+        reason: "post_password_change_cooldown",
+        message: `Security cooldown active: your password was changed in the last 24 hours. You cannot change other accounts' passwords until ${fmtDateTime(cdUntil)} IST.`,
+        resetsUsed: myPasswordGuard?.adminResetsUsed24h || 0,
+        targetIsAdmin,
+        isSelf: false,
+        isExempt: false,
+      };
+    }
+    const recentTargets = Array.isArray(myPasswordGuard?.recentAdminTargets) ? myPasswordGuard.recentAdminTargets : [];
+    const alreadyResetThisTarget = recentTargets.some((t) => t.targetUid === editing.uid);
+    const nextSlot = Number(myPasswordGuard?.nextSlotAtMs || 0);
+    if (targetIsAdmin && !alreadyResetThisTarget && myPasswordGuard?.limitReached && nextSlot > guardNowMs) {
+      return {
+        blocked: true,
+        reason: "admin_daily_limit",
+        message: `Daily limit reached: you already changed passwords for 2 other admin accounts in the last 24 hours. Next slot unlocks at ${fmtDateTime(nextSlot)} IST.`,
+        resetsUsed: myPasswordGuard?.adminResetsUsed24h || 2,
+        targetIsAdmin,
+        isSelf: false,
+        isExempt: false,
+      };
+    }
+    return {
+      blocked: false,
+      reason: "",
+      message: "",
+      resetsUsed: myPasswordGuard?.adminResetsUsed24h || 0,
+      targetIsAdmin,
+      isSelf: false,
+      isExempt: false,
+    };
+  }, [editing, client?.uid, eRole, eAdminPerm, canMonitorPasswordGuard, myPasswordGuard, guardNowMs]);
 
   const togglePortal = (list, setList, p) => {
     setList((cur) => (cur.includes(p) ? cur.filter((x) => x !== p) : [...cur, p]));
@@ -533,6 +603,10 @@ export default function AdminStaffAccounts() {
     }
     if (eNewPw && eNewPw.length < 6) {
       setEErr("New password must be at least 6 characters.");
+      return;
+    }
+    if (eNewPw && editingGuardState.blocked) {
+      setEErr(editingGuardState.message || "Blocked by 24-hour password security guard.");
       return;
     }
     const normalizedCurrentPrimary = String(editing.email || "").trim().toLowerCase();
@@ -761,6 +835,145 @@ export default function AdminStaffAccounts() {
                 </div>
               )}
 
+              {canMonitorPasswordGuard && passwordGuardMonitor && (
+                <div className="console-card overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-4 py-3">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border"
+                        style={{
+                          backgroundColor: "var(--sem-violet-bg)",
+                          borderColor: "var(--sem-violet-bd)",
+                          color: "var(--sem-violet-fg)",
+                        }}
+                      >
+                        <FiShield size={15} />
+                      </span>
+                      <div>
+                        <h3 className="text-[13.5px] font-semibold text-[var(--text-primary)]">
+                          Password Security Guard
+                        </h3>
+                        <p className="text-[11px] text-[var(--text-muted)]">
+                          Dev + Admin monitor · Non-dev admins capped at 2 other admin resets / 24h · 24h cooldown after password change
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => navigate("/admin/activity-log?cat=security")}
+                      className="console-btn-secondary h-7 px-2.5 text-[11.5px]"
+                    >
+                      Security Logs &rarr;
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 divide-x divide-y divide-[var(--border-hairline)] border-b border-[var(--border-hairline)] lg:grid-cols-4 lg:divide-y-0">
+                    <div className="px-4 py-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Active 24h Cooldowns</p>
+                      <p className="tabular mt-1 text-[20px] font-semibold" style={{ color: passwordGuardMonitor.activeCooldownsCount > 0 ? "var(--sem-rose-fg)" : "var(--text-primary)" }}>
+                        {passwordGuardMonitor.activeCooldownsCount}
+                      </p>
+                    </div>
+                    <div className="px-4 py-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">At 2/2 Admin Limit</p>
+                      <p className="tabular mt-1 text-[20px] font-semibold" style={{ color: passwordGuardMonitor.limitReachedCount > 0 ? "var(--sem-amber-fg)" : "var(--text-primary)" }}>
+                        {passwordGuardMonitor.limitReachedCount}
+                      </p>
+                    </div>
+                    <div className="px-4 py-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Password Resets (24h)</p>
+                      <p className="tabular mt-1 text-[20px] font-semibold text-[var(--text-primary)]">
+                        {passwordGuardMonitor.resetsLast24hCount}
+                      </p>
+                    </div>
+                    <div className="px-4 py-3">
+                      <p className="text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Blocked Attempts (24h)</p>
+                      <p className="tabular mt-1 text-[20px] font-semibold" style={{ color: passwordGuardMonitor.blockedLast24hCount > 0 ? "var(--sem-rose-fg)" : "var(--text-primary)" }}>
+                        {passwordGuardMonitor.blockedLast24hCount}
+                      </p>
+                    </div>
+                  </div>
+
+                  {guardedStaffRows.length > 0 && (
+                    <div className="console-table-wrap border-b border-[var(--border-hairline)]">
+                      <table className="console-table">
+                        <thead>
+                          <tr>
+                            <th>Account</th>
+                            <th>Guard Status</th>
+                            <th>Admin Resets (24h)</th>
+                            <th>Unlock Time (IST)</th>
+                            <th>Targets Changed (24h)</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {guardedStaffRows.map((gs) => {
+                            const g = gs.passwordGuard;
+                            const targets = (g.recentAdminTargets || []).map((t) => t.targetEmail || t.targetName || t.targetUid).join(", ");
+                            return (
+                              <tr key={`guard-${gs.uid}`}>
+                                <td>
+                                  <div className="font-semibold text-[var(--text-primary)]">{gs.name || gs.email}</div>
+                                  <div className="text-[11px] text-[var(--text-muted)]">{gs.email} · {gs.role}</div>
+                                </td>
+                                <td>
+                                  <div className="flex flex-wrap gap-1">
+                                    {g.cooldownActive && <StatusPill tone="rose" label="24h Cooldown" size="xs" />}
+                                    {g.limitReached && <StatusPill tone="amber" label="2/2 Limit Hit" size="xs" />}
+                                    {!g.cooldownActive && !g.limitReached && <StatusPill tone="blue" label="Active Tracking" size="xs" />}
+                                  </div>
+                                </td>
+                                <td className="tabular font-semibold text-[var(--text-primary)]">
+                                  {g.adminResetsUsed24h} / {g.adminResetsLimit}
+                                </td>
+                                <td className="tabular whitespace-nowrap text-[11.5px] text-[var(--text-muted)]">
+                                  {g.cooldownActive && g.cooldownUntilMs
+                                    ? fmtDateTime(g.cooldownUntilMs)
+                                    : g.nextSlotAtMs
+                                      ? fmtDateTime(g.nextSlotAtMs)
+                                      : "—"}
+                                </td>
+                                <td className="max-w-[260px] truncate text-[11.5px] text-[var(--text-secondary)]" title={targets}>
+                                  {targets || "—"}
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  <div className="px-4 py-3">
+                    <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
+                      Recent Password Guard Events
+                    </p>
+                    {(passwordGuardMonitor.recentEvents || []).length === 0 ? (
+                      <p className="text-[12px] text-[var(--text-muted)]">No password changes or blocked attempts recorded yet.</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {passwordGuardMonitor.recentEvents.slice(0, 6).map((ev) => {
+                          const meta = ACTION_META[ev.action] || { label: ev.action, tone: "slate" };
+                          return (
+                            <div
+                              key={`pgev-${ev.id}`}
+                              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-3 py-2 text-[11.5px]"
+                            >
+                              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                <StatusPill tone={meta.tone} label={meta.label} size="xs" />
+                                <span className="font-semibold text-[var(--text-primary)]">{ev.by || "—"}</span>
+                                <span className="truncate text-[var(--text-secondary)]">{summarizeAuditEntry(ev)}</span>
+                              </div>
+                              <span className="tabular shrink-0 text-[10.5px] text-[var(--text-muted)]">{fmtDateTime(ev.atMs)}</span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
+
               {/* Filters */}
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="relative min-w-[220px] flex-1 sm:max-w-sm">
@@ -837,6 +1050,16 @@ export default function AdminStaffAccounts() {
                                   <StatusPill tone={rm.tone} label={rm.value} size="xs" />
                                   {s.role === "developer" && s.adminPermissions && (
                                     <StatusPill tone="emerald" label="+ Admin" size="xs" />
+                                  )}
+                                  {canMonitorPasswordGuard && s.passwordGuard?.cooldownActive && (
+                                    <StatusPill tone="rose" label="24h Cooldown" size="xs" />
+                                  )}
+                                  {canMonitorPasswordGuard && s.passwordGuard?.adminResetsUsed24h > 0 && (
+                                    <StatusPill
+                                      tone={s.passwordGuard.limitReached ? "rose" : "amber"}
+                                      label={`${s.passwordGuard.adminResetsUsed24h}/${s.passwordGuard.adminResetsLimit} admin resets`}
+                                      size="xs"
+                                    />
                                   )}
                                 </div>
                               </td>
@@ -1653,17 +1876,46 @@ export default function AdminStaffAccounts() {
                 <label className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">
                   <FiKey className="mr-1 inline" size={11} /> Reset Password (optional)
                 </label>
-                <button type="button" onClick={() => setENewPw(genStrongPassword())} className="text-[11px] font-semibold text-[var(--accent-ink)] hover:underline">
+                <button
+                  type="button"
+                  disabled={editingGuardState.blocked}
+                  onClick={() => setENewPw(genStrongPassword())}
+                  className="text-[11px] font-semibold text-[var(--accent-ink)] hover:underline disabled:opacity-40"
+                >
                   Generate
                 </button>
               </div>
+              {editingGuardState.isExempt && !editingGuardState.isSelf && (
+                <p className="mb-2 text-[11px] font-medium" style={{ color: "var(--sem-violet-fg)" }}>
+                  Developer + Admin is exempt from 24h limits. Resetting a non-developer account starts its own 24-hour cooldown.
+                </p>
+              )}
+              {!editingGuardState.isExempt && !editingGuardState.isSelf && !editingGuardState.blocked && editingGuardState.targetIsAdmin && (
+                <p className="mb-2 text-[11px] text-[var(--text-muted)]">
+                  Admin password resets used (24h): <b className="tabular text-[var(--text-primary)]">{editingGuardState.resetsUsed} / 2</b>
+                </p>
+              )}
+              {editingGuardState.blocked && (
+                <div
+                  className="mb-2 flex items-start gap-2 rounded-lg border px-3 py-2 text-[11.5px] font-medium"
+                  style={{
+                    backgroundColor: "var(--sem-rose-bg)",
+                    borderColor: "var(--sem-rose-bd)",
+                    color: "var(--sem-rose-fg)",
+                  }}
+                >
+                  <FiAlertTriangle className="mt-0.5 shrink-0" size={14} />
+                  <span>{editingGuardState.message}</span>
+                </div>
+              )}
               <input
-                className="console-input font-mono"
+                className="console-input font-mono disabled:opacity-50"
+                disabled={editingGuardState.blocked}
                 value={eNewPw}
                 onChange={(e) => setENewPw(e.target.value)}
-                placeholder="Leave blank to keep current password"
+                placeholder={editingGuardState.blocked ? "Locked by 24h security guard" : "Leave blank to keep current password"}
               />
-              {eNewPw.length > 0 && (
+              {eNewPw.length > 0 && !editingGuardState.blocked && (
                 <div
                   className="mt-2 flex items-start gap-2 rounded-lg border px-3 py-2 text-[11.5px] font-medium"
                   style={{
@@ -1674,7 +1926,7 @@ export default function AdminStaffAccounts() {
                 >
                   <FiAlertTriangle className="mt-0.5 shrink-0" size={14} />
                   <span>
-                    Warning: resetting this password will immediately sign out all active sessions for this user across Admin Portal, Manager Dashboard, and connected devices.
+                    Warning: resetting this password immediately signs out all active sessions for this user across Admin Portal, Manager Dashboard, and connected devices, and blocks them (unless Developer + Admin) from changing other people&apos;s passwords for 24 hours.
                   </span>
                 </div>
               )}
@@ -1736,6 +1988,7 @@ export default function AdminStaffAccounts() {
         consequences={[
           "Immediately updates the Firebase Authentication password for this account.",
           "Revokes all active sessions everywhere so every open Admin Portal, Manager Dashboard, and connected app signs out immediately with a warning.",
+          "Starts a 24-hour security cooldown blocking this account (unless Developer + Admin) from changing other people's passwords.",
           ...(editing?.uid === client?.uid
             ? ["Because this is your own account, your current browser session will also sign out immediately."]
             : []),
