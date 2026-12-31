@@ -291,6 +291,42 @@ function summarizeBagHistory(d) {
   return parts.join(" · ");
 }
 
+export const ACTIVITY_FETCH_LIMITS = {
+  quick: {
+    staffActivity: 50,
+    settingsAudit: 25,
+    deletionReports: 20,
+    orderEditLogs: 40,
+    staffAdminAudit: 30,
+    bagHistory: 30,
+    workerLogs: 30,
+  },
+  full: {
+    staffActivity: 500,
+    settingsAudit: 200,
+    deletionReports: 150,
+    orderEditLogs: 250,
+    staffAdminAudit: 200,
+    bagHistory: 200,
+    workerLogs: 200,
+  },
+};
+
+export function getActivityFetchLimits(mode = "full") {
+  return mode === "quick" ? ACTIVITY_FETCH_LIMITS.quick : ACTIVITY_FETCH_LIMITS.full;
+}
+
+function clearActivityCaches() {
+  try {
+    window.sessionStorage.removeItem(ACTIVITY_CACHE_KEY);
+    for (const suffix of ["", "_core", "_full", "_core_quick", "_core_full", "_full_quick", "_full_full"]) {
+      window.sessionStorage.removeItem(`${UNIFIED_CACHE_KEY}${suffix}`);
+    }
+  } catch {
+    // ignore
+  }
+}
+
 /**
  * Logs a staff/developer/admin activity event to Firestore.
  * Uses b2b_admin_edits/__staff_activity/entries (zero Cloud Function invocations).
@@ -329,12 +365,7 @@ export async function logStaffActivity({
       ...(metadata ? { metadata } : {}),
     };
     await setDoc(doc(activityCol(), id), entry);
-    try {
-      window.sessionStorage.removeItem(ACTIVITY_CACHE_KEY);
-      window.sessionStorage.removeItem(UNIFIED_CACHE_KEY);
-    } catch {
-      // ignore
-    }
+    clearActivityCaches();
   } catch (err) {
     console.warn("logStaffActivity skipped:", err?.message || err);
   }
@@ -378,15 +409,28 @@ export async function fetchUnifiedActivityFeed({
   force = false,
   includeFloorAndBags = false,
   includeStaffAdminAudit = true,
+  mode = "full",
 } = {}) {
-  const cacheKey = `${UNIFIED_CACHE_KEY}_${includeFloorAndBags ? "full" : "core"}`;
+  const resolvedMode = mode === "quick" ? "quick" : "full";
+  const limits = getActivityFetchLimits(resolvedMode);
+  const scopePrefix = `${UNIFIED_CACHE_KEY}_${includeFloorAndBags ? "full" : "core"}`;
+  const cacheKey = `${scopePrefix}_${resolvedMode}`;
   if (!force) {
     try {
-      const raw = window.sessionStorage.getItem(cacheKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed?.entries) && Date.now() - (parsed.ts || 0) < 60_000) {
-          return parsed;
+      const fullRaw = window.sessionStorage.getItem(`${scopePrefix}_full`);
+      if (fullRaw) {
+        const parsedFull = JSON.parse(fullRaw);
+        if (Array.isArray(parsedFull?.entries) && Date.now() - (parsedFull.ts || 0) < 60_000) {
+          return { ...parsedFull, mode: "full", hasMoreHistory: false };
+        }
+      }
+      if (resolvedMode === "quick") {
+        const quickRaw = window.sessionStorage.getItem(`${scopePrefix}_quick`);
+        if (quickRaw) {
+          const parsedQuick = JSON.parse(quickRaw);
+          if (Array.isArray(parsedQuick?.entries) && Date.now() - (parsedQuick.ts || 0) < 60_000) {
+            return { ...parsedQuick, mode: "quick", hasMoreHistory: true };
+          }
         }
       }
     } catch {
@@ -395,20 +439,20 @@ export async function fetchUnifiedActivityFeed({
   }
 
   const tasks = [
-    getDocs(query(activityCol(), orderBy("atMs", "desc"), limit(500)))
+    getDocs(query(activityCol(), orderBy("atMs", "desc"), limit(limits.staffActivity)))
       .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
       .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
-    getDocs(query(collection(db, "admin_settings_audit"), orderBy("at", "desc"), limit(200)))
+    getDocs(query(collection(db, "admin_settings_audit"), orderBy("at", "desc"), limit(limits.settingsAudit)))
       .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
       .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
-    getDocs(query(collection(db, "b2b_admin_edits", "__deletion_reports", "entries"), orderBy("createdAtMs", "desc"), limit(150)))
+    getDocs(query(collection(db, "b2b_admin_edits", "__deletion_reports", "entries"), orderBy("createdAtMs", "desc"), limit(limits.deletionReports)))
       .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
       .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
-    getDocs(query(collection(db, "order_edit_logs"), orderBy("atMs", "desc"), limit(250)))
+    getDocs(query(collection(db, "order_edit_logs"), orderBy("atMs", "desc"), limit(limits.orderEditLogs)))
       .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
       .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
     includeStaffAdminAudit
-      ? httpsCallable(functions, "adminListStaffAudit", { timeout: 30000 })({ limit: 200 })
+      ? httpsCallable(functions, "adminListStaffAudit", { timeout: 30000 })({ limit: limits.staffAdminAudit })
           .then((r) => ({ ok: true, docs: Array.isArray(r?.data?.entries) ? r.data.entries : (Array.isArray(r?.data) ? r.data : []) }))
           .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] }))
       : Promise.resolve({ ok: true, docs: [] }),
@@ -416,11 +460,11 @@ export async function fetchUnifiedActivityFeed({
 
   if (includeFloorAndBags) {
     tasks.push(
-      getDocs(query(collection(db, "bag_assignment_history"), orderBy("timestamp", "desc"), limit(200)))
+      getDocs(query(collection(db, "bag_assignment_history"), orderBy("timestamp", "desc"), limit(limits.bagHistory)))
         .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
         .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
-      getDocs(query(collection(db, "worker_activity_logs"), orderBy("timestampMs", "desc"), limit(200)))
-        .catch(() => getDocs(query(collection(db, "worker_activity_logs"), orderBy("timestamp", "desc"), limit(200))))
+      getDocs(query(collection(db, "worker_activity_logs"), orderBy("timestampMs", "desc"), limit(limits.workerLogs)))
+        .catch(() => getDocs(query(collection(db, "worker_activity_logs"), orderBy("timestamp", "desc"), limit(limits.workerLogs))))
         .then((snap) => ({ ok: true, docs: snap.docs.map((d) => ({ id: d.id, ...d.data() })) }))
         .catch((e) => ({ ok: false, error: e?.message || String(e), docs: [] })),
     );
@@ -630,6 +674,8 @@ export async function fetchUnifiedActivityFeed({
 
   const payload = {
     ts: Date.now(),
+    mode: resolvedMode,
+    hasMoreHistory: resolvedMode === "quick",
     entries,
     sources: {
       staffActivity: staffActRes.ok,

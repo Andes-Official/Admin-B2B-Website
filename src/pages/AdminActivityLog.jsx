@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiActivity,
@@ -20,33 +20,16 @@ import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
+import {
+  classifyLogPortal,
+  filterActivityEntries,
+  INITIAL_VISIBLE_COUNT,
+  VISIBLE_STEP,
+} from "../utils/activityLogFilters";
 import { fetchUnifiedActivityFeed, formatActivityAction, formatBucketLabel, formatDeviceVia, formatSourceCollection } from "../utils/staffActivityLog";
 import { downloadCsvFile, downloadExcelFile } from "../utils/walletExport";
 
-export function classifyLogPortal(entry) {
-  const portal = String(entry?.portal || "").trim().toLowerCase();
-  const source = String(entry?.sourceCollection || "").trim().toLowerCase();
-  if (portal === "b2b" || portal === "admin" || portal === "admin_portal" || portal === "b2b_portal") {
-    return "b2b";
-  }
-  if (portal === "manager" || portal === "manager_dashboard") {
-    return "manager";
-  }
-  if (portal === "store_app" || portal === "store") {
-    return "store_app";
-  }
-  if (portal === "rider_app" || portal === "rider") {
-    return "rider_app";
-  }
-  if (portal === "admin_functions" || portal === "system" || portal === "functions" || portal === "cloud_function" || portal === "floor_bags") {
-    return "system";
-  }
-  if (source.includes("store_app")) return "store_app";
-  if (source.includes("rider")) return "rider_app";
-  if (source.includes("manager")) return "manager";
-  if (source.startsWith("b2b") || source.includes("staff_admin")) return "b2b";
-  return "system";
-}
+export { classifyLogPortal };
 
 const PORTAL_BUCKET_META = {
   b2b: { label: "Admin Portal", tone: "emerald" },
@@ -127,9 +110,13 @@ export default function AdminActivityLog() {
   const [entries, setEntries] = useState([]);
   const [sources, setSources] = useState({});
   const [loading, setLoading] = useState(true);
+  const [loadingPhase, setLoadingPhase] = useState("initial"); // initial | refresh | full_history | floor_bags | ""
+  const [historyMode, setHistoryMode] = useState("quick"); // quick | full
   const [includeFloorAndBags, setIncludeFloorAndBags] = useState(false);
-  const [visibleCount, setVisibleCount] = useState(100);
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_COUNT);
   const [expandedId, setExpandedId] = useState(null);
+  const requestSeqRef = useRef(0);
+  const hasLoadedOnceRef = useRef(false);
 
   const [search, setSearch] = useState("");
   const [portalFilter, setPortalFilter] = useUrlState("portal", "all");
@@ -141,27 +128,37 @@ export default function AdminActivityLog() {
   const [dateTo, setDateTo] = useState("");
 
   const loadFeed = useCallback(
-    async (force = false) => {
+    async ({ force = false, mode = "quick", phase = "initial" } = {}) => {
+      const seq = ++requestSeqRef.current;
       setLoading(true);
+      setLoadingPhase(phase);
       try {
         const res = await fetchUnifiedActivityFeed({
           force,
           includeFloorAndBags,
           includeStaffAdminAudit: canReadStaffAudit,
+          mode,
         });
+        if (seq !== requestSeqRef.current) return;
+        hasLoadedOnceRef.current = true;
         setEntries(res.entries || []);
         setSources(res.sources || {});
+        setHistoryMode(res.mode === "full" ? "full" : "quick");
       } catch (err) {
         console.warn("Could not load unified activity feed:", err);
       } finally {
-        setLoading(false);
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+          setLoadingPhase("");
+        }
       }
     },
     [includeFloorAndBags, canReadStaffAudit]
   );
 
   useEffect(() => {
-    loadFeed(false);
+    const phase = hasLoadedOnceRef.current ? "floor_bags" : "initial";
+    loadFeed({ force: false, mode: "quick", phase });
   }, [loadFeed]);
 
   const actors = useMemo(() => {
@@ -176,81 +173,61 @@ export default function AdminActivityLog() {
     return Array.from(map.values()).sort((a, b) => a.label.localeCompare(b.label));
   }, [entries]);
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const todayStart = todayIstStartMs();
-    let minMs = 0;
-    let maxMs = Infinity;
-    if (datePreset === "today") minMs = todayStart;
-    else if (datePreset === "7d") minMs = todayStart - 6 * 86400_000;
-    else if (datePreset === "30d") minMs = todayStart - 29 * 86400_000;
-    else if (datePreset === "custom") {
-      if (dateFrom) minMs = Date.parse(`${dateFrom}T00:00:00+05:30`) || 0;
-      if (dateTo) maxMs = Date.parse(`${dateTo}T23:59:59+05:30`) || Infinity;
-    }
+  const {
+    filtered,
+    activePortalCounts: portalCounts,
+    allPortalCounts,
+    hasNonPortalFilter,
+  } = useMemo(
+    () =>
+      filterActivityEntries(entries, {
+        search,
+        categoryFilter,
+        roleFilter,
+        actorFilter,
+        datePreset,
+        dateFrom,
+        dateTo,
+        portalFilter,
+        todayStartMs: todayIstStartMs(),
+        formatAction: fmtActionLabel,
+      }),
+    [entries, search, portalFilter, categoryFilter, roleFilter, actorFilter, datePreset, dateFrom, dateTo]
+  );
 
-    return entries.filter((e) => {
-      if (portalFilter !== "all") {
-        if (portalFilter === "floor_bags" || portalFilter === "rider_app") {
-          if (e.portal !== portalFilter) return false;
-        } else if (classifyLogPortal(e) !== portalFilter) {
-          return false;
-        }
-      }
-      if (categoryFilter !== "all" && e.category !== categoryFilter) return false;
-      if (roleFilter !== "all") {
-        const er = String(e.byRole || "").toLowerCase();
-        if (roleFilter === "admin" && er !== "admin") return false;
-        if (roleFilter === "developer" && er !== "developer") return false;
-        if (roleFilter === "manager" && !er.includes("manager")) return false;
-        if (roleFilter === "ops" && er !== "ops") return false;
-        if (roleFilter === "finance" && er !== "finance") return false;
-        if (roleFilter === "worker" && !er.includes("worker") && e.portal !== "floor_bags") return false;
-      }
-      if (actorFilter !== "all" && e.by !== actorFilter) return false;
-      if (e.atMs && (e.atMs < minMs || e.atMs > maxMs)) return false;
-      if (!q) return true;
-      const metaText = e.metadata ? safePrettyJson(e.metadata).toLowerCase() : "";
-      const hay = [
-        e.by,
-        e.byName,
-        e.byRole,
-        e.action,
-        fmtActionLabel(e.action),
-        e.details,
-        e.portal,
-        classifyLogPortal(e),
-        e.device,
-        e.sourceCollection,
-        metaText,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [entries, search, portalFilter, categoryFilter, roleFilter, actorFilter, datePreset, dateFrom, dateTo]);
-
-  // Strictly mutually exclusive portal counters that ALWAYS sum to exact totalCount.
-  const portalCounts = useMemo(() => {
-    let adminCount = 0;
-    let managerCount = 0;
-    let storeAppCount = 0;
-    let riderAppCount = 0;
-    let systemCount = 0;
-    for (const e of entries) {
-      const bucket = classifyLogPortal(e);
-      if (bucket === "b2b") adminCount += 1;
-      else if (bucket === "manager") managerCount += 1;
-      else if (bucket === "store_app") storeAppCount += 1;
-      else if (bucket === "rider_app") riderAppCount += 1;
-      else systemCount += 1;
+  // Automatically hydrate full history whenever a non-portal filter or search is active so older matches (e.g. Security Alerts) are never missed.
+  useEffect(() => {
+    if (!loading && historyMode === "quick" && hasNonPortalFilter) {
+      loadFeed({ force: false, mode: "full", phase: "full_history" });
     }
-    const totalCount = adminCount + managerCount + storeAppCount + riderAppCount + systemCount;
-    return { adminCount, managerCount, storeAppCount, riderAppCount, systemCount, totalCount };
-  }, [entries]);
+  }, [loading, historyMode, hasNonPortalFilter, loadFeed]);
 
   const shown = filtered.slice(0, visibleCount);
   const failedSources = Object.entries(sources).filter(([, ok]) => ok === false).map(([k]) => k);
+
+  const activeFilterChips = useMemo(() => {
+    const chips = [];
+    if (categoryFilter !== "all") {
+      chips.push(`Category: ${CATEGORY_META[categoryFilter]?.label || categoryFilter}`);
+    }
+    if (roleFilter !== "all") chips.push(`Role: ${roleFilter}`);
+    if (actorFilter !== "all") chips.push(`Actor: ${actorFilter}`);
+    if (datePreset !== "all") {
+      const dateLabels = { today: "Today", "7d": "Last 7 days", "30d": "Last 30 days", custom: `${dateFrom || "…"} to ${dateTo || "…"}` };
+      chips.push(`Date: ${dateLabels[datePreset] || datePreset}`);
+    }
+    if (search.trim()) chips.push(`Search: "${search.trim()}"`);
+    return chips;
+  }, [categoryFilter, roleFilter, actorFilter, datePreset, dateFrom, dateTo, search]);
+
+  const loadingMessage =
+    loadingPhase === "full_history"
+      ? "Loading full audit history..."
+      : loadingPhase === "floor_bags"
+        ? "Loading Floor & Bags logs..."
+        : loadingPhase === "refresh"
+          ? "Refreshing live activity logs..."
+          : "Loading recent activity logs...";
 
   const exportRows = () => {
     const headers = ["Time (IST)", "Actor", "Name", "Role", "Portal Bucket", "Raw Portal", "Category", "Action", "Details", "Source", "Device"];
@@ -282,24 +259,69 @@ export default function AdminActivityLog() {
     await downloadExcelFile(`andes_activity_log_${stamp}.xlsx`, [{ name: "Activity Log", rows: [headers, ...rows] }]);
   };
 
-  const clearFilters = () => {
+  const clearNonPortalFilters = () => {
     setSearch("");
-    setPortalFilter("all");
     setCategoryFilter("all");
     setRoleFilter("all");
     setActorFilter("all");
     setDatePreset("all");
     setDateFrom("");
     setDateTo("");
+    setVisibleCount(INITIAL_VISIBLE_COUNT);
+  };
+
+  const clearFilters = () => {
+    clearNonPortalFilters();
+    setPortalFilter("all");
   };
 
   const bucketCards = [
-    { key: "all", label: "Total Events", value: portalCounts.totalCount, sub: entries.length >= 600 ? `Showing latest ${entries.length} events` : "All portals combined", color: "var(--text-muted)" },
-    { key: "b2b", label: "Admin Portal", value: portalCounts.adminCount, sub: "Admin web actions", color: "var(--sem-emerald-fg)" },
-    { key: "manager", label: "Manager Dashboard", value: portalCounts.managerCount, sub: "Manager web actions", color: "var(--accent-ink)" },
-    { key: "store_app", label: "Store App", value: portalCounts.storeAppCount, sub: "Dark store app events", color: "var(--sem-amber-fg)" },
-    { key: "rider_app", label: "Rider App", value: portalCounts.riderAppCount, sub: "Rider deliveries & pings", color: "var(--sem-slate-fg)" },
-    { key: "system", label: "System / Functions", value: portalCounts.systemCount, sub: "Automated server events", color: "var(--sem-violet-fg)" },
+    {
+      key: "all",
+      label: hasNonPortalFilter ? "Matching Events" : "Total Events",
+      value: portalCounts.totalCount,
+      sub: hasNonPortalFilter
+        ? `of ${allPortalCounts.totalCount} loaded`
+        : historyMode === "quick"
+          ? "Latest quick batch"
+          : "All portals combined",
+      color: "var(--text-muted)",
+    },
+    {
+      key: "b2b",
+      label: "Admin Portal",
+      value: portalCounts.adminCount,
+      sub: hasNonPortalFilter ? `of ${allPortalCounts.adminCount} total` : "Admin web actions",
+      color: "var(--sem-emerald-fg)",
+    },
+    {
+      key: "manager",
+      label: "Manager Dashboard",
+      value: portalCounts.managerCount,
+      sub: hasNonPortalFilter ? `of ${allPortalCounts.managerCount} total` : "Manager web actions",
+      color: "var(--accent-ink)",
+    },
+    {
+      key: "store_app",
+      label: "Store App",
+      value: portalCounts.storeAppCount,
+      sub: hasNonPortalFilter ? `of ${allPortalCounts.storeAppCount} total` : "Dark store app events",
+      color: "var(--sem-amber-fg)",
+    },
+    {
+      key: "rider_app",
+      label: "Rider App",
+      value: portalCounts.riderAppCount,
+      sub: hasNonPortalFilter ? `of ${allPortalCounts.riderAppCount} total` : "Rider deliveries & pings",
+      color: "var(--sem-slate-fg)",
+    },
+    {
+      key: "system",
+      label: "System / Functions",
+      value: portalCounts.systemCount,
+      sub: hasNonPortalFilter ? `of ${allPortalCounts.systemCount} total` : "Automated server events",
+      color: "var(--sem-violet-fg)",
+    },
   ];
 
   return (
@@ -356,11 +378,11 @@ export default function AdminActivityLog() {
               <button
                 type="button"
                 disabled={loading}
-                onClick={() => loadFeed(true)}
+                onClick={() => loadFeed({ force: true, mode: historyMode, phase: "refresh" })}
                 className="console-btn-primary h-8 whitespace-nowrap px-3 text-[12px]"
               >
                 <FiRefreshCw className={loading ? "animate-spin" : ""} size={12.5} />
-                <span className="hidden sm:inline">Refresh</span>
+                <span className="hidden sm:inline">{loading ? "Loading..." : "Refresh"}</span>
               </button>
             </div>
           }
@@ -373,10 +395,13 @@ export default function AdminActivityLog() {
               const isAll = card.key === "all";
               const isSelected = isAll ? portalFilter === "all" : portalFilter === card.key;
               return (
-                <button
+                  <button
                   key={card.key}
                   type="button"
-                  onClick={() => setPortalFilter(isAll ? "all" : portalFilter === card.key ? "all" : card.key)}
+                  onClick={() => {
+                    setPortalFilter(isAll ? "all" : portalFilter === card.key ? "all" : card.key);
+                    setVisibleCount(INITIAL_VISIBLE_COUNT);
+                  }}
                   className={`px-4 py-3.5 text-left transition-colors hover:bg-[var(--bg-surface-hover)] lg:px-5 lg:py-4 ${
                     idx === 0 ? "col-span-2 sm:col-span-1" : ""
                   } ${isSelected && !isAll ? "bg-[var(--accent-soft)]/50" : ""}`}
@@ -387,11 +412,15 @@ export default function AdminActivityLog() {
                   >
                     {card.label}
                   </p>
-                  <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                    {loading && entries.length === 0 ? "—" : <RollingNumber value={card.value} />}
-                  </p>
+                  {loading && entries.length === 0 ? (
+                    <div className="console-skeleton mt-2 h-7 w-16 rounded-md" />
+                  ) : (
+                    <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
+                      <RollingNumber value={card.value} />
+                    </p>
+                  )}
                   <p className="mt-1.5 flex items-center justify-between text-[11px] text-[var(--text-muted)]">
-                    <span>{card.sub}</span>
+                    <span>{loading && entries.length === 0 ? "Loading..." : card.sub}</span>
                     {isSelected && !isAll && (
                       <span className="font-semibold text-[var(--accent-ink)]">Active</span>
                     )}
@@ -418,6 +447,33 @@ export default function AdminActivityLog() {
             </div>
           )}
 
+          {hasNonPortalFilter && (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3.5 py-2 text-[12px]"
+              style={{
+                backgroundColor: "var(--accent-soft)",
+                borderColor: "var(--accent-border)",
+                color: "var(--accent-ink)",
+              }}
+            >
+              <div className="flex flex-wrap items-center gap-1.5">
+                <FiFilter size={13} className="shrink-0" />
+                <span className="font-semibold">Filtered:</span>
+                <span>{activeFilterChips.join(" · ")}</span>
+                <span className="opacity-80">
+                  ({filtered.length} matching of {allPortalCounts.totalCount} loaded)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={clearNonPortalFilters}
+                className="console-btn-secondary h-7 whitespace-nowrap px-2.5 text-[11.5px]"
+              >
+                <FiX size={12} /> Show all {allPortalCounts.totalCount} events
+              </button>
+            </div>
+          )}
+
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative min-w-[220px] flex-1">
               <FiSearch className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-[var(--text-subtle)]" size={13.5} />
@@ -426,7 +482,7 @@ export default function AdminActivityLog() {
                 value={search}
                 onChange={(e) => {
                   setSearch(e.target.value);
-                  setVisibleCount(100);
+                  setVisibleCount(INITIAL_VISIBLE_COUNT);
                 }}
                 placeholder="Search email, name, order #, bag code, reason, action, or details…"
                 className="console-input py-1.5 pl-8 text-[12.5px]"
@@ -434,7 +490,10 @@ export default function AdminActivityLog() {
             </div>
             <select
               value={categoryFilter}
-              onChange={(e) => setCategoryFilter(e.target.value)}
+              onChange={(e) => {
+                setCategoryFilter(e.target.value);
+                setVisibleCount(INITIAL_VISIBLE_COUNT);
+              }}
               className="console-input w-auto py-1.5 px-2.5 text-[12px]"
             >
               <option value="all">All Categories</option>
@@ -444,7 +503,10 @@ export default function AdminActivityLog() {
             </select>
             <select
               value={roleFilter}
-              onChange={(e) => setRoleFilter(e.target.value)}
+              onChange={(e) => {
+                setRoleFilter(e.target.value);
+                setVisibleCount(INITIAL_VISIBLE_COUNT);
+              }}
               className="console-input w-auto py-1.5 px-2.5 text-[12px]"
             >
               <option value="all">All Roles</option>
@@ -457,7 +519,10 @@ export default function AdminActivityLog() {
             </select>
             <select
               value={actorFilter}
-              onChange={(e) => setActorFilter(e.target.value)}
+              onChange={(e) => {
+                setActorFilter(e.target.value);
+                setVisibleCount(INITIAL_VISIBLE_COUNT);
+              }}
               className="console-input w-auto max-w-[210px] py-1.5 px-2.5 text-[12px]"
             >
               <option value="all">All Actors ({actors.length})</option>
@@ -467,7 +532,10 @@ export default function AdminActivityLog() {
             </select>
             <select
               value={datePreset}
-              onChange={(e) => setDatePreset(e.target.value)}
+              onChange={(e) => {
+                setDatePreset(e.target.value);
+                setVisibleCount(INITIAL_VISIBLE_COUNT);
+              }}
               className="console-input w-auto py-1.5 px-2.5 text-[12px]"
             >
               <option value="all">All Dates</option>
@@ -513,7 +581,10 @@ export default function AdminActivityLog() {
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setPortalFilter(key)}
+                  onClick={() => {
+                    setPortalFilter(key);
+                    setVisibleCount(INITIAL_VISIBLE_COUNT);
+                  }}
                   className={`tabular rounded-full border px-2.5 py-0.5 text-[11.5px] font-medium transition-colors ${
                     portalFilter === key
                       ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent-ink)]"
@@ -524,20 +595,58 @@ export default function AdminActivityLog() {
                 </button>
               ))}
             </div>
-            <StatusPill
-              tone="blue"
-              label={`${filtered.length} shown · ${portalCounts.totalCount} total`}
-              size="xs"
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              {historyMode === "quick" && !loading && (
+                <button
+                  type="button"
+                  onClick={() => loadFeed({ force: false, mode: "full", phase: "full_history" })}
+                  className="console-btn-secondary h-7 whitespace-nowrap px-2.5 text-[11.5px]"
+                >
+                  <FiClock size={11.5} /> Load full history
+                </button>
+              )}
+              <StatusPill
+                tone="blue"
+                label={
+                  hasNonPortalFilter
+                    ? `${filtered.length} matching · ${allPortalCounts.totalCount} loaded`
+                    : `${shown.length} of ${filtered.length} shown${historyMode === "quick" ? " (quick)" : ""}`
+                }
+                size="xs"
+              />
+            </div>
           </div>
         </section>
 
         {/* Audit Feed */}
         <div className="flex-1 space-y-3 px-4 py-4 lg:px-6 lg:py-5">
+          {loading && (
+            <div
+              className="console-card overflow-hidden"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="flex items-center gap-2.5 px-4 py-2.5 text-[12px] font-medium text-[var(--text-secondary)]">
+                <FiRefreshCw className="animate-spin text-[var(--accent-ink)]" size={13} />
+                <span>{loadingMessage}</span>
+              </div>
+              <div className="h-1 w-full bg-[var(--bg-surface-2)]">
+                <div className="h-full w-2/5 animate-pulse rounded-full bg-[var(--accent-ink)]/70" />
+              </div>
+            </div>
+          )}
+
           {loading && entries.length === 0 ? (
-            <ConsoleSkeleton variant="table" rows={8} />
-          ) : (
             <>
+              <div className="hidden lg:block">
+                <ConsoleSkeleton variant="table" rows={6} />
+              </div>
+              <div className="lg:hidden">
+                <ConsoleSkeleton variant="cards" rows={4} />
+              </div>
+            </>
+          ) : (
+            <div className={loading ? "space-y-3 opacity-70 transition-opacity" : "space-y-3 transition-opacity"}>
               {/* Desktop Table */}
               <div className="console-card hidden overflow-hidden lg:block">
                 <div className="console-table-wrap">
@@ -556,7 +665,39 @@ export default function AdminActivityLog() {
                       {shown.length === 0 ? (
                         <tr>
                           <td colSpan={6} className="py-12 text-center text-[var(--text-muted)]">
-                            No matching activity entries found.
+                            <div className="mx-auto max-w-md space-y-2.5">
+                              <p className="font-medium text-[var(--text-primary)]">
+                                {entries.length === 0
+                                  ? "No activity entries loaded yet."
+                                  : hasNonPortalFilter && portalFilter !== "all"
+                                    ? `No ${CATEGORY_META[categoryFilter]?.label || "matching"} events in ${PORTAL_BUCKET_META[portalFilter]?.label || "this portal"}.`
+                                    : "No matching activity entries found."}
+                              </p>
+                              {entries.length > 0 && hasNonPortalFilter && (
+                                <p className="text-[12px] text-[var(--text-muted)]">
+                                  {allPortalCounts.totalCount} total events are loaded across all categories
+                                  {portalFilter !== "all" && portalCounts.totalCount > 0
+                                    ? ` (${portalCounts.totalCount} match your filter in other portals).`
+                                    : "."}
+                                </p>
+                              )}
+                              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                                {(hasNonPortalFilter || portalFilter !== "all") && (
+                                  <button type="button" onClick={clearFilters} className="console-btn-primary h-8 px-3 text-[12px]">
+                                    Show all {allPortalCounts.totalCount} events
+                                  </button>
+                                )}
+                                {historyMode === "quick" && !loading && (
+                                  <button
+                                    type="button"
+                                    onClick={() => loadFeed({ force: false, mode: "full", phase: "full_history" })}
+                                    className="console-btn-secondary h-8 px-3 text-[12px]"
+                                  >
+                                    Load full history
+                                  </button>
+                                )}
+                              </div>
+                            </div>
                           </td>
                         </tr>
                       ) : (
@@ -657,8 +798,30 @@ export default function AdminActivityLog() {
               {/* Mobile Cards */}
               <div className="space-y-2.5 lg:hidden">
                 {shown.length === 0 ? (
-                  <div className="console-card p-10 text-center text-[12.5px] text-[var(--text-muted)]">
-                    No matching activity entries.
+                  <div className="console-card space-y-2.5 p-8 text-center text-[12.5px] text-[var(--text-muted)]">
+                    <p className="font-medium text-[var(--text-primary)]">
+                      {entries.length === 0
+                        ? "No activity entries loaded yet."
+                        : hasNonPortalFilter && portalFilter !== "all"
+                          ? `No matching events in ${PORTAL_BUCKET_META[portalFilter]?.label || "this portal"}.`
+                          : "No matching activity entries."}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      {(hasNonPortalFilter || portalFilter !== "all") && (
+                        <button type="button" onClick={clearFilters} className="console-btn-primary h-8 px-3 text-[12px]">
+                          Show all {allPortalCounts.totalCount} events
+                        </button>
+                      )}
+                      {historyMode === "quick" && !loading && (
+                        <button
+                          type="button"
+                          onClick={() => loadFeed({ force: false, mode: "full", phase: "full_history" })}
+                          className="console-btn-secondary h-8 px-3 text-[12px]"
+                        >
+                          Load full history
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
                   shown.map((e) => {
@@ -700,18 +863,29 @@ export default function AdminActivityLog() {
                   })
                 )}
               </div>
-            </>
+            </div>
           )}
 
-          {filtered.length > shown.length && (
-            <div className="flex justify-center pt-1">
-              <button
-                type="button"
-                onClick={() => setVisibleCount((c) => c + 100)}
-                className="console-btn-secondary px-5"
-              >
-                <FiActivity size={13} /> Show more ({filtered.length - shown.length} remaining)
-              </button>
+          {(filtered.length > shown.length || (historyMode === "quick" && !loading)) && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {filtered.length > shown.length && (
+                <button
+                  type="button"
+                  onClick={() => setVisibleCount((c) => c + VISIBLE_STEP)}
+                  className="console-btn-secondary px-5"
+                >
+                  <FiActivity size={13} /> Show {Math.min(VISIBLE_STEP, filtered.length - shown.length)} more ({filtered.length - shown.length} remaining)
+                </button>
+              )}
+              {historyMode === "quick" && !loading && (
+                <button
+                  type="button"
+                  onClick={() => loadFeed({ force: false, mode: "full", phase: "full_history" })}
+                  className="console-btn-primary px-5"
+                >
+                  <FiClock size={13} /> Load older history
+                </button>
+              )}
             </div>
           )}
         </div>
