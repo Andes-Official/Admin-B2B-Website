@@ -1,6 +1,6 @@
 import { deleteApp, initializeApp } from "firebase/app";
-import { getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { doc, getDoc, getFirestore } from "firebase/firestore";
+import { getAuth, inMemoryPersistence, initializeAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { doc, getDoc, getFirestore, terminate } from "firebase/firestore";
 import { firebaseConfig } from "../firebase";
 import { resolveStaffLoginEmail } from "./staffEmailAlias";
 
@@ -219,30 +219,61 @@ export function listAllSavedBrowserLocks() {
  * Admins, dashboardAdmins, managers, ops, finance, and disabled accounts CANNOT override.
  */
 export function canOverrideScreenLock(user) {
-  if (!user || user.disabled === true) return false;
-  return String(user.role || "").trim() === "developer";
+  if (!user || user.disabled === true || user.active === false) return false;
+  return String(user.role || "").trim().toLowerCase() === "developer";
 }
 
 /**
  * Verifies a developer account's credentials in an isolated secondary Firebase app
- * so the locked-out admin's primary session is NEVER disturbed.
+ * with in-memory auth persistence so the locked-out user's primary session is NEVER disturbed.
  */
-export async function verifyDeveloperCredentialsOverride(email, password) {
+export async function verifyDeveloperCredentialsOverride(email, password, _deps = null) {
   const trimmedEmail = String(email || "").trim();
   const pw = String(password || "");
   if (!trimmedEmail || !pw) {
     return { ok: false, error: "Enter developer email and password." };
   }
 
+  const deps = {
+    initializeApp,
+    deleteApp,
+    initializeAuth,
+    inMemoryPersistence,
+    getAuth,
+    signInWithEmailAndPassword,
+    signOut,
+    doc,
+    getDoc,
+    getFirestore,
+    terminate,
+    firebaseConfig,
+    resolveStaffLoginEmail,
+    ...(_deps || {}),
+  };
+
   let tempApp = null;
   let tempAuth = null;
+  let tempDb = null;
   try {
-    tempApp = initializeApp(firebaseConfig, `dev-override-${Date.now()}`);
-    tempAuth = getAuth(tempApp);
-    const tempDb = getFirestore(tempApp);
-    const { resolvedEmail } = await resolveStaffLoginEmail(trimmedEmail);
-    const cred = await signInWithEmailAndPassword(tempAuth, resolvedEmail || trimmedEmail, pw);
-    const profileSnap = await getDoc(doc(tempDb, "b2b_managers", cred.user.uid));
+    tempApp = deps.initializeApp(deps.firebaseConfig, `dev-override-${Date.now()}`);
+    if (typeof deps.initializeAuth === "function" && deps.inMemoryPersistence) {
+      try {
+        tempAuth = deps.initializeAuth(tempApp, { persistence: deps.inMemoryPersistence });
+      } catch (initErr) {
+        if (initErr?.code === "auth/already-initialized" && typeof deps.getAuth === "function") {
+          tempAuth = deps.getAuth(tempApp);
+        } else {
+          throw initErr;
+        }
+      }
+    } else if (typeof deps.getAuth === "function") {
+      tempAuth = deps.getAuth(tempApp);
+    }
+    tempDb = deps.getFirestore(tempApp);
+    const aliasRes = await deps.resolveStaffLoginEmail(trimmedEmail);
+    const resolvedEmail = aliasRes?.resolvedEmail || trimmedEmail;
+    const cred = await deps.signInWithEmailAndPassword(tempAuth, resolvedEmail, pw);
+    const profileSnap = await deps.getDoc(deps.doc(tempDb, "b2b_managers", cred.user.uid));
     if (!profileSnap.exists()) {
       return { ok: false, error: "Account not authorized as a developer." };
     }
@@ -257,6 +288,9 @@ export async function verifyDeveloperCredentialsOverride(email, password) {
     };
   } catch (err) {
     const code = err?.code || "";
+    if (code === "auth/invalid-email") {
+      return { ok: false, error: "Enter a valid developer email address." };
+    }
     if (code === "auth/wrong-password" || code === "auth/invalid-credential" || code === "auth/user-not-found") {
       return { ok: false, error: "Invalid developer email or password." };
     }
@@ -266,10 +300,13 @@ export async function verifyDeveloperCredentialsOverride(email, password) {
     return { ok: false, error: err?.message || "Could not verify developer credentials." };
   } finally {
     if (tempAuth) {
-      await signOut(tempAuth).catch(() => {});
+      await deps.signOut(tempAuth).catch(() => {});
+    }
+    if (tempDb && typeof deps.terminate === "function") {
+      await deps.terminate(tempDb).catch(() => {});
     }
     if (tempApp) {
-      await deleteApp(tempApp).catch(() => {});
+      await deps.deleteApp(tempApp).catch(() => {});
     }
   }
 }

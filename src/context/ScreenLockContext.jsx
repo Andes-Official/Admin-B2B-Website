@@ -25,7 +25,7 @@ export function ScreenLockProvider({ children }) {
   const [lockConfig, setLockConfig] = useState(() => readLockConfig(uid));
   const [isLocked, setIsLocked] = useState(() => (uid ? readSessionLocked(uid) : false));
   const [lockReason, setLockReason] = useState("manual");
-  const lastActivityRef = useRef(Date.now());
+  const lastActivityRef = useRef(0);
   const lastWriteThrottleRef = useRef(0);
   const prevUidRef = useRef(uid);
 
@@ -81,6 +81,7 @@ export function ScreenLockProvider({ children }) {
   // Inactivity detection (mousemove, mousedown, keydown, pointerdown, touchstart, wheel, scroll + visibilitychange)
   useEffect(() => {
     if (!isEnabled || isLocked) return undefined;
+    lastActivityRef.current = Date.now();
     const timeoutMs = (lockConfig.timeoutSeconds || DEFAULT_LOCK_TIMEOUT_SECONDS) * 1000;
 
     const markActive = () => {
@@ -193,32 +194,6 @@ export function ScreenLockProvider({ children }) {
     [uid, lockConfig.pinHash, unlockState]
   );
 
-  const developerQuickOverride = useCallback(
-    async ({ clearPin = false } = {}) => {
-      if (!isDeveloper || !uid) {
-        return { ok: false, error: "Only Developer accounts can override screen locks." };
-      }
-      logStaffActivity({
-        action: "screen_lock_developer_override",
-        details: `Developer ${client?.email || uid} bypassed own screen lock${clearPin ? " and cleared PIN" : ""}`,
-        metadata: { targetUid: uid, targetEmail: client?.email || "", clearedPin: Boolean(clearPin), mode: "self" },
-      });
-      if (clearPin) {
-        clearLockConfig(uid);
-        setLockConfig({
-          enabled: false,
-          pinHash: "",
-          timeoutSeconds: DEFAULT_LOCK_TIMEOUT_SECONDS,
-          email: client?.email || "",
-          updatedAt: null,
-        });
-      }
-      unlockState();
-      return { ok: true };
-    },
-    [isDeveloper, uid, client?.email, unlockState]
-  );
-
   const developerCredentialOverride = useCallback(
     async (devEmail, devPassword, { clearPin = false } = {}) => {
       const res = await verifyDeveloperCredentialsOverride(devEmail, devPassword);
@@ -233,7 +208,7 @@ export function ScreenLockProvider({ children }) {
           targetUid: uid,
           targetEmail: client?.email || "",
           clearedPin: Boolean(clearPin),
-          mode: "credential_override",
+          mode: res.developerUid === uid ? "self_credential_override" : "credential_override",
         },
       });
 
@@ -294,7 +269,6 @@ export function ScreenLockProvider({ children }) {
       updateTimeout,
       disableLock,
       verifyAndUnlock,
-      developerQuickOverride,
       developerCredentialOverride,
       clearAnyBrowserLock,
     }),
@@ -309,7 +283,6 @@ export function ScreenLockProvider({ children }) {
       updateTimeout,
       disableLock,
       verifyAndUnlock,
-      developerQuickOverride,
       developerCredentialOverride,
       clearAnyBrowserLock,
     ]
@@ -332,7 +305,6 @@ export function useScreenLock() {
       updateTimeout: () => {},
       disableLock: async () => ({ ok: false, error: "Unavailable" }),
       verifyAndUnlock: async () => ({ ok: false, error: "Unavailable" }),
-      developerQuickOverride: async () => ({ ok: false, error: "Unavailable" }),
       developerCredentialOverride: async () => ({ ok: false, error: "Unavailable" }),
       clearAnyBrowserLock: () => ({ ok: false, error: "Unavailable" }),
     };

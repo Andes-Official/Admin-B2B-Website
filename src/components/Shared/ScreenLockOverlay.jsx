@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { FiArrowLeft, FiDelete, FiLock, FiLogOut, FiShield } from "react-icons/fi";
+import { FiArrowLeft, FiDelete, FiEye, FiEyeOff, FiLock, FiLogOut, FiShield } from "react-icons/fi";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useScreenLock } from "../../context/ScreenLockContext";
 import { readLockCooldown, shouldAnimateLockKey, writeLockCooldown } from "../../utils/screenLock";
@@ -83,7 +83,6 @@ export default function ScreenLockOverlay() {
     lockReason,
     isDeveloper,
     verifyAndUnlock,
-    developerQuickOverride,
     developerCredentialOverride,
   } = useScreenLock();
 
@@ -114,9 +113,12 @@ export default function ScreenLockOverlay() {
   // Developer override form state
   const [devEmail, setDevEmail] = useState("");
   const [devPassword, setDevPassword] = useState("");
+  const [showDevPassword, setShowDevPassword] = useState(false);
   const [clearPin, setClearPin] = useState(false);
   const [overrideBusy, setOverrideBusy] = useState(false);
   const [overrideError, setOverrideError] = useState("");
+  const devEmailInputRef = useRef(null);
+  const devPasswordInputRef = useRef(null);
 
   const clearAllKeyTimers = useCallback(() => {
     Object.values(releaseTimersRef.current).forEach((t) => window.clearTimeout(t));
@@ -157,6 +159,7 @@ export default function ScreenLockOverlay() {
         setShowOverride(false);
         setDevEmail("");
         setDevPassword("");
+        setShowDevPassword(false);
         setClearPin(false);
         setOverrideError("");
       });
@@ -299,6 +302,18 @@ export default function ScreenLockOverlay() {
     };
   }, [isLocked, showOverride, cooldownLeft, appendDigit, backspace, clearDigits]);
 
+  useEffect(() => {
+    if (!isLocked || !showOverride) return undefined;
+    const raf = window.requestAnimationFrame(() => {
+      if (isDeveloper && client?.email) {
+        devPasswordInputRef.current?.focus?.();
+      } else {
+        devEmailInputRef.current?.focus?.();
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isLocked, showOverride, isDeveloper, client?.email]);
+
   const handleDevOverrideSubmit = async (e) => {
     e.preventDefault();
     if (overrideBusy) return;
@@ -307,6 +322,8 @@ export default function ScreenLockOverlay() {
     const res = await developerCredentialOverride(devEmail, devPassword, { clearPin });
     if (!res.ok) {
       setOverrideError(res.error || "Developer override rejected.");
+      setDevPassword("");
+      devPasswordInputRef.current?.focus?.();
     }
     setOverrideBusy(false);
   };
@@ -505,6 +522,9 @@ export default function ScreenLockOverlay() {
                     onClick={() => {
                       setShowOverride(true);
                       setOverrideError("");
+                      setDevEmail(isDeveloper ? String(client?.email || "").trim() : "");
+                      setDevPassword("");
+                      setShowDevPassword(false);
                     }}
                     className="inline-flex items-center gap-1.5 font-medium text-[#60b8ff] transition-colors hover:text-[#93d0ff]"
                   >
@@ -530,91 +550,86 @@ export default function ScreenLockOverlay() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => setShowOverride(false)}
+                    onClick={() => {
+                      setShowOverride(false);
+                      setDevPassword("");
+                      setShowDevPassword(false);
+                      setOverrideError("");
+                    }}
                     className="inline-flex items-center gap-1 text-[11.5px] font-medium text-zinc-400 hover:text-white"
                   >
                     <FiArrowLeft size={12} /> Back
                   </button>
                 </div>
 
-                {isDeveloper ? (
-                  <div className="mt-4 space-y-3">
-                    <p className="text-[12px] leading-relaxed text-zinc-400">
-                      Signed in as an active Developer. You can bypass this screen lock immediately. This action is logged.
-                    </p>
-                    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-zinc-300">
-                      <input
-                        type="checkbox"
-                        checked={clearPin}
-                        onChange={(e) => setClearPin(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded accent-[#1390f1]"
-                      />
-                      Also remove saved PIN from this browser
+                <form onSubmit={handleDevOverrideSubmit} className="mt-4 space-y-3">
+                  <p className="text-[11.5px] leading-relaxed text-zinc-400">
+                    {isDeveloper
+                      ? "Re-enter your Developer authentication password to override this screen lock. Your session stays signed in."
+                      : "Only an active Developer account can override an Admin\u0027s screen lock. Your Admin session stays signed in."}
+                  </p>
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400">
+                      Developer Email
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => developerQuickOverride({ clearPin })}
-                      className="console-btn-primary w-full py-2.5"
-                    >
-                      Unlock as Developer
-                    </button>
+                    <input
+                      ref={devEmailInputRef}
+                      type="email"
+                      required
+                      autoComplete="off"
+                      value={devEmail}
+                      onChange={(e) => setDevEmail(e.target.value)}
+                      placeholder="developer@andes.co.in"
+                      className="w-full rounded-xl border border-white/15 bg-[#18181b] px-3 py-2 text-[14px] text-white outline-none focus:border-[#1390f1]"
+                    />
                   </div>
-                ) : (
-                  <form onSubmit={handleDevOverrideSubmit} className="mt-4 space-y-3">
-                    <p className="text-[11.5px] leading-relaxed text-zinc-400">
-                      Only an active Developer account can override an Admin&apos;s screen lock. Your Admin session stays signed in.
-                    </p>
-                    <div>
-                      <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400">
-                        Developer Email
-                      </label>
+                  <div>
+                    <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400">
+                      Developer Password
+                    </label>
+                    <div className="relative">
                       <input
-                        type="email"
-                        required
-                        autoComplete="off"
-                        value={devEmail}
-                        onChange={(e) => setDevEmail(e.target.value)}
-                        placeholder="developer@andes.co.in"
-                        className="w-full rounded-xl border border-white/15 bg-[#18181b] px-3 py-2 text-[13px] text-white outline-none focus:border-[#1390f1]"
-                      />
-                    </div>
-                    <div>
-                      <label className="mb-1 block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-zinc-400">
-                        Developer Password
-                      </label>
-                      <input
-                        type="password"
+                        ref={devPasswordInputRef}
+                        type={showDevPassword ? "text" : "password"}
                         required
                         autoComplete="off"
                         value={devPassword}
                         onChange={(e) => setDevPassword(e.target.value)}
                         placeholder="Enter password"
-                        className="w-full rounded-xl border border-white/15 bg-[#18181b] px-3 py-2 text-[13px] text-white outline-none focus:border-[#1390f1]"
+                        className="w-full rounded-xl border border-white/15 bg-[#18181b] px-3 py-2 pr-10 text-[14px] text-white outline-none focus:border-[#1390f1]"
                       />
+                      <button
+                        type="button"
+                        onClick={() => setShowDevPassword((v) => !v)}
+                        aria-label={showDevPassword ? "Hide password" : "Show password"}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-400 transition-colors hover:text-white"
+                      >
+                        {showDevPassword ? <FiEyeOff size={15} /> : <FiEye size={15} />}
+                      </button>
                     </div>
-                    <label className="flex cursor-pointer items-center gap-2 text-[12px] text-zinc-300">
-                      <input
-                        type="checkbox"
-                        checked={clearPin}
-                        onChange={(e) => setClearPin(e.target.checked)}
-                        className="h-3.5 w-3.5 rounded accent-[#1390f1]"
-                      />
-                      Also clear this admin&apos;s saved PIN
-                    </label>
-                    {overrideError && (
-                      <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
-                        {overrideError}
-                      </div>
-                    )}
-                    <button
-                      type="submit"
-                      disabled={overrideBusy}
-                      className="console-btn-primary w-full py-2.5"
-                    >
-                      {overrideBusy ? "Verifying…" : "Verify & Override Lock"}
-                    </button>
-                  </form>
-                )}
+                  </div>
+                  <label className="flex cursor-pointer items-center gap-2 text-[12px] text-zinc-300">
+                    <input
+                      type="checkbox"
+                      checked={clearPin}
+                      onChange={(e) => setClearPin(e.target.checked)}
+                      className="h-3.5 w-3.5 rounded accent-[#1390f1]"
+                    />
+                    {isDeveloper ? "Also remove saved PIN from this browser" : "Also clear this admin\u0027s saved PIN"}
+                  </label>
+                  {overrideError && (
+                    <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[12px] text-rose-300">
+                      {overrideError}
+                    </div>
+                  )}
+                  <button
+                    type="submit"
+                    disabled={overrideBusy || !devEmail.trim() || !devPassword}
+                    className="console-btn-primary w-full py-2.5 disabled:opacity-50"
+                  >
+                    {overrideBusy ? "Verifying…" : "Verify & Override Lock"}
+                  </button>
+                </form>
 
                 <div className="mt-4 border-t border-white/[0.08] pt-3 text-center">
                   <button

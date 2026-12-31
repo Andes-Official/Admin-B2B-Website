@@ -82,6 +82,7 @@ export const ACTION_LABELS = {
   password_reset: "Reset password",
   password_changed_self: "Changed own password",
   password_change_blocked: "Blocked password change",
+  screen_lock_developer_override: "Screen lock override",
   store_accepting_toggled: "Store acceptance toggled",
   daily_limit_toggled: "Daily order cap toggled",
   daily_limit_updated: "Daily order cap updated",
@@ -190,7 +191,7 @@ export function formatOrderRef(raw, globalOrderNumber = null) {
 
 export function inferActivityCategory(action = "", sourceCollection = "") {
   const a = String(action || "").toLowerCase();
-  if (a.includes("security_alert") || a.includes("pin_attempt") || a.includes("password_change_blocked")) return "security";
+  if (a.includes("security_alert") || a.includes("pin_attempt") || a.includes("password_change_blocked") || a.includes("screen_lock")) return "security";
   if (
     a.includes("cancel") ||
     a.includes("delete") ||

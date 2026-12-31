@@ -548,7 +548,7 @@ export default function AdminSettingsModal({ open, onClose }) {
                   <div>
                     <p className="font-semibold text-[var(--text-primary)]">4-Digit Browser Screen Lock</p>
                     <p className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-                      Locks this console after inactivity and requires your PIN (or Developer Override) to unlock.
+                      Locks this console after inactivity and requires your PIN (or Developer password override) to unlock.
                     </p>
                   </div>
                   <StatusPill
