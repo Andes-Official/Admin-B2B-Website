@@ -188,8 +188,8 @@ export const ADMIN_TAB_CONFIG = {
   },
   staffs: {
     key: "staffs",
-    title: "Staffs & Employee Benefits",
-    navLabel: "Staffs",
+    title: "Staff & Employee Benefits",
+    navLabel: "Staff",
     navIcon: FiUsers,
     showSidebar: true,
     showHeaderActions: false,

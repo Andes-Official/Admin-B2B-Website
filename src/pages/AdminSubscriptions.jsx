@@ -2479,7 +2479,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
             <div className="max-w-2xl space-y-0.5">
               <p className="text-[13.5px] font-semibold">
                 {cutoverStatus.isLive
-                  ? "Dec 2026 Plans Live (₹499 Plus & ₹999 Premium)"
+                  ? "Active Plans Live (₹499 Plus & ₹999 Premium)"
                   : "Dec 2026 Plan Cutover Ready (Grandfather-Safe)"}
               </p>
               <p className="opacity-90">

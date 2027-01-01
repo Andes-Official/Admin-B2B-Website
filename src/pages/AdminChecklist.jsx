@@ -1555,12 +1555,12 @@ export default function AdminChecklist() {
                       <LedgerRow
                         label="Rider daily wage cost"
                         value={inr(metrics.money.expenses.riderPayouts.total)}
-                        sub={`Daily wage accrual: ${inr(metrics.money.expenses.riderPayouts.accruedToday)} · Cash paid ref: ${inr(metrics.money.expenses.riderPayouts.paidToday)}`}
+                        sub={`Daily wage accrual: ${inr(metrics.money.expenses.riderPayouts.accruedToday)}`}
                         formulaEye={
                           <MetricFormulaEye
-                            title="Rider daily wage accrual vs paid"
+                            title="Rider daily wage accrual"
                             formula="Total used in balance = Accrued daily wage + rider logged expenses"
-                            calculation={`Accrued: ${inr(metrics.money.expenses.riderPayouts.accruedToday)} · Cash paid (ref only): ${inr(metrics.money.expenses.riderPayouts.paidToday)}`}
+                            calculation={`Accrued: ${inr(metrics.money.expenses.riderPayouts.accruedToday)}`}
                             source="salary_workers & salary_attendance"
                             note="Thursday is weekly off (4 holidays/month)."
                           />
@@ -1569,12 +1569,12 @@ export default function AdminChecklist() {
                       <LedgerRow
                         label="Store worker daily wage cost"
                         value={inr(metrics.money.expenses.workerCostToday.total)}
-                        sub={`Scheduled payroll: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} on roster) · Cash paid ref: ${inr(metrics.money.expenses.workerCostToday.paidToday)}`}
+                        sub={`Scheduled payroll: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} on roster)`}
                         formulaEye={
                           <MetricFormulaEye
-                            title="Store worker daily wage accrual vs paid"
+                            title="Store worker daily wage accrual"
                             formula="Total used in balance = Accrued daily wage + worker logged expenses"
-                            calculation={`Accrued: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} worked) · Cash paid (ref only): ${inr(metrics.money.expenses.workerCostToday.paidToday)}`}
+                            calculation={`Accrued: ${inr(metrics.money.expenses.workerCostToday.accruedToday)} (${metrics.money.expenses.workerCostToday.presentCount}/${metrics.money.expenses.workerCostToday.activeCount} worked)`}
                             source="salary_workers & salary_attendance"
                             note="Thursday is weekly off (4 holidays/month); overtime counted if worked."
                           />

@@ -188,7 +188,7 @@ export default function AdminSidebar({
               savedSidebarScrollTop = e.currentTarget.scrollTop;
               syncFade();
             }}
-            className={`console-sidebar-scroll flex-1 overflow-y-auto pb-6 pt-1.5 ${
+            className={`console-sidebar-scroll flex-1 min-h-0 overflow-y-auto pb-16 pt-1.5 ${
               railCollapsed ? "lg:px-1.5 px-2" : "px-2"
             }`}
           >

@@ -343,7 +343,7 @@ export default function AdminB2BTab() {
           </div>
           <div className="mt-1.5 text-[11px]" style={{ color: "var(--text-subtle)" }}>
             {kpis.hostel99Revenue > 0
-              ? `Incl. ₹${kpis.hostel99Revenue.toLocaleString("en-IN")} Hostel 99 share`
+              ? `Incl. ₹${kpis.hostel99Revenue.toLocaleString("en-IN")} Hostel 99 ${kpis.isFullMonth ? "monthly retainer" : "pro-rated share"}`
               : "One8, Hostel 99 & catalogue rates"}
           </div>
         </div>

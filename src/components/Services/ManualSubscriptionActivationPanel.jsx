@@ -1317,7 +1317,9 @@ export default function ManualSubscriptionActivationPanel({
               </div>
 
               <div className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] p-3 text-[12px]">
-                <p className="font-semibold text-[var(--text-primary)]">Proof attached: {form.paymentMode}</p>
+                <p className="font-semibold text-[var(--text-primary)]">
+                  {hasProof ? `Proof attached: ${form.paymentMode}` : `Payment mode: ${form.paymentMode} (no proof added yet)`}
+                </p>
                 <p
                   className="mt-0.5"
                   style={{ color: hasProof ? "var(--sem-emerald-fg)" : "var(--sem-amber-fg)" }}

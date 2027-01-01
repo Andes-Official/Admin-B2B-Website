@@ -11,7 +11,7 @@ const MAX_STORED_RECORDS_PER_DOC = 500;
 export const DELETION_CATEGORIES = {
   wallet_clear: { label: "Wallet Clear", color: "bg-red-50 text-red-700 border-red-200" },
   wallet_deduct: { label: "Wallet Deduct", color: "bg-amber-50 text-amber-800 border-amber-200" },
-  order_delete: { label: "Order Deleted", color: "bg-orange-50 text-orange-700 border-orange-200" },
+  order_delete: { label: "B2C Orders", color: "bg-orange-50 text-orange-700 border-orange-200" },
   b2c_orders: { label: "B2C Orders", color: "bg-orange-50 text-orange-700 border-orange-200" },
   cartdetails: { label: "B2C Orders", color: "bg-orange-50 text-orange-700 border-orange-200" },
   b2b_orders: { label: "B2B Orders", color: "bg-indigo-50 text-indigo-700 border-indigo-200" },
@@ -52,8 +52,17 @@ export function getCategoryMeta(category) {
  * Validates that a destructive-action audit reason is meaningful English/explanation,
  * rejecting empty strings, keyboard mashing, and repeated character junk.
  */
+const VALID_SHORT_AUDIT_REASONS = /^(?:customer|user)\s+(?:cancelled|canceled|requested|asked|no\s+longer\s+needed)|duplicate(?:\s+order)?|test(?:\s+order)?|wrong\s+(?:entry|order|address)|mistake|placed\s+by\s+mistake$/i;
+const LOW_EFFORT_JUNK_REASONS = /\b(?:dummy|asdf|qwerty|xxx+|zzz+|idk|na|n\/a|none|no\s+needed)\b/i;
+
 export function validateAuditReason(text) {
   const s = String(text || "").trim();
+  if (LOW_EFFORT_JUNK_REASONS.test(s) && !/\b(?:customer|duplicate|requested|mistake)\b/i.test(s)) {
+    return { valid: false, error: "Please enter a specific operational reason (avoid placeholders like 'dummy')." };
+  }
+  if (VALID_SHORT_AUDIT_REASONS.test(s)) {
+    return { valid: true, error: "" };
+  }
   if (s.length < 15) {
     return { valid: false, error: "Please enter a clear reason (at least 15 characters)." };
   }

@@ -210,7 +210,7 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
               <h3 className="font-display text-[13.5px] font-semibold" style={{ color: "var(--text-primary)" }}>
                 Rider Daily Cap &amp; SLA Auto-Priority
               </h3>
-              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Active rider daily limit (default fallback: 20)</p>
+              <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Active rider daily limit (default fallback: 30)</p>
             </div>
           </div>
 

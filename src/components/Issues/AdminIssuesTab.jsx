@@ -502,7 +502,9 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
                   ? "No manager operational issues logged"
                   : activeSection === "customer"
                     ? "No customer complaints recorded"
-                    : "All clear — zero outstanding issues"
+                    : (activeKpis?.pending || 0) > 0
+                      ? `No critical or high issues (${activeKpis.pending} other open)`
+                      : "All clear — zero outstanding issues"
               }
               message={
                 activeSection === "manager"

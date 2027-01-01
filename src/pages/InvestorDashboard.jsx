@@ -144,8 +144,14 @@ export default function InvestorDashboard() {
   const momGrowth = useMemo(() => {
     const series = allTime.monthlySeries;
     if (series.length < 2) return null;
-    const latest = series[series.length - 1];
-    const prior = series[series.length - 2];
+    const todayIst = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 7);
+    // Avoid showing misleading -100% MoM on Day 1 of an incomplete current month
+    const completed = series.length >= 3 && series[series.length - 1]?.monthKey === todayIst
+      ? series.slice(0, -1)
+      : series;
+    if (completed.length < 2) return null;
+    const latest = completed[completed.length - 1];
+    const prior = completed[completed.length - 2];
     const deltaPct =
       prior.totalRevenue > 0
         ? Math.round(((latest.totalRevenue - prior.totalRevenue) / prior.totalRevenue) * 1000) / 10

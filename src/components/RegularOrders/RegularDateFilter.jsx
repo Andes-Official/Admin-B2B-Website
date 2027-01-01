@@ -2,10 +2,20 @@ import { useState, useRef, useEffect, useMemo } from "react";
 import { FiCalendar, FiChevronDown } from "react-icons/fi";
 import { todayIstDay, addIstDays } from "../../utils/canonicalAnalytics";
 
-const PRESETS = ["Today", "Yesterday", "Last 7 Days", "Monthly", "Quarterly", "Yearly", "Custom"];
+const PRESETS = ["Today", "Yesterday", "Last 7 Days", "Monthly", "Last Month", "Quarterly", "Yearly", "Custom"];
 
 function getIstMonthStart(todayStr) {
   return `${todayStr.slice(0, 7)}-01`;
+}
+
+function getPreviousFullMonthRange(todayStr) {
+  const [y, m] = todayStr.slice(0, 7).split("-").map(Number);
+  const prevEnd = new Date(Date.UTC(y, m - 1, 0, 12));
+  const prevStart = new Date(Date.UTC(y, m - 2, 1, 12));
+  return {
+    from: prevStart.toISOString().slice(0, 10),
+    to: prevEnd.toISOString().slice(0, 10),
+  };
 }
 
 export default function RegularDateFilter({ dateFrom, dateTo, setDateFrom, setDateTo, onRangeChange, compact = false }) {
@@ -24,7 +34,9 @@ export default function RegularDateFilter({ dateFrom, dateTo, setDateFrom, setDa
     if (dateFrom === today && dateTo === today) return "Today";
     if (dateFrom === yest && dateTo === yest) return "Yesterday";
     if (dateFrom === w7 && dateTo === today) return "Last 7 Days";
+    const prevMonth = getPreviousFullMonthRange(today);
     if (dateFrom === mStart && dateTo === today) return "Monthly";
+    if (dateFrom === prevMonth.from && dateTo === prevMonth.to) return "Last Month";
     if (dateFrom === q90 && dateTo === today) return "Quarterly";
     if (dateFrom === y365 && dateTo === today) return "Yearly";
     return "Custom";
@@ -74,6 +86,11 @@ export default function RegularDateFilter({ dateFrom, dateTo, setDateFrom, setDa
       case "Monthly":
         applyRange(getIstMonthStart(today), today);
         break;
+      case "Last Month": {
+        const pm = getPreviousFullMonthRange(today);
+        applyRange(pm.from, pm.to);
+        break;
+      }
       case "Quarterly":
         applyRange(addIstDays(today, -89), today);
         break;

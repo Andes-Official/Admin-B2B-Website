@@ -2049,7 +2049,7 @@ export default function AdminDarkStore() {
                 <span className="inline-flex items-center gap-1.5">
                   <FiUsers size={13} className="text-[var(--text-muted)]" />
                   <span className="tabular font-semibold text-[var(--text-primary)]">{onFloorCount}</span>
-                  <span>on floor</span>
+                  <span>{onFloorCount === 1 ? "worker on floor" : "workers on floor"}</span>
                 </span>
               </div>
             </div>

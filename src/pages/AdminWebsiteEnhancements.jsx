@@ -109,7 +109,7 @@ const NEW_YEAR_EFFECT_OPTIONS = [
   { key: "ny_footer_scene", label: "Midnight Skyline & 2027 Footer", description: "Layered city skyline, lit windows, interactive 2027 crest, and fireworks flutes." },
   { key: "ny_mascot", label: "2027 Seasonal Icons", description: "Midnight clock on Meet Shreya, confetti popper on Order Help, and crystal ball in Shreya chat." },
   { key: "ny_party_wear_filter", label: "Party & Gala Wear Filter", description: "Seasonal gold category pill for blazers, sarees, lehengas, suits, and shoes on Services." },
-  { key: "ny_festive_accents", label: "Live Countdown & Special Screens", description: "IST countdown to 2027 in hero, sunburst download banner, 2027 orb 404, and gold stars." },
+  { key: "ny_festive_accents", label: "Live Countdown & Special Screens", description: "New Year 2027 hero banner, sunburst download banner, 2027 orb 404, and gold stars." },
   { key: "ny_visitor_toggle", label: "Visitor Pause Button", description: "Allow visitors to pause New Year effects locally with the corner sparkle button." },
 ];
 
