@@ -1395,14 +1395,14 @@ export function computeDailyChecklistMetrics({
     const dMs = resolveDeliveredMs(o);
     const dDay = dMs ? msToIstDay(dMs) : resolveDropDay(o);
 
-    if ((delivered || phase === "delivery") && dDay === day) {
+    if (delivered && dDay === day) {
       unpaidDeliveriesTodayCount += 1;
       unpaidDeliveriesTodayAmt += payable;
       unpaidTodayItems.push(toDrillItem(o, {
         amount: payable,
         deliveredDay: dDay,
         paymentLabel: pay?.paymentMethodLabel || "Pending",
-        note: delivered ? `Delivered ${formatDayShort(dDay)} · Unpaid` : "Out / Ready · Unpaid",
+        note: `Delivered ${formatDayShort(dDay)} · Unpaid`,
       }));
     }
     if (delivered && dDay && dDay >= unpaidFloorDay && dDay <= day) {

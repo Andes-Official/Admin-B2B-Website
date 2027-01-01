@@ -2685,8 +2685,8 @@ export default function AdminDarkStore() {
                             )}
                           </div>
                           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                            <strong className="text-[var(--text-primary)]">{b.current_customer_name || "Customer"}</strong>
-                            {b.order_number ? <> · Order <span className="font-mono">#{b.order_number}</span></> : null}{" "}
+                            <strong className="text-[var(--text-primary)]">{b.orderDoc?.userName || b.orderDoc?.customerName || b.current_customer_name || "Customer"}</strong>
+                            {(b.orderDoc?.globalOrderNumber || b.order_global_number || b.order_number) ? <> · Order <span className="font-mono">#{b.orderDoc?.globalOrderNumber || b.order_global_number || b.order_number}</span></> : null}{" "}
                             · Age <span className="tabular">{Math.round(b.ageHours)}h</span>
                           </p>
                         </div>
