@@ -383,7 +383,7 @@ export const ADMIN_NAV_GROUPS = [
     label: "People",
     items: [
       ["staff", "Staff Accounts"],
-      ["staffs", "Staffs"],
+      ["staffs", "Staff"],
       ["salaries", "Salaries"],
     ],
   },

@@ -157,7 +157,7 @@ export default function AdminSidebar({
             <AndesLogo size={railCollapsed ? 24 : 22} />
             <span className={`flex min-w-0 flex-col ${railCollapsed ? "lg:hidden" : ""}`}>
               <span className="font-display text-[15px] font-bold leading-none tracking-[-0.03em] text-[var(--text-sidebar-active)]">
-                andes
+                Andes
               </span>
               <span className="mt-[2px] text-[9.5px] font-medium tracking-[0.03em] text-[var(--text-sidebar-muted)]">
                 Admin

@@ -64,7 +64,7 @@ class TabErrorBoundary extends Component {
 const MONTH_NAME = (d) => d.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 const longDate = () => new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
 const PAGE_HEADINGS = {
-  overview: { title: "Business overview", subtitle: () => `${longDate()} · Today so far` },
+  overview: { title: "Business overview", subtitle: () => `${longDate()} · Live operations & revenue` },
   analytics: { title: "Analytics", subtitle: () => `Detailed reports · ${longDate()}` },
   kpis: {
     title: "Advanced KPIs",

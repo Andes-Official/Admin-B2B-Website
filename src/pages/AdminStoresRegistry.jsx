@@ -427,7 +427,7 @@ export default function AdminStoresRegistry() {
             </div>
             <div className="px-4 py-4 lg:px-6 lg:py-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)]">
-                Active Racks
+                Rack Slots &amp; Crates
               </p>
               <p className="tabular font-display mt-2 text-[26px] font-bold leading-none tracking-[-0.025em] text-[var(--text-primary)]">
                 <RollingNumber value={stats.totalRacks} />

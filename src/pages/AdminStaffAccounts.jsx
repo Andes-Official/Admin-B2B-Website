@@ -711,7 +711,7 @@ export default function AdminStaffAccounts() {
               </button>
               {" · "}
               <button type="button" onClick={() => navigate("/admin/staffs")} className="font-semibold text-[var(--accent-ink)] hover:underline">
-                Staffs
+                Staff
               </button>
               {" · "}
               <button type="button" onClick={() => navigate("/admin/salaries")} className="font-semibold text-[var(--accent-ink)] hover:underline">
