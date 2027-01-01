@@ -26,11 +26,11 @@ export default function GrowthComparison({ analytics }) {
     const isNegative = percentage < 0;
 
     return (
-      <div className="flex flex-col bg-slate-50 p-4 rounded-xl border border-slate-100">
-        <span className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-2">{label}</span>
+      <div className="flex flex-col bg-[var(--bg-surface-2)] p-4 rounded-xl border border-[var(--border-hairline)]">
+        <span className="text-[11px] font-black text-[var(--text-muted)] uppercase tracking-widest mb-2">{label}</span>
         <div className="flex items-center gap-1 mb-2">
-          {isCurrency && <BiRupee size={16} className="text-slate-400" />}
-          <span className="text-[20px] font-black text-[#172c28] tracking-tight">
+          {isCurrency && <BiRupee size={16} className="text-[var(--text-muted)]" />}
+          <span className="text-[20px] font-black text-[var(--text-primary)] tracking-tight tabular">
             {isCurrency
               ? Number(current).toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })
               : typeof current === "number" ? current.toLocaleString() : current}
@@ -52,7 +52,7 @@ export default function GrowthComparison({ analytics }) {
               </>
             )}
           </span>
-          <span className="text-[10px] font-bold text-slate-400">
+          <span className="text-[10px] font-bold text-[var(--text-muted)]">
             vs Prev. Period ({isCurrency ? `₹${Number(previous).toLocaleString("en-IN", { maximumFractionDigits: 2 })}` : typeof previous === "number" ? previous.toLocaleString() : previous})
           </span>
         </div>
@@ -61,10 +61,10 @@ export default function GrowthComparison({ analytics }) {
   };
 
   return (
-    <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm mb-6">
+    <div className="console-card p-6 rounded-2xl mb-6">
       <div className="mb-6">
-        <h3 className="text-[14px] font-black text-[#172c28] tracking-tight">Growth Comparison</h3>
-        <p className="text-[12px] font-medium text-slate-400">Current period performance against the previous period</p>
+        <h3 className="text-[14px] font-black text-[var(--text-primary)] tracking-tight">Growth Comparison</h3>
+        <p className="text-[12px] font-medium text-[var(--text-muted)]">Current period performance against the previous period</p>
       </div>
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {renderMetric("Orders", currentOrders, previousOrdersCount)}

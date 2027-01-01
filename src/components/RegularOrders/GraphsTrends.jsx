@@ -13,9 +13,9 @@ function fmtDate(dateStr) {
 function RevenueTooltip({ active, payload, label }) {
   if (!active || !payload?.length) return null;
   return (
-    <div className="bg-white rounded-xl shadow-xl border border-slate-100 px-4 py-3">
-      <p className="text-[11px] font-black text-slate-400 mb-1">{fmtDate(label)}</p>
-      <p className="text-[15px] font-black text-emerald-600">₹{payload[0].value.toLocaleString()}</p>
+    <div className="rounded-xl shadow-xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-4 py-3">
+      <p className="text-[11px] font-black text-[var(--text-muted)] mb-1">{fmtDate(label)}</p>
+      <p className="text-[15px] font-black text-[var(--sem-emerald-fg)]">₹{payload[0].value.toLocaleString()}</p>
     </div>
   );
 }
@@ -32,14 +32,14 @@ export default function GraphsTrends({ analytics }) {
   return (
     <div className="grid lg:grid-cols-2 gap-6 mb-6">
       {/* Daily Revenue Trend */}
-      <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
+      <div className="console-card p-6 rounded-2xl">
         <div className="mb-6">
-          <h3 className="text-[14px] font-black text-[#172c28] tracking-tight">Daily Revenue Trend</h3>
-          <p className="text-[12px] font-medium text-slate-400">Revenue generated over selected period</p>
+          <h3 className="text-[14px] font-black text-[var(--text-primary)] tracking-tight">Daily Revenue Trend</h3>
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">Revenue generated over selected period</p>
         </div>
         <div className="h-[250px]">
           {dailyTrends.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-slate-400 text-[13px] font-bold">
+            <div className="h-full flex items-center justify-center text-[var(--text-muted)] text-[13px] font-bold">
               No revenue data for this period
             </div>
           ) : (
@@ -51,13 +51,13 @@ export default function GraphsTrends({ analytics }) {
                     <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
                   </linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#eef5f0" />
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-hairline)" />
                 {/* Fix #7 — human-readable date labels */}
                 <XAxis
                   dataKey="date"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 10, fill: '#8aa39b' }}
+                  tick={{ fontSize: 10, fill: 'var(--text-muted)' }}
                   dy={10}
                   tickFormatter={fmtDate}
                   interval="preserveStartEnd"
@@ -65,7 +65,7 @@ export default function GraphsTrends({ analytics }) {
                 <YAxis
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 10, fill: '#8aa39b' }}
+                  tick={{ fontSize: 10, fill: 'var(--text-muted)' }}
                   width={48}
                   tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}
                 />
@@ -85,25 +85,25 @@ export default function GraphsTrends({ analytics }) {
       </div>
 
       {/* Channel-Wise Revenue — fix #13: skip zero-order channels */}
-      <div className="bg-white p-6 rounded-2xl border border-gray-100 shadow-sm">
+      <div className="console-card p-6 rounded-2xl">
         <div className="mb-6">
-          <h3 className="text-[14px] font-black text-[#172c28] tracking-tight">Channel-Wise Revenue</h3>
-          <p className="text-[12px] font-medium text-slate-400">Revenue comparison across acquisition channels</p>
+          <h3 className="text-[14px] font-black text-[var(--text-primary)] tracking-tight">Channel-Wise Revenue</h3>
+          <p className="text-[12px] font-medium text-[var(--text-muted)]">Revenue comparison across acquisition channels</p>
         </div>
         <div className="h-[250px]">
           {activeChannels.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-slate-400 text-[13px] font-bold">
+            <div className="h-full flex items-center justify-center text-[var(--text-muted)] text-[13px] font-bold">
               No channel data for this period
             </div>
           ) : (
             <ResponsiveContainer width="100%" height="100%" minWidth={1} minHeight={1}>
               <BarChart data={activeChannels} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#eef5f0" />
+                <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="var(--border-hairline)" />
                 <XAxis
                   type="number"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 10, fill: '#8aa39b' }}
+                  tick={{ fontSize: 10, fill: 'var(--text-muted)' }}
                   tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : v}
                 />
                 <YAxis
@@ -111,12 +111,20 @@ export default function GraphsTrends({ analytics }) {
                   type="category"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fontSize: 11, fill: '#58706a', fontWeight: 'bold' }}
+                  tick={{ fontSize: 11, fill: 'var(--text-secondary)', fontWeight: 'bold' }}
                   width={80}
                 />
                 <Tooltip
-                  cursor={{ fill: '#f3f6f2' }}
-                  contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)' }}
+                  cursor={{ fill: 'var(--bg-surface-hover)' }}
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-surface)',
+                    color: 'var(--text-primary)',
+                    borderRadius: '12px',
+                    border: '1px solid var(--border-hairline)',
+                    boxShadow: '0 10px 15px -3px rgb(0 0 0 / 0.1)',
+                  }}
+                  itemStyle={{ color: 'var(--text-primary)' }}
+                  labelStyle={{ color: 'var(--text-muted)' }}
                   formatter={v => [`₹${v.toLocaleString()}`, 'Revenue']}
                 />
                 <Bar dataKey="revenue" fill="#2f8267" radius={[0, 4, 4, 0]} barSize={20} />

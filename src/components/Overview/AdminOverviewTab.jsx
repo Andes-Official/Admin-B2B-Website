@@ -1476,16 +1476,16 @@ export default function AdminOverviewTab({
                 selectItem({ kind: "metric", id: "orders" });
               }
             }}
-            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left lg:p-5 ${
+            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left xl:p-5 ${
               isSelected("metric", "orders")
                 ? "!border-[var(--accent-border)] shadow-[inset_0_0_0_1px_var(--accent-border),var(--shadow-card)]"
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion tone="blue" icon={FiShoppingBag} size={14} />
-                <span className="truncate text-[12px] font-semibold text-[var(--text-secondary)]">
+                <span className="text-[11.5px] font-semibold leading-tight text-[var(--text-secondary)] xl:text-[12px]">
                   Orders placed
                 </span>
               </div>
@@ -1534,20 +1534,20 @@ export default function AdminOverviewTab({
                 selectItem({ kind: "metric", id: "unpaid" });
               }
             }}
-            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left lg:p-5 ${
+            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left xl:p-5 ${
               isSelected("metric", "unpaid")
                 ? "!border-[var(--accent-border)] shadow-[inset_0_0_0_1px_var(--accent-border),var(--shadow-card)]"
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion
                   tone={kpis.unpaidDeliveredCount > 0 ? "amber" : "emerald"}
                   icon={FiCreditCard}
                   size={14}
                 />
-                <span className="truncate text-[12px] font-semibold text-[var(--text-secondary)]">
+                <span className="text-[11.5px] font-semibold leading-tight text-[var(--text-secondary)] xl:text-[12px]">
                   Unpaid delivered
                 </span>
               </div>
@@ -1593,20 +1593,20 @@ export default function AdminOverviewTab({
                 selectItem({ kind: "metric", id: "overdue" });
               }
             }}
-            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left lg:p-5 ${
+            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left xl:p-5 ${
               isSelected("metric", "overdue")
                 ? "!border-[var(--accent-border)] shadow-[inset_0_0_0_1px_var(--accent-border),var(--shadow-card)]"
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion
                   tone={kpis.ordersOverdue > 0 ? "rose" : "emerald"}
                   icon={FiClock}
                   size={14}
                 />
-                <span className="truncate text-[12px] font-semibold text-[var(--text-secondary)]">
+                <span className="text-[11.5px] font-semibold leading-tight text-[var(--text-secondary)] xl:text-[12px]">
                   Overdue &amp; in-flight
                 </span>
               </div>
@@ -1654,20 +1654,20 @@ export default function AdminOverviewTab({
                 selectItem({ kind: "metric", id: "issues" });
               }
             }}
-            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left lg:p-5 ${
+            className={`console-bento console-bento-interactive flex min-w-0 cursor-pointer flex-col justify-between p-4 text-left xl:p-5 ${
               isSelected("metric", "issues")
                 ? "!border-[var(--accent-border)] shadow-[inset_0_0_0_1px_var(--accent-border),var(--shadow-card)]"
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
+            <div className="flex w-full items-center justify-between gap-1.5">
+              <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion
                   tone={cx.openIssuesAllTime > 0 ? "amber" : "emerald"}
                   icon={FiMessageSquare}
                   size={14}
                 />
-                <span className="truncate text-[12px] font-semibold text-[var(--text-secondary)]">
+                <span className="text-[11.5px] font-semibold leading-tight text-[var(--text-secondary)] xl:text-[12px]">
                   Open issues
                 </span>
               </div>
@@ -1711,149 +1711,232 @@ export default function AdminOverviewTab({
         </div>
       </section>
 
-      {/* ── ROW 2: Sculpted 3-Column Bento Workspace ── */}
-      <section className="grid grid-cols-1 gap-4 lg:grid-cols-12">
-        {/* Col 1: Facility Pulse + 7-Channel Yield */}
-        <div className="min-w-0 space-y-4 lg:col-span-6 xl:col-span-5">
-          {/* Facility Pulse Card */}
-          <div className="console-bento overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3.5 lg:px-5">
-              <div className="flex items-center gap-2.5">
-                <IconMedallion tone="blue" icon={FiMapPin} size={14} />
-                <h2 className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-                  Facility pulse
-                </h2>
+      {/* ── ROW 2: Balanced 9-Col Bento Workspace + Sticky 3-Col Live Inspector ── */}
+      <section className="grid grid-cols-1 items-start gap-4 xl:grid-cols-12">
+        {/* Left 9 Cols: Balanced Facility Pulse + Priority Triage pair above Channel Yield */}
+        <div className="min-w-0 space-y-4 xl:col-span-9">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            {/* Facility Pulse Card */}
+            <div className="console-bento flex h-full flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3.5 lg:px-5">
+                <div className="flex items-center gap-2.5">
+                  <IconMedallion tone="blue" icon={FiMapPin} size={14} />
+                  <h2 className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    Facility pulse
+                  </h2>
+                </div>
+                <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
+                  {stores.length} sites
+                </span>
               </div>
-              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-muted)]">
-                {stores.length} sites
-              </span>
-            </div>
 
-            <div className="divide-y divide-[var(--border-hairline)]">
-              {stores.map((st) => {
-                const isDarkStore = st.type === "dark_store";
-                const comingSoon = Boolean(st.isComingSoon || st.status === "coming_soon");
-                const rowSelected = isSelected("store", st.id);
-                const paidWidth = st.delivered > 0 ? Math.max(0, Math.min(100, Math.round(st.paidSharePct))) : 0;
+              <div className="divide-y divide-[var(--border-hairline)]">
+                {stores.map((st) => {
+                  const isDarkStore = st.type === "dark_store";
+                  const comingSoon = Boolean(st.isComingSoon || st.status === "coming_soon");
+                  const rowSelected = isSelected("store", st.id);
+                  const paidWidth = st.delivered > 0 ? Math.max(0, Math.min(100, Math.round(st.paidSharePct))) : 0;
 
-                return (
-                  <div
-                    key={st.id}
-                    onClick={() => selectItem({ kind: "store", id: st.id })}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        selectItem({ kind: "store", id: st.id });
-                      }
-                    }}
-                    role="button"
-                    tabIndex={0}
-                    className={`cursor-pointer px-4 py-3.5 transition-colors lg:px-5 ${
-                      rowSelected
-                        ? "bg-[var(--accent-soft)]/55 shadow-[inset_3px_0_0_var(--accent)]"
-                        : "hover:bg-[var(--bg-surface-hover)]"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">
-                            {st.shortName || st.name}
-                          </span>
-                          {comingSoon ? (
-                            <span
-                              className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
-                              style={{
-                                borderColor: "var(--sem-amber-bd)",
-                                backgroundColor: "var(--sem-amber-bg)",
-                                color: "var(--sem-amber-fg)",
-                              }}
-                            >
-                              Launching 15 Jan
+                  return (
+                    <div
+                      key={st.id}
+                      onClick={() => selectItem({ kind: "store", id: st.id })}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          selectItem({ kind: "store", id: st.id });
+                        }
+                      }}
+                      role="button"
+                      tabIndex={0}
+                      className={`cursor-pointer px-4 py-3.5 transition-colors lg:px-5 ${
+                        rowSelected
+                          ? "bg-[var(--accent-soft)]/55 shadow-[inset_3px_0_0_var(--accent)]"
+                          : "hover:bg-[var(--bg-surface-hover)]"
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">
+                              {st.shortName || st.name}
                             </span>
+                            {comingSoon ? (
+                              <span
+                                className="inline-flex shrink-0 items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold"
+                                style={{
+                                  borderColor: "var(--sem-amber-bd)",
+                                  backgroundColor: "var(--sem-amber-bg)",
+                                  color: "var(--sem-amber-fg)",
+                                }}
+                              >
+                                Launching 15 Jan
+                              </span>
+                            ) : (
+                              <a
+                                href={getManagerPortalUrl({
+                                  tab: isDarkStore ? "floor" : "counter",
+                                  storeId: st.id,
+                                })}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => e.stopPropagation()}
+                                className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-85"
+                              >
+                                {isDarkStore ? "Floor" : "Counter"}
+                                <FiArrowUpRight size={10} />
+                              </a>
+                            )}
+                          </div>
+
+                          {comingSoon ? (
+                            <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
+                              Under works · Served by Kothrud HQ
+                            </p>
                           ) : (
-                            <a
-                              href={getManagerPortalUrl({
-                                tab: isDarkStore ? "floor" : "counter",
-                                storeId: st.id,
-                              })}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--accent-ink)] transition-opacity hover:opacity-85"
-                            >
-                              {isDarkStore ? "Floor" : "Counter"}
-                              <FiArrowUpRight size={10} />
-                            </a>
+                            <div className="mt-2 space-y-2">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]">
+                                  <span className="tabular font-semibold text-[var(--text-primary)]">
+                                    {st.revPerKg ? `${inr(st.revPerKg)}/kg` : "—"}
+                                  </span>
+                                  <MetricFormulaEye
+                                    title={`${st.shortName || st.name} Rev/kg`}
+                                    formula="Store net revenue ÷ Store delivered kg"
+                                    calculation={`${inr(st.revenue)} ÷ ${Number(st.weightKg || 0).toFixed(1)} kg = ${
+                                      st.revPerKg ? `${inr(st.revPerKg)}/kg` : "—"
+                                    }`}
+                                    source="Facility-scoped revenue orders"
+                                  />
+                                </span>
+                                <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] text-[var(--text-muted)]">
+                                  {st.open} open
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
+                                  <div
+                                    className="h-full rounded-full transition-all duration-300"
+                                    style={{
+                                      width: `${paidWidth}%`,
+                                      background: "linear-gradient(90deg, #10b981, #34d399)",
+                                    }}
+                                  />
+                                </div>
+                                <span className="tabular text-[10.5px] font-medium text-[var(--text-muted)]">
+                                  {st.delivered > 0 ? `${st.paidSharePct.toFixed(0)}% paid` : "0% paid"}
+                                </span>
+                              </div>
+                            </div>
                           )}
                         </div>
 
-                        {comingSoon ? (
-                          <p className="mt-1 text-[11.5px] text-[var(--text-muted)]">
-                            Under works · Served by Kothrud HQ
-                          </p>
-                        ) : (
-                          <div className="mt-2 space-y-2">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="inline-flex items-center gap-1 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-medium text-[var(--text-secondary)]">
-                                <span className="tabular font-semibold text-[var(--text-primary)]">
-                                  {st.revPerKg ? `${inr(st.revPerKg)}/kg` : "—"}
-                                </span>
-                                <MetricFormulaEye
-                                  title={`${st.shortName || st.name} Rev/kg`}
-                                  formula="Store net revenue ÷ Store delivered kg"
-                                  calculation={`${inr(st.revenue)} ÷ ${Number(st.weightKg || 0).toFixed(1)} kg = ${
-                                    st.revPerKg ? `${inr(st.revPerKg)}/kg` : "—"
-                                  }`}
-                                  source="Facility-scoped revenue orders"
-                                />
-                              </span>
-                              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] text-[var(--text-muted)]">
-                                {st.open} open
-                              </span>
-                            </div>
-                            <div className="flex items-center gap-2">
-                              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--bg-surface-2)]">
-                                <div
-                                  className="h-full rounded-full transition-all duration-300"
-                                  style={{
-                                    width: `${paidWidth}%`,
-                                    background: "linear-gradient(90deg, #10b981, #34d399)",
-                                  }}
-                                />
-                              </div>
-                              <span className="tabular text-[10.5px] font-medium text-[var(--text-muted)]">
-                                {st.delivered > 0 ? `${st.paidSharePct.toFixed(0)}% paid` : "0% paid"}
-                              </span>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-
-                      <div className="shrink-0 text-right">
-                        {comingSoon ? (
-                          <span className="text-[12px] font-medium text-[var(--text-muted)]">
-                            Launching 15 Jan
-                          </span>
-                        ) : (
-                          <>
-                            <p className="tabular text-[14.5px] font-bold text-[var(--text-primary)]">
-                              {inr(st.revenue)}
-                            </p>
-                            <p className="tabular mt-0.5 text-[11px] text-[var(--text-muted)]">
-                              {st.placed.toLocaleString("en-IN")} placed
-                            </p>
-                          </>
-                        )}
+                        <div className="shrink-0 text-right">
+                          {comingSoon ? (
+                            <span className="text-[12px] font-medium text-[var(--text-muted)]">
+                              Launching 15 Jan
+                            </span>
+                          ) : (
+                            <>
+                              <p className="tabular text-[14.5px] font-bold text-[var(--text-primary)]">
+                                {inr(st.revenue)}
+                              </p>
+                              <p className="tabular mt-0.5 text-[11px] text-[var(--text-muted)]">
+                                {st.placed.toLocaleString("en-IN")} placed
+                              </p>
+                            </>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Priority Triage Card */}
+            <div className="console-bento flex h-full flex-col overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3.5 lg:px-5">
+                <div className="flex items-center gap-2.5">
+                  <IconMedallion
+                    tone={exceptions.some((e) => e.severity === "critical") ? "rose" : "amber"}
+                    icon={FiAlertCircle}
+                    size={14}
+                  />
+                  <h2 className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+                    Priority triage
+                  </h2>
+                </div>
+                <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text-secondary)]">
+                  {exceptions.length} active
+                </span>
+              </div>
+
+              {exceptions.length === 0 ? (
+                <div className="flex flex-1 flex-col items-center justify-center px-5 py-10 text-center">
+                  <IconMedallion tone="emerald" icon={FiCheckCircle} size={15} />
+                  <p className="mt-3 text-[13px] font-semibold text-[var(--text-primary)]">All clear</p>
+                  <p className="mt-1 text-[12px] text-[var(--text-muted)]">
+                    No active exceptions detected in this period.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[var(--border-hairline)]">
+                  {exceptions.map((exc) => {
+                    const rowSelected = isSelected("exception", exc.id);
+                    const tone =
+                      exc.severity === "critical" ? "critical" : exc.severity === "warning" ? "warning" : "blue";
+                    const s = getToneStyles(tone);
+                    const ExcIcon = exc.severity === "critical" ? FiAlertTriangle : FiAlertCircle;
+                    const metricBadge =
+                      exc.id === "overdue"
+                        ? String(kpis.ordersOverdue)
+                        : exc.id === "unpaid"
+                          ? inr(kpis.unpaidDeliveredAmount)
+                          : exc.id === "issues"
+                            ? String(cx.openIssuesAllTime)
+                            : exc.actionLabel;
+                    return (
+                      <button
+                        key={exc.id}
+                        type="button"
+                        onClick={() => selectItem({ kind: "exception", id: exc.id })}
+                        className={`flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors lg:px-5 ${
+                          rowSelected
+                            ? "bg-[var(--accent-soft)]/60 shadow-[inset_3px_0_0_var(--accent)]"
+                            : "hover:bg-[var(--bg-surface-hover)]"
+                        }`}
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <IconMedallion tone={tone} icon={ExcIcon} size={13} />
+                          <div className="min-w-0 flex-1">
+                            <span className="block truncate text-[13px] font-semibold text-[var(--text-primary)]">
+                              {exc.title}
+                            </span>
+                            <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">
+                              {exc.detail}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className="tabular shrink-0 self-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                          style={{
+                            borderColor: s.bd,
+                            backgroundColor: s.bg,
+                            color: s.fg,
+                          }}
+                        >
+                          {metricBadge}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
 
-          {/* 7-Channel Yield Card */}
+          {/* 7-Channel Yield Card (Compact 2-Col Matrix) */}
           <div className="console-bento overflow-hidden">
             <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3.5 lg:px-5">
               <div className="flex items-center gap-2.5">
@@ -1913,7 +1996,7 @@ export default function AdminOverviewTab({
                 />
               </div>
             ) : (
-              <div className="divide-y divide-[var(--border-hairline)]">
+              <div className="grid grid-cols-1 md:grid-cols-2">
                 {visibleChannels.map((ch) => {
                   const pctBar = Math.max(
                     ch.netRevenue > 0 ? 4 : 0,
@@ -1925,7 +2008,7 @@ export default function AdminOverviewTab({
                       key={ch.channel}
                       type="button"
                       onClick={() => selectItem({ kind: "channel", id: ch.channel })}
-                      className={`flex w-full items-center gap-3 px-4 py-3 text-left transition-colors lg:px-5 ${
+                      className={`flex w-full items-center gap-3 border-b border-[var(--border-hairline)] px-4 py-3 text-left transition-colors last:border-b-0 md:odd:border-r md:[&:nth-last-child(2):nth-child(odd)]:border-b-0 lg:px-5 ${
                         rowSelected
                           ? "bg-[var(--accent-soft)]/55 shadow-[inset_3px_0_0_var(--accent)]"
                           : "hover:bg-[var(--bg-surface-hover)]"
@@ -1955,91 +2038,8 @@ export default function AdminOverviewTab({
                           />
                         </div>
                       </div>
-                      <span className="tabular w-[78px] shrink-0 text-right text-[12.5px] font-bold text-[var(--text-primary)]">
+                      <span className="tabular w-[72px] shrink-0 text-right text-[12.5px] font-bold text-[var(--text-primary)]">
                         {inr(ch.netRevenue)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Col 2: Priority Triage Card */}
-        <div className="min-w-0 lg:col-span-6 xl:col-span-4">
-          <div className="console-bento h-full overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3.5 lg:px-5">
-              <div className="flex items-center gap-2.5">
-                <IconMedallion
-                  tone={exceptions.some((e) => e.severity === "critical") ? "rose" : "amber"}
-                  icon={FiAlertCircle}
-                  size={14}
-                />
-                <h2 className="text-[12.5px] font-semibold text-[var(--text-primary)]">
-                  Priority triage
-                </h2>
-              </div>
-              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--text-secondary)]">
-                {exceptions.length} active
-              </span>
-            </div>
-
-            {exceptions.length === 0 ? (
-              <div className="flex flex-col items-center justify-center px-5 py-16 text-center">
-                <IconMedallion tone="emerald" icon={FiCheckCircle} size={15} />
-                <p className="mt-3 text-[13px] font-semibold text-[var(--text-primary)]">All clear</p>
-                <p className="mt-1 text-[12px] text-[var(--text-muted)]">
-                  No active exceptions detected in this period.
-                </p>
-              </div>
-            ) : (
-              <div className="divide-y divide-[var(--border-hairline)]">
-                {exceptions.map((exc) => {
-                  const rowSelected = isSelected("exception", exc.id);
-                  const tone =
-                    exc.severity === "critical" ? "critical" : exc.severity === "warning" ? "warning" : "blue";
-                  const s = getToneStyles(tone);
-                  const ExcIcon = exc.severity === "critical" ? FiAlertTriangle : FiAlertCircle;
-                  const metricBadge =
-                    exc.id === "overdue"
-                      ? String(kpis.ordersOverdue)
-                      : exc.id === "unpaid"
-                        ? inr(kpis.unpaidDeliveredAmount)
-                        : exc.id === "issues"
-                          ? String(cx.openIssuesAllTime)
-                          : exc.actionLabel;
-                  return (
-                    <button
-                      key={exc.id}
-                      type="button"
-                      onClick={() => selectItem({ kind: "exception", id: exc.id })}
-                      className={`flex w-full items-start justify-between gap-3 px-4 py-3.5 text-left transition-colors lg:px-5 ${
-                        rowSelected
-                          ? "bg-[var(--accent-soft)]/60 shadow-[inset_3px_0_0_var(--accent)]"
-                          : "hover:bg-[var(--bg-surface-hover)]"
-                      }`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-start gap-2.5">
-                        <IconMedallion tone={tone} icon={ExcIcon} size={13} />
-                        <div className="min-w-0 flex-1">
-                          <span className="block truncate text-[13px] font-semibold text-[var(--text-primary)]">
-                            {exc.title}
-                          </span>
-                          <p className="mt-0.5 text-[11.5px] leading-snug text-[var(--text-muted)]">
-                            {exc.detail}
-                          </p>
-                        </div>
-                      </div>
-                      <span
-                        className="tabular shrink-0 self-center rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
-                        style={{
-                          borderColor: s.bd,
-                          backgroundColor: s.bg,
-                          color: s.fg,
-                        }}
-                      >
-                        {metricBadge}
                       </span>
                     </button>
                   );

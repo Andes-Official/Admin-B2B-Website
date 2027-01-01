@@ -23,7 +23,7 @@ function ConsoleHydrationShell({ tabKey, client, logout }) {
             <div className="console-skeleton h-8 w-8 rounded-lg" />
           </div>
         </div>
-        <ConsoleSkeleton variant="page" rows={6} />
+        <ConsoleSkeleton variant={tabKey === "overview" ? "overview" : "page"} rows={6} />
       </main>
     </div>
   );

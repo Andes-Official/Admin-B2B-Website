@@ -53,11 +53,13 @@ const HostelOrderForm = lazyWithRetry(() => import("./pages/HostelOrderForm"));
 const CodePrintPage = lazyWithRetry(() => import("./pages/CodePrintPage"));
 
 function RouteFallback() {
+  const isOverview =
+    typeof window !== "undefined" && /^\/admin\/?$/.test(window.location.pathname);
   return (
     <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font">
       <div className="hidden lg:block fixed left-0 top-0 h-screen w-[var(--admin-rail-w,212px)] border-r border-[var(--border-sidebar)] bg-[var(--bg-sidebar)]" />
       <div className="flex-1 lg:pl-[var(--admin-rail-w,212px)]">
-        <ConsoleSkeleton variant="page" rows={6} />
+        <ConsoleSkeleton variant={isOverview ? "overview" : "page"} rows={6} />
       </div>
     </div>
   );
