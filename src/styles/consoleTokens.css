@@ -111,11 +111,11 @@
   --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 1px 2px rgba(0, 0, 0, 0.24), 0 8px 24px -16px rgba(0, 0, 0, 0.45);
 
   --text-primary: #e3e6ed;
-  --text-secondary: #9399a6;
-  --text-muted: #6b7280;
-  --text-subtle: #4e5563;
+  --text-secondary: #a4adbc;
+  --text-muted: #8c95a6;
+  --text-subtle: #7c8596;
   --text-sidebar: #cdd2dc;
-  --text-sidebar-muted: #6b7280;
+  --text-sidebar-muted: #8c95a6;
   --text-sidebar-active: #e3e6ed;
 
   --accent: #2b84ea;
@@ -533,7 +533,7 @@ html[data-rail="collapsed"] {
   background-color: var(--bg-surface-2) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-slate-200, .bg-slate-200\/90, .bg-slate-200\/80, .bg-slate-200\/70, .bg-gray-200):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-slate-200, .bg-slate-200\/90, .bg-slate-200\/80, .bg-slate-200\/70, .bg-slate-300, .bg-gray-200, .bg-gray-300):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--bg-elevated) !important;
 }
 

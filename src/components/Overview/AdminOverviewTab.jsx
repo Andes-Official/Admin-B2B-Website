@@ -1482,7 +1482,7 @@ export default function AdminOverviewTab({
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-1.5">
+            <div className="flex min-h-[30px] w-full items-center justify-between gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion tone="blue" icon={FiShoppingBag} size={14} />
                 <span className="text-[11.5px] font-semibold leading-tight text-[var(--text-secondary)] xl:text-[12px]">
@@ -1540,7 +1540,7 @@ export default function AdminOverviewTab({
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-1.5">
+            <div className="flex min-h-[30px] w-full items-center justify-between gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion
                   tone={kpis.unpaidDeliveredCount > 0 ? "amber" : "emerald"}
@@ -1599,7 +1599,7 @@ export default function AdminOverviewTab({
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-1.5">
+            <div className="flex min-h-[30px] w-full items-center justify-between gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion
                   tone={kpis.ordersOverdue > 0 ? "rose" : "emerald"}
@@ -1660,7 +1660,7 @@ export default function AdminOverviewTab({
                 : ""
             }`}
           >
-            <div className="flex w-full items-center justify-between gap-1.5">
+            <div className="flex min-h-[30px] w-full items-center justify-between gap-1.5">
               <div className="flex min-w-0 items-center gap-1.5">
                 <IconMedallion
                   tone={cx.openIssuesAllTime > 0 ? "amber" : "emerald"}

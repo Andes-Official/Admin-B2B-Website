@@ -20,6 +20,9 @@ describe("Dark-mode contrast, Bento Overview layout & skeleton parity", () => {
       ".bg-\\[\\#f3f6f2\\]",
       ".bg-\\[\\#eef5f0\\]",
       ".bg-\\[\\#eaf4ff\\]",
+      ".bg-slate-300",
+      "--text-muted: #8c95a6",
+      "--text-subtle: #7c8596",
       ".dark .console-shell.bg-\\[\\#f3f6f2\\]",
       ":not([data-preserve-theme=\"true\"]):not([data-preserve-theme=\"true\"] *)",
     ];
