@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { getShortcutLabels, isMacPlatform } from "../platformShortcuts";
-import { inferErrorCode, normalizeConsoleError } from "../consoleErrors";
+import { extractReadableMessage, inferErrorCode, normalizeConsoleError } from "../consoleErrors";
+import { classifyError, formatActionableError } from "../errorGuidance";
 import { ESRI_BASEMAPS, MAP_THEME_OPTIONS, resolveEsriBasemap } from "../mapThemes";
 
 describe("platformShortcuts", () => {
@@ -54,6 +55,53 @@ describe("consoleErrors", () => {
     expect(parsed.route).toBe("/admin/subscriptions");
     expect(parsed.actorRole).toBe("manager");
     expect(parsed.rawCode).toBe("permission-denied");
+  });
+
+  it("emits specific ANDES-FN-* / domain codes and preserves real server messages", () => {
+    const precond = Object.assign(
+      new Error("Order is still at the laundry facility / in processing."),
+      { code: "functions/failed-precondition" }
+    );
+    expect(inferErrorCode(precond)).toBe("ANDES-FN-412");
+    expect(classifyError(precond, "Assign rider").title).toBe("Assign rider blocked");
+    expect(classifyError(precond, "Assign rider").explanation).toBe(
+      "Order is still at the laundry facility / in processing."
+    );
+    expect(formatActionableError(precond, "Assign rider")).toContain("(ANDES-FN-412)");
+
+    const cap = Object.assign(
+      new Error("Rider Pritam Kumar already has 30/30 orders today. Maximum 30 orders/day reached."),
+      { code: "functions/failed-precondition" }
+    );
+    expect(inferErrorCode(cap)).toBe("ANDES-RIDER-CAP");
+    expect(inferErrorCode(new Error("Rack slot G11 is full (3/3)."))).toBe("ANDES-RACK-FULL");
+    expect(inferErrorCode(new Error("Check store capacity plan for Saturday."))).not.toBe("ANDES-RACK-FULL");
+
+    const norm = normalizeConsoleError(precond, { action: "assign_rider" });
+    expect(norm.message).toBe("Order is still at the laundry facility / in processing.");
+    expect(extractReadableMessage("functions/failed-precondition: No bags ready.")).toBe("No bags ready.");
+  });
+
+  it("avoids false positives on order numbers, rider status, runtime JS, and chunk errors", () => {
+    expect(inferErrorCode(new Error("Order #4041 cannot be edited"))).not.toBe("ANDES-FS-404");
+    expect(inferErrorCode(new Error("Order #4032 needs bags"))).not.toBe("ANDES-FS-403");
+    expect(inferErrorCode(new Error("Order #4019 waiting for pickup"))).not.toBe("ANDES-AUTH-401");
+    expect(inferErrorCode(new Error("Order #4290 missing address"))).not.toBe("ANDES-AUTH-429");
+    expect(inferErrorCode(Object.assign(new Error("Rider is offline right now."), { code: "unavailable" }))).not.toBe("ANDES-NET-000");
+
+    const ruleErr = new Error("Cannot cancel after a part delivery (2 bags already delivered).");
+    expect(classifyError(ruleErr, "Cancel").code).toBe("ANDES-OPS-422");
+    expect(classifyError(ruleErr, "Cancel").explanation).toBe(
+      "Cannot cancel after a part delivery (2 bags already delivered)."
+    );
+
+    const rtErr = new TypeError("Cannot read properties of undefined (reading 'id')");
+    expect(inferErrorCode(rtErr)).toBe("ANDES-UI-500");
+    expect(classifyError(rtErr, "Orders").title).toBe("Orders screen error");
+
+    const chunkErr = new Error("Loading chunk 42 failed.");
+    expect(inferErrorCode(chunkErr)).toBe("ANDES-UI-CHUNK");
+    expect(classifyError(chunkErr).kind).toBe("chunk");
   });
 });
 
