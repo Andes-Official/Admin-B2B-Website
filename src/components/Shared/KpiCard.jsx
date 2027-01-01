@@ -34,10 +34,10 @@ export default function KpiCard({
             {/* Top Row: Icon & Label */}
             <div className="flex items-start justify-between mb-3 sm:mb-4">
                 <div className="min-w-0 pr-2">
-                    <div className="text-[10px] sm:text-[11.5px] font-bold text-[#8aa39b] uppercase tracking-wider mb-0.5 sm:mb-1 min-w-0">
+                    <div className="text-[10px] sm:text-[11.5px] font-bold text-[var(--text-muted)] uppercase tracking-wider mb-0.5 sm:mb-1 min-w-0">
                         {label}
                     </div>
-                    <div className="text-xl sm:text-2xl font-extrabold text-[#172c28] leading-tight tracking-tight">
+                    <div className="text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] leading-tight tracking-tight">
                         {value}
                     </div>
                 </div>

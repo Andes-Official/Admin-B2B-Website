@@ -296,7 +296,11 @@ export default function AdminDashboard() {
 
           {/* Show Skeleton Loader while Firebase initial sync is happening (Issues waits on cartdetails too so counts don't flash) */}
           {loading || !(activeTab === "issues" ? (isIssuesLoaded && isDataLoaded) : isDataLoaded) ? (
-            <div className="px-4 py-4 lg:px-8"><ConsoleSkeleton variant="page" /></div>
+            activeTab === "overview" ? (
+              <ConsoleSkeleton variant="overview" />
+            ) : (
+              <div className="px-4 py-4 lg:px-8"><ConsoleSkeleton variant="page" /></div>
+            )
           ) : (
             <>
               {activeTabConfig.showHeaderActions && !isViewer && (

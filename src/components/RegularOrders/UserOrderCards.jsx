@@ -4,18 +4,18 @@ import { classifyOrderDelay } from "../../utils/delayClassification";
 
 function Card({ title, value, hint, icon: Icon, color, bg, suffix }) {
   return (
-    <div className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col items-start hover:shadow-md transition-shadow">
+    <div className="console-card p-4 rounded-2xl flex flex-col items-start hover:shadow-md transition-shadow">
       <div className={`p-2 rounded-lg ${bg} ${color} mb-3`}>
         <Icon size={18} />
       </div>
-      <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">{title}</p>
+      <p className="text-[11px] font-black text-[var(--text-muted)] uppercase tracking-widest mb-1">{title}</p>
       <div className="flex items-center gap-1">
-        <span className="text-xl font-black text-[#172c28] tracking-tight">
+        <span className="text-xl font-black text-[var(--text-primary)] tracking-tight tabular">
           {typeof value === "number" ? value.toLocaleString("en-IN") : value}
         </span>
-        {suffix && <span className="text-[11px] font-bold text-slate-400">{suffix}</span>}
+        {suffix && <span className="text-[11px] font-bold text-[var(--text-muted)]">{suffix}</span>}
       </div>
-      {hint && <p className="mt-1 text-[11px] text-slate-400">{hint}</p>}
+      {hint && <p className="mt-1 text-[11px] text-[var(--text-muted)]">{hint}</p>}
     </div>
   );
 }
@@ -23,7 +23,7 @@ function Card({ title, value, hint, icon: Icon, color, bg, suffix }) {
 function Group({ title, children }) {
   return (
     <div>
-      <h3 className="mb-3 text-[13px] font-black uppercase tracking-[0.15em] text-slate-500">{title}</h3>
+      <h3 className="mb-3 text-[13px] font-black uppercase tracking-[0.15em] text-[var(--text-secondary)]">{title}</h3>
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">{children}</div>
     </div>
   );

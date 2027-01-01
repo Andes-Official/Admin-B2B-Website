@@ -181,7 +181,7 @@ export default function AdminDataExport() {
   };
 
   return (
-    <div className="flex min-h-screen bg-[#f3f6f2] console-shell" style={{ fontFamily: "DM Sans, sans-serif" }}>
+    <div className="flex min-h-screen bg-[var(--bg-canvas)] text-[var(--text-primary)] console-font console-shell">
       <AdminSidebar activeTab="dataExport" setActiveTab={onSidebar} issuesCount={0} user={client} onLogout={logout}
         isCollapsed={collapsed} setIsCollapsed={setCollapsed} isMobileOpen={mobileOpen} setIsMobileOpen={setMobileOpen} />
 

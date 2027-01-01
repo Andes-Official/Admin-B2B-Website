@@ -41,7 +41,7 @@ function Kpi({ label, value, hint, accent, big }) {
   return (
     <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4">
       <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-slate-500">{label}</p>
-      <p className={`mt-1 font-extrabold tracking-tight ${big ? "text-2xl lg:text-3xl" : "text-xl lg:text-2xl"}`} style={{ color: accent || "#172c28" }}>
+      <p className={`mt-1 font-extrabold tracking-tight ${big ? "text-2xl lg:text-3xl" : "text-xl lg:text-2xl"}`} style={{ color: accent || "var(--text-primary)" }}>
         {value}
       </p>
       {hint && <p className="mt-0.5 text-xs text-slate-500">{hint}</p>}
@@ -111,10 +111,20 @@ function TrendChart({ data, title, b2bKey, b2cKey, format }) {
       <div className="h-56">
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={{ top: 4, right: 4, left: -8, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#dfe8e2" />
-            <XAxis dataKey="label" tick={{ fontSize: 10 }} interval="preserveStartEnd" />
-            <YAxis tick={{ fontSize: 10 }} />
-            <Tooltip formatter={(v) => format(v)} />
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-hairline)" />
+            <XAxis dataKey="label" tick={{ fontSize: 10, fill: "var(--text-muted)" }} interval="preserveStartEnd" />
+            <YAxis tick={{ fontSize: 10, fill: "var(--text-muted)" }} />
+            <Tooltip
+              contentStyle={{
+                backgroundColor: "var(--bg-surface)",
+                border: "1px solid var(--border-hairline)",
+                borderRadius: "10px",
+                color: "var(--text-primary)",
+              }}
+              itemStyle={{ color: "var(--text-primary)" }}
+              labelStyle={{ color: "var(--text-muted)" }}
+              formatter={(v) => format(v)}
+            />
             <Legend wrapperStyle={{ fontSize: 12 }} />
             <Bar dataKey={b2bKey} name="B2B" stackId="a" fill={B2B_COLOR} />
             <Bar dataKey={b2cKey} name="B2C" stackId="a" fill={B2C_COLOR} radius={[3, 3, 0, 0]} />

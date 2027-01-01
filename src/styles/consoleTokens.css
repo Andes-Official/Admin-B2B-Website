@@ -111,11 +111,11 @@
   --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.03), 0 1px 2px rgba(0, 0, 0, 0.24), 0 8px 24px -16px rgba(0, 0, 0, 0.45);
 
   --text-primary: #e3e6ed;
-  --text-secondary: #9399a6;
-  --text-muted: #6b7280;
-  --text-subtle: #4e5563;
+  --text-secondary: #a4adbc;
+  --text-muted: #8c95a6;
+  --text-subtle: #7c8596;
   --text-sidebar: #cdd2dc;
-  --text-sidebar-muted: #6b7280;
+  --text-sidebar-muted: #8c95a6;
   --text-sidebar-active: #e3e6ed;
 
   --accent: #2b84ea;
@@ -520,15 +520,20 @@ html[data-rail="collapsed"] {
   border-color: var(--border-hairline) !important;
 }
 
+.dark .console-shell.bg-\[\#f3f6f2\] {
+  background-color: var(--bg-canvas) !important;
+  color: var(--text-primary) !important;
+}
+
 .dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-white, .bg-white\/95, .bg-white\/90, .bg-white\/80, .bg-white\/70, .bg-white\/60, .bg-white\/50, .bg-white\/40, .focus\:bg-white:focus):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--bg-surface) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-slate-50, .bg-slate-50\/90, .bg-slate-50\/80, .bg-slate-50\/70, .bg-slate-50\/60, .bg-slate-50\/50, .bg-gray-50, .bg-zinc-50, .bg-slate-100, .bg-gray-100, .bg-zinc-100, .bg-\[\#f3f6f2\], .bg-\[\#f5f7f6\], .bg-\[\#f8faf8\], .bg-\[\#eff6f2\], .bg-\[\#eef5ef\], .bg-\[\#e7f3ec\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-slate-50, .bg-slate-50\/90, .bg-slate-50\/80, .bg-slate-50\/70, .bg-slate-50\/60, .bg-slate-50\/50, .bg-slate-50\/30, .bg-slate-50\/20, .bg-gray-50, .bg-gray-50\/80, .bg-gray-50\/60, .bg-gray-50\/50, .bg-zinc-50, .bg-slate-100, .bg-slate-100\/90, .bg-slate-100\/80, .bg-slate-100\/70, .bg-gray-100, .bg-zinc-100, .bg-\[\#f3f6f2\], .bg-\[\#f3f6f2\]\/50, .bg-\[\#f5f7f6\], .bg-\[\#f8faf8\], .bg-\[\#eff6f2\], .bg-\[\#eef5ef\], .bg-\[\#eef5f0\], .bg-\[\#eef5f0\]\/95, .bg-\[\#e7f3ec\], .bg-\[\#dfe9e6\], .bg-\[\#F8FAFC\], .bg-\[\#F7F5F0\], .bg-\[\#F7F5F0\]\/80):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--bg-surface-2) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-slate-200, .bg-slate-200\/90, .bg-gray-200):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-slate-200, .bg-slate-200\/90, .bg-slate-200\/80, .bg-slate-200\/70, .bg-slate-300, .bg-gray-200, .bg-gray-300):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--bg-elevated) !important;
 }
 
@@ -536,11 +541,11 @@ html[data-rail="collapsed"] {
   background-color: var(--bg-hover) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-slate-950, .text-gray-950, .text-slate-900, .text-slate-800, .text-gray-900, .text-gray-800, .text-\[\#112d25\], .text-\[\#0f1f1a\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-slate-950, .text-gray-950, .text-zinc-950, .text-slate-900, .text-slate-800, .text-gray-900, .text-gray-800, .text-zinc-900, .text-zinc-800, .text-neutral-900, .text-neutral-800, .text-\[\#112d25\], .text-\[\#0f1f1a\], .text-\[\#172c28\], .text-\[\#172C28\], .text-\[\#081B33\], .text-\[\#081b33\], .text-\[\#102038\], .text-\[\#14253D\], .text-\[\#082449\], .text-\[\#0b3d2f\], .text-\[\#10463a\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   color: var(--text-primary) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-slate-700, .text-slate-600, .text-gray-700, .text-gray-600, .text-\[\#4c675d\], .text-\[\#4d665c\], .text-\[\#546e64\], .text-\[\#657f75\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-slate-700, .text-slate-600, .text-gray-700, .text-gray-600, .text-zinc-700, .text-zinc-600, .text-neutral-700, .text-neutral-600, .text-\[\#4c675d\], .text-\[\#4d665c\], .text-\[\#546e64\], .text-\[\#657f75\], .text-\[\#58706a\], .text-\[\#3d5450\], .text-\[\#526071\], .text-\[\#4B6078\], .text-\[\#475569\], .text-\[\#334155\], .text-\[\#64748b\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   color: var(--text-secondary) !important;
 }
 
@@ -570,58 +575,58 @@ html[data-rail="collapsed"] {
 }
 
 /* Soft semantic tinted chips & panels inside legacy sections/modals when dark mode is on */
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-emerald-50, .bg-emerald-50\/90, .bg-emerald-50\/80, .bg-emerald-50\/70, .bg-emerald-50\/60, .bg-emerald-50\/50, .bg-emerald-100, .bg-green-50, .bg-green-100, .bg-teal-50, .bg-teal-100, .hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-emerald-50, .bg-emerald-50\/90, .bg-emerald-50\/80, .bg-emerald-50\/70, .bg-emerald-50\/60, .bg-emerald-50\/50, .bg-emerald-50\/40, .bg-emerald-50\/30, .bg-emerald-100, .bg-emerald-200, .bg-green-50, .bg-green-100, .bg-teal-50, .bg-teal-50\/40, .bg-teal-100, .bg-\[\#d9f1e3\], .bg-\[\#E7F8EE\], .bg-\[\#E8F8EE\], .bg-\[\#F0FDF4\], .bg-\[\#DCFCE7\], .hover\:bg-emerald-50:hover, .hover\:bg-emerald-100:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--sem-emerald-bg) !important;
   border-color: var(--sem-emerald-bd) !important;
 }
 .dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.border-emerald-100, .border-emerald-200, .border-emerald-200\/80, .border-emerald-300, .border-green-200, .border-teal-200):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   border-color: var(--sem-emerald-bd) !important;
 }
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-emerald-950, .text-emerald-900, .text-emerald-800, .text-emerald-700, .text-green-800, .text-green-700, .text-green-600, .text-teal-800, .text-teal-700, .text-teal-600, .text-\[\#16654e\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-emerald-950, .text-emerald-900, .text-emerald-800, .text-emerald-700, .text-emerald-600, .text-emerald-600\/70, .text-green-950, .text-green-900, .text-green-800, .text-green-700, .text-green-600, .text-teal-950, .text-teal-900, .text-teal-800, .text-teal-700, .text-teal-600, .text-\[\#16654e\], .text-\[\#15803D\], .text-\[\#16A34A\], .text-\[\#2f8267\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   color: var(--sem-emerald-fg) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-amber-50, .bg-amber-50\/95, .bg-amber-50\/90, .bg-amber-50\/80, .bg-amber-50\/70, .bg-amber-50\/50, .bg-amber-100, .bg-yellow-50, .bg-yellow-100, .bg-orange-50, .bg-orange-100, .hover\:bg-amber-50:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-amber-50, .bg-amber-50\/95, .bg-amber-50\/90, .bg-amber-50\/80, .bg-amber-50\/70, .bg-amber-50\/60, .bg-amber-50\/50, .bg-amber-100, .bg-amber-100\/60, .bg-amber-200, .bg-yellow-50, .bg-yellow-100, .bg-orange-50, .bg-orange-50\/30, .bg-orange-100, .bg-\[\#FEF3C7\], .bg-\[\#FFF5D6\], .bg-\[\#FEFCE8\], .bg-\[\#FEF9C3\], .hover\:bg-amber-50:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--sem-amber-bg) !important;
   border-color: var(--sem-amber-bd) !important;
 }
 .dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.border-amber-100, .border-amber-200, .border-amber-300, .border-orange-100, .border-orange-200, .border-orange-300):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   border-color: var(--sem-amber-bd) !important;
 }
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-amber-950, .text-amber-900, .text-amber-800, .text-amber-700, .text-orange-950, .text-orange-800, .text-orange-700, .text-orange-600, .text-yellow-800, .text-yellow-700):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-amber-950, .text-amber-900, .text-amber-800, .text-amber-700, .text-amber-600, .text-orange-950, .text-orange-900, .text-orange-800, .text-orange-700, .text-orange-600, .text-yellow-950, .text-yellow-900, .text-yellow-800, .text-yellow-700, .text-\[\#B45309\], .text-\[\#92400E\], .text-\[\#CA8A04\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   color: var(--sem-amber-fg) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-rose-50, .bg-rose-50\/90, .bg-rose-50\/50, .bg-rose-100, .bg-red-50, .bg-red-50\/50, .bg-red-100, .hover\:bg-red-50:hover, .hover\:bg-rose-50:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-rose-50, .bg-rose-50\/90, .bg-rose-50\/70, .bg-rose-50\/50, .bg-rose-100, .bg-red-50, .bg-red-50\/70, .bg-red-50\/60, .bg-red-50\/50, .bg-red-50\/40, .bg-red-50\/30, .bg-red-100, .bg-\[\#FFE4E6\], .bg-\[\#FFF1F2\], .hover\:bg-red-50:hover, .hover\:bg-rose-50:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--sem-rose-bg) !important;
   border-color: var(--sem-rose-bd) !important;
 }
 .dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.border-rose-100, .border-rose-200, .border-rose-200\/70, .border-rose-300, .border-red-100, .border-red-200):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   border-color: var(--sem-rose-bd) !important;
 }
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-rose-950, .text-rose-900, .text-rose-800, .text-rose-700, .text-red-950, .text-red-800, .text-red-700, .text-red-600):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-rose-950, .text-rose-900, .text-rose-800, .text-rose-700, .text-rose-600, .text-red-950, .text-red-900, .text-red-800, .text-red-700, .text-red-700\/80, .text-red-600, .text-pink-700, .text-pink-800, .text-\[\#C62828\], .text-\[\#DC2626\], .text-\[\#E11D48\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   color: var(--sem-rose-fg) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-blue-50, .bg-blue-50\/90, .bg-blue-50\/80, .bg-blue-50\/50, .bg-blue-100, .bg-sky-50, .bg-sky-50\/95, .bg-sky-50\/90, .bg-sky-50\/50, .bg-sky-100, .bg-cyan-50, .bg-cyan-100, .bg-indigo-50, .bg-indigo-50\/90, .bg-indigo-50\/70, .bg-indigo-50\/50, .bg-indigo-100, .hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover, .hover\:bg-indigo-50:hover, .hover\:bg-indigo-100:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-blue-50, .bg-blue-50\/90, .bg-blue-50\/80, .bg-blue-50\/70, .bg-blue-50\/60, .bg-blue-50\/50, .bg-blue-50\/40, .bg-blue-50\/20, .bg-blue-100, .bg-blue-100\/50, .bg-sky-50, .bg-sky-50\/95, .bg-sky-50\/90, .bg-sky-50\/50, .bg-sky-100, .bg-cyan-50, .bg-cyan-100, .bg-indigo-50, .bg-indigo-50\/90, .bg-indigo-50\/70, .bg-indigo-50\/60, .bg-indigo-50\/50, .bg-indigo-50\/40, .bg-indigo-100, .bg-\[\#eaf4ff\], .bg-\[\#edf2fa\], .bg-\[\#E8EAF6\], .bg-\[\#EAF3FF\], .bg-\[\#EFF6FF\], .bg-\[\#EBF4FF\], .bg-\[\#E8F3FF\], .bg-\[\#E6F2FF\], .bg-\[\#EEF6FF\], .bg-\[\#EEF2FF\], .bg-\[\#CFFAFE\], .bg-\[\#ECFEFF\], .hover\:bg-blue-50:hover, .hover\:bg-blue-100:hover, .hover\:bg-indigo-50:hover, .hover\:bg-indigo-100:hover):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--accent-soft) !important;
   border-color: var(--accent-border) !important;
 }
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.border-blue-100, .border-blue-200, .border-sky-200, .border-indigo-100, .border-indigo-200, .border-indigo-300):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.border-blue-100, .border-blue-200, .border-sky-200, .border-indigo-100, .border-indigo-200, .border-indigo-300, .border-\[\#b7d6f7\], .border-\[\#c5d3ea\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   border-color: var(--accent-border) !important;
 }
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-blue-950, .text-blue-900, .text-blue-800, .text-blue-700, .text-blue-600, .text-indigo-950, .text-indigo-900, .text-indigo-800, .text-indigo-700, .text-indigo-600, .text-sky-950, .text-sky-900, .text-sky-800, .text-sky-700, .text-sky-600, .text-cyan-700, .text-cyan-600):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-blue-950, .text-blue-900, .text-blue-800, .text-blue-700, .text-blue-600, .text-blue-600\/70, .text-indigo-950, .text-indigo-900, .text-indigo-800, .text-indigo-700, .text-indigo-600, .text-sky-950, .text-sky-900, .text-sky-800, .text-sky-700, .text-sky-600, .text-cyan-900, .text-cyan-800, .text-cyan-700, .text-cyan-600, .text-\[\#0A6FD8\], .text-\[\#084A94\], .text-\[\#0A5EC2\], .text-\[\#0a4e9b\], .text-\[\#08458A\], .text-\[\#1d3e73\], .text-\[\#0b6cb8\], .text-\[\#0891B2\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   color: var(--accent-ink) !important;
 }
 
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-purple-50, .bg-purple-100, .bg-violet-50, .bg-violet-100, .bg-fuchsia-50, .bg-pink-50):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.bg-purple-50, .bg-purple-50\/60, .bg-purple-100, .bg-purple-100\/50, .bg-violet-50, .bg-violet-50\/60, .bg-violet-100, .bg-fuchsia-50, .bg-pink-50, .bg-\[\#F5F3FF\], .bg-\[\#EDE9FE\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   background-color: var(--sem-violet-bg) !important;
   border-color: var(--sem-violet-bd) !important;
 }
 .dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.border-purple-100, .border-purple-200, .border-violet-200):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   border-color: var(--sem-violet-bd) !important;
 }
-.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-purple-950, .text-purple-900, .text-purple-800, .text-purple-700, .text-purple-600, .text-violet-950, .text-violet-800, .text-violet-700, .text-violet-600, .text-fuchsia-950):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
+.dark :is(.console-shell, [role="dialog"], [role="alertdialog"], .fixed) :is(.text-purple-950, .text-purple-900, .text-purple-800, .text-purple-700, .text-purple-600, .text-violet-950, .text-violet-900, .text-violet-800, .text-violet-700, .text-violet-600, .text-fuchsia-950, .text-fuchsia-900, .text-fuchsia-800, .text-fuchsia-700, .text-\[\#7C3AED\], .text-\[\#3730A3\]):not([data-preserve-theme="true"]):not([data-preserve-theme="true"] *) {
   color: var(--sem-violet-fg) !important;
 }
 

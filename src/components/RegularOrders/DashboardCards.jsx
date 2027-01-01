@@ -140,18 +140,18 @@ export default function DashboardCards({ analytics }) {
       {cards.map((card, i) => (
         <div
           key={i}
-          className="bg-white p-4 rounded-2xl border border-gray-100 shadow-sm flex flex-col items-start hover:shadow-md transition-shadow"
+          className="console-card p-4 rounded-2xl flex flex-col items-start hover:shadow-md transition-shadow"
         >
           <div className={`p-2 rounded-lg ${card.bg} ${card.color} mb-3`}>
             <card.icon size={18} />
           </div>
-          <p className="text-[11px] font-black text-slate-400 uppercase tracking-widest mb-1">{card.title}</p>
+          <p className="text-[11px] font-black text-[var(--text-muted)] uppercase tracking-widest mb-1">{card.title}</p>
           <div className="flex items-center gap-1">
-            {card.isCurrency && <BiRupee size={16} className="text-slate-400" />}
-            <span className="text-xl font-black text-[#172c28] tracking-tight">
+            {card.isCurrency && <BiRupee size={16} className="text-[var(--text-muted)]" />}
+            <span className="text-xl font-black text-[var(--text-primary)] tracking-tight tabular">
               {typeof card.value === "number" ? card.value.toLocaleString() : card.value}
             </span>
-            {card.suffix && <span className="text-[11px] font-bold text-slate-400">{card.suffix}</span>}
+            {card.suffix && <span className="text-[11px] font-bold text-[var(--text-muted)]">{card.suffix}</span>}
           </div>
           {card.delta && (
             <DeltaBadge current={card.delta.current} previous={card.delta.previous} />
