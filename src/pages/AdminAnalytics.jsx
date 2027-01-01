@@ -30,13 +30,16 @@ import {
   computeCanonicalAnalytics,
   downloadCsv,
   downloadExcelXls,
+  todayIstDay,
 } from "../utils/canonicalAnalytics";
 
 const PERIOD_OPTIONS = [
   { value: "1", label: "1d" },
+  { value: "yesterday", label: "Yesterday" },
   { value: "3", label: "3d" },
   { value: "7", label: "7d" },
   { value: "mtd", label: "MTD" },
+  { value: "last_month", label: "Last Month" },
   { value: "30", label: "30d" },
   { value: "60", label: "60d" },
   { value: "120", label: "120d" },
@@ -2113,19 +2116,40 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
   }, [activeTab, initialTab]);
 
   const data = useMemo(
-    () =>
-      computeCanonicalAnalytics({
+    () => {
+      const todayIst = todayIstDay();
+      let customFrom = null;
+      let customTo = null;
+      let periodDays = days === "all" ? "all" : days === "mtd" ? "mtd" : Number(days) || 30;
+      if (days === "yesterday") {
+        const y = new Date(Date.parse(`${todayIst}T12:00:00+05:30`) - 86400e3);
+        const yDay = y.toISOString().slice(0, 10);
+        customFrom = yDay;
+        customTo = yDay;
+        periodDays = 1;
+      } else if (days === "last_month") {
+        const [yr, mo] = todayIst.split("-").map(Number);
+        const prevStart = new Date(Date.UTC(yr, mo - 2, 1));
+        const prevEnd = new Date(Date.UTC(yr, mo - 1, 0));
+        customFrom = prevStart.toISOString().slice(0, 10);
+        customTo = prevEnd.toISOString().slice(0, 10);
+        periodDays = prevEnd.getUTCDate();
+      }
+      return computeCanonicalAnalytics({
         orders,
         catalog,
         complaints,
         issues,
-        periodDays: days === "all" ? "all" : days === "mtd" ? "mtd" : Number(days) || 30,
+        periodDays,
+        customFrom,
+        customTo,
         storeId: activeStoreId || "all",
         service,
         channel,
         excludeTestOrders,
         excludeTestRiders,
-      }),
+      });
+    },
     [orders, catalog, complaints, issues, days, activeStoreId, service, channel, excludeTestOrders, excludeTestRiders]
   );
 

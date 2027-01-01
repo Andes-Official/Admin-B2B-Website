@@ -33,6 +33,23 @@ function shiftIstDays(dateStr, deltaDays) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(shifted);
 }
 
+const IST_SHORT_DATE_FMT = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+function fmtDateRange(start, end) {
+  const fmt = (d) => {
+    const ms = Date.parse(`${d}T12:00:00+05:30`);
+    return Number.isFinite(ms) ? IST_SHORT_DATE_FMT.format(new Date(ms)) : String(d || "");
+  };
+  if (!start) return fmt(end);
+  if (!end || start === end) return fmt(start);
+  return `${fmt(start)} – ${fmt(end)}`;
+}
+
 const PERIOD_PRESETS = [
   { id: "1d", label: "1d" },
   { id: "3d", label: "3d" },
@@ -1289,7 +1306,7 @@ export default function AdminOverviewTab({
                 note="Test orders and test riders are excluded; reconciles with 6-tab Analytics."
               />
               <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--text-secondary)]">
-                {meta.start} to {meta.end}
+                {fmtDateRange(meta.start, meta.end)}
               </span>
             </div>
 
@@ -1816,7 +1833,7 @@ export default function AdminOverviewTab({
                       <div className="shrink-0 text-right">
                         {comingSoon ? (
                           <span className="text-[12px] font-medium text-[var(--text-muted)]">
-                            Under works
+                            Launching 15 Jan
                           </span>
                         ) : (
                           <>
@@ -1824,7 +1841,7 @@ export default function AdminOverviewTab({
                               {inr(st.revenue)}
                             </p>
                             <p className="tabular mt-0.5 text-[11px] text-[var(--text-muted)]">
-                              {st.placed} placed
+                              {st.placed.toLocaleString("en-IN")} placed
                             </p>
                           </>
                         )}
@@ -1921,7 +1938,7 @@ export default function AdminOverviewTab({
                           </span>
                           <div className="flex shrink-0 items-center gap-1.5">
                             <span className="tabular text-[11px] text-[var(--text-muted)]">
-                              {ch.placed} orders
+                              {ch.placed.toLocaleString("en-IN")} {ch.placed === 1 ? "order" : "orders"}
                             </span>
                             <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--text-secondary)]">
                               {ch.sharePct}%

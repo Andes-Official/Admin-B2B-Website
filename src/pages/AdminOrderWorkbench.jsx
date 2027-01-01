@@ -430,7 +430,7 @@ export default function AdminOrderWorkbench() {
   const [freeBags, setFreeBags] = useState([]);
   const [slots, setSlots] = useState([]);
   const [riders, setRiders] = useState([]);
-  const [dailyCap, setDailyCap] = useState(20);
+  const [dailyCap, setDailyCap] = useState(30);
   const [deliveryPolicy, setDeliveryPolicy] = useState(null);
   const [catalog, setCatalog] = useState({ list: [], byKey: {} });
   const [loadingOrder, setLoadingOrder] = useState(false);
@@ -493,7 +493,7 @@ export default function AdminOrderWorkbench() {
       (snap) => {
         const data = snap.data() || {};
         const cap = Number(data.riderDailyOrderCap);
-        setDailyCap(Number.isFinite(cap) && cap > 0 ? Math.round(cap) : 20);
+        setDailyCap(Number.isFinite(cap) && cap > 0 ? Math.round(cap) : 30);
         if (data.delivery_fee_policy && typeof data.delivery_fee_policy === "object") {
           setDeliveryPolicy(data.delivery_fee_policy);
         }

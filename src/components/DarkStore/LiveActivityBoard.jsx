@@ -826,7 +826,7 @@ export default function LiveActivityBoard({
           riderShift: rShift,
           linkedWorker,
           dailyLoad: openOrders.length,
-          dailyCap: riderDailyOrderCap || 20,
+          dailyCap: riderDailyOrderCap || 30,
           openOrders: openOrders.map((o) => ({
             ...o,
             _area: canonicalAreaForOrder(o),

@@ -6,8 +6,7 @@ import { isTestOrder as isCanonicalTestOrder, msToIstDay, tsToMs } from '../util
 // Module-level constant — avoids array recreation inside every useMemo invocation
 const ANALYTICS_CHANNELS = ["App", "Auto", "Website", "WhatsApp", "Outlet", "Call", "Student", "Referral"];
 
-export function useRegularAnalytics(orders, dateFrom, dateTo) {
-  return useMemo(() => {
+export function computeRegularAnalytics(orders, dateFrom, dateTo) {
     // 1. Filter to only regular orders
     // All cartdetails orders are regular customer orders (app, website, whatsapp etc.)
     // + orders manually logged by admin from this portal (b2b_admin_edits, type: "regular")
@@ -119,12 +118,35 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
       return `order_${order.id || addr || 'unknown'}`;
     };
 
+    const isSingleDay = fromDayStr === toDayStr;
+    const isTrulyDelivered = (o) => {
+      const st = String(o.rawStatus || o.status || o.zoneStatus || '').toLowerCase();
+      if (/cancel|partial/.test(st)) return false;
+      return Boolean(
+        o.status === 'Delivered' ||
+        o.status === 'Completed' ||
+        st === 'delivered' ||
+        st === 'delivered_at_next_door' ||
+        st === 'completed' ||
+        tsToMs(o.deliveredAt || o.deliveryOtpVerifiedAt || o.completedAt)
+      );
+    };
     const isRevEligible = (o) => {
       const rawSt = String(o.rawStatus || o.status || o.zoneStatus || "").toLowerCase();
       if (o.isRewash || o.rewash || isCanonicalTestOrder(o) || o.isSubscription || o.subscriptionOrder || o.usesSubscription) return false;
       if (/cancel|reject|refund|abandon/.test(rawSt)) return false;
+      if (tsToMs(o.deliveredAt || o.deliveryOtpVerifiedAt || o.completedAt)) return true;
       return /ready for delivery|ready_for_delivery|out for delivery|out_for_delivery|delivery partner on the way|delivered|completed/.test(rawSt);
     };
+    const revOrders = isSingleDay
+      ? regularOrders.filter((o) => {
+          if (!isRevEligible(o)) return false;
+          const delMs = tsToMs(o.deliveredAt || o.deliveryOtpVerifiedAt || o.completedAt);
+          if (delMs) return msToIstDay(delMs) === toDayStr;
+          const d = getOrderDate(o);
+          return d >= from && d <= to;
+        })
+      : currentOrders.filter(isRevEligible);
 
     // 4. Calculate User Metrics (only revenue-eligible orders count toward customer totalRevenue!)
     const allTimeUserMap = new Map();
@@ -275,10 +297,10 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
       };
     });
 
-    // 5. Calculate Revenue & Order Metrics (isRevEligible already declared above)
-    const currentRevenue = currentOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
+    // 5. Calculate Revenue & Order Metrics (isRevEligible & revOrders already declared above)
+    const currentRevenue = revOrders.reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
     const previousRevenue = previousOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.amount) || 0), 0);
-    const currentKg = currentOrders.filter(isRevEligible).reduce((sum, o) => sum + (Number(o.weight) || 0), 0);
+    const currentKg = revOrders.reduce((sum, o) => sum + (Number(o.weight) || 0), 0);
     
     const aov = currentOrders.length > 0 ? currentRevenue / currentOrders.length : 0;
     const arpu = activeUsersCount > 0 ? currentRevenue / activeUsersCount : 0;
@@ -295,13 +317,13 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     const avgOrdersPerUser = activeUsersCount > 0 ? currentOrders.length / activeUsersCount : 0;
 
     // Order Stats — completed counts ONLY truly delivered/completed orders (never "Pickup Done")
-    const isTrulyDelivered = (o) => {
-      const st = String(o.rawStatus || o.status || o.zoneStatus || '').toLowerCase();
-      if (/cancel|partial/.test(st)) return false;
-      return o.status === 'Delivered' || o.status === 'Completed' || st === 'delivered' || st === 'delivered_at_next_door' || st === 'completed';
-    };
     const totalOrdersCount = currentOrders.length;
-    const completedOrdersCount = currentOrders.filter(isTrulyDelivered).length;
+    const completedOrdersCount = isSingleDay
+      ? regularOrders.filter((o) => {
+          const delMs = tsToMs(o.deliveredAt || o.deliveryOtpVerifiedAt || o.completedAt);
+          return delMs ? msToIstDay(delMs) === toDayStr && isTrulyDelivered(o) : (isTrulyDelivered(o) && getOrderDate(o) >= from && getOrderDate(o) <= to);
+        }).length
+      : currentOrders.filter(isTrulyDelivered).length;
 
     // Overview order counts — all orders placed in the period, cancelled included,
     // so Total = Active + Delivered + Cancelled.
@@ -313,7 +335,7 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
       const st = String(o.rawStatus || o.status || o.paymentStatus || "").toLowerCase();
       return st === "failed" || st === "payment_failed";
     }).length;
-    const overviewActiveCount = placedOrders.filter((o) => !isCancelledOrder(o) && o.status !== 'Delivered').length;
+    const overviewActiveCount = placedOrders.filter((o) => !isCancelledOrder(o) && !isTrulyDelivered(o)).length;
     const overviewRescheduledCount = placedOrders.filter(
       (o) => o.isRescheduled || Number(o.rescheduleCount) > 0 || o.originalPickupSlot || o.originalDropSlot
     ).length;
@@ -331,9 +353,9 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
     const avgTatMs = ordersWithTat.length > 0 ? totalTatMs / ordersWithTat.length : 0;
     const avgTatHours = avgTatMs / (1000 * 60 * 60);
 
-    // 6. Channel Analytics
+    // 6. Channel Analytics (distinct new & returning customers per channel!)
     const channelStats = Object.fromEntries(
-      ANALYTICS_CHANNELS.map(c => [c, { orders: 0, revenue: 0, uniqueUsers: new Set(), newUsers: 0, returningUsers: 0 }])
+      ANALYTICS_CHANNELS.map(c => [c, { orders: 0, revenue: 0, uniqueUsers: new Set(), newUsers: new Set(), returningUsers: new Set() }])
     );
 
     // Build a Set of new user IDs for O(1) lookup instead of Array.some() per order
@@ -348,11 +370,10 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
             }
             const uid = getUserId(o);
             channelStats[channel].uniqueUsers.add(uid);
-            // O(1) Set lookup instead of O(n) Array.some()
             if (newUserIdSet.has(uid)) {
-                channelStats[channel].newUsers += 1;
+                channelStats[channel].newUsers.add(uid);
             } else {
-                channelStats[channel].returningUsers += 1;
+                channelStats[channel].returningUsers.add(uid);
             }
         }
     });
@@ -362,8 +383,8 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
         orders: channelStats[c].orders,
         revenue: Math.round(channelStats[c].revenue),
         uniqueUsers: channelStats[c].uniqueUsers.size,
-        newUsers: channelStats[c].newUsers,
-        returningUsers: channelStats[c].returningUsers,
+        newUsers: channelStats[c].newUsers.size,
+        returningUsers: channelStats[c].returningUsers.size,
         aov: channelStats[c].orders > 0 ? channelStats[c].revenue / channelStats[c].orders : 0
     }));
 
@@ -453,5 +474,8 @@ export function useRegularAnalytics(orders, dateFrom, dateTo) {
         currentOrders: allCurrentOrders, // Pass FULL list (including cancelled) to the Transactions Log
         previousOrders
     };
-  }, [orders, dateFrom, dateTo]);
+}
+
+export function useRegularAnalytics(orders, dateFrom, dateTo) {
+  return useMemo(() => computeRegularAnalytics(orders, dateFrom, dateTo), [orders, dateFrom, dateTo]);
 }

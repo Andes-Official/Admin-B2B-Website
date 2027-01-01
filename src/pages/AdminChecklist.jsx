@@ -688,7 +688,7 @@ export default function AdminChecklist() {
 
   const todayStr = todayIstDay();
   const isTodayView = selectedDate === todayStr;
-  const dayWord = isTodayView ? "today" : selectedDate;
+  const dayWord = isTodayView ? "today" : formatDayShort(selectedDate);
   const yesterdayStr = shiftIstDay(todayStr, -1);
 
   const evAmount = Number(evElectricityInput);
@@ -1433,7 +1433,7 @@ export default function AdminChecklist() {
                       <LedgerRow
                         label={`Order value booked ${dayWord}`}
                         value={inr(metrics.money.inflow.bookedValueToday)}
-                        sub="Total booked orders (reference, not cash received yet)"
+                        sub="Total booked orders (reference, not collected yet)"
                         valueTone="muted"
                         onClick={() =>
                           openDrilldown(
@@ -1614,7 +1614,7 @@ export default function AdminChecklist() {
                         }}
                       >
                         <strong className="font-semibold" style={{ color: "var(--accent-ink)" }}>Holiday rule:</strong>{" "}
-                        {metrics.money.balance.holidayPolicyNote}.
+                        {metrics.money.balance.holidayPolicyNote}.{" "}
                         {metrics.money.balance.isThursdayOff && (
                           <span className="ml-1 font-medium">
                             {isTodayView ? "Today" : formatDayShort(selectedDate)}: {metrics.money.expenses.workerCostToday.thursdayOffCount} off,{" "}

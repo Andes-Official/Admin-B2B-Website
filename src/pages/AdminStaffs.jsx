@@ -773,7 +773,7 @@ export default function AdminStaffs() {
       reason,
       revokeBenefit: revokeOnRemove,
     });
-    showToast("success", `Removed ${removeTarget.name} from Staffs directory.`);
+    showToast("success", `Removed ${removeTarget.name} from Staff directory.`);
     setRemoveTarget(null);
     if (modalOpen && form.staffId === removeTarget.staffId) {
       setModalOpen(false);
@@ -842,7 +842,7 @@ export default function AdminStaffs() {
 
       <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-24 lg:pb-8 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
-          title="Staffs & Employee Benefits"
+          title="Staff & Employee Benefits"
           subtitle="Unified employee directory linking Portal, Dark Store & Rider accounts with one-time ₹0 unlimited benefit coupons. Separate from Staff Accounts & Salaries."
           hideStoreSwitcher
           onMenuClick={() => setMobileOpen(true)}
@@ -1811,7 +1811,7 @@ export default function AdminStaffs() {
         subtitle="Logs to Deletion Reports"
         targetLabel={removeTarget?.name || ""}
         consequences={[
-          "Removes this employee from the Staffs directory (does not delete historical orders or salary records).",
+          "Removes this employee from the Staff directory (does not delete historical orders or salary records).",
           revokeOnRemove
             ? "Also revokes their Employee Benefit subscription and any active/issued benefit coupons."
             : "Keeps their current benefit status unchanged.",

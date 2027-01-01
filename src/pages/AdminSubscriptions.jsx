@@ -2349,7 +2349,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
         open={cutoverOpen}
         tone="warning"
         confirmKeyword=""
-        title="Switch to Dec 2026 Plans?"
+        title="Switch to Current Plans?"
         targetLabel="subscription_plans (Plus ₹499 & Premium ₹999)"
         consequences={[
           "Creates/activates Plus Subscription (₹499: 2 DC, 15 iron, 3 pickups, 5% cashback >₹300) and Premium Subscription (₹999: 5 DC, 30 iron, 5 pickups, 20% cashback >₹300).",
@@ -2357,7 +2357,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
           "Existing subscribers keep every benefit untouched until their expiry date. Legacy Andes Pass bridge stays ON for production/mobile.",
           "Keeps global cashback min order at ₹149 and sets standard turnaround to 48 hours.",
         ]}
-        confirmLabel={cutoverBusy ? "Switching…" : "Switch to Dec 2026 Plans"}
+        confirmLabel={cutoverBusy ? "Switching…" : "Switch to Current Plans"}
         onConfirm={executeCutover}
         onClose={() => setCutoverOpen(false)}
       />
@@ -2480,7 +2480,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
               <p className="text-[13.5px] font-semibold">
                 {cutoverStatus.isLive
                   ? "Active Plans Live (₹499 Plus & ₹999 Premium)"
-                  : "Dec 2026 Plan Cutover Ready (Grandfather-Safe)"}
+                  : "Plan Cutover Ready (Grandfather-Safe)"}
               </p>
               <p className="opacity-90">
                 {cutoverStatus.isLive
@@ -2503,7 +2503,7 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                   onClick={() => setCutoverOpen(true)}
                   className="console-btn-primary px-3 py-1.5 text-[11.5px]"
                 >
-                  Switch to Dec 2026 Plans
+                  Switch to Current Plans
                 </button>
               )}
             </div>

@@ -112,7 +112,7 @@ export default function AdminRegularTab({ orders, registeredUserIds, totalRegist
         >
           {SUB_TABS.map((tab) => {
             const active = activeSubTab === tab;
-            const countBadge = tab === "Walk-Ins" ? walkInAnalytics.currentOrders?.length || 0 : null;
+            const countBadge = tab === "Walk-Ins" ? (walkInAnalytics.totalOrdersCount ?? 0) : null;
             return (
               <button
                 key={tab}

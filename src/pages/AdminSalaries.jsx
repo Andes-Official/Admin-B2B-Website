@@ -208,7 +208,7 @@ export default function AdminSalaries() {
       <main className="flex min-h-screen min-w-0 flex-1 flex-col pb-20 lg:pb-0 transition-[padding] duration-200 lg:pl-[var(--admin-rail-w,212px)]">
         <AdminPageHeader
           title="Salaries"
-          subtitle={`Daily-wage payroll ledger (÷ 26, Thursday weekly off) for ${activePeriodLabel}. Separate from Staff Accounts & Staffs.`}
+          subtitle={`Daily-wage payroll ledger (÷ 26, Thursday weekly off) for ${activePeriodLabel}. Separate from Staff Accounts & Staff.`}
           hideStoreSwitcher
           onMenuClick={() => setIsMobileMenuOpen(true)}
           actions={

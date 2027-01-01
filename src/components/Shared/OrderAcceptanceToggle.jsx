@@ -285,8 +285,8 @@ export default function OrderAcceptanceToggle() {
   const pillLabel = !isAccepting
     ? "Paused"
     : limitEnabled
-      ? `Accepting · ${countText}/${maxOrders}`
-      : `Accepting · ${countText} today`;
+      ? `Accepting · ${countText}/${maxOrders} online`
+      : `Accepting · ${countText} online today`;
 
   return (
     <div ref={wrapRef} className="relative console-font">

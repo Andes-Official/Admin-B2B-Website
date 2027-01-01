@@ -419,6 +419,12 @@ export function canonicalServiceName(raw) {
   if (IGNORED_SERVICE_META.has(compactMeta)) return "Other";
   if (/other\s*[-–—]?\s*0\s*kg/i.test(cleaned)) return "Other";
 
+  // Clean leading garment/weight counts like "35 Clothes Wash & Iron" or "7.7 Kg Wash & Fold – 28 Clothes"
+  cleaned = cleaned
+    .replace(/^\d+(?:\.\d+)?\s*(?:kg|kgs|clothes|cloth|pcs|pc|pieces|piece|items?|pairs?)\s+/i, "")
+    .replace(/\s*[-–—]\s*\d+\s*(?:clothes|cloth|pcs|pc|pieces|piece|items?|pairs?)\s*$/i, "")
+    .replace(/^\d+\s+(?=[A-Za-z])/, "")
+    .trim();
   // Collapse consecutive duplicate phrases (e.g. "Clothing Donation Clothing Donation")
   cleaned = cleaned.replace(/\b(.{3,}?)\s+\1\b/gi, "$1").trim();
   const l = cleaned.toLowerCase().replace(/\s+(piece|pcs|kg)$/i, "").trim();
@@ -773,9 +779,14 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     ? o.dropDate.slice(0, 10)
     : typeof o.deliveryDate === "string" && /^\d{4}-\d{2}-\d{2}/.test(o.deliveryDate)
       ? o.deliveryDate.slice(0, 10)
-      : msToIstDay(tsToMs(o.dropDate || o.deliveryDate));
+      : (() => {
+          const rawDrop = String(o.dropDate || o.deliveryDate || "").trim();
+          // Avoid V8 Date.parse("31 Dec") defaulting to year 2001!
+          if (!rawDrop || (!/\b20\d{2}\b/.test(rawDrop) && /\b\d{1,2}\s+[A-Za-z]{3}\b/.test(rawDrop))) return "";
+          return msToIstDay(tsToMs(rawDrop));
+        })();
   const promisedMs =
-    tsToMs(o.promisedDeliveryAt || o.promisedAt || o.slaDueAt) ||
+    tsToMs(o.promisedDeliveryAt || o.promisedAt || o.slaDeadline || o.slaDueAt) ||
     (dropDayRaw ? Date.parse(`${dropDayRaw}T23:59:59+05:30`) : null);
 
   const isWalkIn = isWalkInOrder(o);
@@ -1135,11 +1146,12 @@ export function computeCanonicalAnalytics({
   const b2bDelivered = deliveredRows.filter((r) => r.b2b);
   const b2cDelivered = deliveredRows.filter((r) => !r.b2b);
   const b2bRevenue = Math.round(b2bRevRows.reduce((s, r) => s + r.net, 0));
-  const netRevenue = Math.round(netRevenueRaw);
-  const b2cRevenue = netRevenue - b2bRevenue;
+  const b2cRevenue = Math.round(b2cRevRows.reduce((s, r) => s + r.net, 0));
+  const netRevenue = b2cRevenue + b2bRevenue;
   const grossRevenue = Math.round(grossRevenueRaw);
   const discounts = Math.round(discountsRaw);
   const deliveredWeightKg = round1(revenueRows.reduce((s, r) => s + r.weightKg, 0));
+  const totalDeliveredWeightKg = round1(deliveredRows.reduce((s, r) => s + r.weightKg, 0));
 
   // Single authoritative Revenue per kg formula used everywhere!
   const revPerKg = deliveredWeightKg > 0 ? Math.round(netRevenue / deliveredWeightKg) : 0;
@@ -1224,14 +1236,25 @@ export function computeCanonicalAnalytics({
     const slot = dailyMap.get(r.dayStr);
     if (!slot) continue;
     slot.placed += 1;
-    if (r.isDelivered) {
-      slot.delivered += 1;
-    } else if (r.isCancelled) {
+    if (r.isCancelled) {
       slot.cancelled += 1;
     }
-    if (r.isRevenueEligible) {
-      slot.netRevenue += r.net;
-      slot.weightKg = round1(slot.weightKg + r.weightKg);
+    if (!isSingleDayView) {
+      if (r.isDelivered) {
+        slot.delivered += 1;
+      }
+      if (r.isRevenueEligible) {
+        slot.netRevenue += r.net;
+        slot.weightKg = round1(slot.weightKg + r.weightKg);
+      }
+    }
+  }
+  if (isSingleDayView) {
+    const slot = dailyMap.get(end);
+    if (slot) {
+      slot.delivered = deliveredRows.length;
+      slot.netRevenue = revenueRows.reduce((s, r) => s + r.net, 0);
+      slot.weightKg = round1(revenueRows.reduce((s, r) => s + r.weightKg, 0));
     }
   }
   const dailySeries = Array.from(dailyMap.values()).map((d) => ({ ...d, netRevenue: Math.round(d.netRevenue) }));
@@ -1320,22 +1343,23 @@ export function computeCanonicalAnalytics({
     };
   });
 
-  // 7-Channel Breakdown
+  // 7-Channel Breakdown (keep placed/cancelled from periodRows; align delivered & revenue to headline KPIs)
   const channelMap = new Map(
     CANONICAL_CHANNELS.map((ch) => [ch, { channel: ch, placed: 0, delivered: 0, cancelled: 0, weightKg: 0, netRevenue: 0 }])
   );
   for (const r of periodRows) {
     const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
     entry.placed += 1;
-    if (r.isDelivered) {
-      entry.delivered += 1;
-    } else if (r.isCancelled) {
-      entry.cancelled += 1;
-    }
-    if (r.isRevenueEligible) {
-      entry.weightKg = round1(entry.weightKg + r.weightKg);
-      entry.netRevenue += r.net;
-    }
+    if (r.isCancelled) entry.cancelled += 1;
+  }
+  for (const r of deliveredRows) {
+    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
+    entry.delivered += 1;
+  }
+  for (const r of revenueRows) {
+    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
+    entry.weightKg = round1(entry.weightKg + r.weightKg);
+    entry.netRevenue += r.net;
   }
   const channelsSorted = Array.from(channelMap.values())
     .map((c) => ({ ...c, netRevenue: Math.round(c.netRevenue) }))
@@ -1417,14 +1441,12 @@ export function computeCanonicalAnalytics({
     missingHourCount,
   };
 
-  // Services Breakdown & Unit Economics Cost Join
+  // Services Breakdown & Unit Economics Cost Join (revenue aligned with kpis.netRevenue / revenueRows)
   const serviceMap = new Map();
-  let totalEstCost = 0;
-  let anyEstimatedCost = false;
-  for (const r of periodRows) {
-    if (!serviceMap.has(r.serviceName)) {
-      serviceMap.set(r.serviceName, {
-        service: r.serviceName,
+  const ensureSvc = (name) => {
+    if (!serviceMap.has(name)) {
+      serviceMap.set(name, {
+        service: name,
         placed: 0,
         delivered: 0,
         weightKg: 0,
@@ -1433,26 +1455,33 @@ export function computeCanonicalAnalytics({
         estimated: false,
       });
     }
-    const s = serviceMap.get(r.serviceName);
-    s.placed += 1;
-    if (r.isDelivered) {
-      const costInfo = lookupServiceCostEstimate({
-        serviceName: r.serviceName,
-        revenue: r.net,
-        weightKg: r.weightKg,
-        quantity: r.quantity,
-        catalogMap,
-      });
-      s.delivered += 1;
-      s.weightKg = round1(s.weightKg + r.weightKg);
-      s.revenue += r.net;
-      s.estCost += costInfo.cost;
-      if (costInfo.estimated) {
-        s.estimated = true;
-        anyEstimatedCost = true;
-      }
-      totalEstCost += costInfo.cost;
+    return serviceMap.get(name);
+  };
+  let totalEstCost = 0;
+  let anyEstimatedCost = false;
+  for (const r of periodRows) {
+    ensureSvc(r.serviceName).placed += 1;
+  }
+  for (const r of deliveredRows) {
+    ensureSvc(r.serviceName).delivered += 1;
+  }
+  for (const r of revenueRows) {
+    const s = ensureSvc(r.serviceName);
+    const costInfo = lookupServiceCostEstimate({
+      serviceName: r.serviceName,
+      revenue: r.net,
+      weightKg: r.weightKg,
+      quantity: r.quantity,
+      catalogMap,
+    });
+    s.weightKg = round1(s.weightKg + r.weightKg);
+    s.revenue += r.net;
+    s.estCost += costInfo.cost;
+    if (costInfo.estimated) {
+      s.estimated = true;
+      anyEstimatedCost = true;
     }
+    totalEstCost += costInfo.cost;
   }
   const services = Array.from(serviceMap.values())
     .map((s) => ({
@@ -1668,26 +1697,32 @@ export function computeCanonicalAnalytics({
     ["kothrud-dark-store", { ...STORE_META["kothrud-dark-store"], placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 }],
     ["bhugaon-outlet", { ...STORE_META["bhugaon-outlet"], placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 }],
   ]);
-  for (const r of periodRows) {
-    if (!storeAggMap.has(r.storeId)) {
-      const meta = getStoreDisplay(r.storeId);
-      storeAggMap.set(r.storeId, { ...meta, placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 });
+  const ensureStore = (sid) => {
+    if (!storeAggMap.has(sid)) {
+      const meta = getStoreDisplay(sid);
+      storeAggMap.set(sid, { ...meta, placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 });
     }
-    const st = storeAggMap.get(r.storeId);
+    return storeAggMap.get(sid);
+  };
+  for (const r of periodRows) {
+    const st = ensureStore(r.storeId);
     st.placed += 1;
-    if (r.isDelivered) {
-      st.delivered += 1;
-      if (r.payment.paid) st.paidCount += 1;
-    } else if (r.isCancelled) {
+    if (r.isCancelled) {
       st.cancelled += 1;
-    } else {
+    } else if (!r.isDelivered) {
       st.open += 1;
       if (r.isOverdue) st.overdue += 1;
     }
-    if (r.isRevenueEligible) {
-      st.weightKg = round1(st.weightKg + r.weightKg);
-      st.revenue += r.net;
-    }
+  }
+  for (const r of deliveredRows) {
+    const st = ensureStore(r.storeId);
+    st.delivered += 1;
+    if (r.payment.paid) st.paidCount += 1;
+  }
+  for (const r of revenueRows) {
+    const st = ensureStore(r.storeId);
+    st.weightKg = round1(st.weightKg + r.weightKg);
+    st.revenue += r.net;
   }
   const stores = Array.from(storeAggMap.values()).map((st) => {
     const rev = Math.round(st.revenue);
@@ -1733,9 +1768,9 @@ export function computeCanonicalAnalytics({
   const monthlySeries = Array.from(monthlyMap.values())
     .sort((a, b) => a.monthKey.localeCompare(b.monthKey))
     .map((m) => {
-      const tot = Math.round(m.totalRevenue);
       const b2bRev = Math.round(m.b2bRevenue);
-      const b2cRev = tot - b2bRev;
+      const b2cRev = Math.round(m.b2cRevenue);
+      const tot = b2cRev + b2bRev;
       return {
         monthKey: m.monthKey,
         label: m.label,
@@ -1884,6 +1919,7 @@ export function computeCanonicalAnalytics({
       aovOverall: ordersDelivered > 0 ? Math.round(netRevenue / ordersDelivered) : 0,
       aovB2C: b2cDelivered.length > 0 ? Math.round(b2cRevenue / b2cDelivered.length) : 0,
       deliveredWeightKg,
+      totalDeliveredWeightKg,
       revPerKg,
       paidSharePct: roundPct(paidDeliveredCount, ordersDelivered),
       unpaidDeliveredCount: unpaidDeliveredRows.length,

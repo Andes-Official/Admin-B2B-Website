@@ -268,7 +268,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
   const [ridersMap, setRidersMap] = useState(() => new Map());
   const [riderShiftsMap, setRiderShiftsMap] = useState(() => new Map());
   const [openOrders, setOpenOrders] = useState([]);
-  const [dailyCap, setDailyCap] = useState(20);
+  const [dailyCap, setDailyCap] = useState(30);
   const [workersList, setWorkersList] = useState([]);
   const [todayShiftsMap, setTodayShiftsMap] = useState(() => new Map());
 
@@ -350,7 +350,7 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       doc(db, "store_settings", "config"),
       (snap) => {
         const rawCap = Number(snap.data()?.riderDailyOrderCap);
-        setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+        setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 30);
       },
       () => {}
     );

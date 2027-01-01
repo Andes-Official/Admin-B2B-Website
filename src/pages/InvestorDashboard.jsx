@@ -652,7 +652,9 @@ export default function InvestorDashboard() {
                         <tr key={row.monthKey}>
                           <td className="font-semibold text-[var(--text-primary)]">{row.label}</td>
                           <td className="tabular text-right text-[var(--text-secondary)]">{row.ordersDelivered.toLocaleString("en-IN")}</td>
-                          <td className="tabular text-right text-[var(--text-secondary)]">{row.weightKg.toFixed(1)}</td>
+                          <td className="tabular text-right text-[var(--text-secondary)]">
+                            {row.weightKg > 0 ? row.weightKg.toFixed(1) : (row.monthKey < "2026-01" ? "Not recorded" : "0.0")}
+                          </td>
                           <td className="tabular text-right text-[var(--text-secondary)]">{inr(row.b2cRevenue)}</td>
                           <td className="tabular text-right text-[var(--text-secondary)]">{inr(row.b2bRevenue)}</td>
                           <td className="tabular text-right font-semibold text-[var(--text-primary)]">{inr(row.totalRevenue)}</td>

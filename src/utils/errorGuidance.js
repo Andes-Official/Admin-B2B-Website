@@ -1,6 +1,19 @@
 /**
  * Plain-English error guidance helper for Andes Admin Portal.
+ * Preserves real server/business reasons and pairs every error with an accurate ANDES-* code.
  */
+
+import {
+  CHUNK_ERROR_RE,
+  extractReadableMessage,
+  INDEX_ERROR_RE,
+  inferErrorCode,
+  isHumanReadableMessage,
+  NETWORK_TRANSPORT_RE,
+  RACK_FULL_RE,
+  RIDER_CAP_RE,
+  RUNTIME_JS_RE,
+} from "./consoleErrors.js";
 
 export function classifyError(err, contextLabel = "") {
   const raw =
@@ -9,84 +22,94 @@ export function classifyError(err, contextLabel = "") {
       : String(err?.message || err?.code || err || "Unknown error");
   const code = String(err?.code || "").toLowerCase();
   const s = `${code} ${raw}`.toLowerCase();
-  const prefix = contextLabel ? `${contextLabel}: ` : "";
+  const cleanRaw = extractReadableMessage(err);
+  const readable = isHumanReadableMessage(cleanRaw);
+  const andesCode = inferErrorCode(err);
+  const label = String(contextLabel || "").trim();
+  const prefix = label ? `${label}: ` : "";
 
-  if (
-    s.includes("unavailable") ||
-    s.includes("network-request-failed") ||
-    s.includes("failed to fetch") ||
-    s.includes("networkerror") ||
-    s.includes("offline") ||
-    s.includes("timeout")
-  ) {
+  if (andesCode === "ANDES-UI-CHUNK" || CHUNK_ERROR_RE.test(s)) {
+    return {
+      kind: "chunk",
+      code: "ANDES-UI-CHUNK",
+      title: "App updated, reload needed",
+      explanation: "A newer version of the admin portal was deployed. Reload the page to continue.",
+      suggestions: ["Reload the page and try again."],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-NET-000" || NETWORK_TRANSPORT_RE.test(s)) {
     return {
       kind: "network",
+      code: "ANDES-NET-000",
       title: "Connection dropped",
       explanation: `${prefix}Could not reach the server. Check your internet and try again.`,
       suggestions: [
         "Verify Wi-Fi or broadband connection.",
         "Wait 5 seconds and click Retry.",
-        "Keep this tab open until the save confirms.",
       ],
       raw,
     };
   }
 
-  if (
-    s.includes("permission-denied") ||
-    s.includes("permission denied") ||
-    s.includes("403") ||
-    s.includes("forbidden")
-  ) {
+  if (andesCode === "ANDES-FN-504") {
+    return {
+      kind: "timeout",
+      code: "ANDES-FN-504",
+      title: "Request timed out",
+      explanation: `${prefix}The server took too long to respond.`,
+      suggestions: [
+        "Refresh to check if the update went through before retrying.",
+      ],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-AUTH-401") {
+    return {
+      kind: "auth",
+      code: "ANDES-AUTH-401",
+      title: "Session expired",
+      explanation: readable ? cleanRaw : `${prefix}Sign back in before retrying this change.`,
+      suggestions: [
+        "Sign out and log in again.",
+      ],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-FS-403" || andesCode === "ANDES-FN-403") {
     return {
       kind: "permission",
+      code: andesCode,
       title: "Permission blocked",
-      explanation: `${prefix}Your account role does not allow this action.`,
+      explanation: readable ? cleanRaw : `${prefix}Your account role does not allow this action.`,
       suggestions: [
         "Confirm you are logged in with an admin or authorized role.",
         "Check role permissions under Staff Accounts.",
-        "Sign out and back in if your role was just updated.",
       ],
       raw,
     };
   }
 
-  if (
-    s.includes("unauthenticated") ||
-    s.includes("401") ||
-    s.includes("requires-recent-login") ||
-    s.includes("session expired")
-  ) {
+  if (andesCode === "ANDES-RIDER-CAP" || RIDER_CAP_RE.test(cleanRaw)) {
     return {
-      kind: "auth",
-      title: "Session expired",
-      explanation: `${prefix}Sign back in before retrying this change.`,
-      suggestions: [
-        "Sign out and log in again.",
-        "Retry the action once authenticated.",
-      ],
+      kind: "rider_cap",
+      code: "ANDES-RIDER-CAP",
+      title: "Rider daily limit reached",
+      explanation: readable ? cleanRaw : `${prefix}This rider has reached the daily order limit.`,
+      suggestions: ["Pick another active rider."],
       raw,
     };
   }
 
-  if (s.includes("not-found") || s.includes("not found") || s.includes("404")) {
-    return {
-      kind: "not_found",
-      title: "Record not found",
-      explanation: `${prefix}This order or bag may have been deleted, reassigned, or merged.`,
-      suggestions: [
-        "Refresh the page to load the latest state.",
-        "Check Deletion Reports if the record is missing.",
-      ],
-      raw,
-    };
-  }
-
-  if (s.includes("slot full") || s.includes("3/3") || s.includes("capacity")) {
+  if (andesCode === "ANDES-RACK-FULL" || RACK_FULL_RE.test(cleanRaw)) {
     return {
       kind: "capacity",
+      code: "ANDES-RACK-FULL",
       title: "Rack slot is full (3/3)",
-      explanation: `${prefix}This rack slot already holds 3 bags.`,
+      explanation: readable ? cleanRaw : `${prefix}This rack slot already holds 3 bags.`,
       suggestions: [
         "Pick an open slot in the same rack zone.",
         "Clear any delivered bag still attached to that slot.",
@@ -95,9 +118,116 @@ export function classifyError(err, contextLabel = "") {
     };
   }
 
+  if (andesCode === "ANDES-FS-409" || INDEX_ERROR_RE.test(s)) {
+    return {
+      kind: "index",
+      code: "ANDES-FS-409",
+      title: "Database index needed",
+      explanation: `${prefix}This database view needs an index update before it can load.`,
+      suggestions: [
+        "Refresh the page and try again.",
+        "Share technical details with engineering if this repeats.",
+      ],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-FN-412" || andesCode === "ANDES-FN-409") {
+    return {
+      kind: "precondition",
+      code: andesCode,
+      title: label ? `${label} blocked` : "Action blocked",
+      explanation: readable ? cleanRaw : "This action cannot be completed right now.",
+      suggestions: [],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-FS-404" || andesCode === "ANDES-FN-404") {
+    return {
+      kind: "not_found",
+      code: andesCode,
+      title: label ? `${label} not found` : "Record not found",
+      explanation: readable
+        ? cleanRaw
+        : `${prefix}This order or bag may have been deleted, reassigned, or merged.`,
+      suggestions: ["Refresh the page to load the latest state."],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-FS-400" || andesCode === "ANDES-FN-400") {
+    return {
+      kind: "validation",
+      code: andesCode,
+      title: label ? `${label}: check input` : "Invalid input",
+      explanation: readable
+        ? cleanRaw
+        : `${prefix}One of the entered fields is missing or invalid.`,
+      suggestions: readable ? [] : ["Check required fields and try again."],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-AUTH-429" || andesCode === "ANDES-FN-429") {
+    return {
+      kind: "rate_limit",
+      code: andesCode,
+      title: "Limit reached",
+      explanation: readable ? cleanRaw : `${prefix}Too many requests right now.`,
+      suggestions: ["Wait a minute and try again."],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-FS-503") {
+    return {
+      kind: "unavailable",
+      code: "ANDES-FS-503",
+      title: "Database temporarily unavailable",
+      explanation: readable ? cleanRaw : `${prefix}Could not reach Firestore right now.`,
+      suggestions: ["Wait a few seconds and click Retry."],
+      raw,
+    };
+  }
+
+  if (andesCode === "ANDES-FN-500") {
+    return {
+      kind: "server",
+      code: "ANDES-FN-500",
+      title: label ? `${label} hit a server error` : "Server error",
+      explanation: readable ? cleanRaw : "The server hit an unexpected error while processing this action.",
+      suggestions: ["Retry once, or copy diagnostics JSON for engineering if it repeats."],
+      raw,
+    };
+  }
+
+  if (RUNTIME_JS_RE.test(`${err?.name || ""} ${raw}`)) {
+    return {
+      kind: "runtime",
+      code: "ANDES-UI-500",
+      title: label ? `${label} screen error` : "Screen error",
+      explanation: "A display error happened on this screen. Reload to recover.",
+      suggestions: ["Reload the page, or copy technical details if this repeats."],
+      raw,
+    };
+  }
+
+  if (readable) {
+    return {
+      kind: "rule",
+      code: "ANDES-OPS-422",
+      title: label ? `${label} blocked` : "Action could not finish",
+      explanation: cleanRaw,
+      suggestions: [],
+      raw,
+    };
+  }
+
   return {
     kind: "generic",
-    title: contextLabel ? `${contextLabel} failed` : "Something went wrong",
+    code: andesCode,
+    title: label ? `${label} failed` : "Something went wrong",
     explanation: "The action could not be completed due to an unexpected error.",
     suggestions: [
       "Check your internet connection and click Retry.",
@@ -111,5 +241,6 @@ export function classifyError(err, contextLabel = "") {
 export function formatActionableError(err, contextLabel = "") {
   const info = classifyError(err, contextLabel);
   const tip = info.suggestions?.[0] ? ` Try: ${info.suggestions[0]}` : "";
-  return `${info.title}. ${info.explanation}${tip}`;
+  const codeTag = info.code ? ` (${info.code})` : "";
+  return `${info.title}: ${info.explanation}${tip}${codeTag}`;
 }

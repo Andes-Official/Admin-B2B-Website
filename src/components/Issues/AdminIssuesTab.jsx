@@ -498,13 +498,19 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
             <EmptyState
               icon={FiCheckCircle}
               title={
-                activeSection === "manager"
-                  ? "No manager operational issues logged"
-                  : activeSection === "customer"
-                    ? "No customer complaints recorded"
-                    : (activeKpis?.pending || 0) > 0
+                statusFilter === "Critical"
+                  ? ((activeKpis?.pending || 0) > 0
                       ? `No critical or high issues (${activeKpis.pending} other open)`
-                      : "All clear — zero outstanding issues"
+                      : "No critical or high issues")
+                  : statusFilter === "Resolved"
+                    ? "No resolved issues yet"
+                    : statusFilter === "Pending"
+                      ? "All clear — zero pending issues"
+                      : activeSection === "manager"
+                        ? "No manager operational issues logged"
+                        : activeSection === "customer"
+                          ? "No customer complaints recorded"
+                          : "All clear — zero outstanding issues"
               }
               message={
                 activeSection === "manager"

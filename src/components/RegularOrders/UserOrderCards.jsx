@@ -64,7 +64,7 @@ export default function UserOrderCards({ analytics, registeredUserIds, totalRegi
       <Group title="Users">
         <Card title="Total Users" value={analytics.totalUsersCount} hint="Unique customers who have ordered at least once" icon={FiUsers} color="text-blue-600" bg="bg-blue-50" />
         <Card title="Registered Users" value={registered ?? "…"} hint="Registered on the Andes app" icon={FiUserPlus} color="text-purple-600" bg="bg-purple-50" />
-        <Card title="Active Users" value={analytics.activeUsersCount} hint="Ordered in the selected period" icon={FiUserCheck} color="text-emerald-600" bg="bg-emerald-50" />
+        <Card title="Active Registered" value={registered === null ? "…" : activeRegistered} hint="Registered on app, ordered in period" icon={FiUserCheck} color="text-emerald-600" bg="bg-emerald-50" />
         <Card title="Dormant Users" value={dormant ?? "…"} hint="Registered, no order in the selected period" icon={FiAlertTriangle} color="text-orange-600" bg="bg-orange-50" />
       </Group>
 
