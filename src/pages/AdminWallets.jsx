@@ -35,7 +35,8 @@ import {
 import { auth, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
-import { DangerZoneModal, EChartCard, MetricFormulaEye, RollingNumber, SlideOverDrawer, SlidingTabs, StatusPill } from "../components/ui";
+import EChartCard from "../components/ui/EChartCard";
+import { DangerZoneModal, MetricFormulaEye, RollingNumber, SlideOverDrawer, SlidingTabs, StatusPill } from "../components/ui";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useSearchHistory } from "../hooks/useSearchHistory";

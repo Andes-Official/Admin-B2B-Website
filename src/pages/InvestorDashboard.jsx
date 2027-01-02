@@ -11,9 +11,9 @@ import {
 import { db } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
+import EChartCard from "../components/ui/EChartCard";
 import {
   ConsoleSkeleton,
-  EChartCard,
   MetricFormulaEye,
   RollingNumber,
   StatusPill,

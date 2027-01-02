@@ -734,6 +734,7 @@ function normalizeIssueRecord(raw, nowMs) {
 }
 
 const NORMALIZED_ROW_CACHE = new WeakMap();
+const OVERVIEW_ROW_CACHE = new WeakMap();
 
 function getCachedNormalizedRow(o, nowMs, todayStr) {
   const minuteBucket = Math.floor(nowMs / 60000);
@@ -741,12 +742,23 @@ function getCachedNormalizedRow(o, nowMs, todayStr) {
   if (cached && cached.todayStr === todayStr && cached.minuteBucket === minuteBucket) {
     return cached.row;
   }
-  const row = normalizeOrderRow(o, nowMs, todayStr);
+  const row = normalizeOrderRow(o, nowMs, todayStr, { overviewOnly: false });
   NORMALIZED_ROW_CACHE.set(o, { todayStr, minuteBucket, row });
   return row;
 }
 
-function normalizeOrderRow(o, nowMs, todayStr) {
+function getCachedOverviewRow(o, nowMs, todayStr) {
+  const minuteBucket = Math.floor(nowMs / 60000);
+  const cached = OVERVIEW_ROW_CACHE.get(o);
+  if (cached && cached.todayStr === todayStr && cached.minuteBucket === minuteBucket) {
+    return cached.row;
+  }
+  const row = normalizeOrderRow(o, nowMs, todayStr, { overviewOnly: true });
+  OVERVIEW_ROW_CACHE.set(o, { todayStr, minuteBucket, row });
+  return row;
+}
+
+function normalizeOrderRow(o, nowMs, todayStr, { overviewOnly = false } = {}) {
   const b2b = Boolean(
     o.type === "student" ||
       o.type === "linen" ||
@@ -905,11 +917,11 @@ function normalizeOrderRow(o, nowMs, todayStr) {
 
   const storeId = inferStoreId(o);
   const storeMeta = getStoreDisplay(storeId);
-  const serviceName = resolvePrimaryServiceName(o);
+  const serviceName = overviewOnly ? "" : resolvePrimaryServiceName(o);
   const channel = classifyChannel(o, b2b, storeId);
-  const riderRaw = extractRiderRaw(o);
-  const riderName = canonicalRiderName(riderRaw);
-  const riderIsTest = isTestRider(riderRaw);
+  const riderRaw = overviewOnly ? "" : extractRiderRaw(o);
+  const riderName = overviewOnly ? "" : canonicalRiderName(riderRaw);
+  const riderIsTest = overviewOnly ? false : isTestRider(riderRaw);
   const payment = extractPaymentInfo(o);
   const cancelInfo = isCancelled ? bucketCancellationReason(o.cancellationReason || o.cancelReason || o.reason) : null;
   const isTest = isTestOrder(o);
@@ -959,16 +971,17 @@ function normalizeOrderRow(o, nowMs, todayStr) {
   const effectiveRevNet = !b2b && partialMeta.trips.length > 0 && !partialMeta.prepaid && !isDelivered && !isReadyOrOfd
     ? partialMeta.tripsPaidSum
     : net;
-  const revEvents = !b2b && partialMeta.trips.length > 0 && !partialMeta.prepaid
-    ? getOrderRevenueEvents(o, {
-        total: net,
-        isEligible: isRevenueEligible,
-        defaultRevDay: isDelivered && deliveredMs ? msToIstDay(deliveredMs) : dayStr,
-        isDelivered,
-        isFinalReadyOrOfd: Boolean(isReadyOrOfd && !partialMeta.isPartDelivered),
-        isFullyPaid: payment.paid,
-      })
-    : null;
+  const revEvents =
+    !overviewOnly && !b2b && partialMeta.trips.length > 0 && !partialMeta.prepaid
+      ? getOrderRevenueEvents(o, {
+          total: net,
+          isEligible: isRevenueEligible,
+          defaultRevDay: isDelivered && deliveredMs ? msToIstDay(deliveredMs) : dayStr,
+          isDelivered,
+          isFinalReadyOrOfd: Boolean(isReadyOrOfd && !partialMeta.isPartDelivered),
+          isFullyPaid: payment.paid,
+        })
+      : null;
 
   const onTimeEligible = Boolean(isDelivered && deliveredMs && promisedMs);
   const onTime = onTimeEligible ? deliveredMs <= promisedMs : null;
@@ -1021,7 +1034,7 @@ function normalizeOrderRow(o, nowMs, todayStr) {
     customerName,
     customerKey,
     phone,
-    zone: resolveZone(o),
+    zone: overviewOnly ? "" : resolveZone(o),
     source: String(o.acquisitionSource || o.customerAcquisitionSource || channel || "Other").trim(),
     onTimeEligible,
     onTime,
@@ -1043,10 +1056,12 @@ export function computeCanonicalAnalytics({
   channel = "all",
   excludeTestOrders = true,
   excludeTestRiders = true,
+  mode = "full",
   nowMs = Date.now(),
 } = {}) {
   const todayStr = todayIstDay(nowMs);
-  const catalogMap = buildCatalogCostMap(catalog);
+  const isOverviewMode = mode === "overview" && (!service || service === "all");
+  const catalogMap = isOverviewMode ? null : buildCatalogCostMap(catalog);
 
   // Separate real orders from embedded issue docs (non-mutating)
   const rawOrderDocs = [];
@@ -1069,13 +1084,16 @@ export function computeCanonicalAnalytics({
   const allIssues = Array.from(issueMap.values());
 
   // Normalize every order row once (WeakMap cached by object ref + IST day + minute bucket)
-  const normalizedAll = rawOrderDocs.map((o) => getCachedNormalizedRow(o, nowMs, todayStr)).filter(Boolean);
+  const normalizedAll = rawOrderDocs
+    .map((o) => (isOverviewMode ? getCachedOverviewRow(o, nowMs, todayStr) : getCachedNormalizedRow(o, nowMs, todayStr)))
+    .filter(Boolean);
 
   // Apply global toggle filter for test orders ONLY.
   // Never drop real customer orders from revenue/customer KPIs just because of a test rider name.
-  const testRidersExcludedCount = excludeTestRiders
-    ? normalizedAll.filter((r) => r.riderIsTest && (!excludeTestOrders || !r.isTest)).length
-    : 0;
+  const testRidersExcludedCount =
+    !isOverviewMode && excludeTestRiders
+      ? normalizedAll.filter((r) => r.riderIsTest && (!excludeTestOrders || !r.isTest)).length
+      : 0;
   const cleanAll = normalizedAll.filter((r) => {
     if (excludeTestOrders && r.isTest) return false;
     return true;
@@ -1085,7 +1103,7 @@ export function computeCanonicalAnalytics({
   const testOrdersExcludedCount = excludeTestOrders ? normalizedAll.filter((r) => r.isTest).length : 0;
 
   // Collect filter dropdown options from cleanAll
-  const availableServices = Array.from(new Set(cleanAll.map((r) => r.serviceName))).sort();
+  const availableServices = isOverviewMode ? [] : Array.from(new Set(cleanAll.map((r) => r.serviceName))).sort();
   const availableChannels = [...CANONICAL_CHANNELS];
   const availableStores = Array.from(new Set(["kothrud-dark-store", "bhugaon-outlet", ...cleanAll.map((r) => r.storeId)])).map(
     (id) => getStoreDisplay(id)
@@ -1216,13 +1234,28 @@ export function computeCanonicalAnalytics({
   const ordersDeltaPct =
     !isAllTime && prevOrdersPlaced > 0 ? round1(((ordersPlaced - prevOrdersPlaced) / prevOrdersPlaced) * 100) : null;
 
-  // Customer acquisition / repeat (B2C first delivered order across full history)
+  // Customer acquisition / repeat (B2C first delivered order across full history — single O(N) pass)
   const firstB2cByCustomer = new Map();
-  const sortedB2cDeliveredAll = [...scopedAll]
-    .filter((r) => !r.b2b && r.isDelivered)
-    .sort((a, b) => a.dayStr.localeCompare(b.dayStr) || (a.createdMs || 0) - (b.createdMs || 0));
-  for (const r of sortedB2cDeliveredAll) {
-    if (!firstB2cByCustomer.has(r.customerKey)) firstB2cByCustomer.set(r.customerKey, r);
+  const customerActivityMonths = isOverviewMode ? null : new Map();
+  for (const r of scopedAll) {
+    if (r.b2b || !r.isDelivered) continue;
+    const prev = firstB2cByCustomer.get(r.customerKey);
+    if (
+      !prev ||
+      r.dayStr < prev.dayStr ||
+      (r.dayStr === prev.dayStr && (r.createdMs || 0) < (prev.createdMs || 0))
+    ) {
+      firstB2cByCustomer.set(r.customerKey, r);
+    }
+    if (customerActivityMonths) {
+      const mk = monthKeyFromDay(r.dayStr);
+      let set = customerActivityMonths.get(r.customerKey);
+      if (!set) {
+        set = new Set();
+        customerActivityMonths.set(r.customerKey, set);
+      }
+      set.add(mk);
+    }
   }
   const activeB2cCustomersSet = new Set(b2cDelivered.map((r) => r.customerKey));
   const newCustomerOrders = [...firstB2cByCustomer.values()].filter((r) => r.dayStr >= start && r.dayStr <= end);
@@ -1319,6 +1352,252 @@ export function computeCanonicalAnalytics({
   const hourlySeries = Array.from(hourlyMap.values());
   const hourlyHasData = hourlySeries.some((h) => h.placed > 0 || h.delivered > 0);
 
+  // 7-Channel Breakdown (keep placed/cancelled from periodRows; align delivered & revenue to headline KPIs)
+  const channelMap = new Map(
+    CANONICAL_CHANNELS.map((ch) => [ch, { channel: ch, placed: 0, delivered: 0, cancelled: 0, weightKg: 0, netRevenue: 0 }])
+  );
+  for (const r of periodRows) {
+    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
+    entry.placed += 1;
+    if (r.isCancelled) entry.cancelled += 1;
+  }
+  for (const r of deliveredRows) {
+    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
+    entry.delivered += 1;
+  }
+  for (const r of revenueRows) {
+    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
+    entry.weightKg = round1(entry.weightKg + r.weightKg);
+    entry.netRevenue += r.net;
+  }
+  const channelsSorted = Array.from(channelMap.values())
+    .map((c) => ({ ...c, netRevenue: Math.round(c.netRevenue) }))
+    .sort((a, b) => b.netRevenue - a.netRevenue || b.placed - a.placed);
+  const channelTotalRev = channelsSorted.reduce((s, c) => s + c.netRevenue, 0);
+  const channelShares = largestRemainderPercents(channelsSorted, (c) => c.netRevenue, channelTotalRev);
+  const channels = channelsSorted.map((c, idx) => ({
+    ...c,
+    sharePct: channelShares[idx],
+    revPerKg: c.weightKg > 0 ? Math.round(c.netRevenue / c.weightKg) : 0,
+  }));
+
+  // Cancellation 6-Bucket Breakdown
+  const cancelMap = new Map(CANCELLATION_BUCKETS.map((b) => [b, { bucket: b, count: 0, warnings: 0 }]));
+  for (const r of cancelledRows) {
+    const b = r.cancelInfo?.bucket || "Other";
+    const entry = cancelMap.get(b) || cancelMap.get("Other");
+    entry.count += 1;
+    if (r.cancelInfo?.warning) entry.warnings += 1;
+  }
+  const cancellations = Array.from(cancelMap.values()).sort((a, b) => b.count - a.count);
+
+  // Customer Experience / Issues Breakdown (needed by Overview)
+  const rootCauseMap = new Map();
+  for (const iss of periodIssues) {
+    const key = iss.rootCause || "General Complaint";
+    if (!rootCauseMap.has(key)) rootCauseMap.set(key, { cause: key, total: 0, open: 0, resolved: 0 });
+    const e = rootCauseMap.get(key);
+    e.total += 1;
+    if (iss.resolved) e.resolved += 1;
+    else e.open += 1;
+  }
+  const cx = {
+    totalIssues: periodIssues.length,
+    openIssues: periodIssues.filter((i) => !i.resolved).length,
+    openIssuesAllTime: openIssuesNow.length,
+    resolvedIssues: periodIssues.filter((i) => i.resolved).length,
+    issueRatePct: roundPct(periodIssues.length, ordersDelivered),
+    rewashCount,
+    rewashRatePct: roundPct(rewashCount, ordersDelivered),
+    byRootCause: Array.from(rootCauseMap.values()).sort((a, b) => b.total - a.total),
+  };
+
+  // Store Facility Split (always includes both flagship facilities — needed by Overview)
+  const storeAggMap = new Map([
+    ["kothrud-dark-store", { ...STORE_META["kothrud-dark-store"], placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 }],
+    ["bhugaon-outlet", { ...STORE_META["bhugaon-outlet"], placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 }],
+  ]);
+  const ensureStore = (sid) => {
+    if (!storeAggMap.has(sid)) {
+      const meta = getStoreDisplay(sid);
+      storeAggMap.set(sid, { ...meta, placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 });
+    }
+    return storeAggMap.get(sid);
+  };
+  for (const r of periodRows) {
+    const st = ensureStore(r.storeId);
+    st.placed += 1;
+    if (r.isCancelled) {
+      st.cancelled += 1;
+    } else if (!r.isDelivered) {
+      st.open += 1;
+      if (r.isOverdue) st.overdue += 1;
+    }
+  }
+  for (const r of deliveredRows) {
+    const st = ensureStore(r.storeId);
+    st.delivered += 1;
+    if (r.payment.paid) st.paidCount += 1;
+  }
+  for (const r of revenueRows) {
+    const st = ensureStore(r.storeId);
+    st.weightKg = round1(st.weightKg + r.weightKg);
+    st.revenue += r.net;
+  }
+  const stores = Array.from(storeAggMap.values()).map((st) => {
+    const rev = Math.round(st.revenue);
+    return {
+      ...st,
+      revenue: rev,
+      revPerKg: st.weightKg > 0 ? Math.round(rev / st.weightKg) : 0,
+      paidSharePct: roundPct(st.paidCount, st.delivered),
+    };
+  });
+
+  // Priority Exceptions Queue (verdict-first for Overview)
+  const exceptions = [];
+  if (ordersOverdue > 0) {
+    exceptions.push({
+      id: "overdue",
+      severity: "critical",
+      title: `${ordersOverdue} overdue open order${ordersOverdue === 1 ? "" : "s"}`,
+      detail: "Past promised drop date and not yet marked delivered.",
+      target: "ledger-overdue",
+      actionLabel: "Inspect orders",
+    });
+  }
+  if (openIssuesNow.length > 0) {
+    const highCount = openIssuesNow.filter((i) => i.severity === "critical" || i.severity === "high").length;
+    exceptions.push({
+      id: "issues",
+      severity: highCount > 0 ? "critical" : "warning",
+      title: `${openIssuesNow.length} open customer issue${openIssuesNow.length === 1 ? "" : "s"}`,
+      detail: highCount > 0 ? `${highCount} marked high or critical priority.` : "Pending support resolution.",
+      target: "issues",
+      actionLabel: "Open issues",
+    });
+  }
+  const outsideCancels = cancellations.find((c) => c.bucket === "Outside Service Area")?.count || 0;
+  if (outsideCancels > 0) {
+    exceptions.push({
+      id: "outside-area",
+      severity: "warning",
+      title: `${outsideCancels} cancellation${outsideCancels === 1 ? "" : "s"} outside service area`,
+      detail: "Potential coverage gap in high-demand Pune pockets.",
+      target: "zones",
+      actionLabel: "View zones",
+    });
+  }
+  if (unpaidDeliveredRows.length > 0) {
+    exceptions.push({
+      id: "unpaid",
+      severity: "warning",
+      title: `${unpaidDeliveredRows.length} delivered order${unpaidDeliveredRows.length === 1 ? "" : "s"} unpaid`,
+      detail: `₹${unpaidDeliveredAmount.toLocaleString("en-IN")} awaiting collection reconciliation.`,
+      target: "ledger-unpaid",
+      actionLabel: "Reconcile",
+    });
+  }
+  if (invalidCancelWarnings.length > 0) {
+    exceptions.push({
+      id: "bad-cancel",
+      severity: "info",
+      title: `${invalidCancelWarnings.length} invalid cancel reason${invalidCancelWarnings.length === 1 ? "" : "s"} flagged`,
+      detail: 'Contains "delivery done" / "drop done" text; isolated under Other.',
+      target: "leakage",
+      actionLabel: "Audit leakage",
+    });
+  }
+
+  if (isOverviewMode) {
+    return {
+      meta: {
+        start,
+        end,
+        prevStart,
+        prevEnd,
+        spanDays,
+        isAllTime,
+        todayStr,
+        timezone: "Asia/Kolkata",
+        testOrdersExcludedCount,
+        testRidersExcludedCount: 0,
+        invalidCancelReasonsCount: invalidCancelWarnings.length,
+        availableServices: [],
+        availableChannels,
+        availableStores,
+      },
+      kpis: {
+        ordersPlaced,
+        ordersDelivered,
+        ordersOpen,
+        ordersCancelled,
+        ordersOverdue,
+        ordersStuckLegacy,
+        deliveryRatePct: roundPct(ordersDelivered, ordersPlaced),
+        cancelRatePct: roundPct(ordersCancelled, ordersPlaced),
+        grossRevenue,
+        discounts,
+        netRevenue,
+        aovOverall: ordersDelivered > 0 ? Math.round(netRevenue / ordersDelivered) : 0,
+        aovB2C: b2cDelivered.length > 0 ? Math.round(b2cRevenue / b2cDelivered.length) : 0,
+        deliveredWeightKg,
+        totalDeliveredWeightKg,
+        revPerKg,
+        paidSharePct: roundPct(paidDeliveredCount, ordersDelivered),
+        unpaidDeliveredCount: unpaidDeliveredRows.length,
+        unpaidDeliveredAmount,
+        unpaidActiveDeliveryCount: unpaidActiveDeliveryRows.length,
+        unpaidActiveDeliveryAmount,
+        deliveredBreakdown,
+        b2cRevenue,
+        b2bRevenue,
+        prevNetRevenue,
+        prevOrdersPlaced,
+        prevPeriodDeltaPct,
+        ordersDeltaPct,
+        activeCustomers: activeB2cCustomersSet.size,
+        newCustomers: newCustomerOrders.length,
+        repeatCustomers,
+        repeatSharePct: roundPct(repeatCustomers, activeB2cCustomersSet.size),
+      },
+      dailySeries,
+      hourlySeries,
+      hourlyMeta: { untimedCount, hasTimedData: hourlyHasData },
+      forecast7d: [],
+      channels,
+      cancellations,
+      sankey: { nodes: [], links: [], conserved: true },
+      heatmap: {
+        data: [],
+        max: 0,
+        weekdayLabels: [...WEEKDAY_LABELS],
+        hourLabels: [...HOUR_LABELS],
+        missingHourCount: 0,
+      },
+      waterfall: { items: [], netMargin: 0, marginPct: 0, hasEstimatedCosts: false },
+      cohorts: [],
+      services: [],
+      sources: [],
+      subscriptions: {
+        planRedemptions: 0,
+        redeemingCustomers: 0,
+        redeemedWeightKg: 0,
+        passOrders: 0,
+        passCustomers: 0,
+        byService: [],
+      },
+      cx,
+      riders: [],
+      riderReconciliationRows: [],
+      zones: [],
+      stores,
+      monthlySeries: [],
+      exceptions,
+      ledgerRows: [],
+    };
+  }
+
   // 14-day moving average forecast with damped weekend multiplier computed from scopedAll so 1d/3d stay accurate
   const fcStart = addIstDays(end, -13);
   const fcMap = new Map();
@@ -1362,45 +1641,6 @@ export function computeCanonicalAnalytics({
       isForecast: true,
     };
   });
-
-  // 7-Channel Breakdown (keep placed/cancelled from periodRows; align delivered & revenue to headline KPIs)
-  const channelMap = new Map(
-    CANONICAL_CHANNELS.map((ch) => [ch, { channel: ch, placed: 0, delivered: 0, cancelled: 0, weightKg: 0, netRevenue: 0 }])
-  );
-  for (const r of periodRows) {
-    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
-    entry.placed += 1;
-    if (r.isCancelled) entry.cancelled += 1;
-  }
-  for (const r of deliveredRows) {
-    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
-    entry.delivered += 1;
-  }
-  for (const r of revenueRows) {
-    const entry = channelMap.get(r.channel) || channelMap.get("Call / Other");
-    entry.weightKg = round1(entry.weightKg + r.weightKg);
-    entry.netRevenue += r.net;
-  }
-  const channelsSorted = Array.from(channelMap.values())
-    .map((c) => ({ ...c, netRevenue: Math.round(c.netRevenue) }))
-    .sort((a, b) => b.netRevenue - a.netRevenue || b.placed - a.placed);
-  const channelTotalRev = channelsSorted.reduce((s, c) => s + c.netRevenue, 0);
-  const channelShares = largestRemainderPercents(channelsSorted, (c) => c.netRevenue, channelTotalRev);
-  const channels = channelsSorted.map((c, idx) => ({
-    ...c,
-    sharePct: channelShares[idx],
-    revPerKg: c.weightKg > 0 ? Math.round(c.netRevenue / c.weightKg) : 0,
-  }));
-
-  // Cancellation 6-Bucket Breakdown
-  const cancelMap = new Map(CANCELLATION_BUCKETS.map((b) => [b, { bucket: b, count: 0, warnings: 0 }]));
-  for (const r of cancelledRows) {
-    const b = r.cancelInfo?.bucket || "Other";
-    const entry = cancelMap.get(b) || cancelMap.get("Other");
-    entry.count += 1;
-    if (r.cancelInfo?.warning) entry.warnings += 1;
-  }
-  const cancellations = Array.from(cancelMap.values()).sort((a, b) => b.count - a.count);
 
   // Order Leakage Sankey (STRICT conservation: zero negative, zero double-count)
   const awaitingPickupCount = openRows.filter((r) => !r.isPickedUp).length;
@@ -1529,12 +1769,6 @@ export function computeCanonicalAnalytics({
   const endMonthKey = monthKeyFromDay(end);
   const currentMonthKey = monthKeyFromDay(todayStr);
   const cohortMonths = [-3, -2, -1, 0].map((offset) => shiftMonthKey(endMonthKey, offset));
-  const customerActivityMonths = new Map();
-  for (const r of sortedB2cDeliveredAll) {
-    const mk = monthKeyFromDay(r.dayStr);
-    if (!customerActivityMonths.has(r.customerKey)) customerActivityMonths.set(r.customerKey, new Set());
-    customerActivityMonths.get(r.customerKey).add(mk);
-  }
   const membersByCohortMonth = new Map();
   for (const entry of firstB2cByCustomer.entries()) {
     const mk = monthKeyFromDay(entry[1].dayStr);
@@ -1590,27 +1824,6 @@ export function computeCanonicalAnalytics({
     passOrders: passRows.length,
     passCustomers: new Set(passRows.map((r) => r.customerKey)).size,
     byService: Array.from(subBySvcMap.values()).sort((a, b) => b.orders - a.orders),
-  };
-
-  // Customer Experience / Issues Breakdown
-  const rootCauseMap = new Map();
-  for (const iss of periodIssues) {
-    const key = iss.rootCause || "General Complaint";
-    if (!rootCauseMap.has(key)) rootCauseMap.set(key, { cause: key, total: 0, open: 0, resolved: 0 });
-    const e = rootCauseMap.get(key);
-    e.total += 1;
-    if (iss.resolved) e.resolved += 1;
-    else e.open += 1;
-  }
-  const cx = {
-    totalIssues: periodIssues.length,
-    openIssues: periodIssues.filter((i) => !i.resolved).length,
-    openIssuesAllTime: openIssuesNow.length,
-    resolvedIssues: periodIssues.filter((i) => i.resolved).length,
-    issueRatePct: roundPct(periodIssues.length, ordersDelivered),
-    rewashCount,
-    rewashRatePct: roundPct(rewashCount, ordersDelivered),
-    byRootCause: Array.from(rootCauseMap.values()).sort((a, b) => b.total - a.total),
   };
 
   // Riders Performance Table (excludeTestRiders filters table rows ONLY, never orders!)
@@ -1722,48 +1935,6 @@ export function computeCanonicalAnalytics({
     .map((z) => ({ ...z, cancelRatePct: roundPct(z.cancelled, z.placed) }))
     .sort((a, b) => b.placed - a.placed || b.revenue - a.revenue);
 
-  // Store Facility Split (always includes both flagship facilities)
-  const storeAggMap = new Map([
-    ["kothrud-dark-store", { ...STORE_META["kothrud-dark-store"], placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 }],
-    ["bhugaon-outlet", { ...STORE_META["bhugaon-outlet"], placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 }],
-  ]);
-  const ensureStore = (sid) => {
-    if (!storeAggMap.has(sid)) {
-      const meta = getStoreDisplay(sid);
-      storeAggMap.set(sid, { ...meta, placed: 0, delivered: 0, open: 0, overdue: 0, cancelled: 0, weightKg: 0, revenue: 0, paidCount: 0 });
-    }
-    return storeAggMap.get(sid);
-  };
-  for (const r of periodRows) {
-    const st = ensureStore(r.storeId);
-    st.placed += 1;
-    if (r.isCancelled) {
-      st.cancelled += 1;
-    } else if (!r.isDelivered) {
-      st.open += 1;
-      if (r.isOverdue) st.overdue += 1;
-    }
-  }
-  for (const r of deliveredRows) {
-    const st = ensureStore(r.storeId);
-    st.delivered += 1;
-    if (r.payment.paid) st.paidCount += 1;
-  }
-  for (const r of revenueRows) {
-    const st = ensureStore(r.storeId);
-    st.weightKg = round1(st.weightKg + r.weightKg);
-    st.revenue += r.net;
-  }
-  const stores = Array.from(storeAggMap.values()).map((st) => {
-    const rev = Math.round(st.revenue);
-    return {
-      ...st,
-      revenue: rev,
-      revPerKg: st.weightKg > 0 ? Math.round(rev / st.weightKg) : 0,
-      paidSharePct: roundPct(st.paidCount, st.delivered),
-    };
-  });
-
   // Monthly Trajectory (all-time respecting toggles + store/service/channel)
   const monthlyMap = new Map();
   for (const r of scopedAll) {
@@ -1816,61 +1987,6 @@ export function computeCanonicalAnalytics({
         b2bSharePct: roundPct(b2bRev, tot),
       };
     });
-
-  // Priority Exceptions Queue (verdict-first for Overview)
-  const exceptions = [];
-  if (ordersOverdue > 0) {
-    exceptions.push({
-      id: "overdue",
-      severity: "critical",
-      title: `${ordersOverdue} overdue open order${ordersOverdue === 1 ? "" : "s"}`,
-      detail: "Past promised drop date and not yet marked delivered.",
-      target: "ledger-overdue",
-      actionLabel: "Inspect orders",
-    });
-  }
-  if (openIssuesNow.length > 0) {
-    const highCount = openIssuesNow.filter((i) => i.severity === "critical" || i.severity === "high").length;
-    exceptions.push({
-      id: "issues",
-      severity: highCount > 0 ? "critical" : "warning",
-      title: `${openIssuesNow.length} open customer issue${openIssuesNow.length === 1 ? "" : "s"}`,
-      detail: highCount > 0 ? `${highCount} marked high or critical priority.` : "Pending support resolution.",
-      target: "issues",
-      actionLabel: "Open issues",
-    });
-  }
-  const outsideCancels = cancellations.find((c) => c.bucket === "Outside Service Area")?.count || 0;
-  if (outsideCancels > 0) {
-    exceptions.push({
-      id: "outside-area",
-      severity: "warning",
-      title: `${outsideCancels} cancellation${outsideCancels === 1 ? "" : "s"} outside service area`,
-      detail: "Potential coverage gap in high-demand Pune pockets.",
-      target: "zones",
-      actionLabel: "View zones",
-    });
-  }
-  if (unpaidDeliveredRows.length > 0) {
-    exceptions.push({
-      id: "unpaid",
-      severity: "warning",
-      title: `${unpaidDeliveredRows.length} delivered order${unpaidDeliveredRows.length === 1 ? "" : "s"} unpaid`,
-      detail: `₹${unpaidDeliveredAmount.toLocaleString("en-IN")} awaiting collection reconciliation.`,
-      target: "ledger-unpaid",
-      actionLabel: "Reconcile",
-    });
-  }
-  if (invalidCancelWarnings.length > 0) {
-    exceptions.push({
-      id: "bad-cancel",
-      severity: "info",
-      title: `${invalidCancelWarnings.length} invalid cancel reason${invalidCancelWarnings.length === 1 ? "" : "s"} flagged`,
-      detail: 'Contains "delivery done" / "drop done" text; isolated under Other.',
-      target: "leakage",
-      actionLabel: "Audit leakage",
-    });
-  }
 
   // Master Order Ledger Rows (newest first)
   const ledgerRows = [...periodRows]

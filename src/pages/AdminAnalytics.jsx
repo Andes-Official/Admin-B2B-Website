@@ -18,9 +18,9 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import SubscriptionsPassTab from "../components/Analytics/SubscriptionsPassTab";
 import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
+import EChartCard from "../components/ui/EChartCard";
 import {
   ConsoleSkeleton,
-  EChartCard,
   MetricFormulaEye,
   RollingNumber,
   SlidingTabs,

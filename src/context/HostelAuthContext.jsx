@@ -13,6 +13,13 @@ import { clearAllAdminDataCaches } from "../utils/adminDataCache";
 import { resetStoreConfigStore } from "../hooks/useStoreConfig";
 import { resetSharedFirestoreCollections } from "../utils/sharedFirestoreCollections";
 import {
+  clearLastPortalTarget,
+  clearOverviewSnapshots,
+  writeLastPortalTarget,
+} from "../utils/overviewSnapshotCache";
+import { isTestOrder, todayIstDay, tsToMs } from "../utils/canonicalAnalytics";
+import { isWalkInOrder } from "../utils/orderPricing";
+import {
   canAccessTab as checkCanAccessTab,
   getEffectiveAllowedTabs,
   getEffectivePermissions,
@@ -121,6 +128,133 @@ function clearPortalCaches() {
   clearAllAdminDataCaches();
   resetStoreConfigStore();
   resetSharedFirestoreCollections();
+  clearOverviewSnapshots();
+  clearLastPortalTarget();
+}
+
+const NON_ACTIVE_CART_STATUSES = new Set([
+  "cancelled",
+  "canceled",
+  "rejected",
+  "abandoned",
+  "initiated",
+  "failed",
+  "deleted",
+  "archived",
+]);
+
+function isOrdersRoutePath() {
+  if (typeof window === "undefined") return false;
+  const p = window.location.pathname || "/";
+  if (p.startsWith("/client")) return true;
+  if (/^\/admin\/?$/.test(p)) return true;
+  const orderPrefixes = [
+    "/admin/regular-orders",
+    "/admin/b2b-orders",
+    "/admin/dark-store",
+    "/admin/checklist",
+    "/admin/analytics",
+    "/admin/order-editor",
+    "/admin/investors",
+    "/admin/riders",
+    "/admin/live-tracking",
+    "/admin/issues",
+  ];
+  return orderPrefixes.some((prefix) => p === prefix || p.startsWith(`${prefix}/`));
+}
+
+const STATUS_PRIORITY = {
+  Delivered: 6,
+  Completed: 6,
+  "Out for Delivery": 5,
+  "Delivery Partner on the Way": 5,
+  "Partially Delivered": 4.5,
+  "Ready for Delivery": 4.2,
+  "Reached Laundry Facility": 3.5,
+  "Pickup Done": 4,
+  Processing: 3,
+  Confirmed: 2,
+  Pending: 1,
+  Tracking: 0,
+  Abandoned: -1,
+  Cancelled: -2,
+};
+
+const LIVE_PARTIAL_FIELDS = new Set([
+  "partialDelivery",
+  "partiallyDelivered",
+  "isPartiallyDelivered",
+  "partialDeliveryReady",
+  "partialDeliveries",
+  "partialBill",
+  "partialPending",
+  "deliveredJuteBagIds",
+  "pendingJuteBagIds",
+  "readyBagIds",
+  "deliveryJuteBagIds",
+  "receivedJuteBagIds",
+  "amountPaid",
+  "amountDue",
+]);
+
+function smartMergeOrders(existing, order, { isAdminEditOverlay = false } = {}) {
+  const merged = { ...existing };
+
+  for (const key in order) {
+    if (!Object.prototype.hasOwnProperty.call(order, key)) continue;
+    const val = order[key];
+    if (val === undefined || val === null || val === "" || Number.isNaN(val)) continue;
+    if (Array.isArray(val) && val.length === 0) continue;
+
+    // Never let stale b2b_admin_edits snapshots clobber live server part-delivery fields
+    if (isAdminEditOverlay && LIVE_PARTIAL_FIELDS.has(key) && existing[key] !== undefined && existing[key] !== null) {
+      continue;
+    }
+    if (key === "partialDeliveries" && Array.isArray(existing.partialDeliveries) && Array.isArray(val) && val.length < existing.partialDeliveries.length) {
+      continue;
+    }
+
+    if (key === "service" && ["Web Store Order", "Regular Service", "Order"].includes(val) && existing.service) continue;
+    if (key === "customerName" && ["Website Customer", "Regular Customer"].includes(val) && existing.customerName) continue;
+
+    if ((key === "amount" || key === "weight" || key === "items") && val === 0 && (existing[key] > 0)) continue;
+
+    // Preserve higher operational status unless explicitly cancelled
+    if (key === "status") {
+      const oldPrio = STATUS_PRIORITY[existing.status] ?? 0;
+      const newPrio = STATUS_PRIORITY[val] ?? 0;
+      if (val === "Cancelled" || existing.status === "Cancelled") {
+        merged.status = "Cancelled";
+        continue;
+      }
+      if (newPrio < oldPrio && oldPrio > 0) {
+        continue; // keep higher existing status
+      }
+    }
+
+    merged[key] = val;
+  }
+
+  return merged;
+}
+
+function findExistingOrderKey(recordsMap, aliasMap, order) {
+  if (recordsMap.has(order.id)) return order.id;
+  if (order.canonicalOrderId && aliasMap.has(order.canonicalOrderId)) return aliasMap.get(order.canonicalOrderId);
+  if (order.globalOrderNumber && aliasMap.has(String(order.globalOrderNumber))) return aliasMap.get(String(order.globalOrderNumber));
+  if (order.orderId && aliasMap.has(String(order.orderId))) return aliasMap.get(String(order.orderId));
+  if (order.orderNumber && aliasMap.has(String(order.orderNumber))) return aliasMap.get(String(order.orderNumber));
+  if (aliasMap.has(order.id)) return aliasMap.get(order.id);
+  return null;
+}
+
+function registerOrderAliases(aliasMap, primaryId, order) {
+  aliasMap.set(primaryId, primaryId);
+  if (order.id) aliasMap.set(String(order.id), primaryId);
+  if (order.canonicalOrderId) aliasMap.set(String(order.canonicalOrderId), primaryId);
+  if (order.globalOrderNumber) aliasMap.set(String(order.globalOrderNumber), primaryId);
+  if (order.orderId) aliasMap.set(String(order.orderId), primaryId);
+  if (order.orderNumber) aliasMap.set(String(order.orderNumber), primaryId);
 }
 
 const AUTH_ACK_PREFIX = "andes_b2b_auth_ack_v1_";
@@ -184,15 +318,24 @@ export function HostelAuthProvider({ children }) {
   const [octLedger, setOctLedger] = useState(() => octLedgerCache);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
   const [isIssuesLoaded, setIsIssuesLoaded] = useState(false);
+  const [isCartLoaded, setIsCartLoaded] = useState(false);
+  const [todayIstKey, setTodayIstKey] = useState(() => todayIstDay());
   const isDataLoadedRef = useRef(false);
   useEffect(() => { isDataLoadedRef.current = isDataLoaded; }, [isDataLoaded]);
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const next = todayIstDay();
+      setTodayIstKey((prev) => (prev === next ? prev : next));
+    }, 60 * 1000);
+    return () => window.clearInterval(id);
+  }, []);
   const [profileNeedsSetup, setProfileNeedsSetup] = useState(false);
   // Who is signed in, once resolved: { uid, role, allowedProperties }.
   const [session, setSession] = useState(null);
   const [authResolved, setAuthResolved] = useState(false);
-  // Order listeners are heavy (every order ever), so they only start once a
-  // page that shows orders asks for them via useHostelOrders().
-  const [ordersRequested, setOrdersRequested] = useState(false);
+  // Order listeners are heavy (every order ever), so they start immediately on
+  // order-heavy routes and lazily when any other page calls useHostelOrders().
+  const [ordersRequested, setOrdersRequested] = useState(() => isOrdersRoutePath());
   const requestOrders = useCallback(() => setOrdersRequested(true), []);
 
   const clearAuthAckForUid = useCallback((uid) => {
@@ -218,6 +361,7 @@ export function HostelAuthProvider({ children }) {
       setProfileNeedsSetup(false);
       setIsDataLoaded(true);
       setIsIssuesLoaded(true);
+      setIsCartLoaded(false);
       setSession(null);
       setAuthResolved(true);
       await firebaseSignOut(auth).catch(() => {});
@@ -258,6 +402,7 @@ export function HostelAuthProvider({ children }) {
         setProfileNeedsSetup(false);
         setIsDataLoaded(true);
         setIsIssuesLoaded(true);
+        setIsCartLoaded(false);
         setSession(null);
         setAuthResolved(true);
         return;
@@ -281,10 +426,12 @@ export function HostelAuthProvider({ children }) {
           properties: allowedProperties,
         };
         setClient(clientData);
-        setIsAdmin(ADMIN_PORTAL_ROLES.has(resolvedRole));
+        const isPortalAdmin = ADMIN_PORTAL_ROLES.has(resolvedRole);
+        setIsAdmin(isPortalAdmin);
+        if (isPortalAdmin) writeLastPortalTarget("overview");
         sessionStorage.setItem("hostelClient", JSON.stringify(clientData));
         const allowed = allowedProperties.filter(Boolean);
-        setProfileNeedsSetup(!ADMIN_PORTAL_ROLES.has(resolvedRole) && allowed.length === 0);
+        setProfileNeedsSetup(!isPortalAdmin && allowed.length === 0);
       };
 
       const isRealAuthRevocationError = (err) => {
@@ -503,18 +650,37 @@ export function HostelAuthProvider({ children }) {
       });
     }
 
-    // Coalesce state updates across all listeners: 50ms during initial hydration, 150ms steady-state
+    // Single-flush initial hydration (0ms microtask once all order collections arrive,
+    // with a 1.2s fallback timer for slow/offline collections), then 150ms steady-state coalescing.
     const pendingFlushes = new Map();
     let flushTimer = null;
+    let safetyTimer = null;
+    let initialFlushed = isDataLoadedRef.current;
+
+    const flushPending = () => {
+      if (!alive) return;
+      for (const [fn, val] of pendingFlushes.entries()) fn(val);
+      pendingFlushes.clear();
+    };
+
     const scheduleSetter = (setter, value) => {
       pendingFlushes.set(setter, value);
+      if (!initialFlushed) {
+        if (safetyTimer === null) {
+          safetyTimer = window.setTimeout(() => {
+            safetyTimer = null;
+            if (!alive) return;
+            initialFlushed = true;
+            flushPending();
+          }, 1200);
+        }
+        return;
+      }
       if (flushTimer !== null) return;
-      const delayMs = isDataLoadedRef.current ? 150 : 50;
       flushTimer = window.setTimeout(() => {
         flushTimer = null;
-        for (const [fn, val] of pendingFlushes.entries()) fn(val);
-        pendingFlushes.clear();
-      }, delayMs);
+        flushPending();
+      }, 150);
     };
 
     const ORDER_COLLECTIONS = ADMIN_PORTAL_ROLES.has(resolvedRole)
@@ -525,8 +691,23 @@ export function HostelAuthProvider({ children }) {
       : ["b2b_admin_edits", "normal_complaint", "complaint", "manager_issues"];
     const markCollectionLoaded = (name) => {
       loadedSetsRef.current.add(name);
+      if (name === "cartdetails") {
+        pendingFlushes.set(setIsCartLoaded, true);
+      }
       if (ORDER_COLLECTIONS.every((c) => loadedSetsRef.current.has(c))) {
-        scheduleSetter(setIsDataLoaded, true);
+        pendingFlushes.set(setIsDataLoaded, true);
+        if (!initialFlushed) {
+          initialFlushed = true;
+          if (safetyTimer !== null) {
+            window.clearTimeout(safetyTimer);
+            safetyTimer = null;
+          }
+          if (flushTimer !== null) {
+            window.clearTimeout(flushTimer);
+            flushTimer = null;
+          }
+          queueMicrotask(flushPending);
+        }
       }
       if (ISSUE_COLLECTIONS.every((c) => loadedSetsRef.current.has(c))) {
         scheduleSetter(setIsIssuesLoaded, true);
@@ -709,106 +890,17 @@ export function HostelAuthProvider({ children }) {
     return () => {
       alive = false;
       if (flushTimer !== null) window.clearTimeout(flushTimer);
+      if (safetyTimer !== null) window.clearTimeout(safetyTimer);
       activeSubscriptions.forEach((unsub) => unsub());
     };
   }, [session, ordersRequested]);
 
 
-  const allOrdersMerged = useMemo(() => {
-    const primaryRecordsMap = new Map();
-    const aliasMap = new Map(); // maps orderId / globalOrderNumber / alternate id -> primary id
-
-    const STATUS_PRIORITY = {
-      Delivered: 6,
-      Completed: 6,
-      "Out for Delivery": 5,
-      "Delivery Partner on the Way": 5,
-      "Partially Delivered": 4.5,
-      "Ready for Delivery": 4.2,
-      "Reached Laundry Facility": 3.5,
-      "Pickup Done": 4,
-      Processing: 3,
-      Confirmed: 2,
-      Pending: 1,
-      Tracking: 0,
-      Abandoned: -1,
-      Cancelled: -2,
-    };
-
-    const LIVE_PARTIAL_FIELDS = new Set([
-      "partialDelivery",
-      "partiallyDelivered",
-      "isPartiallyDelivered",
-      "partialDeliveryReady",
-      "partialDeliveries",
-      "partialBill",
-      "partialPending",
-      "deliveredJuteBagIds",
-      "pendingJuteBagIds",
-      "readyBagIds",
-      "deliveryJuteBagIds",
-      "receivedJuteBagIds",
-      "amountPaid",
-      "amountDue",
-    ]);
-
-    const smartMergeOrders = (existing, order, { isAdminEditOverlay = false } = {}) => {
-      const merged = { ...existing };
-
-      for (const [key, val] of Object.entries(order)) {
-        if (val === undefined || val === null || val === "" || Number.isNaN(val)) continue;
-        if (Array.isArray(val) && val.length === 0) continue;
-
-        // Never let stale b2b_admin_edits snapshots clobber live server part-delivery fields
-        if (isAdminEditOverlay && LIVE_PARTIAL_FIELDS.has(key) && existing[key] !== undefined && existing[key] !== null) {
-          continue;
-        }
-        if (key === "partialDeliveries" && Array.isArray(existing.partialDeliveries) && Array.isArray(val) && val.length < existing.partialDeliveries.length) {
-          continue;
-        }
-
-        if (key === "service" && ["Web Store Order", "Regular Service", "Order"].includes(val) && existing.service) continue;
-        if (key === "customerName" && ["Website Customer", "Regular Customer"].includes(val) && existing.customerName) continue;
-
-        if ((key === "amount" || key === "weight" || key === "items") && val === 0 && (existing[key] > 0)) continue;
-
-        // Preserve higher operational status unless explicitly cancelled
-        if (key === "status") {
-          const oldPrio = STATUS_PRIORITY[existing.status] ?? 0;
-          const newPrio = STATUS_PRIORITY[val] ?? 0;
-          if (val === "Cancelled" || existing.status === "Cancelled") {
-            merged.status = "Cancelled";
-            continue;
-          }
-          if (newPrio < oldPrio && oldPrio > 0) {
-            continue; // keep higher existing status
-          }
-        }
-
-        merged[key] = val;
-      }
-
-      return merged;
-    };
-
-    const findExistingKey = (order) => {
-      if (primaryRecordsMap.has(order.id)) return order.id;
-      if (order.canonicalOrderId && aliasMap.has(order.canonicalOrderId)) return aliasMap.get(order.canonicalOrderId);
-      if (order.globalOrderNumber && aliasMap.has(String(order.globalOrderNumber))) return aliasMap.get(String(order.globalOrderNumber));
-      if (order.orderId && aliasMap.has(String(order.orderId))) return aliasMap.get(String(order.orderId));
-      if (order.orderNumber && aliasMap.has(String(order.orderNumber))) return aliasMap.get(String(order.orderNumber));
-      if (aliasMap.has(order.id)) return aliasMap.get(order.id);
-      return null;
-    };
-
-    const registerAliases = (primaryId, order) => {
-      aliasMap.set(primaryId, primaryId);
-      if (order.id) aliasMap.set(String(order.id), primaryId);
-      if (order.canonicalOrderId) aliasMap.set(String(order.canonicalOrderId), primaryId);
-      if (order.globalOrderNumber) aliasMap.set(String(order.globalOrderNumber), primaryId);
-      if (order.orderId) aliasMap.set(String(order.orderId), primaryId);
-      if (order.orderNumber) aliasMap.set(String(order.orderNumber), primaryId);
-    };
+  // Core orders merge decoupled from small complaint/issue snapshots so issue updates
+  // never re-merge 3,000+ order docs.
+  const coreOrdersMerged = useMemo(() => {
+    const baseRecordsMap = new Map();
+    const baseAliasMap = new Map();
 
     // 1. Process cartOrders (B2C)
     // Seed authoritative verified October 2026 audit orders (1–18 Oct) from precomputed cache
@@ -816,12 +908,12 @@ export function HostelAuthProvider({ children }) {
     const b2cUserSlotFingerprints = octLedger?.slotFingerprints || new Map();
     if (octLedger?.list?.length) {
       for (const order of octLedger.list) {
-        primaryRecordsMap.set(order.id, order);
-        registerAliases(order.id, order);
+        baseRecordsMap.set(order.id, order);
+        registerOrderAliases(baseAliasMap, order.id, order);
       }
     }
 
-    cartOrders.forEach(order => {
+    cartOrders.forEach((order) => {
       if (order.type === "rider_tracking" || order.isB2bRoomSync) return;
 
       const orderDay = order.date || order.pickupDate;
@@ -834,103 +926,69 @@ export function HostelAuthProvider({ children }) {
         }
       }
 
-      const existingKey = findExistingKey(order);
+      const existingKey = findExistingOrderKey(baseRecordsMap, baseAliasMap, order);
       if (existingKey) {
         if (octVerifiedIdSet.has(existingKey)) return;
-        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), order));
-        registerAliases(existingKey, order);
+        baseRecordsMap.set(existingKey, smartMergeOrders(baseRecordsMap.get(existingKey), order));
+        registerOrderAliases(baseAliasMap, existingKey, order);
         return;
       }
 
       // Only dedupe by exact document/order ID aliases (never collapse distinct same-day orders
       // sharing a phone number, walk-ins, or placeholder phones).
-      primaryRecordsMap.set(order.id, order);
-      registerAliases(order.id, order);
+      baseRecordsMap.set(order.id, order);
+      registerOrderAliases(baseAliasMap, order.id, order);
     });
 
     // 2. Website Store Orders
     websiteOrders.forEach((order) => {
-      const existingKey = findExistingKey(order);
+      const existingKey = findExistingOrderKey(baseRecordsMap, baseAliasMap, order);
       if (existingKey) {
-        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), order));
-        registerAliases(existingKey, order);
+        baseRecordsMap.set(existingKey, smartMergeOrders(baseRecordsMap.get(existingKey), order));
+        registerOrderAliases(baseAliasMap, existingKey, order);
       } else {
-        primaryRecordsMap.set(order.id, order);
-        registerAliases(order.id, order);
+        baseRecordsMap.set(order.id, order);
+        registerOrderAliases(baseAliasMap, order.id, order);
       }
     });
 
-    // 3. Complaints & Issues
-    appComplaints.forEach((issue) => {
-      const orderKey = issue.orderId ? findExistingKey({ id: issue.orderId, orderId: issue.orderId }) : null;
-      if (orderKey) {
-        const existing = primaryRecordsMap.get(orderKey);
-        primaryRecordsMap.set(orderKey, { ...existing, hasIssue: true, issueDetails: issue });
-      } else {
-        primaryRecordsMap.set(issue.id, { ...issue, category: ORDER_CATEGORIES.ISSUES, type: ORDER_TYPES.ISSUE });
-        registerAliases(issue.id, issue);
-      }
-    });
-
-    hostelComplaints.forEach((issue) => {
-      const orderKey = issue.orderId ? findExistingKey({ id: issue.orderId, orderId: issue.orderId }) : null;
-      if (orderKey) {
-        const existing = primaryRecordsMap.get(orderKey);
-        primaryRecordsMap.set(orderKey, { ...existing, hasIssue: true, issueDetails: issue });
-      } else {
-        primaryRecordsMap.set(issue.id, { ...issue, category: ORDER_CATEGORIES.ISSUES, type: ORDER_TYPES.ISSUE });
-        registerAliases(issue.id, issue);
-      }
-    });
-
-    managerIssues.forEach((issue) => {
-      const orderKey = issue.orderId ? findExistingKey({ id: issue.orderId, orderId: issue.orderId }) : null;
-      if (orderKey) {
-        const existing = primaryRecordsMap.get(orderKey);
-        primaryRecordsMap.set(orderKey, { ...existing, hasIssue: true, issueDetails: issue });
-      } else {
-        primaryRecordsMap.set(issue.id, { ...issue, category: ORDER_CATEGORIES.ISSUES, type: ORDER_TYPES.ISSUE });
-        registerAliases(issue.id, issue);
-      }
-    });
-
-    // 4. Base Data: B2B Orders
-    b2bOrders.forEach(order => {
-      const existingKey = findExistingKey(order);
+    // 3. Base Data: B2B Orders
+    b2bOrders.forEach((order) => {
+      const existingKey = findExistingOrderKey(baseRecordsMap, baseAliasMap, order);
       if (existingKey) {
-        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), order));
-        registerAliases(existingKey, order);
+        baseRecordsMap.set(existingKey, smartMergeOrders(baseRecordsMap.get(existingKey), order));
+        registerOrderAliases(baseAliasMap, existingKey, order);
       } else {
-        primaryRecordsMap.set(order.id, order);
-        registerAliases(order.id, order);
-      }
-    });
-    
-    // 5. Hostels Orders
-    hostelsOrders.forEach(order => {
-      const existingKey = findExistingKey(order);
-      if (existingKey) {
-        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), order));
-        registerAliases(existingKey, order);
-      } else {
-        primaryRecordsMap.set(order.id, order);
-        registerAliases(order.id, order);
+        baseRecordsMap.set(order.id, order);
+        registerOrderAliases(baseAliasMap, order.id, order);
       }
     });
 
-    // 6. Overrides: Admin Edits
-    firestoreEdits.forEach(order => {
-      const existingKey = findExistingKey(order);
+    // 4. Hostels Orders
+    hostelsOrders.forEach((order) => {
+      const existingKey = findExistingOrderKey(baseRecordsMap, baseAliasMap, order);
       if (existingKey) {
-        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), order, { isAdminEditOverlay: true }));
-        registerAliases(existingKey, order);
+        baseRecordsMap.set(existingKey, smartMergeOrders(baseRecordsMap.get(existingKey), order));
+        registerOrderAliases(baseAliasMap, existingKey, order);
       } else {
-        primaryRecordsMap.set(order.id, order);
-        registerAliases(order.id, order);
+        baseRecordsMap.set(order.id, order);
+        registerOrderAliases(baseAliasMap, order.id, order);
       }
     });
 
-    // 7. Factory & Store Manager B2B Entries (One 8, Zolo stays, Hostel 99)
+    // 5. Overrides: Admin Edits
+    firestoreEdits.forEach((order) => {
+      const existingKey = findExistingOrderKey(baseRecordsMap, baseAliasMap, order);
+      if (existingKey) {
+        baseRecordsMap.set(existingKey, smartMergeOrders(baseRecordsMap.get(existingKey), order, { isAdminEditOverlay: true }));
+        registerOrderAliases(baseAliasMap, existingKey, order);
+      } else {
+        baseRecordsMap.set(order.id, order);
+        registerOrderAliases(baseAliasMap, order.id, order);
+      }
+    });
+
+    // 6. Factory & Store Manager B2B Entries (One 8, Zolo stays, Hostel 99)
     const h99CountsByDate = {};
     managerB2bEntries.forEach((entry) => {
       if (isHostel99Client(entry.client) && entry.status !== "Cancelled" && entry.rawStatus !== "cancelled") {
@@ -950,20 +1008,67 @@ export function HostelAuthProvider({ children }) {
         h99BatchesOnDate: countOnDate,
       };
 
-      const existingKey = findExistingKey(normalizedEntry);
+      const existingKey = findExistingOrderKey(baseRecordsMap, baseAliasMap, normalizedEntry);
       if (existingKey) {
-        primaryRecordsMap.set(existingKey, smartMergeOrders(primaryRecordsMap.get(existingKey), normalizedEntry));
-        registerAliases(existingKey, normalizedEntry);
+        baseRecordsMap.set(existingKey, smartMergeOrders(baseRecordsMap.get(existingKey), normalizedEntry));
+        registerOrderAliases(baseAliasMap, existingKey, normalizedEntry);
       } else {
-        primaryRecordsMap.set(normalizedEntry.id, normalizedEntry);
-        registerAliases(normalizedEntry.id, normalizedEntry);
+        baseRecordsMap.set(normalizedEntry.id, normalizedEntry);
+        registerOrderAliases(baseAliasMap, normalizedEntry.id, normalizedEntry);
       }
     });
+
+    return { baseRecordsMap, baseAliasMap };
+  }, [cartOrders, b2bOrders, hostelsOrders, firestoreEdits, websiteOrders, managerB2bEntries, octLedger]);
+
+  const allOrdersMerged = useMemo(() => {
+    const primaryRecordsMap = new Map(coreOrdersMerged.baseRecordsMap);
+    const aliasMap = new Map(coreOrdersMerged.baseAliasMap);
+
+    const overlayIssues = (list) => {
+      list.forEach((issue) => {
+        const orderKey = issue.orderId
+          ? findExistingOrderKey(primaryRecordsMap, aliasMap, { id: issue.orderId, orderId: issue.orderId })
+          : null;
+        if (orderKey) {
+          const existing = primaryRecordsMap.get(orderKey);
+          primaryRecordsMap.set(orderKey, { ...existing, hasIssue: true, issueDetails: issue });
+        } else {
+          primaryRecordsMap.set(issue.id, { ...issue, category: ORDER_CATEGORIES.ISSUES, type: ORDER_TYPES.ISSUE });
+          registerOrderAliases(aliasMap, issue.id, issue);
+        }
+      });
+    };
+
+    overlayIssues(appComplaints);
+    overlayIssues(hostelComplaints);
+    overlayIssues(managerIssues);
 
     const merged = [...primaryRecordsMap.values()];
     // Issues registered before the cutoff are hidden everywhere on the website.
     return withoutHiddenIssues(merged.filter(isVisibleMergedOrder));
-  }, [cartOrders, b2bOrders, hostelsOrders, firestoreEdits, websiteOrders, appComplaints, hostelComplaints, managerIssues, managerB2bEntries, octLedger]);
+  }, [coreOrdersMerged, appComplaints, hostelComplaints, managerIssues]);
+
+  // Derived today active B2C cart count (eliminates duplicate live listener in OrderAcceptanceToggle)
+  const todayActiveCartCount = useMemo(() => {
+    const startMs = Date.parse(`${todayIstKey}T00:00:00+05:30`);
+    if (!Number.isFinite(startMs) || !cartOrders.length) return 0;
+    let count = 0;
+    for (let i = 0; i < cartOrders.length; i += 1) {
+      const o = cartOrders[i];
+      if (!o) continue;
+      const createdMs = tsToMs(o.createdAtRaw || o.createdAt);
+      if (!createdMs || createdMs < startMs) continue;
+      const id = String(o.id || "").toLowerCase();
+      if (o.isB2bRoomSync === true || id.startsWith("rider_tracking") || o.type === "rider_tracking") continue;
+      if (o.deleted === true || o.isDeleted === true || o.archived === true) continue;
+      if (isTestOrder(o) || isWalkInOrder(o)) continue;
+      const status = String(o.rawStatus || o.status || "").toLowerCase().trim();
+      if (NON_ACTIVE_CART_STATUSES.has(status)) continue;
+      count += 1;
+    }
+    return count;
+  }, [cartOrders, todayIstKey]);
 
   const orders = useMemo(() => {
     if (!client) return [];
@@ -1233,8 +1338,10 @@ export function HostelAuthProvider({ children }) {
       verifyAllOrders,
       isDataLoaded,
       isIssuesLoaded,
+      todayActiveCartCount,
+      todayActiveCartLoaded: isCartLoaded,
     }),
-    [orders, addIssue, verifyOrder, verifyAllOrders, isDataLoaded, isIssuesLoaded]
+    [orders, addIssue, verifyOrder, verifyAllOrders, isDataLoaded, isIssuesLoaded, todayActiveCartCount, isCartLoaded]
   );
 
   return (
@@ -1262,6 +1369,8 @@ export function useHostelOrders() {
         orders: [],
         isDataLoaded: false,
         isIssuesLoaded: false,
+        todayActiveCartCount: 0,
+        todayActiveCartLoaded: false,
         addIssue: async () => {},
         verifyOrder: async () => {},
         verifyAllOrders: async () => {},

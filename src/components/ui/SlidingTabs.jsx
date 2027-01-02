@@ -1,12 +1,4 @@
 import { useRef } from "react";
-import { motion } from "framer-motion";
-
-const TAB_TRANSITION = {
-  type: "spring",
-  stiffness: 520,
-  damping: 38,
-  mass: 0.7,
-};
 
 export default function SlidingTabs({
   tabs = [],
@@ -62,10 +54,9 @@ export default function SlidingTabs({
             }`}
           >
             {isActive && (
-              <motion.span
-                layoutId={layoutId}
-                transition={TAB_TRANSITION}
-                className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-xs)]"
+              <span
+                data-tab-pill={layoutId}
+                className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-xs)] transition-all duration-150"
                 aria-hidden="true"
               />
             )}

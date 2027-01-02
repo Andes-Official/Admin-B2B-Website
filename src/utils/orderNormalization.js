@@ -179,6 +179,7 @@ export function normalizeDate(raw) {
   if (!raw) return getTodayString();
   if (typeof raw === "string") {
     const trimmed = raw.trim();
+    if (trimmed.length === 10 && /^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
     // Check for DD/MM/YYYY or DD-MM-YYYY
     const dmyMatch = trimmed.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
     if (dmyMatch) {
@@ -200,7 +201,9 @@ export function normalizeDate(raw) {
   }
   
   let d;
-  if (raw?.toDate) {
+  if (raw && typeof raw.seconds === "number") {
+    d = new Date(raw.seconds * 1000);
+  } else if (raw?.toDate) {
     d = raw.toDate();
   } else if (raw instanceof Date) {
     d = raw;
@@ -861,34 +864,97 @@ export function resolvePaymentInfo(rawOrder = {}, precomputedPartialMeta = null)
 }
 
 export function normalizeOrder(rawOrder = {}, source = "unknown") {
-  let rawLocationProp = "";
-  if (typeof rawOrder.location === "string") {
-    rawLocationProp = rawOrder.location;
-  } else if (rawOrder.location && typeof rawOrder.location === "object") {
-    rawLocationProp = rawOrder.location.property || rawOrder.location.hostel || rawOrder.location.hostelName || rawOrder.location.name || rawOrder.location.address || "";
+  // Fast short-circuit for cartdetails rider-tracking records before running heavy parsers
+  if (source === "cartdetails") {
+    const isB2bRoomSyncFast = !!(
+      rawOrder.b2bOrderId ||
+      (typeof rawOrder.id === "string" && rawOrder.id.startsWith("b2b_")) ||
+      rawOrder.roomNo ||
+      (typeof rawOrder.userName === "string" && rawOrder.userName.startsWith("Room "))
+    );
+    if (!isB2bRoomSyncFast) {
+      const hasCustomerPaymentData = !!(
+        rawOrder.breakdown ||
+        rawOrder.paymentData ||
+        rawOrder.totalCost ||
+        rawOrder.originalTotalCost ||
+        rawOrder.manualAmountOverride === true
+      );
+      let hasNumericServices = false;
+      if (!hasCustomerPaymentData && rawOrder.services && !Array.isArray(rawOrder.services)) {
+        for (const k in rawOrder.services) {
+          const v = rawOrder.services[k];
+          if (typeof v === "number" && v > 0) {
+            hasNumericServices = true;
+            break;
+          }
+        }
+      }
+      if (!hasCustomerPaymentData && !hasNumericServices) {
+        return {
+          ...rawOrder,
+          id: String(rawOrder.id || rawOrder.orderId || `${source}-${Date.now()}`),
+          source,
+          property: "Regular Customers",
+          category: "RIDER_TRACKING",
+          type: "rider_tracking",
+          status: rawOrder.status || "Tracking",
+          rawStatus: String(rawOrder.status || ""),
+          createdAtRaw: rawOrder.createdAt || null,
+          customerName: String(rawOrder.customerName || rawOrder.userName || "").trim(),
+          customerNumber: firstValidPhone(
+            rawOrder.userMobile,
+            rawOrder.customerNumber,
+            rawOrder.userPhone,
+            rawOrder.phoneNumber,
+            rawOrder.customerPhone,
+            rawOrder.phone,
+            rawOrder.mobile,
+            rawOrder.contactNumber
+          ),
+          amount: firstPositiveNumber(rawOrder.amount, rawOrder.totalPrice),
+        };
+      }
+    }
   }
 
-  const propertyCandidate = [
-    rawOrder.property,
-    rawOrder.propertyName,
-    rawOrder.partnerName,
-    rawOrder.partnername,
-    rawOrder.hostel,
-    rawOrder.hostelName,
-    rawOrder.hotelName,
-    rawLocationProp,
-    rawOrder.userName,
-    rawOrder.customerName,
-  ].find((candidate) => {
-    if (!candidate || typeof candidate !== "string") return false;
-    const trimmed = candidate.trim();
-    return trimmed && trimmed !== "[object Object]" && trimmed !== "undefined" && trimmed !== "null";
-  }) || "Unknown Property";
-    
   const isB2cRawSource = source === "cartdetails" || source === "website";
-  const property = isB2cRawSource ? "Regular Customers" : normalizePropertyName(propertyCandidate);
-  const inferredCategory = inferCategoryFromProperty(property);
-  const inferredType = getTypeForCategory(inferredCategory);
+  let property;
+  let inferredCategory;
+  let inferredType;
+  if (isB2cRawSource) {
+    property = "Regular Customers";
+    inferredCategory = ORDER_CATEGORIES.B2C_RETAIL;
+    inferredType = ORDER_TYPES.REGULAR;
+  } else {
+    let rawLocationProp = "";
+    if (typeof rawOrder.location === "string") {
+      rawLocationProp = rawOrder.location;
+    } else if (rawOrder.location && typeof rawOrder.location === "object") {
+      rawLocationProp = rawOrder.location.property || rawOrder.location.hostel || rawOrder.location.hostelName || rawOrder.location.name || rawOrder.location.address || "";
+    }
+
+    const propertyCandidate = [
+      rawOrder.property,
+      rawOrder.propertyName,
+      rawOrder.partnerName,
+      rawOrder.partnername,
+      rawOrder.hostel,
+      rawOrder.hostelName,
+      rawOrder.hotelName,
+      rawLocationProp,
+      rawOrder.userName,
+      rawOrder.customerName,
+    ].find((candidate) => {
+      if (!candidate || typeof candidate !== "string") return false;
+      const trimmed = candidate.trim();
+      return trimmed && trimmed !== "[object Object]" && trimmed !== "undefined" && trimmed !== "null";
+    }) || "Unknown Property";
+
+    property = normalizePropertyName(propertyCandidate);
+    inferredCategory = inferCategoryFromProperty(property);
+    inferredType = getTypeForCategory(inferredCategory);
+  }
 
   const itemsFromPartnerMap = rawOrder.partnerItems
     ? Object.values(rawOrder.partnerItems).reduce((sum, value) => sum + normalizeNumber(value), 0)

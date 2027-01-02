@@ -1,7 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import echarts from "../../utils/echartsCore";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   FiActivity,
   FiAlertCircle,
@@ -19,9 +17,65 @@ import {
 } from "react-icons/fi";
 import { useStore } from "../../context/StoreContext";
 import { useTheme } from "../../context/ThemeContext";
-import { MetricFormulaEye, RollingNumber, SlideOverDrawer } from "../ui";
+import MetricFormulaEye from "../ui/MetricFormulaEye";
+import RollingNumber from "../ui/RollingNumber";
+import SlideOverDrawer from "../ui/SlideOverDrawer";
 import { computeCanonicalAnalytics, dayDiffIst } from "../../utils/canonicalAnalytics";
 import { getMonthStartString, getTodayString } from "../../hooks/useAdminDashboardData";
+
+let echartsCoreMod = null;
+let echartsCorePromise = null;
+function loadEchartsCore() {
+  if (echartsCoreMod) return Promise.resolve(echartsCoreMod);
+  if (!echartsCorePromise) {
+    echartsCorePromise = import("../../utils/echartsCore").then((m) => {
+      echartsCoreMod = m.default || m.echarts;
+      return echartsCoreMod;
+    });
+  }
+  return echartsCorePromise;
+}
+
+function SvgSplinePreview({ series = [], isDark, mode = "combo" }) {
+  const { linePath, areaPath, lineColor, fillColor } = useMemo(() => {
+    const vals = series.map((d) => (mode === "orders" ? Number(d.placed) || 0 : Number(d.netRevenue) || 0));
+    const max = Math.max(...vals, 1);
+    const w = 640;
+    const h = 180;
+    const padX = 12;
+    const padTop = 18;
+    const padBot = 16;
+    const plotW = w - padX * 2;
+    const plotH = h - padTop - padBot;
+    const pts = vals.map((v, i) => {
+      const x = vals.length <= 1 ? w / 2 : padX + (i / (vals.length - 1)) * plotW;
+      const y = padTop + plotH - (v / max) * plotH;
+      return [x, y];
+    });
+    const lp = pts
+      .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
+      .join(" ");
+    const ap =
+      pts.length > 1
+        ? `${lp} L${pts[pts.length - 1][0].toFixed(1)},${(padTop + plotH).toFixed(1)} L${pts[0][0].toFixed(1)},${(padTop + plotH).toFixed(1)} Z`
+        : "";
+    return {
+      linePath: lp,
+      areaPath: ap,
+      lineColor: isDark ? "#4f9bf2" : "#1390f1",
+      fillColor: isDark ? "rgba(79,155,242,0.16)" : "rgba(19,144,241,0.14)",
+    };
+  }, [series, isDark, mode]);
+
+  return (
+    <div className="relative flex h-[240px] w-full items-center justify-center overflow-hidden">
+      <svg viewBox="0 0 640 180" preserveAspectRatio="none" className="h-[190px] w-full opacity-85" aria-hidden="true">
+        {areaPath && <path d={areaPath} fill={fillColor} />}
+        {linePath && <path d={linePath} fill="none" stroke={lineColor} strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />}
+      </svg>
+    </div>
+  );
+}
 
 const inr = (n) =>
   `₹${Math.round(Number.isFinite(Number(n)) ? Number(n) : 0).toLocaleString("en-IN")}`;
@@ -122,6 +176,18 @@ function RevenueHeroSpline({ series = [], isDark, mode = "combo", isIntraday = f
   const chartRef = useRef(null);
   const seriesRef = useRef(series);
   const onHoverDayRef = useRef(onHoverDay);
+  const [echartsLib, setEchartsLib] = useState(() => echartsCoreMod);
+
+  useEffect(() => {
+    if (echartsLib) return undefined;
+    let alive = true;
+    loadEchartsCore().then((mod) => {
+      if (alive && mod) setEchartsLib(() => mod);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [echartsLib]);
 
   useEffect(() => {
     seriesRef.current = series;
@@ -388,7 +454,7 @@ function RevenueHeroSpline({ series = [], isDark, mode = "combo", isIntraday = f
         ];
 
     return {
-      animationDuration: 420,
+      animationDuration: 220,
       animationEasing: "cubicOut",
       grid: { left: 8, right: 16, top: 38, bottom: 24, containLabel: true },
       tooltip: {
@@ -447,15 +513,15 @@ function RevenueHeroSpline({ series = [], isDark, mode = "combo", isIntraday = f
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || !option) return undefined;
+    if (!el || !option || !echartsLib) return undefined;
 
     let chart = chartRef.current;
     if (!chart || chart.isDisposed() || (typeof chart.getDom === "function" && chart.getDom() !== el)) {
       if (chart && !chart.isDisposed()) chart.dispose();
-      chart = echarts.init(el, undefined, { renderer: "canvas" });
+      chart = echartsLib.init(el, undefined, { renderer: "canvas" });
       chartRef.current = chart;
     }
-    chart.setOption(option, { notMerge: true });
+    chart.setOption(option, { notMerge: true, lazyUpdate: true });
 
     const handleAxisPointer = (event) => {
       const idx =
@@ -476,18 +542,24 @@ function RevenueHeroSpline({ series = [], isDark, mode = "combo", isIntraday = f
     chart.on("updateAxisPointer", handleAxisPointer);
     chart.on("globalout", handleGlobalOut);
 
+    let rafId = null;
     const ro =
       typeof ResizeObserver !== "undefined"
         ? new ResizeObserver(() => {
-            if (chartRef.current && !chartRef.current.isDisposed()) chartRef.current.resize();
+            if (rafId !== null) return;
+            rafId = window.requestAnimationFrame(() => {
+              rafId = null;
+              if (chartRef.current && !chartRef.current.isDisposed()) chartRef.current.resize();
+            });
           })
         : null;
     ro?.observe(el);
 
     return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       ro?.disconnect();
     };
-  }, [option]);
+  }, [option, echartsLib]);
 
   useEffect(() => {
     return () => {
@@ -506,6 +578,10 @@ function RevenueHeroSpline({ series = [], isDark, mode = "combo", isIntraday = f
     );
   }
 
+  if (!echartsLib) {
+    return <SvgSplinePreview series={series} isDark={isDark} mode={mode} />;
+  }
+
   return (
     <div
       ref={ref}
@@ -520,7 +596,18 @@ function ChannelRoseChart({ channels = [], isDark, selectedChannel, onSelectChan
   const ref = useRef(null);
   const chartRef = useRef(null);
   const onSelectRef = useRef(onSelectChannel);
+  const [echartsLib, setEchartsLib] = useState(() => echartsCoreMod);
   useEffect(() => { onSelectRef.current = onSelectChannel; }, [onSelectChannel]);
+  useEffect(() => {
+    if (echartsLib) return undefined;
+    let alive = true;
+    loadEchartsCore().then((mod) => {
+      if (alive && mod) setEchartsLib(() => mod);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [echartsLib]);
 
   const option = useMemo(() => {
     const active = channels.filter((c) => Number(c.netRevenue) > 0 || Number(c.placed) > 0);
@@ -577,24 +664,32 @@ function ChannelRoseChart({ channels = [], isDark, selectedChannel, onSelectChan
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || !option) return undefined;
+    if (!el || !option || !echartsLib) return undefined;
     let chart = chartRef.current;
     if (!chart || chart.isDisposed() || (typeof chart.getDom === "function" && chart.getDom() !== el)) {
       if (chart && !chart.isDisposed()) chart.dispose();
-      chart = echarts.init(el, undefined, { renderer: "canvas" });
+      chart = echartsLib.init(el, undefined, { renderer: "canvas" });
       chartRef.current = chart;
     }
-    chart.setOption(option, { notMerge: true });
+    chart.setOption(option, { notMerge: true, lazyUpdate: true });
     chart.off("click");
     chart.on("click", (params) => {
       if (params?.name) onSelectRef.current?.(params.name);
     });
+    let rafId = null;
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(() => {
-      if (chartRef.current && !chartRef.current.isDisposed()) chartRef.current.resize();
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (chartRef.current && !chartRef.current.isDisposed()) chartRef.current.resize();
+      });
     }) : null;
     ro?.observe(el);
-    return () => { ro?.disconnect(); };
-  }, [option]);
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+    };
+  }, [option, echartsLib]);
 
   useEffect(() => () => {
     if (chartRef.current && !chartRef.current.isDisposed()) {
@@ -1162,7 +1257,7 @@ function HeroRevenueDisplay({ kpis, deltaPositive, activeChartSeries, isDark, ch
             <button
               key={m.id}
               type="button"
-              onClick={() => setChartMode(m.id)}
+              onClick={() => startTransition(() => setChartMode(m.id))}
               className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
                 chartMode === m.id
                   ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
@@ -1197,6 +1292,9 @@ export default function AdminOverviewTab({
   dateTo,
   setDateTo,
   onGo,
+  cachedSnapshot = null,
+  isLiveSynced = true,
+  onSnapshotReady,
 }) {
   const navigate = useNavigate();
   const { activeStoreId, setActiveStoreId, getManagerPortalUrl } = useStore();
@@ -1271,20 +1369,31 @@ export default function AdminOverviewTab({
     };
   }, [periodOverride, dateFrom, dateTo, daysInRange]);
 
-  const data = useMemo(
-    () =>
-      computeCanonicalAnalytics({
-        orders,
-        catalog,
-        periodDays: analyticsArgs.periodDays,
-        customFrom: analyticsArgs.customFrom,
-        customTo: analyticsArgs.customTo,
-        storeId: activeStoreId || "all",
-        excludeTestOrders: true,
-        excludeTestRiders: true,
-      }),
-    [orders, catalog, analyticsArgs, activeStoreId]
-  );
+  const data = useMemo(() => {
+    if (!isLiveSynced && cachedSnapshot) return cachedSnapshot;
+    return computeCanonicalAnalytics({
+      orders,
+      catalog,
+      periodDays: analyticsArgs.periodDays,
+      customFrom: analyticsArgs.customFrom,
+      customTo: analyticsArgs.customTo,
+      storeId: activeStoreId || "all",
+      excludeTestOrders: true,
+      excludeTestRiders: true,
+      mode: "overview",
+    });
+  }, [isLiveSynced, cachedSnapshot, orders, catalog, analyticsArgs, activeStoreId]);
+
+  useEffect(() => {
+    if (!isLiveSynced || typeof onSnapshotReady !== "function" || !data?.kpis) return undefined;
+    const run = () => onSnapshotReady(data);
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(run, { timeout: 2000 });
+      return () => window.cancelIdleCallback?.(id);
+    }
+    const t = window.setTimeout(run, 0);
+    return () => window.clearTimeout(t);
+  }, [isLiveSynced, data, onSnapshotReady]);
 
   const { kpis, stores, channels, exceptions, dailySeries, hourlySeries = [], hourlyMeta = {}, cx, meta } = data;
   const useIntraday = meta.spanDays === 1 && Boolean(hourlyMeta?.hasTimedData);
@@ -1305,32 +1414,34 @@ export default function AdminOverviewTab({
 
   const handleSelectPeriod = (presetId) => {
     const today = getTodayString();
-    if (presetId === "all") {
-      setPeriodOverride("all");
-      return;
-    }
-    setPeriodOverride(presetId);
-    if (typeof setDateFrom === "function" && typeof setDateTo === "function") {
-      if (presetId === "1d") {
-        setDateFrom(today);
-        setDateTo(today);
-      } else if (presetId === "3d") {
-        setDateFrom(shiftIstDays(today, -2));
-        setDateTo(today);
-      } else if (presetId === "7d") {
-        setDateFrom(shiftIstDays(today, -6));
-        setDateTo(today);
-      } else if (presetId === "30d") {
-        setDateFrom(shiftIstDays(today, -29));
-        setDateTo(today);
-      } else if (presetId === "90d") {
-        setDateFrom(shiftIstDays(today, -89));
-        setDateTo(today);
-      } else if (presetId === "mtd") {
-        setDateFrom(getMonthStartString());
-        setDateTo(today);
+    startTransition(() => {
+      if (presetId === "all") {
+        setPeriodOverride("all");
+        return;
       }
-    }
+      setPeriodOverride(presetId);
+      if (typeof setDateFrom === "function" && typeof setDateTo === "function") {
+        if (presetId === "1d") {
+          setDateFrom(today);
+          setDateTo(today);
+        } else if (presetId === "3d") {
+          setDateFrom(shiftIstDays(today, -2));
+          setDateTo(today);
+        } else if (presetId === "7d") {
+          setDateFrom(shiftIstDays(today, -6));
+          setDateTo(today);
+        } else if (presetId === "30d") {
+          setDateFrom(shiftIstDays(today, -29));
+          setDateTo(today);
+        } else if (presetId === "90d") {
+          setDateFrom(shiftIstDays(today, -89));
+          setDateTo(today);
+        } else if (presetId === "mtd") {
+          setDateFrom(getMonthStartString());
+          setDateTo(today);
+        }
+      }
+    });
   };
 
   const handleNavigateTarget = (target) => {
@@ -1457,10 +1568,8 @@ export default function AdminOverviewTab({
                     }`}
                   >
                     {active && (
-                      <motion.span
-                        layoutId="overview-period-pill"
-                        transition={{ type: "spring", stiffness: 520, damping: 38, mass: 0.7 }}
-                        className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+                      <span
+                        className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)] transition-all duration-150"
                         style={{ boxShadow: "var(--shadow-xs)" }}
                         aria-hidden="true"
                       />
@@ -1986,7 +2095,7 @@ export default function AdminOverviewTab({
                     <button
                       key={v}
                       type="button"
-                      onClick={() => setChannelView(v)}
+                      onClick={() => startTransition(() => setChannelView(v))}
                       className={`rounded-md px-2 py-0.5 text-[10px] font-semibold capitalize transition-colors ${
                         channelView === v
                           ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
@@ -2074,25 +2183,17 @@ export default function AdminOverviewTab({
         {/* Col 3 (xl+): Docked Live Inspector */}
         <aside aria-label="Live inspector" className="hidden min-w-0 xl:col-span-3 xl:block">
           <div className="console-bento sticky top-16 p-5">
-            <AnimatePresence mode="wait" initial={false}>
-              <motion.div
-                key={inspectorKey}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.22, 0.8, 0.2, 1] }}
-              >
-                <InspectorBody
-                  selection={effectiveSelection}
-                  data={data}
-                  activeStoreId={activeStoreId}
-                  setActiveStoreId={setActiveStoreId}
-                  getManagerPortalUrl={getManagerPortalUrl}
-                  onNavigateTarget={handleNavigateTarget}
-                  navigate={navigate}
-                />
-              </motion.div>
-            </AnimatePresence>
+            <div key={inspectorKey} className="animate-fade-in">
+              <InspectorBody
+                selection={effectiveSelection}
+                data={data}
+                activeStoreId={activeStoreId}
+                setActiveStoreId={setActiveStoreId}
+                getManagerPortalUrl={getManagerPortalUrl}
+                onNavigateTarget={handleNavigateTarget}
+                navigate={navigate}
+              />
+            </div>
           </div>
         </aside>
       </section>
@@ -2105,31 +2206,23 @@ export default function AdminOverviewTab({
         widthClass="max-w-[380px]"
       >
         <div className="p-5">
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.div
-              key={`drawer-${inspectorKey}`}
-              initial={{ opacity: 0, y: 4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.16, ease: [0.22, 0.8, 0.2, 1] }}
-            >
-              <InspectorBody
-                selection={effectiveSelection}
-                data={data}
-                activeStoreId={activeStoreId}
-                setActiveStoreId={setActiveStoreId}
-                getManagerPortalUrl={getManagerPortalUrl}
-                onNavigateTarget={(target) => {
-                  setMobileInspectorOpen(false);
-                  handleNavigateTarget(target);
-                }}
-                navigate={(path) => {
-                  setMobileInspectorOpen(false);
-                  navigate(path);
-                }}
-              />
-            </motion.div>
-          </AnimatePresence>
+          <div key={`drawer-${inspectorKey}`} className="animate-fade-in">
+            <InspectorBody
+              selection={effectiveSelection}
+              data={data}
+              activeStoreId={activeStoreId}
+              setActiveStoreId={setActiveStoreId}
+              getManagerPortalUrl={getManagerPortalUrl}
+              onNavigateTarget={(target) => {
+                setMobileInspectorOpen(false);
+                handleNavigateTarget(target);
+              }}
+              navigate={(path) => {
+                setMobileInspectorOpen(false);
+                navigate(path);
+              }}
+            />
+          </div>
         </div>
       </SlideOverDrawer>
     </div>

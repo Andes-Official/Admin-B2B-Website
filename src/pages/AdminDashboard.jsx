@@ -1,21 +1,25 @@
 import { Component, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useHostelOrders } from "../context/HostelAuthContext";
+import { useStore } from "../context/StoreContext";
 import { useUrlState } from "../hooks/useUrlState";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminOverviewTab from "../components/Overview/AdminOverviewTab";
 import ConsoleSkeleton from "../components/ui/ConsoleSkeleton";
-import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
-import AdminPageActions from "../components/Shared/AdminPageActions";
 import OrderAcceptanceToggle from "../components/Shared/OrderAcceptanceToggle";
 import { FiFileText } from "react-icons/fi";
 import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
-import AdminDashboardKpis from "../components/Overview/AdminDashboardKpis";
 import { ADMIN_TAB_ROUTES, getAdminTabConfig } from "../config/adminTabs";
 import { getMonthStartString, getTodayString, useAdminDashboardData } from "../hooks/useAdminDashboardData";
 import { useKpiMonths } from "../utils/kpiMonths";
 import { lazyWithRetry } from "../utils/lazyWithRetry";
+import { readOverviewSnapshot, writeOverviewSnapshot } from "../utils/overviewSnapshotCache";
+import { scheduleIdleRoutePrefetch } from "../utils/routePrefetch";
+
+const AdminDashboardKpis = lazyWithRetry(() => import("../components/Overview/AdminDashboardKpis"));
+const AdminPageActions = lazyWithRetry(() => import("../components/Shared/AdminPageActions"));
+const DestructiveConfirmModal = lazyWithRetry(() => import("../components/Shared/DestructiveConfirmModal"));
 
 const AdvancedKpis = lazyWithRetry(() => import("../components/Overview/AdvancedKpis"));
 const OpsRevenueDashboard = lazyWithRetry(() => import("../components/Overview/OpsRevenueDashboard"));
@@ -79,6 +83,7 @@ export default function AdminDashboard() {
   const navigate = useNavigate();
   const location = useLocation();
   const { client, orders: baseOrders, logout, isDataLoaded, isIssuesLoaded, isViewer, canAccessTab, permissions, hasAdminPermissions } = useHostelOrders();
+  const { activeStoreId } = useStore();
   const isAndesAdmin = Boolean(hasAdminPermissions || client?.role === "admin");
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -181,6 +186,41 @@ export default function AdminDashboard() {
     return () => window.clearTimeout(timeoutId);
   }, [saveMessage]);
 
+  const overviewPeriodKey = `${dateFrom || ""}|${dateTo || ""}`;
+  const cachedOverviewEntry = useMemo(
+    () =>
+      activeTab === "overview" && client?.uid
+        ? readOverviewSnapshot({
+            uid: client.uid,
+            storeId: activeStoreId || "all",
+            periodKey: overviewPeriodKey,
+          })
+        : null,
+    [activeTab, client?.uid, activeStoreId, overviewPeriodKey]
+  );
+  const showOverviewFromCache =
+    activeTab === "overview" && !isDataLoaded && Boolean(cachedOverviewEntry?.data);
+
+  const handleOverviewSnapshotReady = useCallback(
+    (snapshotData) => {
+      if (!isDataLoaded || !client?.uid || !snapshotData) return;
+      writeOverviewSnapshot({
+        uid: client.uid,
+        storeId: activeStoreId || "all",
+        periodKey: overviewPeriodKey,
+        data: snapshotData,
+        openIssuesCount: stats.openIssuesCount,
+      });
+    },
+    [isDataLoaded, client?.uid, activeStoreId, overviewPeriodKey, stats.openIssuesCount]
+  );
+
+  useEffect(() => {
+    if (isDataLoaded || Boolean(cachedOverviewEntry?.data)) {
+      scheduleIdleRoutePrefetch(activeTab);
+    }
+  }, [isDataLoaded, cachedOverviewEntry?.data, activeTab]);
+
   // A single registry keeps tab rendering in one place instead of scattering conditionals.
   const activeTabPanel = useMemo(() => {
     const panels = {
@@ -193,6 +233,9 @@ export default function AdminDashboard() {
             dateTo={dateTo}
             setDateTo={setDateTo}
             onGo={goTo}
+            cachedSnapshot={showOverviewFromCache ? cachedOverviewEntry?.data || null : null}
+            isLiveSynced={isDataLoaded}
+            onSnapshotReady={handleOverviewSnapshotReady}
           />
         </StoreScopeGate>
       ),
@@ -260,7 +303,11 @@ export default function AdminDashboard() {
     setDateFrom,
     setDateTo,
     isViewer,
-    permissions.canDelete
+    permissions.canDelete,
+    showOverviewFromCache,
+    cachedOverviewEntry?.data,
+    isDataLoaded,
+    handleOverviewSnapshotReady,
   ]);
 
   return (
@@ -269,7 +316,7 @@ export default function AdminDashboard() {
       <AdminSidebar
         activeTab={activeTab}
         setActiveTab={handleTabChange}
-        issuesCount={isIssuesLoaded && isDataLoaded ? stats.openIssuesCount : 0}
+        issuesCount={isIssuesLoaded && isDataLoaded ? stats.openIssuesCount : (cachedOverviewEntry?.openIssuesCount || 0)}
         user={client}
         onLogout={logout}
         isCollapsed={isSidebarCollapsed}
@@ -306,8 +353,8 @@ export default function AdminDashboard() {
             </div>
           )}
 
-          {/* Show Skeleton Loader while Firebase initial sync is happening (Issues waits on cartdetails too so counts don't flash) */}
-          {loading || !(activeTab === "issues" ? (isIssuesLoaded && isDataLoaded) : isDataLoaded) ? (
+          {/* Show instant cached Overview snapshot while live Firebase sync runs in background */}
+          {!showOverviewFromCache && (loading || !(activeTab === "issues" ? (isIssuesLoaded && isDataLoaded) : isDataLoaded)) ? (
             activeTab === "overview" ? (
               <ConsoleSkeleton variant="overview" />
             ) : (
@@ -316,20 +363,24 @@ export default function AdminDashboard() {
           ) : (
             <>
               {activeTabConfig.showHeaderActions && !isViewer && (
-                <AdminPageActions
-                  activeTab={activeTab}
-                  onGenerateInvoice={() => setShowInvoiceModal(true)}
-                  onLogOrder={() => setShowAddOrder(true)}
-                />
+                <Suspense fallback={null}>
+                  <AdminPageActions
+                    activeTab={activeTab}
+                    onGenerateInvoice={() => setShowInvoiceModal(true)}
+                    onLogOrder={() => setShowAddOrder(true)}
+                  />
+                </Suspense>
               )}
 
               {activeTabConfig.showKpis && (
-                <AdminDashboardKpis
-                  activeTab={activeTab}
-                  columnsClass={activeTabConfig.kpiColumnsClass}
-                  onTabChange={handleTabChange}
-                  stats={stats}
-                />
+                <Suspense fallback={null}>
+                  <AdminDashboardKpis
+                    activeTab={activeTab}
+                    columnsClass={activeTabConfig.kpiColumnsClass}
+                    onTabChange={handleTabChange}
+                    stats={stats}
+                  />
+                </Suspense>
               )}
 
               <div className="animate-fade-in"><TabErrorBoundary tab={activeTab}>{activeTabPanel}</TabErrorBoundary></div>
@@ -365,22 +416,26 @@ export default function AdminDashboard() {
         </Suspense>
       )}
 
-      <DestructiveConfirmModal
-        open={Boolean(pendingDelete)}
-        tone="danger"
-        requireReason
-        confirmKeyword="DELETE"
-        title="Permanently Delete Record?"
-        subtitle="Archived to Deletion Reports"
-        targetLabel={pendingDelete?.label || ""}
-        consequences={pendingDelete?.consequences || []}
-        confirmLabel="Permanently Delete"
-        onConfirm={async (reason) => {
-          await confirmPendingDelete(reason);
-          setSaveMessage(`Deleted ${pendingDelete?.label || "record"} and archived to Deletion Reports.`);
-        }}
-        onClose={cancelPendingDelete}
-      />
+      {pendingDelete && (
+        <Suspense fallback={null}>
+          <DestructiveConfirmModal
+            open={Boolean(pendingDelete)}
+            tone="danger"
+            requireReason
+            confirmKeyword="DELETE"
+            title="Permanently Delete Record?"
+            subtitle="Archived to Deletion Reports"
+            targetLabel={pendingDelete?.label || ""}
+            consequences={pendingDelete?.consequences || []}
+            confirmLabel="Permanently Delete"
+            onConfirm={async (reason) => {
+              await confirmPendingDelete(reason);
+              setSaveMessage(`Deleted ${pendingDelete?.label || "record"} and archived to Deletion Reports.`);
+            }}
+            onClose={cancelPendingDelete}
+          />
+        </Suspense>
+      )}
 
     </div>
   );

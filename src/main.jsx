@@ -4,6 +4,7 @@ import './index.css'
 import App from './App.jsx'
 import { isChunkLoadError, triggerSafeReload } from './utils/lazyWithRetry.js'
 import { initPwa } from './utils/pwa.js'
+import { prefetchRouteForCurrentPath } from './utils/routePrefetch.js'
 
 window.addEventListener('vite:preloadError', (event) => {
   event.preventDefault();
@@ -11,6 +12,7 @@ window.addEventListener('vite:preloadError', (event) => {
 });
 
 initPwa();
+prefetchRouteForCurrentPath();
 
 class ErrorBoundary extends Component {
   constructor(props) {

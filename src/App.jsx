@@ -1,6 +1,6 @@
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
-import { ADMIN_TAB_CONFIG, ADMIN_TAB_ROUTES } from "./config/adminTabs";
+import { ADMIN_TAB_CONFIG, ADMIN_TAB_ROUTES, getFirstAllowedRouteForUser } from "./config/adminTabs";
 import { HostelAuthProvider, useHostelAuth } from "./context/HostelAuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { StoreProvider, useStore } from "./context/StoreContext";
@@ -178,6 +178,15 @@ function RouteErrorBoundary({ children }) {
   );
 }
 
+function RootRedirect() {
+  const { client, isAdmin } = useHostelAuth();
+  if (client && isAdmin && client.disabled !== true) {
+    const first = getFirstAllowedRouteForUser(client);
+    return <Navigate to={first?.path || "/admin"} replace />;
+  }
+  return <Navigate to="/login" replace />;
+}
+
 export default function App() {
   return (
     <ThemeProvider>
@@ -192,7 +201,7 @@ export default function App() {
                     <Suspense fallback={<RouteFallback />}>
               <Routes>
                 {/* Public */}
-                <Route path="/" element={<Navigate to="/login" replace />} />
+                <Route path="/" element={<RootRedirect />} />
                 <Route path="/login" element={<Login />} />
                 <Route path="/hostel-order" element={<HostelOrderForm />} />
                 <Route path="/code" element={<CodePrintPage />} />

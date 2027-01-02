@@ -1,44 +1,22 @@
 import { useState, useEffect, useRef } from "react";
-import {
-  doc,
-  onSnapshot,
-  setDoc,
-  updateDoc,
-  collection,
-  query,
-  where,
-  Timestamp,
-} from "firebase/firestore";
+import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "../../firebase";
-import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useHostelOrders } from "../../context/HostelAuthContext";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useStoreConfig } from "../../hooks/useStoreConfig";
 import { logStaffActivity } from "../../utils/staffActivityLog";
-import { isTestOrder } from "../../utils/canonicalAnalytics";
-import { isWalkInOrder } from "../../utils/orderPricing";
 import { FiCheck, FiChevronDown, FiClock } from "react-icons/fi";
 
-function getStartOfTodayIST() {
-  const formatter = new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Kolkata",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
-  const istDateStr = formatter.format(new Date()); // YYYY-MM-DD
-  return new Date(`${istDateStr}T00:00:00+05:30`);
-}
-
 export default function OrderAcceptanceToggle() {
-  const { isViewer } = useHostelAuth();
+  const { isViewer, todayActiveCartCount, todayActiveCartLoaded } = useHostelOrders();
   const { notify } = useConsoleNotice();
   const [isAccepting, setIsAccepting] = useState(true);
   const [limitEnabled, setLimitEnabled] = useState(false);
   const [maxOrders, setMaxOrders] = useState(20);
   const [inputLimit, setInputLimit] = useState("20");
   const [isSavingLimit, setIsSavingLimit] = useState(false);
-  const [todayOrderCount, setTodayOrderCount] = useState(0);
-  const [countLoaded, setCountLoaded] = useState(false);
+  const todayOrderCount = todayActiveCartCount;
+  const countLoaded = todayActiveCartLoaded;
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
 
@@ -104,44 +82,8 @@ export default function OrderAcceptanceToggle() {
     setLoading(false);
   }, [storeCfg, storeCfgExists, storeCfgLoaded, storeCfgError, isViewer]);
 
-  // 2. Listen to Today's Customer App Orders (cartdetails) in Real Time
-  useEffect(() => {
-    try {
-      const startOfToday = getStartOfTodayIST();
-      const todayQuery = query(
-        collection(db, "cartdetails"),
-        where("createdAt", ">=", Timestamp.fromDate(startOfToday))
-      );
-
-      const unsubscribe = onSnapshot(
-        todayQuery,
-        (snapshot) => {
-          const activeOrders = snapshot.docs.filter((d) => {
-            const data = d.data() || {};
-            const id = String(d.id || "").toLowerCase();
-            if (data.isB2bRoomSync === true || id.startsWith("rider_tracking")) return false;
-            if (data.deleted === true || data.isDeleted === true || data.archived === true) return false;
-            if (isTestOrder(data) || isWalkInOrder({ id: d.id, ...data })) return false;
-            const status = String(data.status || "").toLowerCase().trim();
-            if (["cancelled", "canceled", "rejected", "abandoned", "initiated", "failed", "deleted", "archived"].includes(status)) {
-              return false;
-            }
-            return true;
-          });
-          setTodayOrderCount(activeOrders.length);
-          setCountLoaded(true);
-        },
-        (error) => {
-          console.error("Error fetching today's orders count:", error);
-          setCountLoaded(true);
-        }
-      );
-
-      return () => unsubscribe();
-    } catch (err) {
-      console.error("Setup today's orders listener error:", err);
-    }
-  }, []);
+  // 2. Today's Customer App Order count is derived from HostelAuthContext's shared cartOrders
+  // listener (eliminates duplicate Firestore read & onSnapshot on Overview).
 
   // 3. Keep is_daily_limit_reached synchronized in store_settings/config (only on real diff, loaded count & non-viewer)
   useEffect(() => {

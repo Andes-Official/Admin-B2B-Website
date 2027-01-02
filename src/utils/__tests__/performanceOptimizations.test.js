@@ -1,7 +1,13 @@
 import fs from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import {
+  clearOverviewSnapshots,
+  OVERVIEW_SNAP_MAX_AGE_MS,
+  readOverviewSnapshot,
+  writeOverviewSnapshot,
+} from "../overviewSnapshotCache";
 import {
   directActivatedMatch,
   extractActiveAreaNamesFromRacks,
@@ -106,6 +112,7 @@ describe("orderNormalization parity & speed", () => {
           userName: `User ${i}`,
           userMobile: `98000${String(i).padStart(5, "0")}`,
           status: i % 2 === 0 ? "Delivered" : "Pending",
+          totalCost: 150 + (i % 50),
           amount: 150 + (i % 50),
           createdAt: "2026-12-10T09:00:00+05:30",
         },
@@ -239,5 +246,195 @@ describe("bundle & font hygiene guardrails", () => {
     const overviewTab = readRepoFile("src/components/Overview/AdminOverviewTab.jsx");
     expect(overviewTab).toContain("echartsCore");
     expect(overviewTab).not.toMatch(/from\s+["']echarts["']/);
+    expect(overviewTab).not.toMatch(/import\s+.*from\s+["']\.\.\/\.\.\/utils\/echartsCore["']/);
+    expect(overviewTab).toMatch(/import\(\s*["']\.\.\/\.\.\/utils\/echartsCore["']\s*\)/);
+    expect(overviewTab).not.toMatch(/from\s+["']\.\.\/ui["']/);
+    expect(overviewTab).not.toMatch(/from\s+["']framer-motion["']/);
+
+    const uiBarrel = readRepoFile("src/components/ui/index.js");
+    expect(uiBarrel).not.toContain("EChartCard");
+    expect(uiBarrel).not.toContain("CommandPalette");
+
+    for (const rel of [
+      "src/components/ui/SlidingTabs.jsx",
+      "src/components/ui/SlideOverDrawer.jsx",
+      "src/components/ui/DangerZoneModal.jsx",
+    ]) {
+      expect(readRepoFile(rel), `${rel} should not import framer-motion`).not.toMatch(/from\s+["']framer-motion["']/);
+    }
+  });
+});
+
+describe("canonicalAnalytics overview mode parity & speed", () => {
+  const nowMs = Date.parse("2026-12-15T14:00:00+05:30");
+  const orders = Array.from({ length: 120 }, (_, i) => ({
+    id: `ov-${i}`,
+    type: i % 10 === 0 ? "student" : "regular",
+    source: i % 10 === 0 ? "hostels" : i % 7 === 0 ? "website" : "cartdetails",
+    status: i % 9 === 0 ? "Cancelled" : i % 4 === 0 ? "Pending" : "Delivered",
+    cancellationReason: i % 9 === 0 ? (i % 18 === 0 ? "outside service area" : "delivery done") : "",
+    date: `2026-12-${String((i % 15) + 1).padStart(2, "0")}`,
+    amount: 180 + (i % 12) * 35,
+    weight: 2.5 + (i % 5) * 0.8,
+    customerName: i % 41 === 0 ? "Test User" : `Customer ${i % 20}`,
+    customerNumber: `98765111${String(i % 20).padStart(2, "0")}`,
+    isPaid: i % 3 !== 0,
+    riderName: i % 6 === 0 ? "Aryan Gupta" : "Maruti",
+    createdAt: `2026-12-${String((i % 15) + 1).padStart(2, "0")}T0${i % 9}:15:00+05:30`,
+    deliveredAt: i % 4 === 0 || i % 9 === 0 ? null : `2026-12-${String((i % 15) + 1).padStart(2, "0")}T12:30:00+05:30`,
+    address: "Kothrud Depot, Pune 411038",
+  }));
+
+  it("matches full mode 100% across 1d, 7d, 30d, mtd, all, and storeId filters", () => {
+    const configs = [
+      { periodDays: 1 },
+      { periodDays: 7 },
+      { periodDays: 30 },
+      { periodDays: "mtd" },
+      { periodDays: "all" },
+      { periodDays: 30, storeId: "kothrud-dark-store" },
+    ];
+    for (const cfg of configs) {
+      const full = computeCanonicalAnalytics({ orders, ...cfg, nowMs, mode: "full" });
+      const ov = computeCanonicalAnalytics({ orders, ...cfg, nowMs, mode: "overview" });
+
+      expect(ov.kpis).toEqual(full.kpis);
+      expect(ov.stores).toEqual(full.stores);
+      expect(ov.channels).toEqual(full.channels);
+      expect(ov.exceptions).toEqual(full.exceptions);
+      expect(ov.dailySeries).toEqual(full.dailySeries);
+      expect(ov.hourlySeries).toEqual(full.hourlySeries);
+      expect(ov.hourlyMeta).toEqual(full.hourlyMeta);
+      expect(ov.cx).toEqual(full.cx);
+      expect(ov.meta.start).toBe(full.meta.start);
+      expect(ov.meta.end).toBe(full.meta.end);
+      expect(ov.meta.prevStart).toBe(full.meta.prevStart);
+      expect(ov.meta.prevEnd).toBe(full.meta.prevEnd);
+      expect(ov.meta.spanDays).toBe(full.meta.spanDays);
+      expect(ov.meta.isAllTime).toBe(full.meta.isAllTime);
+      expect(ov.meta.todayStr).toBe(full.meta.todayStr);
+      expect(ov.meta.testOrdersExcludedCount).toBe(full.meta.testOrdersExcludedCount);
+      expect(ov.meta.invalidCancelReasonsCount).toBe(full.meta.invalidCancelReasonsCount);
+      expect(ov.ledgerRows).toEqual([]);
+    }
+  });
+
+  it("computes 1,000 orders in overview mode under 100ms", () => {
+    const big = Array.from({ length: 1000 }, (_, i) => ({
+      id: `big-${i}`,
+      type: "regular",
+      source: "cartdetails",
+      status: i % 5 === 0 ? "Pending" : "Delivered",
+      date: `2026-12-${String((i % 15) + 1).padStart(2, "0")}`,
+      amount: 220 + (i % 40) * 10,
+      weight: 3,
+      customerName: `Cust ${i % 150}`,
+      customerNumber: `98001${String(i % 150).padStart(5, "0")}`,
+      isPaid: i % 2 === 0,
+      createdAt: `2026-12-${String((i % 15) + 1).padStart(2, "0")}T10:00:00+05:30`,
+      deliveredAt: i % 5 === 0 ? null : `2026-12-${String((i % 15) + 1).padStart(2, "0")}T13:00:00+05:30`,
+    }));
+    // Warm run
+    computeCanonicalAnalytics({ orders: big, periodDays: 30, nowMs, mode: "overview" });
+    const start = performance.now();
+    const res = computeCanonicalAnalytics({ orders: big, periodDays: 30, nowMs, mode: "overview" });
+    const elapsedMs = performance.now() - start;
+    expect(res.kpis.ordersPlaced).toBe(1000);
+    expect(elapsedMs).toBeLessThan(100);
+  });
+});
+
+describe("overviewSnapshotCache safety & isolation", () => {
+  let origStorageDescriptor;
+
+  beforeEach(() => {
+    origStorageDescriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    const store = new Map();
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: (k) => (store.has(k) ? store.get(k) : null),
+        setItem: (k, v) => store.set(k, String(v)),
+        removeItem: (k) => store.delete(k),
+      },
+    });
+  });
+
+  afterEach(() => {
+    if (origStorageDescriptor) {
+      Object.defineProperty(globalThis, "localStorage", origStorageDescriptor);
+    } else {
+      delete globalThis.localStorage;
+    }
+  });
+
+  it("persists only aggregates, isolates by uid, expires after max age, and clears cleanly", () => {
+    const t0 = 1_700_000_000_000;
+    const sampleData = {
+      meta: { start: "2026-12-01", end: "2026-12-15" },
+      kpis: { netRevenue: 45000, ordersPlaced: 90 },
+      stores: [],
+      channels: [],
+      exceptions: [],
+      dailySeries: [],
+      hourlySeries: [],
+      hourlyMeta: { hasTimedData: false },
+      cx: { openIssuesAllTime: 2 },
+      ledgerRows: [{ customerName: "Secret PII", phone: "9876543210" }],
+      customerEmail: "pii@example.com",
+    };
+
+    const ok = writeOverviewSnapshot({
+      uid: "admin-1",
+      storeId: "all",
+      periodKey: "2026-12-01|2026-12-15",
+      data: sampleData,
+      openIssuesCount: 3,
+      nowMs: t0,
+    });
+    expect(ok).toBe(true);
+
+    const hit = readOverviewSnapshot({
+      uid: "admin-1",
+      storeId: "all",
+      periodKey: "2026-12-01|2026-12-15",
+      nowMs: t0 + 1000,
+    });
+    expect(hit).not.toBeNull();
+    expect(hit.data.kpis).toEqual({ netRevenue: 45000, ordersPlaced: 90 });
+    expect(hit.openIssuesCount).toBe(3);
+    expect(hit.data.ledgerRows).toBeUndefined();
+    expect(hit.data.customerEmail).toBeUndefined();
+
+    // Strict uid isolation
+    expect(
+      readOverviewSnapshot({
+        uid: "admin-2",
+        storeId: "all",
+        periodKey: "2026-12-01|2026-12-15",
+        nowMs: t0 + 1000,
+      })
+    ).toBeNull();
+
+    // Expiration check (5h > 4h max age)
+    expect(
+      readOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "2026-12-01|2026-12-15",
+        nowMs: t0 + OVERVIEW_SNAP_MAX_AGE_MS + 60 * 60 * 1000,
+      })
+    ).toBeNull();
+
+    // Clear all
+    clearOverviewSnapshots();
+    expect(
+      readOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "2026-12-01|2026-12-15",
+        nowMs: t0 + 1000,
+      })
+    ).toBeNull();
   });
 });

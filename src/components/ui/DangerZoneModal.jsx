@@ -1,8 +1,5 @@
 import { useEffect, useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
 import { AlertTriangle, Eye, EyeOff, Lock, X } from "lucide-react";
-
-const MODAL_EASE = [0.22, 0.8, 0.2, 1];
 
 export default function DangerZoneModal({
   open,
@@ -50,32 +47,24 @@ export default function DangerZoneModal({
     await onConfirm?.({ reason: reasonTrimmed, password });
   };
 
+  if (!open) return null;
+
   return (
-    <AnimatePresence>
-      {open && (
-        <div
-          className="fixed inset-0 z-[100] flex items-center justify-center p-4"
-          role="alertdialog"
-          aria-modal="true"
-          aria-labelledby="danger-zone-title"
-        >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.16, ease: MODAL_EASE }}
-            onClick={() => !busy && onClose?.()}
-            className="fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
-            aria-hidden="true"
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 8 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 8 }}
-            transition={{ duration: 0.18, ease: MODAL_EASE }}
-            onClick={(e) => e.stopPropagation()}
-            className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
-          >
+    <div
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+      role="alertdialog"
+      aria-modal="true"
+      aria-labelledby="danger-zone-title"
+    >
+      <div
+        onClick={() => !busy && onClose?.()}
+        className="console-backdrop-in fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
+        aria-hidden="true"
+      />
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="console-modal-in relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+      >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">
               <div className="flex items-center gap-2.5">
@@ -221,9 +210,7 @@ export default function DangerZoneModal({
                 </button>
               </div>
             </form>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>
+      </div>
+    </div>
   );
 }

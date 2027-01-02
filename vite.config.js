@@ -26,6 +26,9 @@ function getManualChunk(id) {
   if (/\/node_modules\/(@firebase|firebase)\//.test(norm)) {
     return 'vendor-firebase'
   }
+  if (/\/node_modules\/echarts\/lib\/(chart\/(gauge|sankey|heatmap|scatter|treemap)|component\/(visualMap|polar|dataZoom))/.test(norm)) {
+    return 'vendor-echarts-analytics'
+  }
   if (/\/node_modules\/(echarts|zrender)\//.test(norm)) {
     return 'vendor-echarts'
   }

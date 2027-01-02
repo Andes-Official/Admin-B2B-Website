@@ -159,7 +159,7 @@ function buildDashboardStats({ activeTab, allManagers, daysInRange, orders }) {
 
 export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo }) {
   const [allManagers, setAllManagers] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [sidecarLoading, setSidecarLoading] = useState(false);
   const [screenStats, setScreenStats] = useState([]);
   const [searchStats, setSearchStats] = useState([]);
   const [totalUsers, setTotalUsers] = useState(0);
@@ -170,6 +170,11 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
   const needUsersCount = activeTab === "regular";
 
   useEffect(() => {
+    if (!needManagersSidecar && !needUsersCount) {
+      setSidecarLoading(false);
+      return undefined;
+    }
+
     let activeSubscriptions = [];
 
     const clearSubscriptions = () => {
@@ -182,19 +187,15 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       setScreenStats([]);
       setSearchStats([]);
       setTotalUsers(0);
-      setLoading(false);
+      setSidecarLoading(false);
     };
 
+    setSidecarLoading(true);
     const unsubscribeAuth = onAuthStateChanged(auth, (user) => {
       clearSubscriptions();
 
       if (!user) {
         resetRealtimeState();
-        return;
-      }
-
-      if (!needManagersSidecar && !needUsersCount) {
-        setLoading(false);
         return;
       }
 
@@ -220,7 +221,7 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
         ];
       }
 
-      setLoading(false);
+      setSidecarLoading(false);
     });
 
     return () => {
@@ -538,7 +539,7 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
     handleEditIssue,
     handleEditOrder,
     handleUpsertManager,
-    loading,
+    loading: (needManagersSidecar || needUsersCount) && sidecarLoading,
     managers,
     orders,
     screenStats,

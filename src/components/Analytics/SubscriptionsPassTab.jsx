@@ -3,9 +3,9 @@ import { httpsCallable } from "firebase/functions";
 import { FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
 import { functions } from "../../firebase";
 import { ADMIN_CACHE_KEYS, ADMIN_SESSION_KEYS, getOrFetchCached } from "../../utils/adminDataCache";
+import EChartCard from "../ui/EChartCard";
 import {
   ConsoleSkeleton,
-  EChartCard,
   MetricFormulaEye,
   RollingNumber,
   StatusPill,
