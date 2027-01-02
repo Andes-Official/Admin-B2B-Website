@@ -22,6 +22,7 @@ import ActivationSourcePill, { formatMembershipExpiry } from "../components/Serv
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import { db, functions } from "../firebase";
+import { ADMIN_CACHE_KEYS, getOrFetchCached, invalidateCache } from "../utils/adminDataCache";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
 const DEFAULT_PASS_FORM = {
@@ -169,13 +170,30 @@ export default function AdminAndesPass() {
     return () => unsub();
   }, []);
 
-  const loadHolders = useCallback(async () => {
+  const loadHolders = useCallback(async (force = false) => {
     setLoadingHolders(true);
     setErrorMsg("");
     try {
-      const res = await listHoldersFn({});
-      setHolders(res.data?.holders || []);
-      setHolderStats(res.data?.stats || { activeCount: 0, stackedWithSubCount: 0, expiringSoonCount: 0, legacyCount: 0, totalRevenue: 0 });
+      const holdersList = await getOrFetchCached(
+        ADMIN_CACHE_KEYS.PASS_HOLDERS,
+        async () => {
+          const res = await listHoldersFn({});
+          return res.data?.holders || [];
+        },
+        { ttlMs: 5 * 60 * 1000, force }
+      );
+      const list = Array.isArray(holdersList) ? holdersList : [];
+      setHolders(list);
+      const activeCount = list.filter((h) => h.status === "active" || h.pass?.active).length;
+      const stackedWithSubCount = list.filter((h) => h.hasActiveSubscription || h.stackedWithSub).length;
+      const soonMs = Date.now() + 7 * 86400000;
+      const expiringSoonCount = list.filter((h) => {
+        const exp = Number(h.expiresAtMs || h.pass?.expiresAtMs || 0);
+        return exp > Date.now() && exp <= soonMs;
+      }).length;
+      const legacyCount = list.filter((h) => h.legacy || h.source === "legacy").length;
+      const totalRevenue = list.reduce((s, h) => s + (Number(h.amountPaid ?? h.price ?? 0) || 0), 0);
+      setHolderStats({ activeCount, stackedWithSubCount, expiringSoonCount, legacyCount, totalRevenue });
     } catch (err) {
       setErrorMsg(err?.message || "Could not load Andes Pass holders.");
     } finally {
@@ -314,6 +332,7 @@ export default function AdminAndesPass() {
         metadata: { uid: selectedCust.uid, days: manualDays, amount: manualAmount },
       });
       setNotice(`Andes Pass activated for ${selectedCust.name || selectedCust.phone || "customer"} without touching their Subscription.`);
+      invalidateCache(ADMIN_CACHE_KEYS.PASS_HOLDERS);
       setManualNote("");
       setSelectedCust(null);
       setCustResults([]);
@@ -341,7 +360,8 @@ export default function AdminAndesPass() {
       setNotice(`Andes Pass revoked for ${revokeTarget.name || revokeTarget.phone || "customer"}. Their Subscription (if any) stayed untouched.`);
       setRevokeTarget(null);
       setRevokeReason("");
-      loadHolders();
+      invalidateCache(ADMIN_CACHE_KEYS.PASS_HOLDERS);
+      loadHolders(true);
     } catch (err) {
       setErrorMsg(err?.message || "Could not revoke Andes Pass.");
     } finally {
@@ -812,7 +832,7 @@ export default function AdminAndesPass() {
                   </div>
                   <button
                     type="button"
-                    onClick={loadHolders}
+                    onClick={() => loadHolders(true)}
                     disabled={loadingHolders}
                     className="console-btn-secondary shrink-0"
                   >

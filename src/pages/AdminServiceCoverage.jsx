@@ -23,6 +23,7 @@ import { isSuperAdminEmail } from "../config/adminTabs";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useConsoleNotice } from "../context/ConsoleNoticeContext";
+import { useStoreConfig } from "../hooks/useStoreConfig";
 import { db } from "../firebase";
 import {
   MAP_THEME_OPTIONS,
@@ -167,38 +168,35 @@ export default function AdminServiceCoverage() {
     notify.error(err, { action });
   };
 
+  const { config: sharedStoreCfg, loaded: sharedStoreCfgLoaded } = useStoreConfig(hasStrictAdminAccess);
+
   useEffect(() => {
     if (!hasStrictAdminAccess) {
       setLoading(false);
       return;
     }
-
-    const unsubCfg = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (snap) => {
-        const d = snap.exists() ? snap.data() || {} : {};
-        setStoreConfig(d);
-        const hd = d.high_demand_areas && typeof d.high_demand_areas === "object" ? d.high_demand_areas : {};
-        setHdEnabled(hd.enabled !== false);
-        setHdMode(String(hd.mode || "log").toLowerCase() === "cancel" ? "cancel" : "log");
-        setHdTitle(String(hd.title || "").trim() || DEFAULT_HD_TITLE);
-        setHdMessage(String(hd.message || "").trim() || DEFAULT_HD_MESSAGE);
-        const rad = Number(d.service_radius_km);
-        setServiceRadiusKm(Number.isFinite(rad) && rad > 0 ? rad : 10);
-        setIsAcceptingOrders(d.is_accepting_orders !== false);
-        setInstantEnabled(d.instant_enabled !== false);
-        setSubscriptionsEnabled(d.subscriptions_enabled !== false);
-        setOutOfServiceMsg(
-          String(d.out_of_service_message || "").trim() ||
-            "Sorry, we do not deliver to this area yet. Please choose an address closer to us, or check back soon."
-        );
-        setLoading(false);
-      },
-      (err) => {
-        reportError(err?.message || "Failed to load store_settings/config.", "store_settings/config");
-        setLoading(false);
-      }
+    if (!sharedStoreCfgLoaded) return;
+    const d = sharedStoreCfg || {};
+    setStoreConfig(d);
+    const hd = d.high_demand_areas && typeof d.high_demand_areas === "object" ? d.high_demand_areas : {};
+    setHdEnabled(hd.enabled !== false);
+    setHdMode(String(hd.mode || "log").toLowerCase() === "cancel" ? "cancel" : "log");
+    setHdTitle(String(hd.title || "").trim() || DEFAULT_HD_TITLE);
+    setHdMessage(String(hd.message || "").trim() || DEFAULT_HD_MESSAGE);
+    const rad = Number(d.service_radius_km);
+    setServiceRadiusKm(Number.isFinite(rad) && rad > 0 ? rad : 10);
+    setIsAcceptingOrders(d.is_accepting_orders !== false);
+    setInstantEnabled(d.instant_enabled !== false);
+    setSubscriptionsEnabled(d.subscriptions_enabled !== false);
+    setOutOfServiceMsg(
+      String(d.out_of_service_message || "").trim() ||
+        "Sorry, we do not deliver to this area yet. Please choose an address closer to us, or check back soon."
     );
+    setLoading(false);
+  }, [hasStrictAdminAccess, sharedStoreCfg, sharedStoreCfgLoaded]);
+
+  useEffect(() => {
+    if (!hasStrictAdminAccess) return undefined;
 
     const unsubLayout = onSnapshot(
       doc(db, "dark_store_config", "layout"),
@@ -213,7 +211,6 @@ export default function AdminServiceCoverage() {
     );
 
     return () => {
-      unsubCfg();
       unsubLayout();
     };
   }, [hasStrictAdminAccess]);

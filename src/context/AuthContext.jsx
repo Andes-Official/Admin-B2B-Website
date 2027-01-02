@@ -12,10 +12,10 @@
  *   loading is surfaced as `false` because HostelAuthContext manages loading
  *            internally and doesn't expose it on the context value.
  */
-import { useHostelAuth } from "./HostelAuthContext";
+import { useHostelOrders } from "./HostelAuthContext";
 
 export function useAuth() {
-  const { client, orders } = useHostelAuth();
+  const { client, orders } = useHostelOrders();
 
   return {
     partner: client,   // legacy pages expect `partner`

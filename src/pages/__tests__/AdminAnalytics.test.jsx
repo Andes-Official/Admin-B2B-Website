@@ -49,6 +49,32 @@ vi.mock("echarts", () => ({
     isDisposed: () => false,
   }),
 }));
+vi.mock("../../utils/echartsAnalytics", () => ({}));
+vi.mock("../../utils/echartsCore", () => ({
+  default: {
+    init: () => ({
+      setOption: () => {},
+      resize: () => {},
+      dispose: () => {},
+      isDisposed: () => false,
+      on: () => {},
+      off: () => {},
+    }),
+    use: () => {},
+  },
+  echarts: {
+    init: () => ({
+      setOption: () => {},
+      resize: () => {},
+      dispose: () => {},
+      isDisposed: () => false,
+      on: () => {},
+      off: () => {},
+    }),
+    use: () => {},
+  },
+  registerAnalyticsCharts: () => Promise.resolve(),
+}));
 vi.mock("../../context/HostelAuthContext", () => ({
   useHostelAuth: () => ({ client: { role: "admin", email: "ceo@andes.co.in" }, logout: () => {} }),
   useHostelOrders: () => ({ orders: sample, isDataLoaded: true, permissions: { canExportData: true } }),

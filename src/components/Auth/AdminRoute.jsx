@@ -3,7 +3,7 @@ import { FiLock } from "react-icons/fi";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getFirstAllowedRouteForUser } from "../../config/adminTabs";
 import AdminSidebar from "../Layout/AdminSidebar";
-import { ConsoleSkeleton } from "../ui";
+import ConsoleSkeleton from "../ui/ConsoleSkeleton";
 
 function ConsoleHydrationShell({ tabKey, client, logout }) {
   return (

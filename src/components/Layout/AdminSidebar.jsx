@@ -1,6 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
 import {
   FiArrowUpRight,
   FiBarChart2,
@@ -21,19 +20,15 @@ import {
 } from "../../config/adminTabs";
 import { useStore } from "../../context/StoreContext";
 import AndesLogo from "../Shared/AndesLogo";
-import AdminSettingsModal from "../Shared/AdminSettingsModal";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import { prefetchAdminRoute } from "../../utils/routePrefetch";
+
+const AdminSettingsModal = lazyWithRetry(() => import("../Shared/AdminSettingsModal"));
 
 const RAIL_STORAGE_KEY = "andes_admin_rail_collapsed";
 
 // Keep sidebar scroll position steady across page navigations so clicking a tab never jumps the menu.
 let savedSidebarScrollTop = 0;
-
-const ACTIVE_PILL_TRANSITION = {
-  type: "spring",
-  stiffness: 520,
-  damping: 40,
-  mass: 0.7,
-};
 
 function readInitialCollapsed() {
   if (typeof window === "undefined") return false;
@@ -44,7 +39,7 @@ function readInitialCollapsed() {
   }
 }
 
-export default function AdminSidebar({
+function AdminSidebar({
   activeTab,
   setActiveTab,
   issuesCount = 0,
@@ -216,6 +211,8 @@ export default function AdminSidebar({
                         key={key}
                         type="button"
                         onClick={() => open(key)}
+                        onMouseEnter={() => prefetchAdminRoute(key)}
+                        onFocus={() => prefetchAdminRoute(key)}
                         title={label}
                         aria-label={label}
                         aria-current={active ? "page" : undefined}
@@ -230,10 +227,8 @@ export default function AdminSidebar({
                         }`}
                       >
                         {active && (
-                          <motion.span
-                            layoutId="admin-sidebar-active-pill"
-                            transition={ACTIVE_PILL_TRANSITION}
-                            className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar-elevated)] shadow-[var(--shadow-xs)] dark:border-white/[0.08] dark:bg-[var(--bg-surface-2)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
+                          <span
+                            className="absolute inset-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar-elevated)] shadow-[var(--shadow-xs)] transition-all duration-150 dark:border-white/[0.08] dark:bg-[var(--bg-surface-2)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.04)]"
                             aria-hidden="true"
                           />
                         )}
@@ -407,7 +402,13 @@ export default function AdminSidebar({
         </div>
       </nav>
 
-      <AdminSettingsModal open={showSettingsModal} onClose={() => setShowSettingsModal(false)} />
+      {showSettingsModal && (
+        <Suspense fallback={null}>
+          <AdminSettingsModal open={showSettingsModal} onClose={() => setShowSettingsModal(false)} />
+        </Suspense>
+      )}
     </>
   );
 }
+
+export default memo(AdminSidebar);

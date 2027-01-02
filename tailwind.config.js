@@ -7,6 +7,8 @@ export default {
   content: [
     "./index.html",
     "./src/**/*.{js,ts,jsx,tsx}",
+    "!./src/**/__tests__/**",
+    "!./src/**/*.test.*",
   ],
   theme: {
     extend: {

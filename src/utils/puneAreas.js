@@ -421,15 +421,10 @@ function normWords(raw) {
     .trim();
 }
 
-function escapeRx(s) {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function hasWordAlias(normText, alias) {
-  const a = normWords(alias);
-  if (!a || !normText) return false;
-  return new RegExp(`(?:^|\\s)${escapeRx(a)}(?:\\s|$)`).test(normText);
-}
+const ALL_PUNE_AREA_BY_NAME = new Map(ALL_PUNE_AREAS.map((a) => [a.name, a]));
+const ALL_PUNE_AREA_BY_LOWER = new Map(ALL_PUNE_AREAS.map((a) => [a.name.toLowerCase(), a]));
+const DEFAULT_ACTIVE_SET = new Set(ALL_PUNE_AREAS.map((a) => a.name.toLowerCase()));
+const DEFAULT_ACTIVE_ARR = Array.from(DEFAULT_ACTIVE_SET);
 
 const SORTED_ALIAS_ENTRIES = (() => {
   const list = [];
@@ -438,7 +433,7 @@ const SORTED_ALIAS_ENTRIES = (() => {
     for (const term of terms) {
       const norm = normWords(term);
       if (!norm) continue;
-      list.push({ name: area.name, norm, len: norm.length });
+      list.push({ name: area.name, nameLower: area.name.toLowerCase(), norm, padded: ` ${norm} `, len: norm.length });
     }
   }
   list.sort((a, b) => b.len - a.len);
@@ -448,10 +443,36 @@ const SORTED_ALIAS_ENTRIES = (() => {
 const SORTED_NEARBY_ENTRIES = Object.entries(NEARBY_LOCALITY_TO_ACTIVATED)
   .map(([k, target]) => {
     const alias = normWords(k);
-    return { alias, target, len: alias.length };
+    return { alias, padded: ` ${alias} `, target, targetLower: target.toLowerCase(), len: alias.length };
   })
   .filter((x) => x.alias.length > 0)
   .sort((a, b) => b.len - a.len);
+
+const UNICODE_ALIAS_ENTRIES = Object.entries({
+  "कोथरूड": "Kothrud",
+  "कर्वेनगर": "Karve Nagar",
+  "कर्वे नगर": "Karve Nagar",
+  "शिवाजीनगर": "Shivajinagar",
+  "शिवाजी नगर": "Shivajinagar",
+  "डेक्कन": "Deccan",
+  "वारजे": "Warje",
+  "एरंडवणे": "Erandwane",
+  "बावधन": "Bavdhan",
+  "सदाशिव पेठ": "Sadashiv Peth",
+  "सिंहगड रोड": "Sinhagad Road",
+  "नांदेड सिटी": "Nanded",
+  "नांदेड": "Nanded",
+  "शिवणे": "Shivane",
+  "धायरी": "Sinhagad Road",
+  "वडगाव": "Sinhagad Road",
+  "नऱ्हे": "Sinhagad Road",
+  "नन्हे": "Sinhagad Road",
+  "बुऱ्हाणी": "Burhani Colony",
+}).map(([uKey, canonical]) => [uKey, canonical, canonical.toLowerCase()]);
+
+const DIRECT_MATCH_CACHE = new Map();
+const MAX_DIRECT_MATCH_CACHE = 4096;
+const RACKS_ACTIVE_CACHE = new WeakMap();
 
 export function haversineKm(lat1, lng1, lat2, lng2) {
   const toRad = (deg) => (deg * Math.PI) / 180;
@@ -511,59 +532,63 @@ export function nearestActiveAreaByCoords(lat, lng, activeAreaNames = null) {
   return null;
 }
 
-const UNICODE_AREA_ALIASES = Object.freeze({
-  "कोथरूड": "Kothrud",
-  "कर्वेनगर": "Karve Nagar",
-  "कर्वे नगर": "Karve Nagar",
-  "शिवाजीनगर": "Shivajinagar",
-  "शिवाजी नगर": "Shivajinagar",
-  "डेक्कन": "Deccan",
-  "वारजे": "Warje",
-  "एरंडवणे": "Erandwane",
-  "बावधन": "Bavdhan",
-  "सदाशिव पेठ": "Sadashiv Peth",
-  "सिंहगड रोड": "Sinhagad Road",
-  "नांदेड सिटी": "Nanded",
-  "नांदेड": "Nanded",
-  "शिवणे": "Shivane",
-  "धायरी": "Sinhagad Road",
-  "वडगाव": "Sinhagad Road",
-  "नऱ्हे": "Sinhagad Road",
-  "नन्हे": "Sinhagad Road",
-  "बुऱ्हाणी": "Burhani Colony",
-});
-
 const ARTERIAL_ROAD_AREAS = new Set(["Sinhagad Road", "SB Road", "FC Road", "JM Road", "NDA Road"]);
 
 export function directActivatedMatch(rawText, activeSet = null) {
   const raw = String(rawText || "").trim();
   if (!raw) return null;
-  for (const [uKey, canonical] of Object.entries(UNICODE_AREA_ALIASES)) {
-    if (raw.includes(uKey) && (!activeSet || activeSet.has(canonical.toLowerCase()))) {
+  if (!activeSet && DIRECT_MATCH_CACHE.has(raw)) {
+    return DIRECT_MATCH_CACHE.get(raw);
+  }
+  for (let i = 0; i < UNICODE_ALIAS_ENTRIES.length; i += 1) {
+    const [uKey, canonical, canonicalLower] = UNICODE_ALIAS_ENTRIES[i];
+    if (raw.includes(uKey) && (!activeSet || activeSet.has(canonicalLower))) {
+      if (!activeSet) {
+        if (DIRECT_MATCH_CACHE.size >= MAX_DIRECT_MATCH_CACHE) DIRECT_MATCH_CACHE.clear();
+        DIRECT_MATCH_CACHE.set(raw, canonical);
+      }
       return canonical;
     }
   }
   const clean = normWords(raw);
-  if (!clean) return null;
-  const matched = new Set();
+  if (!clean) {
+    if (!activeSet) {
+      if (DIRECT_MATCH_CACHE.size >= MAX_DIRECT_MATCH_CACHE) DIRECT_MATCH_CACHE.clear();
+      DIRECT_MATCH_CACHE.set(raw, null);
+    }
+    return null;
+  }
+  const padded = ` ${clean} `;
   let firstMatch = null;
-  for (const entry of SORTED_ALIAS_ENTRIES) {
-    if (activeSet && !activeSet.has(entry.name.toLowerCase())) continue;
-    if (hasWordAlias(clean, entry.norm)) {
-      if (!firstMatch) firstMatch = entry.name;
-      matched.add(entry.name);
+  let firstIsArterial = false;
+  let result = null;
+  for (let i = 0; i < SORTED_ALIAS_ENTRIES.length; i += 1) {
+    const entry = SORTED_ALIAS_ENTRIES[i];
+    if (activeSet && !activeSet.has(entry.nameLower)) continue;
+    if (padded.includes(entry.padded)) {
+      if (!firstMatch) {
+        firstMatch = entry.name;
+        firstIsArterial = ARTERIAL_ROAD_AREAS.has(firstMatch);
+        result = firstMatch;
+        // Fast path: non-arterial longest match wins immediately without scanning remaining ~150 aliases
+        if (!firstIsArterial) break;
+      } else if (entry.name !== firstMatch && !ARTERIAL_ROAD_AREAS.has(entry.name)) {
+        result = entry.name;
+        break;
+      }
     }
   }
-  if (!firstMatch) return null;
-  if (matched.size > 1 && ARTERIAL_ROAD_AREAS.has(firstMatch)) {
-    for (const c of matched) {
-      if (!ARTERIAL_ROAD_AREAS.has(c)) return c;
-    }
+  if (!activeSet) {
+    if (DIRECT_MATCH_CACHE.size >= MAX_DIRECT_MATCH_CACHE) DIRECT_MATCH_CACHE.clear();
+    DIRECT_MATCH_CACHE.set(raw, result);
   }
-  return firstMatch;
+  return result;
 }
 
 export function extractActiveAreaNamesFromRacks(racks = []) {
+  if (Array.isArray(racks) && RACKS_ACTIVE_CACHE.has(racks)) {
+    return RACKS_ACTIVE_CACHE.get(racks);
+  }
   const out = new Set();
   for (const r of racks || []) {
     if (!r || r.excluded) continue;
@@ -586,10 +611,11 @@ export function extractActiveAreaNamesFromRacks(racks = []) {
       }
     }
   }
-  if (out.size === 0) {
-    for (const a of ALL_PUNE_AREAS) out.add(a.name.toLowerCase());
+  const finalSet = out.size === 0 ? DEFAULT_ACTIVE_SET : out;
+  if (Array.isArray(racks)) {
+    RACKS_ACTIVE_CACHE.set(racks, finalSet);
   }
-  return out;
+  return finalSet;
 }
 
 export function resolveActivatedArea({
@@ -606,7 +632,8 @@ export function resolveActivatedArea({
       ? new Set(activeAreaNames.map((a) => (directActivatedMatch(a) || String(a || "").trim()).toLowerCase()).filter(Boolean))
       : Array.isArray(racks) && racks.length > 0
         ? extractActiveAreaNamesFromRacks(racks)
-        : new Set(ALL_PUNE_AREAS.map((a) => a.name.toLowerCase()));
+        : DEFAULT_ACTIVE_SET;
+  const activeArr = activeSet === DEFAULT_ACTIVE_SET ? DEFAULT_ACTIVE_ARR : Array.from(activeSet);
 
   const cleanKey = String(areaKey || "").trim();
   const cleanText = String(text || "").trim();
@@ -625,11 +652,11 @@ export function resolveActivatedArea({
     Number(lng) >= 73.45 &&
     Number(lng) <= 74.25
   ) {
-    const byGps = nearestActiveAreaByCoords(Number(lat), Number(lng), Array.from(activeSet));
+    const byGps = nearestActiveAreaByCoords(Number(lat), Number(lng), activeArr);
     if (byGps) {
       if (textMatch && textMatch !== byGps) {
-        const nearestDef = ALL_PUNE_AREAS.find((a) => a.name === byGps);
-        const textDef = ALL_PUNE_AREAS.find((a) => a.name === textMatch);
+        const nearestDef = ALL_PUNE_AREA_BY_NAME.get(byGps);
+        const textDef = ALL_PUNE_AREA_BY_NAME.get(textMatch);
         if (nearestDef && textDef) {
           const nearestDist = haversineKm(Number(lat), Number(lng), nearestDef.lat, nearestDef.lng);
           const textDist = haversineKm(Number(lat), Number(lng), textDef.lat, textDef.lng);
@@ -648,14 +675,16 @@ export function resolveActivatedArea({
   // Tier 3: Non-activated nearby Pune locality & extended pincode
   const normCombined = normWords(cleanText);
   if (normCombined) {
+    const paddedCombined = ` ${normCombined} `;
     const mapTargetToActive = (targetName) => {
       if (activeSet.has(targetName.toLowerCase())) return targetName;
-      const def = ALL_PUNE_AREAS.find((a) => a.name.toLowerCase() === targetName.toLowerCase());
-      return def ? nearestActiveAreaByCoords(def.lat, def.lng, Array.from(activeSet)) : null;
+      const def = ALL_PUNE_AREA_BY_LOWER.get(targetName.toLowerCase());
+      return def ? nearestActiveAreaByCoords(def.lat, def.lng, activeArr) : null;
     };
 
-    for (const item of SORTED_NEARBY_ENTRIES) {
-      if (hasWordAlias(normCombined, item.alias)) {
+    for (let i = 0; i < SORTED_NEARBY_ENTRIES.length; i += 1) {
+      const item = SORTED_NEARBY_ENTRIES[i];
+      if (paddedCombined.includes(item.padded)) {
         const mapped = mapTargetToActive(item.target);
         if (mapped) return mapped;
       }
@@ -677,7 +706,7 @@ export function resolveActivatedArea({
           target = "Sinhagad Road";
         } else if (
           pin === "411023" &&
-          (hasWordAlias(normCombined, "nda") ||
+          (paddedCombined.includes(" nda ") ||
             normCombined.includes("uttam") ||
             normCombined.includes("khadakwasla"))
         ) {
@@ -695,9 +724,11 @@ export function resolveActivatedArea({
     if (mKey) return mKey;
     const normKey = normWords(cleanKey);
     if (normKey) {
-      for (const item of SORTED_NEARBY_ENTRIES) {
-        if (hasWordAlias(normKey, item.alias)) {
-          if (activeSet.has(item.target.toLowerCase())) return item.target;
+      const paddedKey = ` ${normKey} `;
+      for (let i = 0; i < SORTED_NEARBY_ENTRIES.length; i += 1) {
+        const item = SORTED_NEARBY_ENTRIES[i];
+        if (paddedKey.includes(item.padded)) {
+          if (activeSet.has(item.targetLower)) return item.target;
         }
       }
     }

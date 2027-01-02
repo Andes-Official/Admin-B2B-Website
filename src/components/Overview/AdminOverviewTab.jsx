@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import * as echarts from "echarts";
+import echarts from "../../utils/echartsCore";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   FiActivity,
@@ -1051,6 +1051,143 @@ function InspectorBody({
  * spring period pills, interactive chart-scrubbing hero figure, formula eyes,
  * tinted icon medallions, facility & 7-channel cards, triage stream, and docked inspector.
  */
+function HeroRevenueDisplay({ kpis, deltaPositive, activeChartSeries, isDark, chartMode, setChartMode, useIntraday, onInspectRevenue, periodKey }) {
+  const [hoveredState, setHoveredState] = useState({ key: "", pt: null });
+  const hoveredDay = hoveredState.key === periodKey ? hoveredState.pt : null;
+  const handleHoverDay = useCallback(
+    (pt) => {
+      setHoveredState((prev) => {
+        const prevPt = prev.key === periodKey ? prev.pt : null;
+        if (!prevPt && !pt) return prev;
+        if (prevPt && pt && prevPt.day === pt.day && prevPt.netRevenue === pt.netRevenue) return prev;
+        return { key: periodKey, pt };
+      });
+    },
+    [periodKey]
+  );
+
+  return (
+    <>
+      <div className="mt-4 flex flex-wrap items-center gap-x-3.5 gap-y-2">
+        <button
+          type="button"
+          onClick={onInspectRevenue}
+          className="text-left focus:outline-none"
+          title="Inspect revenue breakdown"
+        >
+          <div className="tabular font-display text-[clamp(42px,4.6vw,54px)] font-bold leading-none tracking-[-0.04em] text-[var(--text-primary)]">
+            {hoveredDay ? (
+              <span>{inr(hoveredDay.netRevenue)}</span>
+            ) : (
+              <RollingNumber value={kpis.netRevenue} prefix="₹" formatINR />
+            )}
+          </div>
+        </button>
+
+        {hoveredDay ? (
+          <span
+            className="tabular inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold"
+            style={{
+              borderColor: "var(--accent-border)",
+              backgroundColor: "var(--accent-soft)",
+              color: "var(--accent-ink)",
+            }}
+          >
+            <span>{hoveredDay.day}</span>
+            <span className="opacity-55">·</span>
+            <span>{hoveredDay.delivered} delivered</span>
+          </span>
+        ) : (
+          kpis.prevPeriodDeltaPct !== null &&
+          Number.isFinite(kpis.prevPeriodDeltaPct) && (
+            <span
+              className="tabular inline-flex items-center rounded-full border px-2.5 py-1 text-[11.5px] font-semibold"
+              style={
+                deltaPositive
+                  ? {
+                      borderColor: "var(--sem-emerald-bd)",
+                      backgroundColor: "var(--sem-emerald-bg)",
+                      color: "var(--sem-emerald-fg)",
+                    }
+                  : {
+                      borderColor: "var(--sem-rose-bd)",
+                      backgroundColor: "var(--sem-rose-bg)",
+                      color: "var(--sem-rose-fg)",
+                    }
+              }
+            >
+              {deltaPositive ? "+" : ""}
+              {kpis.prevPeriodDeltaPct.toFixed(1)}% vs prior
+            </span>
+          )
+        )}
+      </div>
+
+      {/* Inline yield pills + chart mode switcher */}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+            <span className="tabular font-semibold text-[var(--text-primary)]">{inr(kpis.revPerKg)}/kg</span>
+            <span>yield</span>
+            <MetricFormulaEye
+              title="Revenue per kg"
+              formula="Net revenue ÷ Delivered weight (kg)"
+              calculation={`${inr(kpis.netRevenue)} ÷ ${kpis.deliveredWeightKg.toFixed(1)} kg = ${inr(kpis.revPerKg)}/kg`}
+              source="IST window · non-test delivered orders"
+              note="Uses summed billed/actual kg across delivered orders in scope."
+            />
+          </span>
+          <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+            {kpis.deliveredWeightKg.toFixed(1)} kg delivered
+          </span>
+          <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+            {kpis.deliveryRatePct}% completion
+          </span>
+          <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
+            {kpis.paidSharePct}% paid
+          </span>
+          {useIntraday && (
+            <span className="tabular rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--accent-ink)]">
+              Hourly IST
+            </span>
+          )}
+        </div>
+
+        <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5" role="group" aria-label="Chart series mode">
+          {[
+            { id: "combo", label: "Combo" },
+            { id: "revenue", label: "Revenue" },
+            { id: "orders", label: "Orders" },
+          ].map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setChartMode(m.id)}
+              className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
+                chartMode === m.id
+                  ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
+                  : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              }`}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mt-3 flex-1">
+        <RevenueHeroSpline
+          series={activeChartSeries}
+          isDark={isDark}
+          mode={chartMode}
+          isIntraday={useIntraday}
+          onHoverDay={handleHoverDay}
+        />
+      </div>
+    </>
+  );
+}
+
 export default function AdminOverviewTab({
   orders = [],
   catalog = [],
@@ -1074,17 +1211,8 @@ export default function AdminOverviewTab({
   }, [dateFrom, dateTo]);
   const [selected, setSelected] = useState(null);
   const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
-  const [hoveredDay, setHoveredDay] = useState(null);
   const [chartMode, setChartMode] = useState("combo");
   const [channelView, setChannelView] = useState("bars");
-
-  const handleHoverDay = useCallback((pt) => {
-    setHoveredDay((prev) => {
-      if (!prev && !pt) return prev;
-      if (prev && pt && prev.day === pt.day && prev.netRevenue === pt.netRevenue) return prev;
-      return pt;
-    });
-  }, []);
 
   const activePreset = useMemo(() => {
     if (periodOverride) return periodOverride;
@@ -1176,7 +1304,6 @@ export default function AdminOverviewTab({
   );
 
   const handleSelectPeriod = (presetId) => {
-    setHoveredDay(null);
     const today = getTodayString();
     if (presetId === "all") {
       setPeriodOverride("all");
@@ -1345,122 +1472,17 @@ export default function AdminOverviewTab({
             </div>
           </div>
 
-          <div className="mt-4 flex flex-wrap items-center gap-x-3.5 gap-y-2">
-            <button
-              type="button"
-              onClick={() => selectItem({ kind: "metric", id: "revenue" })}
-              className="text-left focus:outline-none"
-              title="Inspect revenue breakdown"
-            >
-              <div className="tabular font-display text-[clamp(42px,4.6vw,54px)] font-bold leading-none tracking-[-0.04em] text-[var(--text-primary)]">
-                {hoveredDay ? (
-                  <span>{inr(hoveredDay.netRevenue)}</span>
-                ) : (
-                  <RollingNumber value={kpis.netRevenue} prefix="₹" formatINR />
-                )}
-              </div>
-            </button>
-
-            {hoveredDay ? (
-              <span
-                className="tabular inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] font-semibold"
-                style={{
-                  borderColor: "var(--accent-border)",
-                  backgroundColor: "var(--accent-soft)",
-                  color: "var(--accent-ink)",
-                }}
-              >
-                <span>{hoveredDay.day}</span>
-                <span className="opacity-55">·</span>
-                <span>{hoveredDay.delivered} delivered</span>
-              </span>
-            ) : (
-              kpis.prevPeriodDeltaPct !== null &&
-              Number.isFinite(kpis.prevPeriodDeltaPct) && (
-                <span
-                  className="tabular inline-flex items-center rounded-full border px-2.5 py-1 text-[11.5px] font-semibold"
-                  style={
-                    deltaPositive
-                      ? {
-                          borderColor: "var(--sem-emerald-bd)",
-                          backgroundColor: "var(--sem-emerald-bg)",
-                          color: "var(--sem-emerald-fg)",
-                        }
-                      : {
-                          borderColor: "var(--sem-rose-bd)",
-                          backgroundColor: "var(--sem-rose-bg)",
-                          color: "var(--sem-rose-fg)",
-                        }
-                  }
-                >
-                  {deltaPositive ? "+" : ""}
-                  {kpis.prevPeriodDeltaPct.toFixed(1)}% vs prior
-                </span>
-              )
-            )}
-          </div>
-
-          {/* Inline yield pills + chart mode switcher */}
-          <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-                <span className="tabular font-semibold text-[var(--text-primary)]">{inr(kpis.revPerKg)}/kg</span>
-                <span>yield</span>
-                <MetricFormulaEye
-                  title="Revenue per kg"
-                  formula="Net revenue ÷ Delivered weight (kg)"
-                  calculation={`${inr(kpis.netRevenue)} ÷ ${kpis.deliveredWeightKg.toFixed(1)} kg = ${inr(kpis.revPerKg)}/kg`}
-                  source="IST window · non-test delivered orders"
-                  note="Uses summed billed/actual kg across delivered orders in scope."
-                />
-              </span>
-              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-                {kpis.deliveredWeightKg.toFixed(1)} kg delivered
-              </span>
-              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-                {kpis.deliveryRatePct}% completion
-              </span>
-              <span className="tabular rounded-full border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-2.5 py-1 text-[11.5px] font-medium text-[var(--text-secondary)]">
-                {kpis.paidSharePct}% paid
-              </span>
-              {useIntraday && (
-                <span className="tabular rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--accent-ink)]">
-                  Hourly IST
-                </span>
-              )}
-            </div>
-
-            <div className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] p-0.5" role="group" aria-label="Chart series mode">
-              {[
-                { id: "combo", label: "Combo" },
-                { id: "revenue", label: "Revenue" },
-                { id: "orders", label: "Orders" },
-              ].map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setChartMode(m.id)}
-                  className={`rounded-md px-2 py-0.5 text-[10.5px] font-semibold transition-colors ${
-                    chartMode === m.id
-                      ? "bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-xs)]"
-                      : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-                  }`}
-                >
-                  {m.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-3 flex-1">
-            <RevenueHeroSpline
-              series={activeChartSeries}
-              isDark={isDark}
-              mode={chartMode}
-              isIntraday={useIntraday}
-              onHoverDay={handleHoverDay}
-            />
-          </div>
+          <HeroRevenueDisplay
+            periodKey={`${activePreset}|${dateFrom || ""}|${dateTo || ""}`}
+            kpis={kpis}
+            deltaPositive={deltaPositive}
+            activeChartSeries={activeChartSeries}
+            isDark={isDark}
+            chartMode={chartMode}
+            setChartMode={setChartMode}
+            useIntraday={useIntraday}
+            onInspectRevenue={() => selectItem({ kind: "metric", id: "revenue" })}
+          />
         </div>
 
         {/* Right 5 Cols: 2×2 Sculpted Metric Bento Grid */}

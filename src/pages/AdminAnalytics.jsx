@@ -1,6 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { startTransition, useDeferredValue, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { collection, getDocs } from "firebase/firestore";
 import {
   FiArrowUpRight,
   FiBarChart2,
@@ -11,6 +10,7 @@ import {
 } from "react-icons/fi";
 import { db } from "../firebase";
 import { useHostelAuth, useHostelOrders } from "../context/HostelAuthContext";
+import { loadPricesDocs } from "../utils/livePrices";
 import { useStore } from "../context/StoreContext";
 import { useTheme } from "../context/ThemeContext";
 import { useUrlState } from "../hooks/useUrlState";
@@ -32,6 +32,7 @@ import {
   downloadExcelXls,
   todayIstDay,
 } from "../utils/canonicalAnalytics";
+import "../utils/echartsAnalytics";
 
 const PERIOD_OPTIONS = [
   { value: "1", label: "1d" },
@@ -1899,6 +1900,7 @@ const LEDGER_FILTERS = [
 
 function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [quickFilter, setQuickFilter] = useState(initialFilter);
   const [sortBy, setSortBy] = useState("dayDesc");
   const [page, setPage] = useState(0);
@@ -1915,7 +1917,7 @@ function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
   }, [initialFilter]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase().replace(/^#/, "");
+    const q = deferredQuery.trim().toLowerCase().replace(/^#/, "");
     const list = data.ledgerRows.filter((row) => {
       if (quickFilter === "open" && !row.isOpen) return false;
       if (quickFilter === "overdue" && !row.isOverdue) return false;
@@ -1935,7 +1937,7 @@ function OrderLedgerTab({ data, getManagerPortalUrl, initialFilter = "all" }) {
     else if (sortBy === "weightDesc") sorted.sort((a, b) => b.weightKg - a.weightKg);
     else sorted.sort((a, b) => (b.createdMs || 0) - (a.createdMs || 0) || b.dayStr.localeCompare(a.dayStr));
     return sorted;
-  }, [data.ledgerRows, query, quickFilter, sortBy]);
+  }, [data.ledgerRows, deferredQuery, quickFilter, sortBy]);
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
   const safePage = Math.min(page, pageCount - 1);
@@ -2258,7 +2260,10 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
         <select
           aria-label="Filter store"
           value={activeStoreId || "all"}
-          onChange={(e) => setActiveStoreId(e.target.value)}
+          onChange={(e) => {
+            const v = e.target.value;
+            startTransition(() => setActiveStoreId(v));
+          }}
           className="console-input !w-auto !py-1.5 !text-[12px]"
         >
           {storeOptions.map((opt) => (
@@ -2271,7 +2276,10 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
         <select
           aria-label="Filter service"
           value={service}
-          onChange={(e) => setService(e.target.value)}
+          onChange={(e) => {
+            const v = e.target.value;
+            startTransition(() => setService(v));
+          }}
           className="console-input !w-auto !py-1.5 !text-[12px]"
         >
           <option value="all">All services</option>
@@ -2285,7 +2293,10 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
         <select
           aria-label="Filter channel"
           value={channel}
-          onChange={(e) => setChannel(e.target.value)}
+          onChange={(e) => {
+            const v = e.target.value;
+            startTransition(() => setChannel(v));
+          }}
           className="console-input !w-auto !py-1.5 !text-[12px]"
         >
           <option value="all">All channels</option>
@@ -2301,7 +2312,10 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
             <input
               type="checkbox"
               checked={excludeTestOrders}
-              onChange={(e) => setExcludeTestOrders(e.target.checked)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                startTransition(() => setExcludeTestOrders(checked));
+              }}
               className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
             />
             <span>Exclude test orders</span>
@@ -2310,7 +2324,10 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
             <input
               type="checkbox"
               checked={excludeTestRiders}
-              onChange={(e) => setExcludeTestRiders(e.target.checked)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                startTransition(() => setExcludeTestRiders(checked));
+              }}
               className="h-3.5 w-3.5 rounded accent-[var(--accent)]"
             />
             <span>Exclude test riders</span>
@@ -2351,24 +2368,17 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
   );
 }
 
-let cachedPricesCatalog = null;
-let cachedPricesAt = 0;
-
 export default function AdminAnalytics() {
   const navigate = useNavigate();
   const { client, logout } = useHostelAuth();
   const { orders, isDataLoaded, permissions } = useHostelOrders();
-  const [catalog, setCatalog] = useState(() => (cachedPricesCatalog && Date.now() - cachedPricesAt < 10 * 60 * 1000 ? cachedPricesCatalog : null));
+  const [catalog, setCatalog] = useState(null);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
 
   useEffect(() => {
     let live = true;
-    if (cachedPricesCatalog && Date.now() - cachedPricesAt < 10 * 60 * 1000) return undefined;
-    getDocs(collection(db, "prices"))
-      .then((snap) => {
-        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        cachedPricesCatalog = list;
-        cachedPricesAt = Date.now();
+    loadPricesDocs()
+      .then((list) => {
         if (live) setCatalog(list);
       })
       .catch(() => live && setCatalog([]));

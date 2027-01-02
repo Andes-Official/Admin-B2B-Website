@@ -97,7 +97,7 @@ export default function PremiumCarouselManager({ onClose, readOnly }) {
         <div className="space-y-3">
           {slides?.map((slide, i) => (
             <div key={slide.id} className="flex gap-3 rounded-xl border border-slate-200 p-3">
-              <img src={slide.image} alt="" className={`h-20 w-32 rounded-lg object-cover ${slide.active === false ? "opacity-40" : ""}`} />
+              <img src={slide.image} alt="" loading="lazy" decoding="async" className={`h-20 w-32 rounded-lg object-cover ${slide.active === false ? "opacity-40" : ""}`} />
               <div className="min-w-0 flex-1 space-y-2">
                 <input className={fieldClass} placeholder="Title" defaultValue={slide.title} disabled={readOnly}
                   onBlur={(e) => e.target.value !== (slide.title || "") && update(slide.id, { title: e.target.value.trim() })} />

@@ -31,6 +31,8 @@ import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModa
 import { ConsoleSkeleton, RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
+import { ADMIN_CACHE_KEYS, getOrFetchCached } from "../utils/adminDataCache";
+import { useSharedRiders, useSharedSalaryWorkers } from "../utils/sharedFirestoreCollections";
 import { db, functions } from "../firebase";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
@@ -189,45 +191,43 @@ export default function AdminStaffs() {
     setTimeout(() => setCopiedKey(""), 2000);
   }, [showToast]);
 
-  const loadPortalStaff = useCallback(async () => {
+  const loadPortalStaff = useCallback(async (force = false) => {
     try {
-      const res = await call("adminListStaff", {});
+      const res = await getOrFetchCached(
+        ADMIN_CACHE_KEYS.STAFF_LIST,
+        () => call("adminListStaff", {}),
+        { ttlMs: 3 * 60 * 1000, force }
+      );
       setPortalStaff((res?.staff || []).filter(isEmployeePortalAccount));
     } catch (err) {
       console.warn("adminListStaff warning:", err?.message || err);
     }
   }, []);
 
+  const { items: sharedWorkersList, loaded: sharedWorkersLoaded } = useSharedSalaryWorkers();
+  const { items: sharedRidersList, loaded: sharedRidersLoaded } = useSharedRiders();
+
+  useEffect(() => {
+    setWorkers(sharedWorkersList || []);
+  }, [sharedWorkersList]);
+
+  useEffect(() => {
+    setRiders(sharedRidersList || []);
+  }, [sharedRidersList]);
+
+  useEffect(() => {
+    if (sharedWorkersLoaded && sharedRidersLoaded) setLoading(false);
+  }, [sharedWorkersLoaded, sharedRidersLoaded]);
+
   useEffect(() => {
     loadPortalStaff();
-    let readyCount = 0;
-    const markReady = () => {
-      readyCount += 1;
-      if (readyCount >= 3) setLoading(false);
-    };
     const u1 = onSnapshot(
       collection(db, "staff_directory"),
       (snap) => {
         setDirectoryDocs(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        markReady();
+        setLoading(false);
       },
-      () => markReady()
-    );
-    const u2 = onSnapshot(
-      collection(db, "salary_workers"),
-      (snap) => {
-        setWorkers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        markReady();
-      },
-      () => markReady()
-    );
-    const u3 = onSnapshot(
-      collection(db, "riders"),
-      (snap) => {
-        setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-        markReady();
-      },
-      () => markReady()
+      () => setLoading(false)
     );
     const u4 = onSnapshot(
       collection(db, "employee_benefit_coupons"),
@@ -238,8 +238,6 @@ export default function AdminStaffs() {
     );
     return () => {
       u1();
-      u2();
-      u3();
       u4();
     };
   }, [loadPortalStaff]);

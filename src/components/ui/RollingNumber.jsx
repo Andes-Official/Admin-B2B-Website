@@ -1,26 +1,34 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef } from "react";
 
+let cachedReducedMotion = null;
 function prefersReducedMotion() {
+  if (cachedReducedMotion !== null) return cachedReducedMotion;
   if (typeof window === "undefined" || !window.matchMedia) return false;
-  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  cachedReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return cachedReducedMotion;
+}
+
+const FORMATTER_CACHE = new Map();
+function getNumberFormatter(decimals, formatINR) {
+  const fixedDecimals = Math.max(0, Number(decimals) || 0);
+  const key = `${formatINR ? "IN" : "US"}:${fixedDecimals}`;
+  let fmt = FORMATTER_CACHE.get(key);
+  if (!fmt) {
+    fmt = new Intl.NumberFormat(formatINR ? "en-IN" : "en-US", {
+      minimumFractionDigits: fixedDecimals,
+      maximumFractionDigits: fixedDecimals,
+    });
+    FORMATTER_CACHE.set(key, fmt);
+  }
+  return fmt;
 }
 
 function formatNumber(val, decimals, formatINR) {
   const num = Number.isFinite(val) ? val : 0;
-  const fixedDecimals = Math.max(0, Number(decimals) || 0);
-  if (formatINR) {
-    return new Intl.NumberFormat("en-IN", {
-      minimumFractionDigits: fixedDecimals,
-      maximumFractionDigits: fixedDecimals,
-    }).format(num);
-  }
-  return new Intl.NumberFormat("en-US", {
-    minimumFractionDigits: fixedDecimals,
-    maximumFractionDigits: fixedDecimals,
-  }).format(num);
+  return getNumberFormatter(decimals, formatINR).format(num);
 }
 
-export default function RollingNumber({
+function RollingNumber({
   value,
   prefix = "",
   suffix = "",
@@ -30,11 +38,17 @@ export default function RollingNumber({
 }) {
   const target = Number(value);
   const safeTarget = Number.isFinite(target) ? target : 0;
-  const [displayValue, setDisplayValue] = useState(safeTarget);
+  const spanRef = useRef(null);
   const prevTargetRef = useRef(safeTarget);
   const hasHydratedRef = useRef(safeTarget > 0);
   const rafRef = useRef(null);
 
+  const initialText = useMemo(
+    () => `${prefix}${formatNumber(safeTarget, decimals, formatINR)}${suffix}`,
+    [safeTarget, prefix, suffix, decimals, formatINR]
+  );
+
+  // Animate textContent directly inside rAF — zero React re-renders per frame!
   useEffect(() => {
     const startVal = prevTargetRef.current;
     prevTargetRef.current = safeTarget;
@@ -49,24 +63,30 @@ export default function RollingNumber({
       hasHydratedRef.current = true;
     }
 
-    if (prefersReducedMotion() || startVal === safeTarget || isInitialHydration) {
-      setDisplayValue(safeTarget);
+    const el = spanRef.current;
+    if (!el || prefersReducedMotion() || startVal === safeTarget || isInitialHydration) {
+      if (el) el.textContent = `${prefix}${formatNumber(safeTarget, decimals, formatINR)}${suffix}`;
       return undefined;
     }
 
+    const formatter = getNumberFormatter(decimals, formatINR);
     const duration = 260;
     const startTime = performance.now();
 
     const step = (now) => {
       const elapsed = now - startTime;
       const t = Math.min(1, elapsed / duration);
-      // Fast ease-out cubic-bezier-like feel
       const eased = 1 - Math.pow(1 - t, 3);
-      setDisplayValue(startVal + (safeTarget - startVal) * eased);
+      const current = startVal + (safeTarget - startVal) * eased;
+      if (spanRef.current) {
+        spanRef.current.textContent = `${prefix}${formatter.format(current)}${suffix}`;
+      }
       if (t < 1) {
         rafRef.current = window.requestAnimationFrame(step);
       } else {
-        setDisplayValue(safeTarget);
+        if (spanRef.current) {
+          spanRef.current.textContent = `${prefix}${formatter.format(safeTarget)}${suffix}`;
+        }
         rafRef.current = null;
       }
     };
@@ -78,18 +98,13 @@ export default function RollingNumber({
         rafRef.current = null;
       }
     };
-  }, [safeTarget]);
-
-  const formatted = useMemo(
-    () => formatNumber(displayValue, decimals, formatINR),
-    [displayValue, decimals, formatINR]
-  );
+  }, [safeTarget, prefix, suffix, decimals, formatINR]);
 
   return (
-    <span className={`tabular inline-block ${className}`}>
-      {prefix}
-      {formatted}
-      {suffix}
+    <span ref={spanRef} className={`tabular inline-block ${className}`}>
+      {initialText}
     </span>
   );
 }
+
+export default memo(RollingNumber);

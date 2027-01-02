@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import * as echarts from "echarts";
+import { memo, useEffect, useMemo, useRef } from "react";
+import echarts from "../../utils/echartsCore";
+import { useTheme } from "../../context/ThemeContext";
 
 function readIsDark() {
   if (typeof document === "undefined") return false;
@@ -108,7 +109,7 @@ function applyThemeToOption(option, isDark) {
   return merged;
 }
 
-export default function EChartCard({
+function EChartCard({
   title,
   subtitle,
   question,
@@ -129,20 +130,8 @@ export default function EChartCard({
   useEffect(() => {
     onChartClickRef.current = onChartClick;
   }, [onChartClick]);
-  const [isDark, setIsDark] = useState(() => readIsDark());
-
-  // Observe html.dark / data-theme mutations so ECharts adapts instantly
-  useEffect(() => {
-    if (typeof document === "undefined" || typeof MutationObserver === "undefined") return undefined;
-    const observer = new MutationObserver(() => {
-      setIsDark(readIsDark());
-    });
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class", "data-theme"],
-    });
-    return () => observer.disconnect();
-  }, []);
+  const themeCtx = useTheme();
+  const isDark = themeCtx?.isDark ?? readIsDark();
 
   const themedOption = useMemo(() => applyThemeToOption(option, isDark), [option, isDark]);
 
@@ -164,7 +153,7 @@ export default function EChartCard({
       chartRef.current = chart;
     }
 
-    chart.setOption(themedOption, { notMerge: true, lazyUpdate: false });
+    chart.setOption(themedOption, { notMerge: true, lazyUpdate: true });
     if (typeof chart.off === "function") chart.off("click");
     if (typeof chart.on === "function") {
       chart.on("click", (params) => {
@@ -177,13 +166,21 @@ export default function EChartCard({
   useEffect(() => {
     const el = containerRef.current;
     if (!el || loading || empty || typeof ResizeObserver === "undefined") return undefined;
+    let rafId = null;
     const ro = new ResizeObserver(() => {
-      if (chartRef.current && !chartRef.current.isDisposed()) {
-        chartRef.current.resize();
-      }
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (chartRef.current && !chartRef.current.isDisposed()) {
+          chartRef.current.resize();
+        }
+      });
     });
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
   }, [loading, empty]);
 
   // Always dispose on unmount or when switching to empty/loading
@@ -272,3 +269,5 @@ export default function EChartCard({
     </section>
   );
 }
+
+export default memo(EChartCard);

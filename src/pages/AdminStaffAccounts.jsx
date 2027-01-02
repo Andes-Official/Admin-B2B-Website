@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useUrlState } from "../hooks/useUrlState";
+import { ADMIN_CACHE_KEYS, getOrFetchCached, invalidateCache } from "../utils/adminDataCache";
 import { httpsCallable } from "firebase/functions";
 import {
   FiAlertTriangle,
@@ -254,11 +255,15 @@ export default function AdminStaffAccounts() {
     setTimeout(() => setToast(null), 4500);
   }, []);
 
-  const loadStaff = useCallback(async () => {
+  const loadStaff = useCallback(async (force = false) => {
     setLoading(true);
     setError("");
     try {
-      const res = await call("adminListStaff", {});
+      const res = await getOrFetchCached(
+        ADMIN_CACHE_KEYS.STAFF_LIST,
+        () => call("adminListStaff", {}),
+        { ttlMs: 3 * 60 * 1000, force }
+      );
       setStaff(res.staff || []);
       setMyPasswordGuard(res.myPasswordGuard || null);
       setPasswordGuardMonitor(res.passwordGuardMonitor || null);
@@ -274,7 +279,11 @@ export default function AdminStaffAccounts() {
     setAuditLoading(true);
     try {
       const [cfRes, actRes] = await Promise.all([
-        call("adminListStaffAudit", {}).catch(() => ({ entries: [] })),
+        getOrFetchCached(
+          ADMIN_CACHE_KEYS.STAFF_AUDIT,
+          () => call("adminListStaffAudit", {}),
+          { ttlMs: 60 * 1000, force }
+        ).catch(() => ({ entries: [] })),
         fetchStaffActivityLog({ force }),
       ]);
       const rawMerged = [
@@ -508,7 +517,8 @@ export default function AdminStaffAccounts() {
       setCAliasErr("");
       setCPassword("");
       setCAdminPerm(false);
-      loadStaff();
+      invalidateCache(ADMIN_CACHE_KEYS.STAFF_LIST);
+      loadStaff(true);
       if (activeTab === "audit") loadAudit(true);
     } catch (err) {
       setCErr(err?.message || "Could not create staff account.");
@@ -583,7 +593,8 @@ export default function AdminStaffAccounts() {
       );
       setEditing(null);
       setConfirmEmailChangeOpen(false);
-      loadStaff();
+      invalidateCache(ADMIN_CACHE_KEYS.STAFF_LIST);
+      loadStaff(true);
       if (activeTab === "audit") loadAudit(true);
     } catch (err) {
       setEErr(err?.message || "Could not update account.");
@@ -637,7 +648,8 @@ export default function AdminStaffAccounts() {
     const nextDisabled = !s.disabled;
     await call("adminUpdateStaff", { uid: s.uid, disabled: nextDisabled });
     showToast("success", `${nextDisabled ? "Disabled" : "Enabled"} ${s.name || s.email}.`);
-    loadStaff();
+    invalidateCache(ADMIN_CACHE_KEYS.STAFF_LIST);
+    loadStaff(true);
     if (activeTab === "audit") loadAudit(true);
   };
 
@@ -795,7 +807,7 @@ export default function AdminStaffAccounts() {
           <button
             type="button"
             disabled={activeTab === "audit" ? auditLoading : loading}
-            onClick={() => (activeTab === "audit" ? loadAudit(true) : loadStaff())}
+            onClick={() => (activeTab === "audit" ? loadAudit(true) : loadStaff(true))}
             className="console-btn-secondary h-8 px-2.5 text-[12px]"
           >
             <FiRefreshCw className={(activeTab === "audit" ? auditLoading : loading) ? "animate-spin" : ""} size={12.5} />

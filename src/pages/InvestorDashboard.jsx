@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { collection, getDocs } from "firebase/firestore";
+import { loadPricesDocs } from "../utils/livePrices";
 import {
   FiActivity,
   FiDownload,
@@ -75,11 +75,11 @@ export default function InvestorDashboard() {
   const [catalog, setCatalog] = useState([]);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  // Read-only catalog load (NEVER writes to Firestore)
+  // Read-only catalog load via shared cache (NEVER writes to Firestore)
   useEffect(() => {
     let live = true;
-    getDocs(collection(db, "prices"))
-      .then((snap) => live && setCatalog(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
+    loadPricesDocs()
+      .then((docs) => live && setCatalog(docs))
       .catch(() => live && setCatalog([]));
     return () => {
       live = false;

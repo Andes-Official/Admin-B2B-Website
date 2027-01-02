@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { FiCheck, FiEdit3, FiPlus } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminRegularTab from "../components/AdminRegularTab";
-import CreateOrderLinkModal from "../components/DarkStore/CreateOrderLinkModal";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+
+const CreateOrderLinkModal = lazyWithRetry(() => import("../components/DarkStore/CreateOrderLinkModal"));
 import { useHostelOrders } from "../context/HostelAuthContext";
 import { useAdminDashboardData } from "../hooks/useAdminDashboardData";
 import LoadingSpinner from "../components/Shared/LoadingSpinner";
@@ -158,15 +160,17 @@ export default function AdminRegularOrders() {
       />
 
       {createOrderOpen && (
-        <CreateOrderLinkModal
-          open={createOrderOpen}
-          user={client}
-          onClose={() => setCreateOrderOpen(false)}
-          onSaved={(msg) => {
-            setOrderToast(msg);
-            window.setTimeout(() => setOrderToast((cur) => (cur === msg ? "" : cur)), 5000);
-          }}
-        />
+        <Suspense fallback={null}>
+          <CreateOrderLinkModal
+            open={createOrderOpen}
+            user={client}
+            onClose={() => setCreateOrderOpen(false)}
+            onSaved={(msg) => {
+              setOrderToast(msg);
+              window.setTimeout(() => setOrderToast((cur) => (cur === msg ? "" : cur)), 5000);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

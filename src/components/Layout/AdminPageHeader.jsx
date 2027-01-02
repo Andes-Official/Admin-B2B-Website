@@ -1,14 +1,20 @@
+import { memo } from "react";
 import { FiEye, FiEyeOff, FiLock, FiMenu, FiMoon, FiSearch, FiSun } from "react-icons/fi";
 import { useTheme } from "../../context/ThemeContext";
 import { useStore } from "../../context/StoreContext";
 import { useConsolePreferences } from "../../context/ConsolePreferencesContext";
 import { useScreenLock } from "../../context/ScreenLockContext";
-import { openCommandPalette } from "./AdminTopBar";
 import { getShortcutLabels } from "../../utils/platformShortcuts";
+
+const openCommandPalette = () => {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("andes:open-command-palette"));
+  }
+};
 
 // Shared architectural hairline top bar across Admin pages.
 // Pass `compact` on Overview so the hero revenue band starts right above the fold.
-export default function AdminPageHeader({
+function AdminPageHeader({
   title,
   subtitle,
   actions,
@@ -222,3 +228,5 @@ export default function AdminPageHeader({
     </header>
   );
 }
+
+export default memo(AdminPageHeader);

@@ -17,6 +17,30 @@ function emitVersionJsonPlugin() {
   }
 }
 
+function getManualChunk(id) {
+  const norm = id.replace(/\\/g, '/')
+  if (!norm.includes('/node_modules/')) return undefined
+  if (/\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom)\//.test(norm)) {
+    return 'vendor-react'
+  }
+  if (/\/node_modules\/(@firebase|firebase)\//.test(norm)) {
+    return 'vendor-firebase'
+  }
+  if (/\/node_modules\/(echarts|zrender)\//.test(norm)) {
+    return 'vendor-echarts'
+  }
+  if (/\/node_modules\/(recharts|d3-[^/]+|victory-vendor|@reduxjs|immer|decimal\.js-light)\//.test(norm)) {
+    return 'vendor-recharts'
+  }
+  if (/\/node_modules\/(framer-motion|motion-dom|motion-utils)\//.test(norm)) {
+    return 'vendor-motion'
+  }
+  if (/\/node_modules\/leaflet\//.test(norm)) {
+    return 'vendor-leaflet'
+  }
+  return undefined
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), emitVersionJsonPlugin()],
@@ -30,12 +54,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        manualChunks: {
-          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
-          'vendor-firebase': ['firebase/app', 'firebase/auth', 'firebase/firestore', 'firebase/storage'],
-          'vendor-ui': ['react-icons', 'recharts', 'lucide-react'],
-          'vendor-utils': ['jspdf', 'jspdf-autotable', 'jszip']
-        }
+        manualChunks: getManualChunk,
       }
     },
     chunkSizeWarningLimit: 1000 // Increases the warning limit slightly

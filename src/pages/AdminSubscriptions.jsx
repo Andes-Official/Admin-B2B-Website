@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { collection, deleteField, doc, limit, onSnapshot, orderBy, query, serverTimestamp, writeBatch } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -7,18 +7,23 @@ import { auth, db, functions } from "../firebase";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
-import ManualSubscriptionActivationPanel from "../components/Services/ManualSubscriptionActivationPanel";
-import DeliveryFeeSettingsPanel from "../components/Services/DeliveryFeeSettingsPanel";
-import PlanLivePreview from "../components/Services/PlanLivePreview";
-import StallCodesPanel from "../components/Services/StallCodesPanel";
 import SubscriptionHeroImage from "../components/Services/SubscriptionHeroImage";
-import SubscribersLivePanel from "../components/Services/SubscribersLivePanel";
+import ConsoleSkeleton from "../components/ui/ConsoleSkeleton";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+
+const ManualSubscriptionActivationPanel = lazyWithRetry(() => import("../components/Services/ManualSubscriptionActivationPanel"));
+const DeliveryFeeSettingsPanel = lazyWithRetry(() => import("../components/Services/DeliveryFeeSettingsPanel"));
+const PlanLivePreview = lazyWithRetry(() => import("../components/Services/PlanLivePreview"));
+const StallCodesPanel = lazyWithRetry(() => import("../components/Services/StallCodesPanel"));
+const SubscribersLivePanel = lazyWithRetry(() => import("../components/Services/SubscribersLivePanel"));
 import { SlidingTabs, StatusPill } from "../components/ui";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { serviceStatusOf, uploadServiceImage } from "../utils/serviceCatalog";
+import { loadPricesDocs } from "../utils/livePrices";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { useUrlState } from "../hooks/useUrlState";
+import { useStoreConfig } from "../hooks/useStoreConfig";
 import { logStaffActivity } from "../utils/staffActivityLog";
 
 export function validateSubscriptionDiscount(planPrice, couponPrice) {
@@ -711,9 +716,13 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
   const [error, setError] = useState("");
   const [imageFile, setImageFile] = useState(null);
   const [catalog, setCatalog] = useState(null);
-  useEffect(() => onSnapshot(collection(db, "prices"),
-    (snap) => setCatalog(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-    () => setCatalog([])), []);
+  useEffect(() => {
+    let alive = true;
+    loadPricesDocs()
+      .then((docs) => { if (alive) setCatalog(docs); })
+      .catch(() => { if (alive) setCatalog([]); });
+    return () => { alive = false; };
+  }, []);
   const groups = useMemo(() => groupCatalog(catalog), [catalog]);
   const [objectPreviewUrl, setObjectPreviewUrl] = useState("");
   useEffect(() => {
@@ -1442,7 +1451,7 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
                 <label className={lab}>Card picture (optional)</label>
                 <div className="flex items-center gap-3">
                   <div className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
-                    {imagePreview ? <img src={imagePreview} alt="" className="h-full w-full object-contain" /> : <span className="px-1 text-center text-[10px] text-[var(--text-subtle)]">App default</span>}
+                    {imagePreview ? <img src={imagePreview} alt="" loading="lazy" decoding="async" className="h-full w-full object-contain" /> : <span className="px-1 text-center text-[10px] text-[var(--text-subtle)]">App default</span>}
                   </div>
                   <div className="space-y-1">
                     <label className="console-btn-secondary inline-flex cursor-pointer px-3 py-1.5 text-[11.5px]">
@@ -1562,16 +1571,18 @@ function PlanModal({ plan, nextOrder, onClose, onSaved, collectionName = "subscr
           </div>
 
           <div className={`${mobileView === "edit" ? "hidden lg:block" : "block"} console-scroll min-h-0 overflow-y-auto border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-4 sm:p-5 lg:col-span-5 lg:border-l lg:border-t-0`}>
-            <PlanLivePreview
-              form={form}
-              includes={includes}
-              rules={rules}
-              imagePreview={imagePreview}
-              groups={groups}
-              isPerksPass={isPerksPass}
-              discountTextFn={discountText}
-              catLabelFn={catLabel}
-            />
+            <Suspense fallback={<ConsoleSkeleton variant="page" rows={3} />}>
+              <PlanLivePreview
+                form={form}
+                includes={includes}
+                rules={rules}
+                imagePreview={imagePreview}
+                groups={groups}
+                isPerksPass={isPerksPass}
+                discountTextFn={discountText}
+                catLabelFn={catLabel}
+              />
+            </Suspense>
           </div>
         </div>
 
@@ -1675,11 +1686,18 @@ function SubscriptionsMasterSwitch({ isViewer }) {
   const [error, setError] = useState("");
   const [confirmFlipNext, setConfirmFlipNext] = useState(null);
 
-  useEffect(() => onSnapshot(doc(db, "store_settings", "config"), (snap) => {
-    const d = snap.data() || {};
+  const { config: storeCfg, loaded: storeCfgLoaded, error: storeCfgErr } = useStoreConfig();
+
+  useEffect(() => {
+    if (!storeCfgLoaded) return;
+    if (storeCfgErr) {
+      setError(storeCfgErr.message);
+      return;
+    }
+    const d = storeCfg || {};
     const until = d.subscriptions_paused_until?.toDate ? d.subscriptions_paused_until.toDate() : null;
     setCfg({ enabled: d.subscriptions_enabled === true, until });
-  }, (e) => setError(e.message)), []);
+  }, [storeCfg, storeCfgLoaded, storeCfgErr]);
 
   if (!cfg) {
     return error ? (
@@ -1813,8 +1831,15 @@ function GlobalPlanDefaultsCard({ isViewer }) {
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
 
-  useEffect(() => onSnapshot(doc(db, "store_settings", "config"), (snap) => {
-    const d = snap.data() || {};
+  const { config: storeCfg, loaded: storeCfgLoaded, error: storeCfgErr } = useStoreConfig();
+
+  useEffect(() => {
+    if (!storeCfgLoaded) return;
+    if (storeCfgErr) {
+      setError(storeCfgErr.message);
+      return;
+    }
+    const d = storeCfg || {};
     const cb = d.cashback && typeof d.cashback === "object" ? d.cashback : {};
     const next = {
       enabled: cb.enabled !== false,
@@ -1824,8 +1849,10 @@ function GlobalPlanDefaultsCard({ isViewer }) {
       turnaroundHours: String(d.standard_turnaround_hours ?? d.standardTurnaroundHours ?? 48),
     };
     setLoaded(next);
-    setForm((prev) => (dirty ? prev : next));
-  }, (e) => setError(e.message)), [dirty]);
+    if (!dirty) {
+      setForm(next);
+    }
+  }, [storeCfg, storeCfgLoaded, storeCfgErr, dirty]);
 
   const set = (k) => (e) => {
     setDirty(true);
@@ -2531,16 +2558,22 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
           </div>
 
           {section === "delivery" ? (
-            <DeliveryFeeSettingsPanel isViewer={isViewer} />
+            <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+              <DeliveryFeeSettingsPanel isViewer={isViewer} />
+            </Suspense>
           ) : section === "manual" ? (
-            <ManualSubscriptionActivationPanel
-              isViewer={isViewer}
-              plans={plans || []}
-              societyPlans={societyPlans || []}
-              studentPlans={studentPlans || []}
-            />
+            <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+              <ManualSubscriptionActivationPanel
+                isViewer={isViewer}
+                plans={plans || []}
+                societyPlans={societyPlans || []}
+                studentPlans={studentPlans || []}
+              />
+            </Suspense>
           ) : section === "subscribers" ? (
-            <SubscribersLivePanel />
+            <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+              <SubscribersLivePanel />
+            </Suspense>
           ) : (
             <>
               <p className="text-[12px] text-[var(--text-muted)]">
@@ -2551,7 +2584,11 @@ export default function AdminSubscriptions({ defaultSection = "regular" }) {
                     : "For everyone else (and for society customers when they renew). First-purchase coupons below give a regular customer a lower price on their first plan only."}
               </p>
 
-              {isSocietySection && <StallCodesPanel isViewer={isViewer} />}
+              {isSocietySection && (
+                <Suspense fallback={<ConsoleSkeleton variant="page" rows={2} />}>
+                  <StallCodesPanel isViewer={isViewer} />
+                </Suspense>
+              )}
               {!isSocietySection && !isStudentSection && (
                 <GuardedSubscriptionCouponsPanel
                   isViewer={isViewer}

@@ -7,7 +7,9 @@ import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useUrlState } from "../../hooks/useUrlState";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { logStaffActivity } from "../../utils/staffActivityLog";
+import { ADMIN_CACHE_KEYS, getOrFetchCached, invalidateCache } from "../../utils/adminDataCache";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
 import { RollingNumber, StatusPill } from "../ui";
 import ActivationSourcePill, { formatMembershipExpiry } from "./ActivationSourcePill";
@@ -743,6 +745,8 @@ export default function SubscribersLivePanel() {
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [openAuditUid, setOpenAuditUid] = useState(null);
 
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const [visibleLimit, setVisibleLimit] = useState(100);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
   const [searchFocused, setSearchFocused] = useState(false);
@@ -813,12 +817,20 @@ export default function SubscribersLivePanel() {
     }
   }, []);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     setLoading(true);
     setError("");
     try {
-      const auditsPromise = fetchDeactivationAudits();
-      const revokedPromise = fetchRevokedUsers();
+      const auditsPromise = getOrFetchCached(
+        ADMIN_CACHE_KEYS.DEACTIVATION_AUDITS,
+        fetchDeactivationAudits,
+        { ttlMs: 5 * 60 * 1000, force }
+      );
+      const revokedPromise = getOrFetchCached(
+        ADMIN_CACHE_KEYS.REVOKED_USERS,
+        fetchRevokedUsers,
+        { ttlMs: 5 * 60 * 1000, force }
+      );
       let list = [];
       let sStats = null;
       try {
@@ -855,8 +867,12 @@ export default function SubscribersLivePanel() {
       load();
       return;
     }
+    // Cached subscriber list is already fresh — only fetch revoked/audits if their TTL expired
     let cancelled = false;
-    Promise.all([fetchRevokedUsers(), fetchDeactivationAudits()]).then(([revokedDocs, auditList]) => {
+    Promise.all([
+      getOrFetchCached(ADMIN_CACHE_KEYS.REVOKED_USERS, fetchRevokedUsers, { ttlMs: 5 * 60 * 1000 }),
+      getOrFetchCached(ADMIN_CACHE_KEYS.DEACTIVATION_AUDITS, fetchDeactivationAudits, { ttlMs: 5 * 60 * 1000 }),
+    ]).then(([revokedDocs, auditList]) => {
       if (cancelled || (!revokedDocs.length && !auditList.length)) return;
       setSubs((prev) => {
         if (!Array.isArray(prev)) return prev;
@@ -872,6 +888,9 @@ export default function SubscribersLivePanel() {
   }, []);
 
   const handleDeactivated = useCallback((uid, auditRecord) => {
+    invalidateCache(ADMIN_CACHE_KEYS.REVOKED_USERS);
+    invalidateCache(ADMIN_CACHE_KEYS.DEACTIVATION_AUDITS);
+    invalidateCache(ADMIN_CACHE_KEYS.SUBSCRIBERS);
     setSubs((prev) => {
       const list = Array.isArray(prev) ? prev : [];
       const next = list.map((row) =>
@@ -1368,7 +1387,7 @@ export default function SubscribersLivePanel() {
             </button>
           </>
         )}
-        <button type="button" onClick={load} disabled={loading} className="console-btn-primary px-3.5 py-2 text-[12px]">
+        <button type="button" onClick={() => load(true)} disabled={loading} className="console-btn-primary px-3.5 py-2 text-[12px]">
           <FiRefreshCw size={13} className={loading ? "animate-spin" : ""} /> Refresh
         </button>
       </div>
@@ -1397,9 +1416,10 @@ export default function SubscribersLivePanel() {
         </div>
       ) : (
         <>
-          {/* Mobile card list */}
-          <div className="space-y-2.5 md:hidden">
-            {filtered.map((s) => {
+          {/* Mobile card list (mounted only on mobile to avoid 2x DOM bloat) */}
+          {!isDesktop && (
+          <div className="space-y-2.5">
+            {filtered.slice(0, visibleLimit).map((s) => {
               const gen = generationOf(s);
               const badge = generationBadge(gen);
               const cd = countdownLabel(s);
@@ -1509,9 +1529,11 @@ export default function SubscribersLivePanel() {
               );
             })}
           </div>
+          )}
 
-          {/* Desktop hairline table */}
-          <div className="console-bento hidden overflow-hidden md:block">
+          {/* Desktop hairline table (mounted only on desktop to avoid 2x DOM bloat) */}
+          {isDesktop && (
+          <div className="console-bento overflow-hidden">
             <div className="console-table-wrap">
               <table className="console-table text-[12px]">
                 <thead>
@@ -1528,7 +1550,7 @@ export default function SubscribersLivePanel() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filtered.map((s) => {
+                  {filtered.slice(0, visibleLimit).map((s) => {
                     const gen = generationOf(s);
                     const badge = generationBadge(gen);
                     const cd = countdownLabel(s);
@@ -1636,6 +1658,29 @@ export default function SubscribersLivePanel() {
               </table>
             </div>
           </div>
+          )}
+
+          {filtered.length > visibleLimit && (
+            <div className="flex items-center justify-center gap-3 rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] px-4 py-2.5 text-[12px]">
+              <span className="text-[var(--text-muted)]">
+                Showing {Math.min(visibleLimit, filtered.length)} of {filtered.length} subscribers
+              </span>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + 100)}
+                className="console-btn-secondary px-3 py-1 text-[11.5px] font-semibold"
+              >
+                Show 100 more
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleLimit(filtered.length)}
+                className="console-btn-secondary px-3 py-1 text-[11.5px]"
+              >
+                Show all ({filtered.length})
+              </button>
+            </div>
+          )}
         </>
       )}
     </div>

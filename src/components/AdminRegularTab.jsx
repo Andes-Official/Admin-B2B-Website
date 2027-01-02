@@ -1,15 +1,18 @@
-import { useMemo, useState } from "react";
+import { Suspense, useMemo, useState } from "react";
 import { FiCheck } from "react-icons/fi";
 
 // Analytics Components
 import RegularDateFilter from "./RegularOrders/RegularDateFilter";
 import OverviewDashboard from "./RegularOrders/OverviewDashboard";
-import CustomersDashboard from "./RegularOrders/CustomersDashboard";
-import AnalyticsDashboard from "./RegularOrders/AnalyticsDashboard";
 import ExportReports from "./RegularOrders/ExportReports";
 import CartDetailsExport from "./RegularOrders/CartDetailsExport";
-import TransactionsLogDashboard from "./RegularOrders/TransactionsLogDashboard";
-import RegularOrderFormModal from "./RegularOrders/RegularOrderFormModal";
+import ConsoleSkeleton from "./ui/ConsoleSkeleton";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+
+const CustomersDashboard = lazyWithRetry(() => import("./RegularOrders/CustomersDashboard"));
+const AnalyticsDashboard = lazyWithRetry(() => import("./RegularOrders/AnalyticsDashboard"));
+const TransactionsLogDashboard = lazyWithRetry(() => import("./RegularOrders/TransactionsLogDashboard"));
+const RegularOrderFormModal = lazyWithRetry(() => import("./RegularOrders/RegularOrderFormModal"));
 
 import { useRegularAnalytics } from "../hooks/useRegularAnalytics";
 import { getTodayString, getMonthStartString } from "../utils/dateUtils";
@@ -159,34 +162,50 @@ export default function AdminRegularTab({ orders, registeredUserIds, totalRegist
           totalRegisteredUsers={totalRegisteredUsers}
         />
       )}
-      {activeSubTab === "Customers" && <CustomersDashboard analytics={analytics} lookbackLabel={analytics.lookbackLabel} />}
-      {activeSubTab === "Analytics" && <AnalyticsDashboard analytics={analytics} />}
+      {activeSubTab === "Customers" && (
+        <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+          <CustomersDashboard analytics={analytics} lookbackLabel={analytics.lookbackLabel} />
+        </Suspense>
+      )}
+      {activeSubTab === "Analytics" && (
+        <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+          <AnalyticsDashboard analytics={analytics} />
+        </Suspense>
+      )}
 
       {activeSubTab === "Placed Orders" && (
-        <TransactionsLogDashboard
-          currentOrders={analytics.currentOrders}
-          onAddOrder={onAddOrder ? handleOpenAddModal : undefined}
-          onEditOrder={onEditOrder ? handleOpenEditModal : undefined}
-          onDeleteOrder={onDeleteOrder}
-        />
+        <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+          <TransactionsLogDashboard
+            currentOrders={analytics.currentOrders}
+            onAddOrder={onAddOrder ? handleOpenAddModal : undefined}
+            onEditOrder={onEditOrder ? handleOpenEditModal : undefined}
+            onDeleteOrder={onDeleteOrder}
+          />
+        </Suspense>
       )}
 
       {activeSubTab === "Walk-Ins" && (
-        <TransactionsLogDashboard
-          currentOrders={walkInAnalytics.currentOrders}
-          onAddOrder={onAddOrder ? handleOpenAddModal : undefined}
-          onEditOrder={onEditOrder ? handleOpenEditModal : undefined}
-          onDeleteOrder={onDeleteOrder}
-        />
+        <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+          <TransactionsLogDashboard
+            currentOrders={walkInAnalytics.currentOrders}
+            onAddOrder={onAddOrder ? handleOpenAddModal : undefined}
+            onEditOrder={onEditOrder ? handleOpenEditModal : undefined}
+            onDeleteOrder={onDeleteOrder}
+          />
+        </Suspense>
       )}
 
       {/* Form Modal for Creating/Editing Orders */}
-      <RegularOrderFormModal
-        isOpen={isModalOpen}
-        onClose={() => setIsModalOpen(false)}
-        initialOrder={editingOrder}
-        onSubmit={handleFormSubmit}
-      />
+      {isModalOpen && (
+        <Suspense fallback={null}>
+          <RegularOrderFormModal
+            isOpen={isModalOpen}
+            onClose={() => setIsModalOpen(false)}
+            initialOrder={editingOrder}
+            onSubmit={handleFormSubmit}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

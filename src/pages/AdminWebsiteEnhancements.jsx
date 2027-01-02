@@ -33,6 +33,7 @@ import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { db } from "../firebase";
 import { logStaffActivity } from "../utils/staffActivityLog";
+import { useStoreConfig } from "../hooks/useStoreConfig";
 
 const DEFAULT_ENV_CONFIG = {
   winter_christmas_enabled: true,
@@ -715,34 +716,35 @@ export default function AdminWebsiteEnhancements() {
     setPendingActivation(pending);
   };
 
-  useEffect(() => {
-    const u1 = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (snap) => {
-        const data = snap.exists() ? snap.data() || {} : {};
-        const raw = data.website_enhancements;
-        setConfigs({
-          production: normalizeEnvConfig(raw?.production, raw),
-          preview: normalizeEnvConfig(raw?.preview, raw?.production || raw),
-        });
-        if (data.festive_schedule && typeof data.festive_schedule === "object") {
-          const s = { ...DEFAULT_SCHEDULE, ...data.festive_schedule };
-          setSchedule(s);
-          setSchedStartInput(msToIstInput(s.startAtMs));
-          setSchedEndInput(msToIstInput(s.endAtMs));
-        }
-        setLoading(false);
-      },
-      (err) => {
-        notify.error(err, {
-          code: "ANDES-FS-500",
-          title: "Could not load live theme settings",
-          action: "website_enhancements_snapshot",
-        });
-        setLoading(false);
-      }
-    );
+  const { config: sharedStoreCfg, loaded: sharedStoreCfgLoaded, error: sharedStoreCfgErr } = useStoreConfig();
 
+  useEffect(() => {
+    if (!sharedStoreCfgLoaded) return;
+    if (sharedStoreCfgErr) {
+      notify.error(sharedStoreCfgErr, {
+        code: "ANDES-FS-500",
+        title: "Could not load live theme settings",
+        action: "website_enhancements_snapshot",
+      });
+      setLoading(false);
+      return;
+    }
+    const data = sharedStoreCfg || {};
+    const raw = data.website_enhancements;
+    setConfigs({
+      production: normalizeEnvConfig(raw?.production, raw),
+      preview: normalizeEnvConfig(raw?.preview, raw?.production || raw),
+    });
+    if (data.festive_schedule && typeof data.festive_schedule === "object") {
+      const s = { ...DEFAULT_SCHEDULE, ...data.festive_schedule };
+      setSchedule(s);
+      setSchedStartInput(msToIstInput(s.startAtMs));
+      setSchedEndInput(msToIstInput(s.endAtMs));
+    }
+    setLoading(false);
+  }, [sharedStoreCfg, sharedStoreCfgLoaded, sharedStoreCfgErr, notify]);
+
+  useEffect(() => {
     const u2 = onSnapshot(doc(db, "home_config", "layout"), (snap) => {
       if (!snap.exists()) return;
       const d = snap.data() || {};
@@ -781,7 +783,7 @@ export default function AdminWebsiteEnhancements() {
       });
     }, () => {});
 
-    return () => { u1(); u2(); u3(); u4(); };
+    return () => { u2(); u3(); u4(); };
   }, []);
 
   const actorEmail = String(client?.email || "").trim();

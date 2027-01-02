@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from "firebase/firestore";
+import { collection, doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { auth, db } from "../../firebase";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
 
 /**
  * Master switch for Andes Instant: store_settings/config instant_enabled, the
@@ -13,9 +14,13 @@ export default function InstantSwitch({ isViewer }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => onSnapshot(doc(db, "store_settings", "config"),
-    (snap) => setOn((snap.data() || {}).instant_enabled !== false),
-    (e) => setError(e.message)), []);
+  const { config: storeCfg, loaded: storeCfgLoaded, error: storeCfgErr } = useStoreConfig();
+
+  useEffect(() => {
+    if (!storeCfgLoaded) return;
+    if (storeCfgErr) setError(storeCfgErr.message);
+    else setOn((storeCfg || {}).instant_enabled !== false);
+  }, [storeCfg, storeCfgLoaded, storeCfgErr]);
 
   if (on === null) return error ? <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p> : null;
 

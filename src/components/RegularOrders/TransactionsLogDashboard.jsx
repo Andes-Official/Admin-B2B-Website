@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
+import { Suspense, useState, useEffect, useMemo, useDeferredValue, useCallback, useRef, Fragment } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { arrayUnion, collection, deleteField, doc, getDoc, getDocs, limit, onSnapshot, query, serverTimestamp, where, writeBatch } from "firebase/firestore";
 import {
@@ -9,7 +9,8 @@ import {
 import { BiRupee } from "react-icons/bi";
 import { db } from "../../firebase";
 import EmptyState from "../Shared/EmptyState";
-import AdminOrderModal from "../Shared/AdminOrderModal";
+import { lazyWithRetry } from "../../utils/lazyWithRetry";
+const AdminOrderModal = lazyWithRetry(() => import("../Shared/AdminOrderModal"));
 import RiderAssignModal, {
   canonicalAreaForOrder,
   computeRiderOpenOrderCounts,
@@ -24,6 +25,7 @@ import FilterPills from "../Shared/FilterPills";
 import { REGULAR_CHANNELS, getServiceLabel, useRegularOrders } from "../../hooks/useRegularOrders";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { useRiderDailyCap } from "../../hooks/useRiderDailyCap";
+import { useSharedRiders } from "../../utils/sharedFirestoreCollections";
 import { formatTimeSlot, humanizeOrderStatus, humanizeServiceLabel } from "../../utils/formatUtils";
 import { isTestRiderLike } from "../../utils/orderPricing";
 import { calculateTAT } from "../../utils/dateUtils";
@@ -159,21 +161,10 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const [showZeroChannels, setShowZeroChannels] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [dbLookup, setDbLookup] = useState({ loading: false, query: "", results: [], error: "" });
-  const [riders, setRiders] = useState([]);
+  const { items: riders } = useSharedRiders();
   const { riderDailyCap: dailyCap } = useRiderDailyCap();
   const [assignModalOrder, setAssignModalOrder] = useState(null);
   const [assignToast, setAssignToast] = useState("");
-
-  useEffect(() => {
-    const unsubRiders = onSnapshot(
-      query(collection(db, "riders"), limit(300)),
-      (snap) => setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => {}
-    );
-    return () => {
-      unsubRiders();
-    };
-  }, []);
 
   const riderLoads = useMemo(() => computeRiderOpenOrderCounts(currentOrders), [currentOrders]);
 
@@ -245,10 +236,29 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !isTestOrderRow(o) && !isWalkInOrder(o) && !classifyOrderDelay(o).isStuckLegacy && !getActiveRiderIdForOrder(o)).length,
     [regularPool]
   );
+  const delayByOrderRef = useMemo(() => {
+    const m = new WeakMap();
+    for (const o of regularPool) {
+      if (o && typeof o === "object" && !isOrderCancelled(o) && !isOrderCompleted(o)) {
+        m.set(o, classifyOrderDelay(o));
+      }
+    }
+    return m;
+  }, [regularPool]);
+  const areaByOrderRef = useMemo(() => {
+    const m = new WeakMap();
+    for (const o of regularPool) {
+      if (o && typeof o === "object") m.set(o, canonicalAreaForOrder(o));
+    }
+    return m;
+  }, [regularPool]);
+  const getOrderDelay = useCallback((o) => delayByOrderRef.get(o) || classifyOrderDelay(o), [delayByOrderRef]);
+  const getOrderArea = useCallback((o) => areaByOrderRef.get(o) ?? canonicalAreaForOrder(o), [areaByOrderRef]);
+
   const conflictCount = useMemo(() => (currentOrders || []).filter((o) => Boolean(o?.conflictFlag) && !isTestOrderRow(o)).length, [currentOrders]);
   const overdueCount = useMemo(
-    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !isTestOrderRow(o) && classifyOrderDelay(o).isOperationalDelay).length,
-    [regularPool]
+    () => regularPool.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && !isTestOrderRow(o) && getOrderDelay(o).isOperationalDelay).length,
+    [regularPool, getOrderDelay]
   );
   const riderFilterOptions = useMemo(() => {
     const counts = new Map();
@@ -257,9 +267,9 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
       if (isOrderCancelled(o) || isOrderCompleted(o)) continue;
       if (channelFilter !== "All" && channelFilter !== "Cancelled" && o.channel !== channelFilter) continue;
       if (conflictsOnly && !o?.conflictFlag) continue;
-      if (areaFilter !== "all" && canonicalAreaForOrder(o) !== areaFilter) continue;
+      if (areaFilter !== "all" && getOrderArea(o) !== areaFilter) continue;
       if (subPassOnly && !(o.subscriptionOrder || o.usesSubscription || o.passApplied || o.andesPassApplied)) continue;
-      if (statusFilter === "overdue" && !classifyOrderDelay(o).isOperationalDelay) continue;
+      if (statusFilter === "overdue" && !getOrderDelay(o).isOperationalDelay) continue;
       if (statusFilter === "ready" && !/ready for delivery/i.test(String(o.rawStatus || o.status || ""))) continue;
       if (statusFilter === "in_progress" && !/picked up|reached|at_store|washing|drying|ironing|folding|processing/i.test(String(o.rawStatus || o.status || ""))) continue;
       if (q) {
@@ -307,7 +317,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     if (statusFilter === "active") {
       base = base.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o));
     } else if (statusFilter === "overdue") {
-      base = base.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && classifyOrderDelay(o).isOperationalDelay);
+      base = base.filter((o) => !isOrderCancelled(o) && !isOrderCompleted(o) && getOrderDelay(o).isOperationalDelay);
     } else if (statusFilter === "ready") {
       base = base.filter((o) => !isOrderCancelled(o) && /ready for delivery/i.test(String(o.rawStatus || o.status || "")));
     } else if (statusFilter === "in_progress") {
@@ -1752,14 +1762,18 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         </div>
       </div>
 
-      <AdminOrderModal
-        isOpen={isDrilldownOpen}
-        onClose={() => setIsDrilldownOpen(false)}
-        order={selectedDrilldownOrder}
-        riders={riders}
-        riderLoads={riderLoads}
-        dailyCap={dailyCap}
-      />
+      {isDrilldownOpen && (
+        <Suspense fallback={null}>
+          <AdminOrderModal
+            isOpen={isDrilldownOpen}
+            onClose={() => setIsDrilldownOpen(false)}
+            order={selectedDrilldownOrder}
+            riders={riders}
+            riderLoads={riderLoads}
+            dailyCap={dailyCap}
+          />
+        </Suspense>
+      )}
 
       <RiderAssignModal
         open={Boolean(assignModalOrder)}

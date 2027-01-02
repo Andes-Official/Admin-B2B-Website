@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { Suspense, useState, useMemo, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   FiAlertCircle,
@@ -27,14 +27,14 @@ import {
   getPeriodKey,
   getPeriodOptions,
 } from "../utils/salaryEngine";
-import {
-  AddEditWorkerModal,
-  ChangeSalaryModal,
-  AddAdjustmentModal,
-  RecordPaymentModal,
-} from "../components/Salaries/SalaryModals";
-import AttendanceSheetModal from "../components/Salaries/AttendanceSheetModal";
-import WorkerDetailModal from "../components/Salaries/WorkerDetailModal";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+
+const AddEditWorkerModal = lazyWithRetry(() => import("../components/Salaries/SalaryModals").then((m) => ({ default: m.AddEditWorkerModal })));
+const ChangeSalaryModal = lazyWithRetry(() => import("../components/Salaries/SalaryModals").then((m) => ({ default: m.ChangeSalaryModal })));
+const AddAdjustmentModal = lazyWithRetry(() => import("../components/Salaries/SalaryModals").then((m) => ({ default: m.AddAdjustmentModal })));
+const RecordPaymentModal = lazyWithRetry(() => import("../components/Salaries/SalaryModals").then((m) => ({ default: m.RecordPaymentModal })));
+const AttendanceSheetModal = lazyWithRetry(() => import("../components/Salaries/AttendanceSheetModal"));
+const WorkerDetailModal = lazyWithRetry(() => import("../components/Salaries/WorkerDetailModal"));
 
 export function isZeroOrTestSalaryRow(summary) {
   if (!summary) return true;
@@ -671,53 +671,77 @@ export default function AdminSalaries() {
         </div>
       </main>
 
-      <AddEditWorkerModal
-        isOpen={showAddWorkerModal}
-        onClose={() => { setShowAddWorkerModal(false); setEditingWorker(null); }}
-        onSave={saveWorker}
-        worker={editingWorker}
-      />
-      <ChangeSalaryModal
-        isOpen={showChangeSalaryModal}
-        onClose={() => { setShowChangeSalaryModal(false); setSelectedWorkerForSalary(null); }}
-        onSave={changeSalaryRate}
-        worker={selectedWorkerForSalary}
-      />
-      <AttendanceSheetModal
-        isOpen={showAttendanceModal}
-        onClose={() => setShowAttendanceModal(false)}
-        workers={workers}
-        attendanceMap={attendanceMap}
-        onSaveAttendance={markAttendance}
-      />
-      <AddAdjustmentModal
-        isOpen={showAdjustmentModal}
-        onClose={() => { setShowAdjustmentModal(false); setDefaultWorkerForAdj(""); }}
-        onSave={addAdjustment}
-        workers={workers}
-        defaultWorkerId={defaultWorkerForAdj}
-      />
-      <RecordPaymentModal
-        isOpen={showPaymentModal}
-        onClose={() => { setShowPaymentModal(false); setDefaultWorkerForPay(""); }}
-        onSave={recordPayment}
-        workers={workers}
-        defaultWorkerId={defaultWorkerForPay}
-        selectedMonth={selectedMonth}
-      />
-      <WorkerDetailModal
-        isOpen={showDetailModal}
-        onClose={() => { setShowDetailModal(false); setDetailWorker(null); }}
-        worker={detailWorker}
-        selectedMonth={selectedMonth}
-        attendanceMap={attendanceMap}
-        adjustments={adjustments}
-        payments={payments}
-        onOpenChangeSalary={handleOpenChangeSalary}
-        onOpenAddAdjustment={handleOpenAdjustment}
-        onOpenRecordPayment={handleOpenPayment}
-        onToggleAttendance={markAttendance}
-      />
+      {showAddWorkerModal && (
+        <Suspense fallback={null}>
+          <AddEditWorkerModal
+            isOpen={showAddWorkerModal}
+            onClose={() => { setShowAddWorkerModal(false); setEditingWorker(null); }}
+            onSave={saveWorker}
+            worker={editingWorker}
+          />
+        </Suspense>
+      )}
+      {showChangeSalaryModal && (
+        <Suspense fallback={null}>
+          <ChangeSalaryModal
+            isOpen={showChangeSalaryModal}
+            onClose={() => { setShowChangeSalaryModal(false); setSelectedWorkerForSalary(null); }}
+            onSave={changeSalaryRate}
+            worker={selectedWorkerForSalary}
+          />
+        </Suspense>
+      )}
+      {showAttendanceModal && (
+        <Suspense fallback={null}>
+          <AttendanceSheetModal
+            isOpen={showAttendanceModal}
+            onClose={() => setShowAttendanceModal(false)}
+            workers={workers}
+            attendanceMap={attendanceMap}
+            onSaveAttendance={markAttendance}
+          />
+        </Suspense>
+      )}
+      {showAdjustmentModal && (
+        <Suspense fallback={null}>
+          <AddAdjustmentModal
+            isOpen={showAdjustmentModal}
+            onClose={() => { setShowAdjustmentModal(false); setDefaultWorkerForAdj(""); }}
+            onSave={addAdjustment}
+            workers={workers}
+            defaultWorkerId={defaultWorkerForAdj}
+          />
+        </Suspense>
+      )}
+      {showPaymentModal && (
+        <Suspense fallback={null}>
+          <RecordPaymentModal
+            isOpen={showPaymentModal}
+            onClose={() => { setShowPaymentModal(false); setDefaultWorkerForPay(""); }}
+            onSave={recordPayment}
+            workers={workers}
+            defaultWorkerId={defaultWorkerForPay}
+            selectedMonth={selectedMonth}
+          />
+        </Suspense>
+      )}
+      {showDetailModal && (
+        <Suspense fallback={null}>
+          <WorkerDetailModal
+            isOpen={showDetailModal}
+            onClose={() => { setShowDetailModal(false); setDetailWorker(null); }}
+            worker={detailWorker}
+            selectedMonth={selectedMonth}
+            attendanceMap={attendanceMap}
+            adjustments={adjustments}
+            payments={payments}
+            onOpenChangeSalary={handleOpenChangeSalary}
+            onOpenAddAdjustment={handleOpenAdjustment}
+            onOpenRecordPayment={handleOpenPayment}
+            onToggleAttendance={markAttendance}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

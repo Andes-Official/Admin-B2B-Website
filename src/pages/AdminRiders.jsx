@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { isStrictAdminUser } from "../config/adminTabs";
 import { useStore } from "../context/StoreContext";
 import { useNavigate } from "react-router-dom";
@@ -12,18 +12,23 @@ import { RollingNumber, SlidingTabs, StatusPill } from "../components/ui";
 import SectionErrorBoundary from "../components/Shared/SectionErrorBoundary";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
-import RiderAreaMap from "../components/Riders/RiderAreaMap";
-import AdminRiderOrdersDrawer from "../components/Riders/AdminRiderOrdersDrawer";
+import ConsoleSkeleton from "../components/ui/ConsoleSkeleton";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
 import { computeRiderOpenOrderCounts, getOrderActiveLeg, isPureStoreWalkInOrder, isTestRiderLike } from "../components/Shared/RiderAssignModal";
+
+const RiderAreaMap = lazyWithRetry(() => import("../components/Riders/RiderAreaMap"));
+const AdminRiderOrdersDrawer = lazyWithRetry(() => import("../components/Riders/AdminRiderOrdersDrawer"));
 import { isTestOrder as isCanonicalTestOrder } from "../utils/canonicalAnalytics";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useConsoleNotice } from "../context/ConsoleNoticeContext";
 import { useUrlState } from "../hooks/useUrlState";
+import { useStoreConfig } from "../hooks/useStoreConfig";
+import { useSharedJuteBags, useSharedRiders, useSharedSalaryWorkers } from "../utils/sharedFirestoreCollections";
 import { db, storage, functions } from "../firebase";
 import { DEFAULT_RIDER_PERMISSIONS, isTerminalOrderStatus, todayIstStr, tsToMs } from "../utils/darkStore";
 import { fmtIstDateTime, recordDeletionReport } from "../utils/deletionReports";
 import { ALL_AREA_NAMES, directActivatedMatch, normalizeAreaKey } from "../utils/puneAreas";
-import AdminLiveTracking from "./AdminLiveTracking";
+const AdminLiveTracking = lazyWithRetry(() => import("./AdminLiveTracking"));
 import { logStaffActivity } from "../utils/staffActivityLog";
 import { buildRiderTasksMap } from "../utils/riderRouteChronology";
 
@@ -2285,8 +2290,9 @@ function RidersPanel({
         />
       )}
       {drawerRider && (
-        <AdminRiderOrdersDrawer
-          rider={drawerRider}
+        <Suspense fallback={null}>
+          <AdminRiderOrdersDrawer
+            rider={drawerRider}
           allRiders={riders || []}
           orders={openOrders}
           bagsByOrder={bagsByOrder}
@@ -2320,6 +2326,7 @@ function RidersPanel({
           onError={setError}
           onClose={() => setDrawerRider(null)}
         />
+        </Suspense>
       )}
       {reenabling && (
         <ReenableRiderModal
@@ -2541,45 +2548,35 @@ export default function AdminRiders() {
     notify.success(m);
   }, [notify]);
 
-  useEffect(
-    () =>
-      onSnapshot(
-        query(collection(db, "riders"), limit(300)),
-        (snap) => setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-        (err) => setError(err.message)
-      ),
-    []
-  );
-
-  useEffect(
-    () =>
-      onSnapshot(
-        doc(db, "store_settings", "config"),
-        (snap) => {
-          const d = snap.data() || {};
-          setAutoAssignmentEnabled(d.autoAssignmentEnabled === true);
-          const rawCap = Number(d.riderDailyOrderCap);
-          setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 30);
-        },
-        () => {}
-      ),
-    []
-  );
+  const { items: sharedRidersList, error: sharedRidersErr } = useSharedRiders();
+  const { config: sharedStoreCfg } = useStoreConfig();
+  const { items: sharedWorkersList } = useSharedSalaryWorkers();
+  const { items: sharedBagsList } = useSharedJuteBags();
 
   useEffect(() => {
-    const unsubWorkers = onSnapshot(
-      collection(db, "salary_workers"),
-      (snap) => setWorkers(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => {}
-    );
+    setRiders(sharedRidersList || []);
+    if (sharedRidersErr) setError(sharedRidersErr.message);
+  }, [sharedRidersList, sharedRidersErr]);
+
+  useEffect(() => {
+    const d = sharedStoreCfg || {};
+    setAutoAssignmentEnabled(d.autoAssignmentEnabled === true);
+    const rawCap = Number(d.riderDailyOrderCap);
+    setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 30);
+  }, [sharedStoreCfg]);
+
+  useEffect(() => {
+    setWorkers(sharedWorkersList || []);
+  }, [sharedWorkersList]);
+
+  useEffect(() => {
+    setBags(sharedBagsList || []);
+  }, [sharedBagsList]);
+
+  useEffect(() => {
     const unsubShifts = onSnapshot(
       query(collection(db, "rider_shifts"), where("date", "==", todayIstStr())),
       (snap) => setTodayRiderShifts(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => {}
-    );
-    const unsubBags = onSnapshot(
-      collection(db, "jute_bags"),
-      (snap) => setBags(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
       () => {}
     );
     const CLOSED_QUERY_STATUSES = [
@@ -2617,9 +2614,7 @@ export default function AdminRiders() {
       () => {}
     );
     return () => {
-      unsubWorkers();
       unsubShifts();
-      unsubBags();
       unsubCart();
       unsubHostels();
     };
@@ -2795,11 +2790,15 @@ export default function AdminRiders() {
 
             {tab === "areas" ? (
               <SectionErrorBoundary section="rider-areas" title="Area map could not be displayed">
-                <RiderAreaMap riders={riders} canManageRiders={canManageRiders} onToast={say} onError={setError} />
+                <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+                  <RiderAreaMap riders={riders} canManageRiders={canManageRiders} onToast={say} onError={setError} />
+                </Suspense>
               </SectionErrorBoundary>
             ) : tab === "live-tracking" ? (
               <SectionErrorBoundary section="rider-live-tracking" title="Live tracking could not be displayed">
-                <AdminLiveTracking embedded />
+                <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+                  <AdminLiveTracking embedded />
+                </Suspense>
               </SectionErrorBoundary>
             ) : (
               <SectionErrorBoundary section="riders" title="Riders could not be displayed">

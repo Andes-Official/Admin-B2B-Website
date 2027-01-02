@@ -7,9 +7,11 @@ import { ORDER_CATEGORIES, ORDER_TYPES, ORDER_STATUSES } from "../constants/orde
 import { normalizeOrder, normalizePropertyName, CANONICAL_PROPERTY_NAMES } from "../utils/orderNormalization";
 import { cleanFirestoreData } from "../utils/cleanFirestoreData";
 import { isHostel99Client, calculateBatchRevenue } from "../config/orderRateCard";
-import { B2C_OCTOBER_2026_ORDERS } from "../data/b2cVerifiedLedger";
 import { logStaffActivity, setActivityActorContext } from "../utils/staffActivityLog";
 import { resolveStaffLoginEmail } from "../utils/staffEmailAlias";
+import { clearAllAdminDataCaches } from "../utils/adminDataCache";
+import { resetStoreConfigStore } from "../hooks/useStoreConfig";
+import { resetSharedFirestoreCollections } from "../utils/sharedFirestoreCollections";
 import {
   canAccessTab as checkCanAccessTab,
   getEffectiveAllowedTabs,
@@ -48,8 +50,39 @@ function checkB2bPortalAllowed(userData) {
   return { ok: true };
 }
 
-const HostelAuthContext = createContext(null);
+const AuthSessionContext = createContext(null);
+const OrdersDataContext = createContext(null);
 const EXTERNAL_ORDER_SOURCES = new Set(["website", "cartdetails"]);
+
+let octLedgerCache = null; // { list, idSet, slotFingerprints }
+let octLedgerPromise = null;
+
+async function loadOctVerifiedLedger() {
+  if (octLedgerCache) return octLedgerCache;
+  if (!octLedgerPromise) {
+    octLedgerPromise = import("../data/b2cVerifiedLedger")
+      .then((mod) => {
+        const list = Array.isArray(mod?.B2C_OCTOBER_2026_ORDERS) ? mod.B2C_OCTOBER_2026_ORDERS : [];
+        const idSet = new Set();
+        const slotFingerprints = new Map();
+        for (const order of list) {
+          idSet.add(order.id);
+          const phone = String(order.customerNumber || "").replace(/\D/g, "").slice(-10);
+          const day = order.date || order.pickupDate;
+          if (phone.length === 10 && day) {
+            slotFingerprints.set(`${phone}_${day}`, order.id);
+          }
+        }
+        octLedgerCache = { list, idSet, slotFingerprints };
+        return octLedgerCache;
+      })
+      .catch(() => {
+        octLedgerPromise = null;
+        return { list: [], idSet: new Set(), slotFingerprints: new Map() };
+      });
+  }
+  return octLedgerPromise;
+}
 
 function isVisibleMergedOrder(order) {
   if (order.isDeleted) return false;
@@ -78,12 +111,16 @@ function clearPortalCaches() {
     "andes_unlocked",
     "andes_b2b_wallets_cache_v2",
     "andes_b2b_subscribers_cache_v1",
+    "andes_b2b_subscribers_cache_v3",
     "andes_deletion_reports_session_v1",
     "andes_staff_activity_cache_v1",
   ];
   for (const k of keys) {
     try { sessionStorage.removeItem(k); } catch { /* ignore */ }
   }
+  clearAllAdminDataCaches();
+  resetStoreConfigStore();
+  resetSharedFirestoreCollections();
 }
 
 const AUTH_ACK_PREFIX = "andes_b2b_auth_ack_v1_";
@@ -144,8 +181,11 @@ export function HostelAuthProvider({ children }) {
   const [hostelComplaints, setHostelComplaints] = useState([]); // hostel form complaints
   const [managerIssues, setManagerIssues] = useState([]); // manager reported issues (B2B & B2C)
   const [managerB2bEntries, setManagerB2bEntries] = useState([]); // factory & store manager B2B batches
+  const [octLedger, setOctLedger] = useState(() => octLedgerCache);
   const [isDataLoaded, setIsDataLoaded] = useState(false);
   const [isIssuesLoaded, setIsIssuesLoaded] = useState(false);
+  const isDataLoadedRef = useRef(false);
+  useEffect(() => { isDataLoadedRef.current = isDataLoaded; }, [isDataLoaded]);
   const [profileNeedsSetup, setProfileNeedsSetup] = useState(false);
   // Who is signed in, once resolved: { uid, role, allowedProperties }.
   const [session, setSession] = useState(null);
@@ -288,81 +328,11 @@ export function HostelAuthProvider({ children }) {
         return false;
       };
 
-      try {
-        const userDocRef = doc(db, "b2b_managers", currentUid);
-        let userDoc;
-        try {
-          userDoc = await getDoc(userDocRef);
-        } catch (firstErr) {
-          const code = String(firstErr?.code || "").toLowerCase();
-          if (code.includes("permission-denied") || code.includes("unauthenticated")) {
-            await firebaseUser.getIdToken(true).catch(() => {});
-            userDoc = await getDoc(userDocRef);
-          } else {
-            throw firstErr;
-          }
-        }
-        if (myGen !== authGeneration) return;
+      const userDocRef = doc(db, "b2b_managers", currentUid);
+      let firstSnapHandled = false;
+      let retriedToken = false;
 
-        if (userDoc.exists()) {
-          const userData = userDoc.data() || {};
-          const portalCheck = checkB2bPortalAllowed(userData);
-          if (!portalCheck.ok) {
-            await forceSignOutWithNotice(portalCheck.reason, currentUid);
-            return;
-          }
-          if (await checkRevocation(userData)) return;
-          if (myGen !== authGeneration) return;
-
-          applyUserDocData(userData);
-
-          // Real-time listener forces immediate logout across open tabs if password changes or account is disabled.
-          unsubscribeStaffDoc = onSnapshot(
-            userDocRef,
-            async (snap) => {
-              if (myGen !== authGeneration || auth.currentUser?.uid !== currentUid) return;
-              if (signingInRef.current) return;
-              if (!snap.exists()) {
-                await forceSignOutWithNotice("Your portal access record was removed. All active sessions were signed out.", currentUid);
-                return;
-              }
-              const live = snap.data() || {};
-              const livePortal = checkB2bPortalAllowed(live);
-              if (!livePortal.ok) {
-                await forceSignOutWithNotice(livePortal.reason, currentUid);
-                return;
-              }
-              const liveRevokedAt = Number(live.session_revoked_at || 0);
-              const ackNow = Number(readAuthAck(currentUid) || 0);
-              if (liveRevokedAt > ackNow) {
-                await forceSignOutWithNotice(revokeReasonMessage(live.session_revoke_reason), currentUid);
-                return;
-              }
-              applyUserDocData(live);
-            },
-            () => {
-              // Ignore transient snapshot errors; periodic visibility token check still validates auth.
-            },
-          );
-        } else {
-          console.warn("User profile not found in b2b_managers collection.");
-          await firebaseSignOut(auth).catch(() => {});
-          setClient(null);
-          setIsAdmin(false);
-          clearPortalCaches();
-          setProfileNeedsSetup(false);
-          setIsDataLoaded(true);
-          setIsIssuesLoaded(true);
-          setSession(null);
-          setAuthResolved(true);
-          return;
-        }
-
-        if (!ADMIN_PORTAL_ROLES.has(resolvedRole)) {
-          setWebsiteOrders([]);
-          setCartOrders([]);
-        }
-      } catch (error) {
+      const handleFallbackError = (error) => {
         console.error("Auth initialization error:", error?.message || error);
         const cached = readSavedClient();
         if (cached && cached.uid === currentUid) {
@@ -374,13 +344,103 @@ export function HostelAuthProvider({ children }) {
         } else {
           setProfileNeedsSetup(true);
         }
-      }
+        if (!firstSnapHandled && myGen === authGeneration) {
+          firstSnapHandled = true;
+          setIsDataLoaded(false);
+          setIsIssuesLoaded(false);
+          setSession({ uid: currentUid, role: resolvedRole, allowedProperties });
+          setAuthResolved(true);
+        }
+      };
 
-      if (myGen !== authGeneration) return;
-      setIsDataLoaded(false);
-      setIsIssuesLoaded(false);
-      setSession({ uid: currentUid, role: resolvedRole, allowedProperties });
-      setAuthResolved(true);
+      // Single real-time listener replaces startup `getDoc` + `onSnapshot` double-read:
+      // fires immediately from IndexedDB cache on repeat visits and still enforces live revocation.
+      const attachStaffListener = () => {
+        cleanupStaffDoc();
+        unsubscribeStaffDoc = onSnapshot(
+          userDocRef,
+          async (snap) => {
+            if (myGen !== authGeneration || auth.currentUser?.uid !== currentUid) return;
+            if (!firstSnapHandled) {
+              if (!snap.exists()) {
+                // Avoid logging out prematurely on an empty offline cache miss
+                if (snap.metadata?.fromCache) return;
+                firstSnapHandled = true;
+                console.warn("User profile not found in b2b_managers collection.");
+                await firebaseSignOut(auth).catch(() => {});
+                setClient(null);
+                setIsAdmin(false);
+                clearPortalCaches();
+                setProfileNeedsSetup(false);
+                setIsDataLoaded(true);
+                setIsIssuesLoaded(true);
+                setSession(null);
+                setAuthResolved(true);
+                return;
+              }
+              const userData = snap.data() || {};
+              const portalCheck = checkB2bPortalAllowed(userData);
+              if (!portalCheck.ok) {
+                firstSnapHandled = true;
+                await forceSignOutWithNotice(portalCheck.reason, currentUid);
+                return;
+              }
+              if (await checkRevocation(userData)) {
+                firstSnapHandled = true;
+                return;
+              }
+              if (myGen !== authGeneration) return;
+              firstSnapHandled = true;
+              applyUserDocData(userData);
+              if (!ADMIN_PORTAL_ROLES.has(resolvedRole)) {
+                setWebsiteOrders([]);
+                setCartOrders([]);
+              }
+              setIsDataLoaded(false);
+              setIsIssuesLoaded(false);
+              setSession({ uid: currentUid, role: resolvedRole, allowedProperties });
+              setAuthResolved(true);
+              return;
+            }
+
+            if (signingInRef.current) return;
+            if (!snap.exists()) {
+              if (snap.metadata?.fromCache) return;
+              await forceSignOutWithNotice("Your portal access record was removed. All active sessions were signed out.", currentUid);
+              return;
+            }
+            const live = snap.data() || {};
+            const livePortal = checkB2bPortalAllowed(live);
+            if (!livePortal.ok) {
+              await forceSignOutWithNotice(livePortal.reason, currentUid);
+              return;
+            }
+            const liveRevokedAt = Number(live.session_revoked_at || 0);
+            const ackNow = Number(readAuthAck(currentUid) || 0);
+            if (liveRevokedAt > ackNow) {
+              await forceSignOutWithNotice(revokeReasonMessage(live.session_revoke_reason), currentUid);
+              return;
+            }
+            applyUserDocData(live);
+          },
+          async (err) => {
+            if (myGen !== authGeneration) return;
+            const code = String(err?.code || "").toLowerCase();
+            if (!firstSnapHandled && !retriedToken && (code.includes("permission-denied") || code.includes("unauthenticated"))) {
+              retriedToken = true;
+              await firebaseUser.getIdToken(true).catch(() => {});
+              if (myGen === authGeneration) attachStaffListener();
+              return;
+            }
+            if (!firstSnapHandled) {
+              handleFallbackError(err);
+            }
+            // Subsequent transient snapshot errors are ignored; periodic visibility token check validates auth.
+          },
+        );
+      };
+
+      attachStaffListener();
     });
 
     return () => {
@@ -417,10 +477,10 @@ export function HostelAuthProvider({ children }) {
         }
       }
     };
-    const onVisible = () => checkTokenFresh(60000);
+    const onVisible = () => checkTokenFresh(5 * 60 * 1000);
     const intervalId = window.setInterval(() => {
-      checkTokenFresh(5 * 60 * 1000);
-    }, 5 * 60 * 1000);
+      checkTokenFresh(15 * 60 * 1000);
+    }, 15 * 60 * 1000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       window.clearInterval(intervalId);
@@ -433,32 +493,43 @@ export function HostelAuthProvider({ children }) {
   useEffect(() => {
     if (!session || !ordersRequested) return undefined;
     const { role: resolvedRole, allowedProperties } = session;
+    let alive = true;
     const activeSubscriptions = [];
     loadedSetsRef.current = new Set();
 
-    // Coalesce state updates across all 8 listeners into a single React pass every 50ms
+    if (ADMIN_PORTAL_ROLES.has(resolvedRole) && !octLedgerCache) {
+      loadOctVerifiedLedger().then((ledger) => {
+        if (alive) setOctLedger(ledger);
+      });
+    }
+
+    // Coalesce state updates across all listeners: 50ms during initial hydration, 150ms steady-state
     const pendingFlushes = new Map();
     let flushTimer = null;
     const scheduleSetter = (setter, value) => {
       pendingFlushes.set(setter, value);
       if (flushTimer !== null) return;
+      const delayMs = isDataLoadedRef.current ? 150 : 50;
       flushTimer = window.setTimeout(() => {
         flushTimer = null;
         for (const [fn, val] of pendingFlushes.entries()) fn(val);
         pendingFlushes.clear();
-      }, 50);
+      }, delayMs);
     };
 
+    const ORDER_COLLECTIONS = ADMIN_PORTAL_ROLES.has(resolvedRole)
+      ? ["b2b_admin_edits", "hostels_orders", "b2b_orders", "managerB2bEntries", "cartdetails"]
+      : ["b2b_admin_edits", "hostels_orders", "b2b_orders"];
     const ISSUE_COLLECTIONS = ADMIN_PORTAL_ROLES.has(resolvedRole)
       ? ["b2b_admin_edits", "normal_complaint", "complaint", "manager_issues", "cartdetails"]
       : ["b2b_admin_edits", "normal_complaint", "complaint", "manager_issues"];
     const markCollectionLoaded = (name) => {
       loadedSetsRef.current.add(name);
+      if (ORDER_COLLECTIONS.every((c) => loadedSetsRef.current.has(c))) {
+        scheduleSetter(setIsDataLoaded, true);
+      }
       if (ISSUE_COLLECTIONS.every((c) => loadedSetsRef.current.has(c))) {
         scheduleSetter(setIsIssuesLoaded, true);
-      }
-      if (loadedSetsRef.current.size >= 8) {
-        scheduleSetter(setIsDataLoaded, true);
       }
     };
 
@@ -537,19 +608,19 @@ export function HostelAuthProvider({ children }) {
           }
 
           const chunksData = new Map();
+          const chunkMaps = new Map();
           let initializedChunks = 0;
 
           chunks.forEach((chunk, index) => {
             const orConditions = fieldsToCheck.map(field => where(field, "in", chunk));
             const q = query(collection(db, collectionName), or(...orConditions));
+            const chunkMap = new Map();
+            chunkMaps.set(index, chunkMap);
 
             const unsub = onSnapshot(
               q,
               (snapshot) => {
-                // Update chunk data
-                const currentChunkArr = chunksData.get(index) || [];
-                const chunkMap = new Map(currentChunkArr.map(o => [o.id, o]));
-                
+                // Update persistent chunk Map incrementally (no rebuild per snapshot)
                 snapshot.docChanges().forEach(change => {
                   if (change.type === "removed") {
                     chunkMap.delete(change.doc.id);
@@ -636,6 +707,7 @@ export function HostelAuthProvider({ children }) {
       }
 
     return () => {
+      alive = false;
       if (flushTimer !== null) window.clearTimeout(flushTimer);
       activeSubscriptions.forEach((unsub) => unsub());
     };
@@ -739,20 +811,15 @@ export function HostelAuthProvider({ children }) {
     };
 
     // 1. Process cartOrders (B2C)
-    // Map to detect duplicate cart submission retries from mobile app
-    const b2cUserSlotFingerprints = new Map();
-
-    // Seed authoritative verified October 2026 audit orders (1–18 Oct)
-    const octVerifiedIdSet = new Set(B2C_OCTOBER_2026_ORDERS.map((o) => o.id));
-    B2C_OCTOBER_2026_ORDERS.forEach((order) => {
-      primaryRecordsMap.set(order.id, order);
-      registerAliases(order.id, order);
-      const phone = String(order.customerNumber || "").replace(/\D/g, "").slice(-10);
-      const day = order.date || order.pickupDate;
-      if (phone.length === 10 && day) {
-        b2cUserSlotFingerprints.set(`${phone}_${day}`, order.id);
+    // Seed authoritative verified October 2026 audit orders (1–18 Oct) from precomputed cache
+    const octVerifiedIdSet = octLedger?.idSet || new Set();
+    const b2cUserSlotFingerprints = octLedger?.slotFingerprints || new Map();
+    if (octLedger?.list?.length) {
+      for (const order of octLedger.list) {
+        primaryRecordsMap.set(order.id, order);
+        registerAliases(order.id, order);
       }
-    });
+    }
 
     cartOrders.forEach(order => {
       if (order.type === "rider_tracking" || order.isB2bRoomSync) return;
@@ -896,7 +963,7 @@ export function HostelAuthProvider({ children }) {
     const merged = [...primaryRecordsMap.values()];
     // Issues registered before the cutoff are hidden everywhere on the website.
     return withoutHiddenIssues(merged.filter(isVisibleMergedOrder));
-  }, [cartOrders, b2bOrders, hostelsOrders, firestoreEdits, websiteOrders, appComplaints, hostelComplaints, managerIssues, managerB2bEntries]);
+  }, [cartOrders, b2bOrders, hostelsOrders, firestoreEdits, websiteOrders, appComplaints, hostelComplaints, managerIssues, managerB2bEntries, octLedger]);
 
   const orders = useMemo(() => {
     if (!client) return [];
@@ -1112,42 +1179,70 @@ export function HostelAuthProvider({ children }) {
   const canAccessTab = useCallback((tabKey) => checkCanAccessTab(client, tabKey), [client]);
   const hasPermission = useCallback((permKey) => checkHasPermission(client, permKey), [client]);
 
+  const authValue = useMemo(
+    () => ({
+      client,
+      isAdmin,
+      isDeveloper: client?.role === "developer",
+      isDeveloperAdmin: isDeveloperWithAdminAccess(client),
+      isSuperAdmin: client?.role === "admin" || client?.role === "dashboardAdmin",
+      hasAdminPermissions: client?.role === "admin" || client?.role === "dashboardAdmin" || (client?.role === "developer" && Boolean(client?.adminPermissions)),
+      hasCachedAdminSession: Boolean(client && client.disabled !== true && ADMIN_PORTAL_ROLES.has(client.role)),
+      authChecking: !authResolved,
+      permissions,
+      allowedTabs,
+      canAccessTab,
+      hasPermission,
+      profileNeedsSetup,
+      login,
+      logout,
+      setAuthenticatedUser,
+      authResolved,
+      requestOrders,
+      isViewer: client?.role === "admin_viewer",
+      forcedLogoutNotice,
+      clearForcedLogoutNotice,
+      clearAuthAckForUid,
+      forceSignOutWithNotice,
+    }),
+    [
+      client,
+      isAdmin,
+      authResolved,
+      permissions,
+      allowedTabs,
+      canAccessTab,
+      hasPermission,
+      profileNeedsSetup,
+      login,
+      logout,
+      setAuthenticatedUser,
+      requestOrders,
+      forcedLogoutNotice,
+      clearForcedLogoutNotice,
+      clearAuthAckForUid,
+      forceSignOutWithNotice,
+    ]
+  );
+
+  const ordersValue = useMemo(
+    () => ({
+      orders,
+      addIssue,
+      verifyOrder,
+      verifyAllOrders,
+      isDataLoaded,
+      isIssuesLoaded,
+    }),
+    [orders, addIssue, verifyOrder, verifyAllOrders, isDataLoaded, isIssuesLoaded]
+  );
+
   return (
-    <HostelAuthContext.Provider
-      value={{
-        client,
-        orders,
-        isAdmin,
-        isDeveloper: client?.role === "developer",
-        isDeveloperAdmin: isDeveloperWithAdminAccess(client),
-        isSuperAdmin: client?.role === "admin" || client?.role === "dashboardAdmin",
-        hasAdminPermissions: client?.role === "admin" || client?.role === "dashboardAdmin" || (client?.role === "developer" && Boolean(client?.adminPermissions)),
-        hasCachedAdminSession: Boolean(client && client.disabled !== true && ADMIN_PORTAL_ROLES.has(client.role)),
-        authChecking: !authResolved,
-        permissions,
-        allowedTabs,
-        canAccessTab,
-        hasPermission,
-        profileNeedsSetup,
-        login,
-        logout,
-        setAuthenticatedUser,
-        addIssue,
-        verifyOrder,
-        verifyAllOrders,
-        isDataLoaded,
-        isIssuesLoaded,
-        authResolved,
-        requestOrders,
-        isViewer: client?.role === "admin_viewer",
-        forcedLogoutNotice,
-        clearForcedLogoutNotice,
-        clearAuthAckForUid,
-        forceSignOutWithNotice,
-      }}
-    >
-      {children}
-    </HostelAuthContext.Provider>
+    <AuthSessionContext.Provider value={authValue}>
+      <OrdersDataContext.Provider value={ordersValue}>
+        {children}
+      </OrdersDataContext.Provider>
+    </AuthSessionContext.Provider>
   );
 }
 
@@ -1156,14 +1251,28 @@ export function HostelAuthProvider({ children }) {
  * listeners (once per session) so `orders` and `isDataLoaded` fill in.
  */
 export function useHostelOrders() {
-  const ctx = useHostelAuth();
-  const { requestOrders } = ctx;
+  const authCtx = useHostelAuth();
+  const ordersCtx = useContext(OrdersDataContext);
+  const { requestOrders } = authCtx;
   useEffect(() => { requestOrders?.(); }, [requestOrders]);
-  return ctx;
+  return useMemo(
+    () => ({
+      ...authCtx,
+      ...(ordersCtx || {
+        orders: [],
+        isDataLoaded: false,
+        isIssuesLoaded: false,
+        addIssue: async () => {},
+        verifyOrder: async () => {},
+        verifyAllOrders: async () => {},
+      }),
+    }),
+    [authCtx, ordersCtx]
+  );
 }
 
 export function useHostelAuth() {
-  const ctx = useContext(HostelAuthContext);
+  const ctx = useContext(AuthSessionContext);
   if (!ctx) {
     // During Vite HMR, the context can momentarily be null while the module
     // graph re-mounts. Throw only in production to avoid false-positive crashes.
@@ -1174,7 +1283,6 @@ export function useHostelAuth() {
     // without crashing — the real context value will arrive on next render.
     return {
       client: null,
-      orders: [],
       isAdmin: false,
       isDeveloperAdmin: false,
       isViewer: false,
@@ -1183,16 +1291,11 @@ export function useHostelAuth() {
       canAccessTab: () => false,
       hasPermission: () => false,
       profileNeedsSetup: false,
-      isDataLoaded: false,
-      isIssuesLoaded: false,
       authResolved: false,
       requestOrders: () => {},
       login: async () => ({ success: false, error: "Context not ready" }),
       logout: async () => {},
       setAuthenticatedUser: () => {},
-      addIssue: async () => {},
-      verifyOrder: async () => {},
-      verifyAllOrders: async () => {},
     };
   }
   return ctx;

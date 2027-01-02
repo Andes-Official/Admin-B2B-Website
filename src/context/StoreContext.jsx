@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
 import { db } from "../firebase";
+import { useHostelAuth } from "./HostelAuthContext";
 import { isPortalPreviewHost } from "../utils/portalEnv";
 
 const STORAGE_KEY = "andes_admin_active_store";
@@ -119,12 +120,15 @@ export function getManagerPortalUrl({ tab = "overview", storeId = "kothrud-dark-
 }
 
 export function StoreProvider({ children }) {
+  const { client, authResolved } = useHostelAuth();
   const [stores, setStores] = useState(() => DEFAULT_STORES);
   const [storesLoaded, setStoresLoaded] = useState(false);
   const [activeStoreId, setActiveStoreIdState] = useState(() => readInitialStoreId());
 
   // Safely subscribe to Firestore `store_locations` collection (NEVER `stores`, which belongs to the Store Mobile App).
+  // Wait for auth to resolve with a signed-in user so we don't hit permission-denied on /login and permanently drop the listener.
   useEffect(() => {
+    if (!authResolved || !client) return undefined;
     let active = true;
     let unsubscribe = () => {};
     try {
@@ -153,7 +157,7 @@ export function StoreProvider({ children }) {
         },
         () => {
           if (!active) return;
-          // Permission-denied before auth or offline: keep fallback defaults cleanly.
+          // Permission-denied or offline: keep fallback defaults cleanly.
           setStores((prev) => (prev && prev.length > 0 ? prev : DEFAULT_STORES));
           setStoresLoaded(true);
         }
@@ -169,7 +173,7 @@ export function StoreProvider({ children }) {
         // ignore
       }
     };
-  }, []);
+  }, [authResolved, client?.uid]);
 
   // React to browser back/forward navigating `?store=`
   useEffect(() => {

@@ -10,6 +10,7 @@ import {
 } from "react-icons/fi";
 import { db, functions } from "../../firebase";
 import { logStaffActivity } from "../../utils/staffActivityLog";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
 import { StatusPill } from "../ui";
 
 const DEFAULT_SLA_CONFIG = {
@@ -35,21 +36,20 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
   const [testingTg, setTestingTg] = useState(false);
   const [errMsg, setErrMsg] = useState("");
 
-  useEffect(() => {
-    const unsubCfg = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (snap) => {
-        const d = snap.data() || {};
-        const rawCap = Number(d.riderDailyOrderCap);
-        setCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
-        setSlaCfg({
-          ...DEFAULT_SLA_CONFIG,
-          ...(d.slaApologyConfig && typeof d.slaApologyConfig === "object" ? d.slaApologyConfig : {}),
-        });
-      },
-      () => {}
-    );
+  const { config: storeCfg, loaded: storeCfgLoaded } = useStoreConfig();
 
+  useEffect(() => {
+    if (!storeCfgLoaded) return;
+    const d = storeCfg || {};
+    const rawCap = Number(d.riderDailyOrderCap);
+    setCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
+    setSlaCfg({
+      ...DEFAULT_SLA_CONFIG,
+      ...(d.slaApologyConfig && typeof d.slaApologyConfig === "object" ? d.slaApologyConfig : {}),
+    });
+  }, [storeCfg, storeCfgLoaded]);
+
+  useEffect(() => {
     const unsubTg = onSnapshot(
       doc(db, "store_settings", "telegram_alerts"),
       (snap) => {
@@ -64,7 +64,6 @@ export default function OpsAlertsSettingsPanel({ canEdit = false, onToast }) {
     );
 
     return () => {
-      unsubCfg();
       unsubTg();
     };
   }, []);

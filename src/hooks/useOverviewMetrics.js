@@ -209,8 +209,8 @@ function buildPropertyBreakdown(filteredOrders) {
   return sorted;
 }
 
-// ── Build last-7-days sparkline per category ──────────────────────
-function buildCategorySparklines(nonIssueOrders, todayString) {
+// ── Build last-7-days sparkline per category (single O(N) pass) ───
+function buildCategorySparklines(ordersByDate, todayString) {
   const days = [];
   for (let i = 6; i >= 0; i--) {
     const d = new Date(todayString + "T00:00:00");
@@ -218,34 +218,16 @@ function buildCategorySparklines(nonIssueOrders, todayString) {
     days.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`);
   }
   const sparklines = {};
-  days.forEach((date) => {
-    const dayOrders = nonIssueOrders.filter((o) => o.date === date);
-    dayOrders.forEach((order) => {
-      const cat = getCatForOrder(order);
-      if (!sparklines[cat.key]) sparklines[cat.key] = [];
-    });
-  });
-  // Fill sparkline data as array of { v } for each category
-  Object.keys(sparklines).forEach((catKey) => { sparklines[catKey] = []; });
-  // First pass: collect all category keys
-  nonIssueOrders.filter((o) => days.includes(o.date)).forEach((order) => {
-    const cat = getCatForOrder(order);
-    if (!sparklines[cat.key]) sparklines[cat.key] = Array(7).fill(0);
-  });
-  Object.keys(sparklines).forEach((key) => {
-    if (!Array.isArray(sparklines[key]) || sparklines[key].length !== 7) {
-      sparklines[key] = Array(7).fill(0);
-    }
-  });
-  // Second pass: sum revenue per day per category
-  days.forEach((date, i) => {
-    const dayOrders = nonIssueOrders.filter((o) => o.date === date);
-    dayOrders.forEach((order) => {
+  for (let i = 0; i < days.length; i += 1) {
+    const dayOrders = ordersByDate.get(days[i]);
+    if (!dayOrders) continue;
+    for (let j = 0; j < dayOrders.length; j += 1) {
+      const order = dayOrders[j];
       const cat = getCatForOrder(order);
       if (!sparklines[cat.key]) sparklines[cat.key] = Array(7).fill(0);
       sparklines[cat.key][i] += order.amount || 0;
-    });
-  });
+    }
+  }
   return sparklines;
 }
 
@@ -267,17 +249,37 @@ export function useOverviewMetrics({ orders, daysInRange }) {
     [orders]
   );
 
+  const ordersByDate = useMemo(() => {
+    const m = new Map();
+    for (let i = 0; i < nonIssueOrders.length; i += 1) {
+      const order = nonIssueOrders[i];
+      const d = order.date;
+      if (!d) continue;
+      let list = m.get(d);
+      if (!list) {
+        list = [];
+        m.set(d, list);
+      }
+      list.push(order);
+    }
+    return m;
+  }, [nonIssueOrders]);
+
   const dailyRevenue = useMemo(
     () =>
       daysInRange.map((fullDate, index) => {
-        const dayOrders = nonIssueOrders.filter((order) => order.date === fullDate);
+        const dayOrders = ordersByDate.get(fullDate);
+        let revenue = 0;
+        if (dayOrders) {
+          for (let i = 0; i < dayOrders.length; i += 1) revenue += dayOrders[i].amount || 0;
+        }
         return {
           day: getDisplayLabel(fullDate, daysInRange[index - 1]),
           fullDate,
-          revenue: dayOrders.reduce((sum, order) => sum + (order.amount || 0), 0),
+          revenue,
         };
       }),
-    [daysInRange, nonIssueOrders]
+    [daysInRange, ordersByDate]
   );
 
   const totalRevenue = useMemo(
@@ -347,8 +349,8 @@ export function useOverviewMetrics({ orders, daysInRange }) {
 
   // ── Sparklines: last 7 days per category ──────────────────────
   const categorySparklines = useMemo(
-    () => buildCategorySparklines(nonIssueOrders, todayString),
-    [nonIssueOrders, todayString]
+    () => buildCategorySparklines(ordersByDate, todayString),
+    [ordersByDate, todayString]
   );
 
   // ── Legacy: plain today breakdown (kept for backward compat) ─

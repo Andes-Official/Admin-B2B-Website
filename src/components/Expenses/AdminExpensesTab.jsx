@@ -10,7 +10,7 @@ import {
 } from "lucide-react";
 import { BiRupee } from "react-icons/bi";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
-import { useHostelOrders } from "../../context/HostelAuthContext";
+import { useHostelAuth } from "../../context/HostelAuthContext";
 
 /* ─── constants ─── */
 const CATEGORIES = [
@@ -45,7 +45,7 @@ const emptyForm = {
 
 /* ─── Component ─── */
 export default function AdminExpensesTab() {
-  const { isViewer } = useHostelOrders();
+  const { isViewer } = useHostelAuth();
   const [expenses, setExpenses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);

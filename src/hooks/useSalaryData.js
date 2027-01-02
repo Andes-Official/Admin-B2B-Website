@@ -11,6 +11,7 @@ import {
 import { db } from "../firebase";
 import { getPeriodKey } from "../utils/salaryEngine";
 import { logStaffActivity } from "../utils/staffActivityLog";
+import { useSharedSalaryWorkers } from "../utils/sharedFirestoreCollections";
 
 export const INITIAL_WORKERS = [
   {
@@ -182,49 +183,47 @@ export function useSalaryData() {
 
   const hasSeededRef = useRef(false);
 
-  // Sync to localStorage as backup
+  // Debounced backup sync to localStorage so Firestore snapshots never block paint
   useEffect(() => {
-    try {
-      localStorage.setItem("andes_salary_workers", JSON.stringify(workers));
-    } catch (e) {}
+    const t = window.setTimeout(() => {
+      try { localStorage.setItem("andes_salary_workers", JSON.stringify(workers)); } catch { /* ignore */ }
+    }, 1500);
+    return () => window.clearTimeout(t);
   }, [workers]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem("andes_salary_attendance", JSON.stringify(attendance));
-    } catch (e) {}
+    const t = window.setTimeout(() => {
+      try { localStorage.setItem("andes_salary_attendance", JSON.stringify(attendance)); } catch { /* ignore */ }
+    }, 1500);
+    return () => window.clearTimeout(t);
   }, [attendance]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem("andes_salary_adjustments", JSON.stringify(adjustments));
-    } catch (e) {}
+    const t = window.setTimeout(() => {
+      try { localStorage.setItem("andes_salary_adjustments", JSON.stringify(adjustments)); } catch { /* ignore */ }
+    }, 1500);
+    return () => window.clearTimeout(t);
   }, [adjustments]);
 
   useEffect(() => {
-    try {
-      localStorage.setItem("andes_salary_payments", JSON.stringify(payments));
-    } catch (e) {}
+    const t = window.setTimeout(() => {
+      try { localStorage.setItem("andes_salary_payments", JSON.stringify(payments)); } catch { /* ignore */ }
+    }, 1500);
+    return () => window.clearTimeout(t);
   }, [payments]);
+
+  // Shared real-time workers store (avoids duplicate listener with Dark Store / Live Map / Riders / Staff)
+  const { items: sharedWorkersList, loaded: sharedWorkersLoaded } = useSharedSalaryWorkers();
+  useEffect(() => {
+    if (!sharedWorkersLoaded) return;
+    setWorkers(mergeWithInitialWorkers(sharedWorkersList));
+  }, [sharedWorkersList, sharedWorkersLoaded]);
 
   // Real-time Firestore subscriptions (safe & non-blocking)
   useEffect(() => {
     let unsubs = [];
 
     try {
-      // 1. Workers (reflect live Firestore deletions without resurrecting removed rows)
-      const unsubWorkers = onSnapshot(
-        query(collection(db, "salary_workers")),
-        (snapshot) => {
-          const list = snapshot.docs.map((d) => ({ id: d.id, ...d.data() }));
-          setWorkers(mergeWithInitialWorkers(list));
-        },
-        (err) => {
-          console.warn("salary_workers Firestore listener error (using local storage fallback):", err.message);
-        }
-      );
-      unsubs.push(unsubWorkers);
-
       // 2. Attendance
       const unsubAttendance = onSnapshot(
         query(collection(db, "salary_attendance")),

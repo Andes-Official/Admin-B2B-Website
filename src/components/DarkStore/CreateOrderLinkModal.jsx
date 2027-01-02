@@ -1,3 +1,6 @@
+import { loadPricesDocs } from "../../utils/livePrices";
+import { ADMIN_CACHE_KEYS, ADMIN_SESSION_KEYS, getOrFetchCached, peekCached } from "../../utils/adminDataCache";
+import { getWarmCollection } from "../../utils/sharedFirestoreCollections";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   addDoc,
@@ -241,9 +244,15 @@ async function loadCustomerSearchPool() {
   if (!customerLookupCache.promise) {
     customerLookupCache.promise = (async () => {
       try {
+        const cachedSubs = peekCached(ADMIN_CACHE_KEYS.SUBSCRIBERS, {
+          persistSession: true,
+          sessionKey: ADMIN_SESSION_KEYS.SUBSCRIBERS,
+        });
         const [usersSnap, subRes, ordersSnap] = await Promise.all([
           getDocs(query(collection(db, "users"), limit(400))).catch(() => null),
-          httpsCallable(functions, "managerSubscribers")({ light: false }).catch(() => null),
+          cachedSubs
+            ? Promise.resolve({ data: { subscribers: cachedSubs } })
+            : httpsCallable(functions, "managerSubscribers")({ light: false }).catch(() => null),
           getDocs(query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(150))).catch(() => null),
         ]);
 
@@ -432,26 +441,32 @@ export default function CreateOrderLinkModal({
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    // Load riders
-    getDocs(collection(db, "riders"))
-      .then((snap) => {
+    // Load riders (reuse warm shared store or 3m cache)
+    const warmRiders = getWarmCollection("riders");
+    (warmRiders
+      ? Promise.resolve(warmRiders)
+      : getOrFetchCached(
+          "col:riders",
+          () => getDocs(query(collection(db, "riders"), limit(300))).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+          { ttlMs: 3 * 60 * 1000 }
+        )
+    )
+      .then((docs) => {
         if (!alive) return;
-        const list = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() }))
+        const list = (docs || [])
           .filter((r) => !["ridermanager", "admin"].includes(String(r.role || "").toLowerCase()) && r.isActive !== false)
           .sort((a, b) => Number(Boolean(b.onDuty)) - Number(Boolean(a.onDuty)) || String(a.name || "").localeCompare(String(b.name || "")));
         setRiders(list);
       })
       .catch(() => {});
 
-    // Load prices (live Firestore rates ALWAYS override fallback defaults!)
-    getDocs(collection(db, "prices"))
-      .then((snap) => {
+    // Load prices via shared 10m cache (live Firestore rates ALWAYS override fallback defaults!)
+    loadPricesDocs()
+      .then((docs) => {
         if (!alive) return;
         const byName = new Map(CORE_SERVICES.map((s) => [s.name.toLowerCase(), { ...s }]));
-        snap.docs.forEach((d) => {
-          const p = d.data() || {};
-          const name = String(p.name || p.serviceName || d.id || "").trim();
+        (docs || []).forEach((p) => {
+          const name = String(p.name || p.serviceName || p.id || "").trim();
           if (!name) return;
           const rate = Number(p.pricePerKg > 0 ? p.pricePerKg : p.price) || 0;
           const isKg = Number(p.pricePerKg) > 0 || String(p.unit || "").toLowerCase().includes("kg");
@@ -467,17 +482,35 @@ export default function CreateOrderLinkModal({
       })
       .catch(() => {});
 
-    // Load bags/slots when not supplied by parent (e.g. from B2C Orders page)
+    // Load bags/slots when not supplied by parent (reuse warm shared stores or 3m cache)
     if (!Array.isArray(passedBags) || !Array.isArray(passedSlots)) {
-      setLoadingBags(true);
+      const warmBags = !Array.isArray(passedBags) ? getWarmCollection("jute_bags") : null;
+      const warmSlots = !Array.isArray(passedSlots) ? getWarmCollection("dark_store_slots") : null;
+      setLoadingBags(!(warmBags || Array.isArray(passedBags)) || !(warmSlots || Array.isArray(passedSlots)));
       Promise.all([
-        !Array.isArray(passedBags) ? getDocs(collection(db, "jute_bags")).catch(() => null) : Promise.resolve(null),
-        !Array.isArray(passedSlots) ? getDocs(collection(db, "dark_store_slots")).catch(() => null) : Promise.resolve(null),
+        !Array.isArray(passedBags)
+          ? warmBags
+            ? Promise.resolve(warmBags)
+            : getOrFetchCached(
+                "col:jute_bags",
+                () => getDocs(collection(db, "jute_bags")).then((s) => s.docs.map((d) => ({ id: d.id, ...d.data() }))),
+                { ttlMs: 3 * 60 * 1000 }
+              ).catch(() => null)
+          : Promise.resolve(null),
+        !Array.isArray(passedSlots)
+          ? warmSlots
+            ? Promise.resolve(warmSlots)
+            : getOrFetchCached(
+                "col:dark_store_slots",
+                () => getDocs(collection(db, "dark_store_slots")).then((s) => s.docs.map((d) => ({ slotId: d.id, ...d.data() }))),
+                { ttlMs: 3 * 60 * 1000 }
+              ).catch(() => null)
+          : Promise.resolve(null),
       ])
-        .then(([bSnap, sSnap]) => {
+        .then(([bList, sList]) => {
           if (!alive) return;
-          if (bSnap) setRawBags(bSnap.docs.map((d) => ({ id: d.id, ...d.data() })));
-          if (sSnap) setRawSlots(sSnap.docs.map((d) => ({ slotId: d.id, ...d.data() })));
+          if (bList) setRawBags(bList);
+          if (sList) setRawSlots(sList);
         })
         .finally(() => {
           if (alive) setLoadingBags(false);

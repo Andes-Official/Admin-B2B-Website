@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { collection, deleteDoc, doc, getCountFromServer, limit, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getCountFromServer, onSnapshot, serverTimestamp, setDoc, writeBatch } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "../firebase";
+import { ADMIN_CACHE_KEYS, getOrFetchCached } from "../utils/adminDataCache";
 import { recordDeletionReport } from "../utils/deletionReports";
 import { logStaffActivity } from "../utils/staffActivityLog";
 import { ORDER_CATEGORIES, ORDER_TYPES } from "../constants/orders";
@@ -164,8 +165,9 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
   const [totalUsers, setTotalUsers] = useState(0);
   const [registeredUserIds, setRegisteredUserIds] = useState(null);
 
-  const needOverviewSidecar =
-    activeTab === "overview" || activeTab === "analytics" || activeTab === "kpis" || activeTab === "regular";
+  const needManagersSidecar =
+    activeTab === "clients" || activeTab === "hostels" || activeTab === "hotels";
+  const needUsersCount = activeTab === "regular";
 
   useEffect(() => {
     let activeSubscriptions = [];
@@ -191,60 +193,33 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
         return;
       }
 
-      if (!needOverviewSidecar) {
+      if (!needManagersSidecar && !needUsersCount) {
         setLoading(false);
         return;
       }
 
-      // Use server-side count() (1 read) instead of downloading the entire `users` collection in realtime.
-      getCountFromServer(collection(db, "users"))
-        .then((snap) => {
-          setTotalUsers(snap.data().count || 0);
-        })
-        .catch((error) => console.error("Error counting users:", error));
+      if (needUsersCount) {
+        // Server-side count() cached 5m (0 extra reads when navigating back to B2C Orders).
+        getOrFetchCached(
+          ADMIN_CACHE_KEYS.USERS_COUNT,
+          () => getCountFromServer(collection(db, "users")).then((snap) => snap.data().count || 0),
+          { ttlMs: 5 * 60 * 1000 }
+        )
+          .then((count) => setTotalUsers(count))
+          .catch((error) => console.error("Error counting users:", error));
+      }
 
-      activeSubscriptions = [
-        onSnapshot(collection(db, "b2b_managers"), (snapshot) => {
-          const managers = snapshot.docs
-            .map((docSnapshot) => ({ uid: docSnapshot.id, ...docSnapshot.data() }))
-            .filter((manager) => manager.role !== "admin");
-          setAllManagers(managers);
-        }, (error) => console.error("Error fetching managers list:", error)),
-        onSnapshot(
-          query(collection(db, "analytics", "screens", "popular"), orderBy("visitCount", "desc"), limit(10)),
-          (snapshot) => setScreenStats(snapshot.docs.map((docSnapshot) => ({ id: docSnapshot.id, ...docSnapshot.data() }))),
-          (error) => console.error("Error fetching screen stats:", error),
-        ),
-        onSnapshot(
-          query(collection(db, "analytics", "searches", "popular"), orderBy("count", "desc"), limit(50)),
-          (snapshot) => {
-            const rawSearches = snapshot.docs.map((docSnapshot) => ({ id: docSnapshot.id, ...docSnapshot.data() }));
-            
-            const filteredSearches = [];
-            for (const search of rawSearches) {
-              const queryStr = (search.query || "").toLowerCase().trim();
-              if (queryStr.length < 3) continue; // skip 1-2 char queries like 'b', 'bl'
-              
-              // Check if this query is just a partial typing of another longer query in the list
-              const isPartial = rawSearches.some(other => {
-                 if (other.id === search.id) return false;
-                 const otherStr = (other.query || "").toLowerCase().trim();
-                 return otherStr.length > queryStr.length && otherStr.startsWith(queryStr);
-              });
+      if (needManagersSidecar) {
+        activeSubscriptions = [
+          onSnapshot(collection(db, "b2b_managers"), (snapshot) => {
+            const managers = snapshot.docs
+              .map((docSnapshot) => ({ uid: docSnapshot.id, ...docSnapshot.data() }))
+              .filter((manager) => manager.role !== "admin");
+            setAllManagers(managers);
+          }, (error) => console.error("Error fetching managers list:", error)),
+        ];
+      }
 
-              if (!isPartial) {
-                 filteredSearches.push(search);
-              }
-            }
-            
-            // Set the top 10 meaningful, complete searches
-            setSearchStats(filteredSearches.slice(0, 10));
-          },
-          (error) => console.error("Error fetching search stats:", error),
-        ),
-      ];
-
-      // Orders already come from the auth context, so the dashboard only needs these sidecar listeners here.
       setLoading(false);
     });
 
@@ -252,10 +227,13 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       unsubscribeAuth();
       clearSubscriptions();
     };
-  }, [needOverviewSidecar]);
+  }, [needManagersSidecar, needUsersCount]);
+
+  const skipDashboardStats =
+    activeTab === "issues" || activeTab === "overview" || activeTab === "analytics" || activeTab === "kpis" || activeTab === "regular";
 
   const orders = useMemo(() => {
-    if (activeTab === "issues") return [];
+    if (skipDashboardStats) return [];
     if (!dateFrom && !dateTo) return baseOrders;
 
     return baseOrders.filter((order) => {
@@ -264,9 +242,9 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       if (dateTo && order.date > dateTo) return false;
       return true;
     });
-  }, [activeTab, baseOrders, dateFrom, dateTo]);
+  }, [skipDashboardStats, baseOrders, dateFrom, dateTo]);
 
-  const daysInRange = useMemo(() => buildDaysInRange(dateFrom, dateTo), [dateFrom, dateTo]);
+  const daysInRange = useMemo(() => (skipDashboardStats ? [] : buildDaysInRange(dateFrom, dateTo)), [skipDashboardStats, dateFrom, dateTo]);
   const liveOpenIssuesCount = useMemo(() => {
     let count = 0;
     for (const order of baseOrders || []) {
@@ -280,7 +258,7 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
 
   const stats = useMemo(
     () => {
-      if (activeTab === "issues") {
+      if (skipDashboardStats) {
         return {
           totalRevenue: 0, totalOrders: 0, totalKg: 0, totalClients: 0, openIssuesCount: liveOpenIssuesCount,
           breakdown: { hostelRevenue: 0, retailRevenue: 0, hotelRevenue: 0 },
@@ -290,7 +268,7 @@ export function useAdminDashboardData({ activeTab, baseOrders, dateFrom, dateTo 
       }
       return buildDashboardStats({ activeTab, allManagers, daysInRange, orders });
     },
-    [activeTab, allManagers, daysInRange, orders, liveOpenIssuesCount],
+    [skipDashboardStats, activeTab, allManagers, daysInRange, orders, liveOpenIssuesCount],
   );
   const clients = useMemo(() => allManagers.filter((manager) => manager.role !== "admin"), [allManagers]);
   const managers = useMemo(() => allManagers, [allManagers]);

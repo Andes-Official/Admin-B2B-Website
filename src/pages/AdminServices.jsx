@@ -23,6 +23,8 @@ import { useHostelAuth } from "../context/HostelAuthContext";
 import { SERVICE_CATEGORIES, SERVICE_STATUSES, canonicalCategory, instantUnitOf, unitOf } from "../constants/serviceCatalog";
 import { describeCatalogError, reorderServices, serviceStatusOf, setServiceStatus } from "../utils/serviceCatalog";
 import { logStaffActivity } from "../utils/staffActivityLog";
+import { useStoreConfig } from "../hooks/useStoreConfig";
+import { invalidatePricesCache } from "../utils/livePrices";
 
 const STATUS_BY_VALUE = Object.fromEntries(SERVICE_STATUSES.map((s) => [s.value, s]));
 const CATEGORY_LABEL = Object.fromEntries(SERVICE_CATEGORIES.map((c) => [c.value, c.label]));
@@ -161,36 +163,33 @@ export default function AdminServices() {
   const [dragId, setDragId] = useState(null);
   const [actionError, setActionError] = useState("");
 
-  useEffect(
-    () =>
-      onSnapshot(
-        doc(db, "store_settings", "config"),
-        (snap) => {
-          const d = snap.data() || {};
-          const p = d.delivery_fee_policy || {};
-          setDeliverySummary({
-            mov: p.minOrderValue ?? d.minimum_order_value ?? 149,
-            fee: p.deliveryFee ?? 30,
-            freeAbove: p.freeDeliveryAbove ?? d.free_delivery_threshold ?? 300,
-            passFreeAbove: p.passFreeDeliveryAbove ?? 149,
-            mode: p.mode || "threshold",
-          });
-        },
-        () => {}
-      ),
-    []
-  );
+  const { config: sharedStoreCfg, loaded: sharedStoreCfgLoaded } = useStoreConfig();
+
+  useEffect(() => {
+    if (!sharedStoreCfgLoaded) return;
+    const d = sharedStoreCfg || {};
+    const p = d.delivery_fee_policy || {};
+    setDeliverySummary({
+      mov: p.minOrderValue ?? d.minimum_order_value ?? 149,
+      fee: p.deliveryFee ?? 30,
+      freeAbove: p.freeDeliveryAbove ?? d.free_delivery_threshold ?? 300,
+      passFreeAbove: p.passFreeDeliveryAbove ?? 149,
+      mode: p.mode || "threshold",
+    });
+  }, [sharedStoreCfg, sharedStoreCfgLoaded]);
 
   useEffect(
     () =>
       onSnapshot(
         collection(db, "prices"),
-        (snap) =>
+        (snap) => {
+          invalidatePricesCache();
           setServices(
             snap.docs
               .map((d) => ({ id: d.id, ...d.data() }))
               .filter((s) => String(s.serviceName || "").trim())
-          ),
+          );
+        },
         (err) => setLoadError(err.message)
       ),
     []
@@ -588,7 +587,7 @@ export default function AdminServices() {
                       >
                         {canReorder && <GripVertical className="shrink-0 cursor-grab text-[var(--text-subtle)]" size={15} />}
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] text-[9px] text-[var(--text-subtle)]">
-                          {s.imageUrl ? <img src={s.imageUrl} alt="" className="h-full w-full object-cover" /> : (s.imageId || "—")}
+                          {s.imageUrl ? <img src={s.imageUrl} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" /> : (s.imageId || "—")}
                         </div>
                         <button type="button" onClick={() => setEditing(s)} className="min-w-[160px] flex-1 text-left">
                           <div className="flex flex-wrap items-center gap-2">

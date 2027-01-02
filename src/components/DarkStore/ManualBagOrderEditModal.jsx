@@ -1854,25 +1854,30 @@ export default function ManualBagOrderEditModal({
         batch.set(doc(db, prevOrderLoaded.col, pd.id), prevPatch, { merge: true });
         touchedOrderKeys.add(`${prevOrderLoaded.col}::${pd.id}`);
       }
-      // Sweep orphan order refs when saving as unassigned (targeted query only — no 150-doc full scan)
+      // Sweep orphan order refs when saving as unassigned (6 parallel array-contains-any queries instead of 48 serial)
       if (effectiveStatus === "unassigned") {
         const rawAliasArr = Array.from(aliasSet);
         const sweepAliases = Array.from(expandBagAliasSet(rawAliasArr)).slice(0, 8);
-        for (const colName of ["cartdetails", "hostels_orders"]) {
-          for (const a of sweepAliases) {
-            for (const field of ["juteBagIds", "deliveryJuteBagIds", "readyBagIds"]) {
-              const qs = await getDocs(query(collection(db, colName), where(field, "array-contains", a), limit(20))).catch(() => null);
-              if (qs) {
-                qs.docs.forEach((d) => {
-                  const key = `${colName}::${d.id}`;
-                  if (touchedOrderKeys.has(key)) return;
-                  const { changed, patch: oPatch } = stripBagAliasesFromOrderDoc(d.data() || {}, rawAliasArr);
-                  if (!changed) return;
-                  touchedOrderKeys.add(key);
-                  batch.set(doc(db, colName, d.id), { ...oPatch, updatedAt: serverTimestamp() }, { merge: true });
-                });
-              }
-            }
+        if (sweepAliases.length > 0) {
+          const sweepResults = await Promise.all(
+            ["cartdetails", "hostels_orders"].flatMap((colName) =>
+              ["juteBagIds", "deliveryJuteBagIds", "readyBagIds"].map((field) =>
+                getDocs(query(collection(db, colName), where(field, "array-contains-any", sweepAliases), limit(25)))
+                  .then((qs) => ({ colName, qs }))
+                  .catch(() => null)
+              )
+            )
+          );
+          for (const res of sweepResults) {
+            if (!res?.qs) continue;
+            res.qs.docs.forEach((d) => {
+              const key = `${res.colName}::${d.id}`;
+              if (touchedOrderKeys.has(key)) return;
+              const { changed, patch: oPatch } = stripBagAliasesFromOrderDoc(d.data() || {}, rawAliasArr);
+              if (!changed) return;
+              touchedOrderKeys.add(key);
+              batch.set(doc(db, res.colName, d.id), { ...oPatch, updatedAt: serverTimestamp() }, { merge: true });
+            });
           }
         }
       }

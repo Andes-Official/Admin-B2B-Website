@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { collection, deleteField, doc, onSnapshot, serverTimestamp, writeBatch } from "firebase/firestore";
+import { collection, deleteField, doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { FiAlertTriangle, FiUpload, FiX } from "react-icons/fi";
 import { auth, db } from "../../firebase";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
 import { uploadServiceImage } from "../../utils/serviceCatalog";
 
 /**
@@ -18,12 +19,17 @@ export default function SubscriptionHeroImage({ isViewer }) {
   const [error, setError] = useState("");
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
-  useEffect(() => onSnapshot(doc(db, "store_settings", "config"),
-    (snap) => setUrl(String((snap.data() || {}).subscription_hero_image || "")),
-    (e) => {
-      setError(e.message);
-      notify.error(e, { title: "Could not load hero picture", action: "load_subscription_hero" });
-    }), [notify]);
+  const { config: storeCfg, loaded: storeCfgLoaded, error: storeCfgErr } = useStoreConfig();
+
+  useEffect(() => {
+    if (!storeCfgLoaded) return;
+    if (storeCfgErr) {
+      setError(storeCfgErr.message);
+      notify.error(storeCfgErr, { title: "Could not load hero picture", action: "load_subscription_hero" });
+      return;
+    }
+    setUrl(String((storeCfg || {}).subscription_hero_image || ""));
+  }, [storeCfg, storeCfgLoaded, storeCfgErr, notify]);
 
   const save = async (next, action) => {
     setBusy(true);
@@ -111,7 +117,7 @@ export default function SubscriptionHeroImage({ isViewer }) {
           style={{ backgroundColor: "#1390f1" }}
         >
           {url ? (
-            <img src={url} alt="Subscription header preview" className="h-full w-full object-contain" />
+            <img src={url} alt="Subscription header preview" loading="lazy" decoding="async" className="h-full w-full object-contain" />
           ) : (
             <span className="px-2 text-center text-[11px] font-semibold text-white/90">App default</span>
           )}

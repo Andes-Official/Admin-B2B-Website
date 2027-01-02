@@ -1,7 +1,3 @@
-import JSZip from "jszip";
-import { jsPDF } from "jspdf";
-import autoTable from "jspdf-autotable";
-
 /* ---------------- helpers ---------------- */
 
 const cellCsv = (v) => {
@@ -80,6 +76,7 @@ function buildSheetXml(rows) {
  * sheets: [{ name: "Summary", rows: [[...], ...] }, ...]
  */
 export async function downloadExcelFile(filename, sheets) {
+  const { default: JSZip } = await import("jszip");
   const zip = new JSZip();
   const safeSheets = sheets.map((s, idx) => ({
     name: String(s.name || `Sheet${idx + 1}`).replace(/[\\/*?:[\]]/g, " ").slice(0, 31),
@@ -146,7 +143,7 @@ export async function downloadExcelFile(filename, sheets) {
 
 const pdfText = (v) => String(v ?? "").replace(/₹/g, "Rs. ");
 
-function buildSinglePdf({ title, subtitle, summaryLines, head, body, partLabel, footerLabel = "Andes Wallet Audit Report" }) {
+function buildSinglePdf({ jsPDF, autoTable, title, subtitle, summaryLines, head, body, partLabel, footerLabel = "Andes Wallet Audit Report" }) {
   const landscape = head.length >= 7;
   const doc = new jsPDF({ orientation: landscape ? "landscape" : "portrait", unit: "pt", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
@@ -223,16 +220,21 @@ export async function downloadPdfReport({
   onPartProgress,
   footerLabel = "Andes Wallet Audit Report",
 }) {
+  const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+    import("jspdf"),
+    import("jspdf-autotable"),
+  ]);
   const chunkSize = splitPdf && maxRowsPerPdf > 0 ? maxRowsPerPdf : Math.max(body.length, 1);
   const totalParts = Math.max(1, Math.ceil(body.length / chunkSize));
 
   if (totalParts === 1) {
-    const doc = buildSinglePdf({ title, subtitle, summaryLines, head, body, partLabel: "", footerLabel });
+    const doc = buildSinglePdf({ jsPDF, autoTable, title, subtitle, summaryLines, head, body, partLabel: "", footerLabel });
     doc.save(`${baseName}.pdf`);
     return { parts: 1, zipped: false };
   }
 
   if (totalParts > 3) {
+    const { default: JSZip } = await import("jszip");
     const zip = new JSZip();
     for (let p = 0; p < totalParts; p += 1) {
       const slice = body.slice(p * chunkSize, (p + 1) * chunkSize);
@@ -240,6 +242,8 @@ export async function downloadPdfReport({
       // Yield to browser paint loop so UI stays responsive
       await new Promise((r) => setTimeout(r, 20));
       const doc = buildSinglePdf({
+        jsPDF,
+        autoTable,
         title,
         subtitle,
         summaryLines,
@@ -260,6 +264,8 @@ export async function downloadPdfReport({
     onPartProgress?.(p + 1, totalParts);
     await new Promise((r) => setTimeout(r, 120));
     const doc = buildSinglePdf({
+      jsPDF,
+      autoTable,
       title,
       subtitle,
       summaryLines,

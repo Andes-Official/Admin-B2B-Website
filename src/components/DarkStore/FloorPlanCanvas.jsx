@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   FiAlertTriangle,
   FiCheck,
@@ -102,13 +102,20 @@ export default function FloorPlanCanvas({
     [slots]
   );
   const archivedCount = archivedSlotSet.size;
+  const bagsByIdMap = useMemo(() => {
+    const m = new Map();
+    for (const b of bags || []) {
+      if (b?.id) m.set(b.id, b);
+    }
+    return m;
+  }, [bags]);
   const archivedBagsToRelocate = useMemo(() => {
     const out = [];
     const seen = new Set();
     for (const s of slots || []) {
       if (!s.archivedLegacy) continue;
       for (const bid of s.bagIds || []) {
-        const b = (bags || []).find((x) => x.id === bid);
+        const b = bagsByIdMap.get(bid);
         seen.add(bid);
         out.push({
           bagId: bid,
@@ -148,18 +155,21 @@ export default function FloorPlanCanvas({
     return m;
   }, [bags]);
 
+  const isCoarsePointerRef = useRef(null);
   const bindBagHover = (b) => {
     if (!b) return {};
-    const updateHover = (e) => {
-      if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) return;
+    const onEnter = (e) => {
+      if (isCoarsePointerRef.current === null && typeof window !== "undefined") {
+        isCoarsePointerRef.current = Boolean(window.matchMedia?.("(pointer: coarse)").matches);
+      }
+      if (isCoarsePointerRef.current) return;
       const oid = String(b?.current_order_id || "").trim();
       const order = oid ? ordersByIdMap.get(oid) || null : null;
       const siblingBags = oid ? bagsByOrderIdMap.get(oid) || [b] : [b];
       setBagHover({ bag: b, order, siblingBags, x: e.clientX, y: e.clientY });
     };
     return {
-      onMouseEnter: updateHover,
-      onMouseMove: updateHover,
+      onMouseEnter: onEnter,
       onMouseLeave: () => setBagHover(null),
     };
   };

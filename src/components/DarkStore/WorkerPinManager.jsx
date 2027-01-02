@@ -16,7 +16,7 @@ import {
   FiUserCheck,
   FiX,
 } from "react-icons/fi";
-import { addDoc, collection, doc, getDocs, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDocs, limit, orderBy, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { db } from "../../firebase";
 import { bagDisplayCode, bagIsInCirculation, DEFAULT_WORKER_PERMISSIONS, laneMeta, stageMeta, todayIstStr, tsToMs, workerInternalEmail } from "../../utils/darkStore";
@@ -1979,10 +1979,21 @@ function WorkerHistoryModal({ worker, canEdit = false, user = null, onClose }) {
     (async () => {
       setLoading(true);
       try {
-        const [sSnap, lSnap] = await Promise.all([
-          getDocs(query(collection(db, "worker_shifts"), where("workerId", "==", worker.id))),
-          getDocs(query(collection(db, "worker_activity_logs"), where("workerId", "==", worker.id))),
-        ]);
+        const fetchShifts = async () => {
+          try {
+            return await getDocs(query(collection(db, "worker_shifts"), where("workerId", "==", worker.id), orderBy("date", "desc"), limit(120)));
+          } catch {
+            return await getDocs(query(collection(db, "worker_shifts"), where("workerId", "==", worker.id), limit(120)));
+          }
+        };
+        const fetchLogs = async () => {
+          try {
+            return await getDocs(query(collection(db, "worker_activity_logs"), where("workerId", "==", worker.id), orderBy("timestampMs", "desc"), limit(80)));
+          } catch {
+            return await getDocs(query(collection(db, "worker_activity_logs"), where("workerId", "==", worker.id), limit(120)));
+          }
+        };
+        const [sSnap, lSnap] = await Promise.all([fetchShifts(), fetchLogs()]);
         if (!alive) return;
         const sList = sSnap.docs
           .map((d) => ({ id: d.id, ...(d.data() || {}) }))

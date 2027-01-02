@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { ADMIN_TAB_CONFIG, ADMIN_TAB_ROUTES } from "./config/adminTabs";
 import { HostelAuthProvider, useHostelAuth } from "./context/HostelAuthContext";
@@ -6,7 +6,7 @@ import { ThemeProvider } from "./context/ThemeContext";
 import { StoreProvider, useStore } from "./context/StoreContext";
 import { ConsolePreferencesProvider } from "./context/ConsolePreferencesContext";
 import { ConsoleNoticeProvider } from "./context/ConsoleNoticeContext";
-import { ScreenLockProvider } from "./context/ScreenLockContext";
+import { ScreenLockProvider, useScreenLock } from "./context/ScreenLockContext";
 import AdminRoute from "./components/Auth/AdminRoute";
 import ClientProtectedRoute from "./components/Auth/ClientProtectedRoute";
 import Login from "./pages/Login";
@@ -14,40 +14,43 @@ import ConsoleNoticeHost from "./components/Shared/ConsoleNoticeHost";
 import DeployUpdateBanner from "./components/Shared/DeployUpdateBanner";
 import PreviewEnvBadge from "./components/Shared/PreviewEnvBadge";
 import PwaStatusHost from "./components/Shared/PwaStatusHost";
-import ScreenLockOverlay from "./components/Shared/ScreenLockOverlay";
 import SectionErrorBoundary from "./components/Shared/SectionErrorBoundary";
-import { CommandPalette, ConsoleSkeleton } from "./components/ui";
+import ConsoleSkeleton from "./components/ui/ConsoleSkeleton";
 import { lazyWithRetry } from "./utils/lazyWithRetry";
+import { ADMIN_ROUTE_IMPORTERS } from "./utils/routePrefetch";
+
+const CommandPalette = lazyWithRetry(() => import("./components/ui/CommandPalette"));
+const ScreenLockOverlay = lazyWithRetry(() => import("./components/Shared/ScreenLockOverlay"));
 
 // Code-split every admin & client page so initial load stays fast and switching tabs stays snappy.
-const AdminDashboard = lazyWithRetry(() => import("./pages/AdminDashboard"));
-const AdminChecklist = lazyWithRetry(() => import("./pages/AdminChecklist"));
-const AdminStoresRegistry = lazyWithRetry(() => import("./pages/AdminStoresRegistry"));
-const AdminRegularOrders = lazyWithRetry(() => import("./pages/AdminRegularOrders"));
-const AdminOrderWorkbench = lazyWithRetry(() => import("./pages/AdminOrderWorkbench"));
-const AdminB2BOrders = lazyWithRetry(() => import("./pages/AdminB2BOrders"));
-const InvestorDashboard = lazyWithRetry(() => import("./pages/InvestorDashboard"));
+const AdminDashboard = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.overview);
+const AdminChecklist = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.checklist);
+const AdminStoresRegistry = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.stores);
+const AdminRegularOrders = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.regular);
+const AdminOrderWorkbench = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.orderEditor);
+const AdminB2BOrders = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.b2b);
+const InvestorDashboard = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.investors);
 const ClientDashboard = lazyWithRetry(() => import("./pages/ClientDashboard"));
 const ClientCategoryOrders = lazyWithRetry(() => import("./pages/ClientCategoryOrders"));
 const ClientOrderDetail = lazyWithRetry(() => import("./pages/ClientOrderDetail"));
-const AdminSalaries = lazyWithRetry(() => import("./pages/AdminSalaries"));
-const AdminServices = lazyWithRetry(() => import("./pages/AdminServices"));
-const AdminCouponsOffers = lazyWithRetry(() => import("./pages/AdminCouponsOffers"));
-const AdminSubscriptions = lazyWithRetry(() => import("./pages/AdminSubscriptions"));
-const AdminAndesPass = lazyWithRetry(() => import("./pages/AdminAndesPass"));
-const AdminWallets = lazyWithRetry(() => import("./pages/AdminWallets"));
-const AdminDeletionReports = lazyWithRetry(() => import("./pages/AdminDeletionReports"));
-const AdminActivityLog = lazyWithRetry(() => import("./pages/AdminActivityLog"));
-const AdminStaffAccounts = lazyWithRetry(() => import("./pages/AdminStaffAccounts"));
-const AdminStaffs = lazyWithRetry(() => import("./pages/AdminStaffs"));
-const AdminDarkStore = lazyWithRetry(() => import("./pages/AdminDarkStore"));
-const AdminLiveTracking = lazyWithRetry(() => import("./pages/AdminLiveTracking"));
-const AdminServiceCoverage = lazyWithRetry(() => import("./pages/AdminServiceCoverage"));
-const AdminBotRequests = lazyWithRetry(() => import("./pages/AdminBotRequests"));
-const AdminRiders = lazyWithRetry(() => import("./pages/AdminRiders"));
-const AdminAnalytics = lazyWithRetry(() => import("./pages/AdminAnalytics"));
-const AdminWebsiteEnhancements = lazyWithRetry(() => import("./pages/AdminWebsiteEnhancements"));
-const AdminTierTesting = lazyWithRetry(() => import("./pages/AdminTierTesting"));
+const AdminSalaries = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.salaries);
+const AdminServices = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.services);
+const AdminCouponsOffers = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.coupons);
+const AdminSubscriptions = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.subscriptions);
+const AdminAndesPass = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.andesPass);
+const AdminWallets = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.wallets);
+const AdminDeletionReports = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.deletionReports);
+const AdminActivityLog = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.activityLog);
+const AdminStaffAccounts = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.staff);
+const AdminStaffs = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.staffs);
+const AdminDarkStore = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.darkStore);
+const AdminLiveTracking = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.liveTracking);
+const AdminServiceCoverage = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.serviceCoverage);
+const AdminBotRequests = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.botRequests);
+const AdminRiders = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.riders);
+const AdminAnalytics = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.analytics);
+const AdminWebsiteEnhancements = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.websiteEnhancements);
+const AdminTierTesting = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.devTierTesting);
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
 const HostelOrderForm = lazyWithRetry(() => import("./pages/HostelOrderForm"));
 const CodePrintPage = lazyWithRetry(() => import("./pages/CodePrintPage"));
@@ -69,6 +72,7 @@ function GlobalCommandPalette() {
   const { client, isAdmin } = useHostelAuth();
   const { stores, activeStoreId, setActiveStoreId } = useStore();
   const [open, setOpen] = useState(false);
+  const handleClose = useCallback(() => setOpen(false), []);
 
   useEffect(() => {
     const isEditableTarget = (el) => {
@@ -103,17 +107,29 @@ function GlobalCommandPalette() {
     };
   }, [isAdmin, client]);
 
-  if (!isAdmin || !client) return null;
+  if (!isAdmin || !client || !open) return null;
 
   return (
-    <CommandPalette
-      open={open}
-      onClose={() => setOpen(false)}
-      user={client}
-      stores={stores}
-      activeStoreId={activeStoreId}
-      onSelectStore={setActiveStoreId}
-    />
+    <Suspense fallback={null}>
+      <CommandPalette
+        open={open}
+        onClose={handleClose}
+        user={client}
+        stores={stores}
+        activeStoreId={activeStoreId}
+        onSelectStore={setActiveStoreId}
+      />
+    </Suspense>
+  );
+}
+
+function ScreenLockHost() {
+  const { isLocked } = useScreenLock();
+  if (!isLocked) return null;
+  return (
+    <Suspense fallback={null}>
+      <ScreenLockOverlay />
+    </Suspense>
   );
 }
 
@@ -231,7 +247,7 @@ export default function App() {
                   <GlobalCommandPalette />
                 </SectionErrorBoundary>
                 <SectionErrorBoundary section="screen-lock" title="Screen lock overlay could not load">
-                  <ScreenLockOverlay />
+                  <ScreenLockHost />
                 </SectionErrorBoundary>
                 <ConsoleNoticeHost />
                 <SectionErrorBoundary section="pwa-status" title="App status could not load">

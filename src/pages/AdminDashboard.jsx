@@ -1,18 +1,11 @@
-import { Component, useCallback, useEffect, useMemo, useState } from "react";
+import { Component, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { useHostelOrders } from "../context/HostelAuthContext";
 import { useUrlState } from "../hooks/useUrlState";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import AdminOverviewTab from "../components/Overview/AdminOverviewTab";
-import AdvancedKpis, { useKpiMonths } from "../components/Overview/AdvancedKpis";
-import { ConsoleSkeleton } from "../components/ui";
-import OpsRevenueDashboard from "../components/Overview/OpsRevenueDashboard";
-import CustomerAcquisitionDashboard from "../components/Overview/CustomerAcquisitionDashboard";
-import AdminIssuesTab from "../components/Issues/AdminIssuesTab";
-import AdminExpensesTab from "../components/Expenses/AdminExpensesTab";
-import InvoiceGeneratorModal from "../components/Shared/InvoiceGeneratorModal";
-import AdminAddOrderModal from "../components/Shared/AdminAddOrderModal";
+import ConsoleSkeleton from "../components/ui/ConsoleSkeleton";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
 import AdminPageActions from "../components/Shared/AdminPageActions";
 import OrderAcceptanceToggle from "../components/Shared/OrderAcceptanceToggle";
@@ -21,6 +14,15 @@ import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import AdminDashboardKpis from "../components/Overview/AdminDashboardKpis";
 import { ADMIN_TAB_ROUTES, getAdminTabConfig } from "../config/adminTabs";
 import { getMonthStartString, getTodayString, useAdminDashboardData } from "../hooks/useAdminDashboardData";
+import { useKpiMonths } from "../utils/kpiMonths";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+
+const AdvancedKpis = lazyWithRetry(() => import("../components/Overview/AdvancedKpis"));
+const OpsRevenueDashboard = lazyWithRetry(() => import("../components/Overview/OpsRevenueDashboard"));
+const CustomerAcquisitionDashboard = lazyWithRetry(() => import("../components/Overview/CustomerAcquisitionDashboard"));
+const AdminIssuesTab = lazyWithRetry(() => import("../components/Issues/AdminIssuesTab"));
+const InvoiceGeneratorModal = lazyWithRetry(() => import("../components/Shared/InvoiceGeneratorModal"));
+const AdminAddOrderModal = lazyWithRetry(() => import("../components/Shared/AdminAddOrderModal"));
 
 // Keeps one broken tab from taking down the whole dashboard, and shows the error.
 class TabErrorBoundary extends Component {
@@ -213,22 +215,32 @@ export default function AdminDashboard() {
             ))}
           </div>
           {overviewSubView === "acquisition" ? (
-            <CustomerAcquisitionDashboard orders={baseOrders} />
+            <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+              <CustomerAcquisitionDashboard orders={baseOrders} />
+            </Suspense>
           ) : (
-            <OpsRevenueDashboard orders={baseOrders} />
+            <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+              <OpsRevenueDashboard orders={baseOrders} />
+            </Suspense>
           )}
         </div>
       ),
-      kpis: <AdvancedKpis orders={baseOrders} />,
+      kpis: (
+        <Suspense fallback={<div className="px-4 py-4 lg:px-8"><ConsoleSkeleton variant="page" rows={4} /></div>}>
+          <AdvancedKpis orders={baseOrders} />
+        </Suspense>
+      ),
       regular: null, // Handled by dedicated /admin/regular-orders route
       issues: (
         <StoreScopeGate>
-          <AdminIssuesTab
-            orders={baseOrders}
-            onAddIssue={!isViewer ? handleAddIssue : undefined}
-            onEditIssue={!isViewer ? handleEditIssue : undefined}
-            onDeleteIssue={!isViewer && permissions.canDelete ? handleDeleteData : undefined}
-          />
+          <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+            <AdminIssuesTab
+              orders={baseOrders}
+              onAddIssue={!isViewer ? handleAddIssue : undefined}
+              onEditIssue={!isViewer ? handleEditIssue : undefined}
+              onDeleteIssue={!isViewer && permissions.canDelete ? handleDeleteData : undefined}
+            />
+          </Suspense>
         </StoreScopeGate>
       ),
       expenses: null, // Handled by dedicated /admin/expenses route
@@ -326,24 +338,32 @@ export default function AdminDashboard() {
         </div>
       </main>
 
-      <InvoiceGeneratorModal
-        isOpen={showInvoiceModal}
-        onClose={() => setShowInvoiceModal(false)}
-        orders={baseOrders}
-      />
+      {showInvoiceModal && (
+        <Suspense fallback={null}>
+          <InvoiceGeneratorModal
+            isOpen={showInvoiceModal}
+            onClose={() => setShowInvoiceModal(false)}
+            orders={baseOrders}
+          />
+        </Suspense>
+      )}
 
-      <AdminAddOrderModal
-        isOpen={showAddOrder}
-        onClose={() => setShowAddOrder(false)}
-        onSuccess={({ orderDate, propertyName }) => {
-          const isVisibleInCurrentFilter = isCurrentFilterShowingDate(orderDate);
-          setSaveMessage(
-            isVisibleInCurrentFilter
-              ? `Order saved for ${propertyName} on ${orderDate}.`
-              : `Order saved for ${propertyName} on ${orderDate}. It may be hidden by the current date filter.`
-          );
-        }}
-      />
+      {showAddOrder && (
+        <Suspense fallback={null}>
+          <AdminAddOrderModal
+            isOpen={showAddOrder}
+            onClose={() => setShowAddOrder(false)}
+            onSuccess={({ orderDate, propertyName }) => {
+              const isVisibleInCurrentFilter = isCurrentFilterShowingDate(orderDate);
+              setSaveMessage(
+                isVisibleInCurrentFilter
+                  ? `Order saved for ${propertyName} on ${orderDate}.`
+                  : `Order saved for ${propertyName} on ${orderDate}. It may be hidden by the current date filter.`
+              );
+            }}
+          />
+        </Suspense>
+      )}
 
       <DestructiveConfirmModal
         open={Boolean(pendingDelete)}

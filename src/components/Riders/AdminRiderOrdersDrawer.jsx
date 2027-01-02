@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, deleteDoc, doc, getDocs, query, runTransaction, serverTimestamp, setDoc, where } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDocs, limit, orderBy, query, runTransaction, serverTimestamp, setDoc, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import {
   FiAlertTriangle,
@@ -188,8 +188,16 @@ export default function AdminRiderOrdersDrawer({
     }
     let alive = true;
     setLoadingShifts(true);
-    // Single-field query + client-side sort (NO composite index!)
-    getDocs(query(collection(db, "rider_shifts"), where("rider_id", "==", riderId)))
+    // Try ordered+bounded query first (avoids reading all historical shifts forever);
+    // fall back to single-field limit if composite index isn't deployed.
+    const fetchShifts = async () => {
+      try {
+        return await getDocs(query(collection(db, "rider_shifts"), where("rider_id", "==", riderId), orderBy("date", "desc"), limit(30)));
+      } catch {
+        return await getDocs(query(collection(db, "rider_shifts"), where("rider_id", "==", riderId), limit(60)));
+      }
+    };
+    fetchShifts()
       .then((snap) => {
         if (!alive) return;
         const list = snap.docs

@@ -7,6 +7,7 @@ import {
   FiAlertCircle, FiArrowDown, FiArrowUp, FiEdit2, FiEye, FiEyeOff, FiImage, FiPlus, FiSave, FiTrash2, FiX,
 } from "react-icons/fi";
 import { db, storage } from "../../firebase";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
 import { SlidingTabs, StatusPill } from "../ui";
 
 // What the customer app shows on Home. The app reads these on launch and on
@@ -79,6 +80,8 @@ function ImagePicker({ value, onChange, setError, disabled }) {
         <img
           src={value}
           alt=""
+          loading="lazy"
+          decoding="async"
           className="max-h-40 w-full rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] object-contain"
         />
       )}
@@ -124,12 +127,21 @@ function CarouselPanel({ readOnly, toast }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => onSnapshot(doc(db, "store_settings", "config"), (snap) => {
-    const raw = snap.data()?.carousel_banners ?? snap.data()?.carouselBanners;
+  const { config: storeCfg, loaded: storeCfgLoaded, error: storeCfgErr } = useStoreConfig();
+
+  useEffect(() => {
+    if (!storeCfgLoaded) return;
+    if (storeCfgErr) {
+      setError(storeCfgErr.message);
+      return;
+    }
+    const raw = storeCfg?.carousel_banners ?? storeCfg?.carouselBanners;
     const arr = Array.isArray(raw) ? raw : null;
     setSaved(arr);
-    setSlides((cur) => (dirty ? cur : (arr || []).map(parseSlide).filter(Boolean)));
-  }, (e) => setError(e.message)), [dirty]);
+    if (!dirty) {
+      setSlides((arr || []).map(parseSlide).filter(Boolean));
+    }
+  }, [storeCfg, storeCfgLoaded, storeCfgErr, dirty]);
 
   const edit = (fn) => { setSlides(fn); setDirty(true); };
   const set = (i, patch) => edit((l) => l.map((s, j) => (j === i ? { ...s, ...patch } : s)));
@@ -543,6 +555,8 @@ function ItemsPanel({ readOnly, toast }) {
                   <img
                     src={img}
                     alt=""
+                    loading="lazy"
+                    decoding="async"
                     className="h-12 w-20 shrink-0 rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface-2)] object-cover"
                   />
                 ) : (

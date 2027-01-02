@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { collection, getDocs, limit, query, Timestamp, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -43,6 +43,8 @@ import { MetricFormulaEye } from "../components/ui";
 import { useTheme } from "../context/ThemeContext";
 import { useHostelOrders } from "../context/HostelAuthContext";
 import { db, functions } from "../firebase";
+import { ADMIN_CACHE_KEYS, ADMIN_SESSION_KEYS, getOrFetchCached } from "../utils/adminDataCache";
+import { getWarmCollection } from "../utils/sharedFirestoreCollections";
 import {
   computeDailyChecklistMetrics,
   formatDayShort,
@@ -227,9 +229,12 @@ function LedgerRow({ label, value, sub, badge, strong, formulaEye = null, valueT
 
 function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
   const [q, setQ] = useState("");
+  const deferredQ = useDeferredValue(q);
+  const [visibleLimit, setVisibleLimit] = useState(80);
 
   useEffect(() => {
     setQ("");
+    setVisibleLimit(80);
   }, [drilldown?.title]);
 
   useEffect(() => {
@@ -243,14 +248,14 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
 
   const filtered = useMemo(() => {
     const items = drilldown?.items || [];
-    const term = q.trim().toLowerCase().replace(/^#/, "");
+    const term = deferredQ.trim().toLowerCase().replace(/^#/, "");
     if (!term) return items;
     return items.filter((it) =>
       `${it.orderNumber || ""} ${it.customerName || ""} ${it.customerPhone || it.phone || ""} ${it.area || ""} ${it.note || ""} ${it.reason || ""} ${it.paymentLabel || ""}`
         .toLowerCase()
         .includes(term)
     );
-  }, [drilldown, q]);
+  }, [drilldown, deferredQ]);
 
   if (!drilldown) return null;
 
@@ -328,14 +333,14 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
               No matching records.
             </div>
           ) : (
-            filtered.map((item, idx) => {
+            filtered.slice(0, visibleLimit).map((item, idx) => {
               const phone = item.customerPhone || item.phone || "";
               const canOpenOrder = item.isOrder !== false && Boolean(item.orderId || item.id);
               const targetOrderId = item.orderId || item.id;
               return (
                 <div
                   key={`${item.id || idx}_${item.note || ""}`}
-                  className="rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/60 p-3 transition-colors hover:border-[var(--border-strong)]"
+                  className="cv-auto rounded-xl border border-[var(--border-hairline)] bg-[var(--bg-surface-2)]/60 p-3 transition-colors hover:border-[var(--border-strong)]"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -401,6 +406,17 @@ function ChecklistDrilldownDrawer({ drilldown, onClose, onOpenOrder }) {
                 </div>
               );
             })
+          )}
+          {filtered.length > visibleLimit && (
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setVisibleLimit((n) => n + 100)}
+                className="console-btn-secondary px-3 py-1.5 text-[11.5px] font-semibold"
+              >
+                Show 100 more ({filtered.length - visibleLimit} left)
+              </button>
+            </div>
           )}
         </div>
       </div>
@@ -550,75 +566,127 @@ export default function AdminChecklist() {
       };
 
       const { startTs, endTs } = istDayBounds(selectedDate);
+      const STATIC_TTL_MS = 5 * 60 * 1000;
+      const DAY_TTL_MS = 2 * 60 * 1000;
+
+      const fetchCachedCol = (cacheKey, colName, fallbackWarmName = null, ttlMs = STATIC_TTL_MS) =>
+        getOrFetchCached(
+          cacheKey,
+          async () => {
+            if (!forceCallables && fallbackWarmName) {
+              const warm = getWarmCollection(fallbackWarmName);
+              if (warm) return warm;
+            }
+            const snap = await getDocs(collection(db, colName));
+            return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+          },
+          { ttlMs, force: forceCallables }
+        );
 
       const tasks = [
-        safeRun("bags", () => getDocs(collection(db, "jute_bags")), null).then((snap) => {
-          if (snap) setBags(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        safeRun("bags", () => fetchCachedCol(`${ADMIN_CACHE_KEYS.CHECKLIST_STATIC}jute_bags`, "jute_bags", "jute_bags"), null).then((list) => {
+          if (list) setBags(list);
         }),
         safeRun(
           "bag history",
           () =>
-            getDocs(
-              query(
-                collection(db, "bag_assignment_history"),
-                where("timestamp", ">=", startTs),
-                where("timestamp", "<=", endTs),
-                limit(600)
-              )
+            getOrFetchCached(
+              `${ADMIN_CACHE_KEYS.CHECKLIST_DAY}bag_hist:${selectedDate}`,
+              async () => {
+                const snap = await getDocs(
+                  query(
+                    collection(db, "bag_assignment_history"),
+                    where("timestamp", ">=", startTs),
+                    where("timestamp", "<=", endTs),
+                    limit(600)
+                  )
+                );
+                return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+              },
+              { ttlMs: DAY_TTL_MS, force: forceCallables }
             ),
           null
-        ).then((snap) => {
-          if (snap) setBagHistory(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        ).then((list) => {
+          if (list) setBagHistory(list);
         }),
-        safeRun("riders", () => getDocs(collection(db, "riders")), null).then((snap) => {
-          if (snap) setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        safeRun("riders", () => fetchCachedCol(`${ADMIN_CACHE_KEYS.CHECKLIST_STATIC}riders`, "riders", "riders"), null).then((list) => {
+          if (list) setRiders(list);
         }),
         safeRun(
           "rider shifts",
-          () => getDocs(query(collection(db, "rider_shifts"), where("date", "==", selectedDate))),
+          () =>
+            getOrFetchCached(
+              `${ADMIN_CACHE_KEYS.CHECKLIST_DAY}rider_shifts:${selectedDate}`,
+              async () => {
+                const snap = await getDocs(query(collection(db, "rider_shifts"), where("date", "==", selectedDate)));
+                return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+              },
+              { ttlMs: DAY_TTL_MS, force: forceCallables }
+            ),
           null
-        ).then((snap) => {
-          if (snap) setRiderShifts(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        ).then((list) => {
+          if (list) setRiderShifts(list);
         }),
-        safeRun("expenses", () => getDocs(collection(db, "b2b_expenses")), null).then((snap) => {
-          if (snap) setExpenses(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        safeRun("expenses", () => fetchCachedCol(`${ADMIN_CACHE_KEYS.CHECKLIST_STATIC}b2b_expenses`, "b2b_expenses"), null).then((list) => {
+          if (list) setExpenses(list);
         }),
-        safeRun("salary workers", () => getDocs(collection(db, "salary_workers")), null).then((snap) => {
-          if (snap) setSalaryWorkers(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        safeRun("salary workers", () => fetchCachedCol(`${ADMIN_CACHE_KEYS.CHECKLIST_STATIC}salary_workers`, "salary_workers", "salary_workers"), null).then((list) => {
+          if (list) setSalaryWorkers(list);
         }),
-        safeRun("attendance", () => getDocs(collection(db, "salary_attendance")), null).then((snap) => {
-          if (snap) setSalaryAttendance(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        safeRun("attendance", () => fetchCachedCol(`${ADMIN_CACHE_KEYS.CHECKLIST_STATIC}salary_attendance`, "salary_attendance"), null).then((list) => {
+          if (list) setSalaryAttendance(list);
         }),
-        safeRun("salary payments", () => getDocs(collection(db, "salary_payments")), null).then((snap) => {
-          if (snap) setSalaryPayments(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
+        safeRun("salary payments", () => fetchCachedCol(`${ADMIN_CACHE_KEYS.CHECKLIST_STATIC}salary_payments`, "salary_payments"), null).then((list) => {
+          if (list) setSalaryPayments(list);
         }),
-        safeRun("manual activations", () => getDocs(collection(db, "manual_subscription_activations")), null).then(
-          (snap) => {
-            if (snap) setManualActivations(snap.docs.map((d) => ({ id: d.id, ...d.data() })));
-          }
-        ),
+        safeRun("manual activations", () => fetchCachedCol(`${ADMIN_CACHE_KEYS.CHECKLIST_STATIC}manual_subscription_activations`, "manual_subscription_activations"), null).then((list) => {
+          if (list) setManualActivations(list);
+        }),
       ];
 
       if (!callablesLoadedRef.current || forceCallables) {
         const callResults = await Promise.all([
           safeRun(
             "subscriptions",
-            () => httpsCallable(functions, "adminListLegacyAndCurrentSubscribers", { timeout: 60000 })({}),
+            () =>
+              getOrFetchCached(
+                ADMIN_CACHE_KEYS.SUBSCRIBERS,
+                async () => {
+                  const res = await httpsCallable(functions, "adminListLegacyAndCurrentSubscribers", { timeout: 60000 })({});
+                  if (Array.isArray(res?.data?.subscribers)) return res.data.subscribers;
+                  throw new Error("No subscribers returned");
+                },
+                {
+                  ttlMs: STATIC_TTL_MS,
+                  force: forceCallables,
+                  persistSession: true,
+                  sessionKey: ADMIN_SESSION_KEYS.SUBSCRIBERS,
+                }
+              ),
             null
-          ).then((res) => {
-            if (res?.data?.subscribers) {
-              setSubscribers(res.data.subscribers);
+          ).then((list) => {
+            if (Array.isArray(list)) {
+              setSubscribers(list);
               return true;
             }
             return false;
           }),
           safeRun(
             "Andes Pass",
-            () => httpsCallable(functions, "adminListPassHolders", { timeout: 60000 })({}),
+            () =>
+              getOrFetchCached(
+                ADMIN_CACHE_KEYS.PASS_HOLDERS,
+                async () => {
+                  const res = await httpsCallable(functions, "adminListPassHolders", { timeout: 60000 })({});
+                  if (Array.isArray(res?.data?.holders)) return res.data.holders;
+                  throw new Error("No holders returned");
+                },
+                { ttlMs: STATIC_TTL_MS, force: forceCallables }
+              ),
             null
-          ).then((res) => {
-            if (res?.data?.holders) {
-              setPassHolders(res.data.holders);
+          ).then((list) => {
+            if (Array.isArray(list)) {
+              setPassHolders(list);
               return true;
             }
             return false;

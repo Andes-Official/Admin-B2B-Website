@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect } from "react";
+import { useDeferredValue, useState, useMemo, useEffect } from "react";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { BiRupee } from "react-icons/bi";
 import {
   FiUsers,
@@ -436,7 +437,9 @@ function CustomerHistoryModal({ user, initialSource, onClose, onSourceUpdated })
  * ────────────────────────────────────────────────────────────────────────────── */
 export default function CustomersDashboard({ analytics, lookbackLabel }) {
   const [activeSubTab, setActiveSubTab] = useState("New");
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [searchQuery, setSearchQuery] = useState("");
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [selectedUser, setSelectedUser] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [customerSourcesMap, setCustomerSourcesMap] = useState(new Map());
@@ -470,14 +473,14 @@ export default function CustomersDashboard({ analytics, lookbackLabel }) {
   }, [activeSubTab, analytics.newUsers, analytics.activeUsersList, analytics.retentionUsers, analytics.lostUsers, analytics.allTimeUsersList]);
 
   const data = useMemo(() => {
-    if (!searchQuery.trim()) return rawData;
-    const q = searchQuery.toLowerCase().trim();
+    if (!deferredSearchQuery.trim()) return rawData;
+    const q = deferredSearchQuery.toLowerCase().trim();
     return rawData.filter(
       (user) =>
         (user.name || "").toLowerCase().includes(q) ||
         (user.phone || "").toLowerCase().includes(q)
     );
-  }, [rawData, searchQuery]);
+  }, [rawData, deferredSearchQuery]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -660,8 +663,9 @@ export default function CustomersDashboard({ analytics, lookbackLabel }) {
         </div>
       )}
 
-      {/* Desktop Table */}
-      <div className="hidden md:block console-table-wrap mt-2">
+      {/* Desktop Table (mounted only on desktop to avoid 2x DOM bloat) */}
+      {isDesktop && (
+      <div className="console-table-wrap mt-2">
         <table className="console-table min-w-[920px]">
           <thead>
             <tr>
@@ -779,9 +783,11 @@ export default function CustomersDashboard({ analytics, lookbackLabel }) {
           </tbody>
         </table>
       </div>
+      )}
 
-      {/* Mobile Card List */}
-      <div className="md:hidden mt-2 divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+      {/* Mobile Card List (mounted only on mobile to avoid 2x DOM bloat) */}
+      {!isDesktop && (
+      <div className="mt-2 divide-y" style={{ borderColor: "var(--border-hairline)" }}>
         {data.length === 0 ? (
           <div className="px-4 py-10">
             <EmptyState
@@ -842,6 +848,7 @@ export default function CustomersDashboard({ analytics, lookbackLabel }) {
           })
         )}
       </div>
+      )}
 
       {/* Pagination Controls */}
       {totalPages > 1 && (

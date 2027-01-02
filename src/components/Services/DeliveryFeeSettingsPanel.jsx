@@ -3,6 +3,8 @@ import { collection, doc, onSnapshot, serverTimestamp, writeBatch } from "fireba
 import { httpsCallable } from "firebase/functions";
 import { FiCheck, FiPlus, FiRefreshCw, FiSearch, FiTrash2, FiTruck, FiUser, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../../firebase";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
+import { ADMIN_CACHE_KEYS, getOrFetchCached, invalidateCache } from "../../utils/adminDataCache";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import { StatusPill } from "../ui";
 
@@ -163,19 +165,24 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
   const [activeOverrides, setActiveOverrides] = useState([]);
   const [loadingOverrides, setLoadingOverrides] = useState(false);
 
+  const { config: sharedStoreCfg, loaded: sharedStoreCfgLoaded, error: sharedStoreCfgErr } = useStoreConfig();
+
   useEffect(() => {
-    const unsubCfg = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (snap) => setCfgData(snap.data() || {}),
-      (e) => setSaveErr(e?.message || "Could not load store settings.")
-    );
+    if (!sharedStoreCfgLoaded) return;
+    if (sharedStoreCfgErr) {
+      setSaveErr(sharedStoreCfgErr?.message || "Could not load store settings.");
+      return;
+    }
+    setCfgData(sharedStoreCfg || {});
+  }, [sharedStoreCfg, sharedStoreCfgLoaded, sharedStoreCfgErr]);
+
+  useEffect(() => {
     const unsubFee = onSnapshot(
       doc(db, "fee_config", "default"),
       (snap) => setFeeData(snap.data() || {}),
       () => setFeeData({})
     );
     return () => {
-      unsubCfg();
       unsubFee();
     };
   }, []);
@@ -189,12 +196,19 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
     }
   }, [cfgData, feeData, dirty]);
 
-  const loadActiveOverrides = useCallback(async () => {
+  const loadActiveOverrides = useCallback(async (force = false) => {
     setLoadingOverrides(true);
     try {
-      const fn = httpsCallable(functions, "adminListDeliveryOverrides");
-      const res = await fn({});
-      setActiveOverrides(Array.isArray(res?.data?.overrides) ? res.data.overrides : []);
+      const overrides = await getOrFetchCached(
+        ADMIN_CACHE_KEYS.DELIVERY_OVERRIDES,
+        async () => {
+          const fn = httpsCallable(functions, "adminListDeliveryOverrides");
+          const res = await fn({});
+          return Array.isArray(res?.data?.overrides) ? res.data.overrides : [];
+        },
+        { ttlMs: 3 * 60 * 1000, force }
+      );
+      setActiveOverrides(overrides);
     } catch (e) {
       // Quietly handle if function not yet deployed
       setOvErr(e?.message || "");
@@ -404,7 +418,8 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
         prev.map((c) => (c.uid === selectedUser.uid ? { ...c, deliveryFeeOverride: resetToDefault ? null : override } : c))
       );
       setOvMsg(resetToDefault ? "Reset to global delivery policy." : "Account delivery fee override saved.");
-      loadActiveOverrides();
+      invalidateCache(ADMIN_CACHE_KEYS.DELIVERY_OVERRIDES);
+      loadActiveOverrides(true);
     } catch (err) {
       setOvErr(err?.message || "Could not update user override.");
     } finally {

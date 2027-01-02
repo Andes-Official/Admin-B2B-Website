@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
 import { functions } from "../../firebase";
+import { ADMIN_CACHE_KEYS, ADMIN_SESSION_KEYS, getOrFetchCached } from "../../utils/adminDataCache";
 import {
   ConsoleSkeleton,
   EChartCard,
@@ -306,16 +307,30 @@ export default function SubscriptionsPassTab({ isDark = false }) {
     setLoading(true);
     setError("");
     try {
-      const [subRes, passRes] = await Promise.all([
-        httpsCallable(functions, "adminListLegacyAndCurrentSubscribers", { timeout: 60000 })({}).catch(() => null),
-        httpsCallable(functions, "adminListPassHolders", { timeout: 60000 })({}).catch(() => null),
+      const [subscribers, passHolders] = await Promise.all([
+        getOrFetchCached(
+          ADMIN_CACHE_KEYS.SUBSCRIBERS,
+          async () => {
+            const res = await httpsCallable(functions, "adminListLegacyAndCurrentSubscribers", { timeout: 60000 })({});
+            return Array.isArray(res?.data?.subscribers) ? res.data.subscribers : [];
+          },
+          { ttlMs: CACHE_TTL_MS, force, persistSession: true, sessionKey: ADMIN_SESSION_KEYS.SUBSCRIBERS }
+        ).catch(() => null),
+        getOrFetchCached(
+          ADMIN_CACHE_KEYS.PASS_HOLDERS,
+          async () => {
+            const res = await httpsCallable(functions, "adminListPassHolders", { timeout: 60000 })({});
+            return Array.isArray(res?.data?.holders) ? res.data.holders : [];
+          },
+          { ttlMs: CACHE_TTL_MS, force }
+        ).catch(() => null),
       ]);
       const next = {
-        subscribers: Array.isArray(subRes?.data?.subscribers) ? subRes.data.subscribers : [],
-        passHolders: Array.isArray(passRes?.data?.holders) ? passRes.data.holders : [],
+        subscribers: Array.isArray(subscribers) ? subscribers : [],
+        passHolders: Array.isArray(passHolders) ? passHolders : [],
         fetchedAt: Date.now(),
       };
-      if (!subRes && !passRes) {
+      if (!subscribers && !passHolders) {
         setError("Could not load live subscription and pass data right now.");
       }
       cachedMembershipData = next;

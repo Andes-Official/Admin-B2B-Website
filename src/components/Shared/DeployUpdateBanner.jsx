@@ -18,10 +18,15 @@ export default function DeployUpdateBanner() {
     window.addEventListener(DEPLOY_UPDATE_EVENT, onDeployEvent);
 
     let active = true;
-    const checkVersion = async () => {
+    let lastCheckedAt = 0;
+    const MIN_CHECK_GAP_MS = 3 * 60 * 1000;
+    const checkVersion = async (force = false) => {
       if (!CURRENT_BUILD_ID || document.visibilityState !== "visible") return;
+      const now = Date.now();
+      if (!force && now - lastCheckedAt < MIN_CHECK_GAP_MS) return;
+      lastCheckedAt = now;
       try {
-        const res = await fetch(`/version.json?t=${Date.now()}`, {
+        const res = await fetch(`/version.json?t=${now}`, {
           cache: "no-store",
         });
         if (!res.ok) return;
@@ -39,10 +44,10 @@ export default function DeployUpdateBanner() {
       }
     };
 
-    const initial = window.setTimeout(checkVersion, 8000);
-    const interval = window.setInterval(checkVersion, 60000);
+    const initial = window.setTimeout(() => checkVersion(true), 12000);
+    const interval = window.setInterval(() => checkVersion(false), 3 * 60 * 1000);
     const onVisible = () => {
-      if (document.visibilityState === "visible") checkVersion();
+      if (document.visibilityState === "visible") checkVersion(false);
     };
     document.addEventListener("visibilitychange", onVisible);
 

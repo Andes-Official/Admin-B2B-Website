@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { FiAlertTriangle, FiClock, FiMapPin, FiPackage, FiPhone, FiUser } from "react-icons/fi";
 import { bagDisplayCode, laneMeta, stageMeta } from "../../utils/darkStore";
@@ -8,13 +9,43 @@ import {
   formatShortIstDateTime,
 } from "../../utils/delayClassification";
 
+let cachedIsTouchOnly = null;
 function isTouchOnlyDevice() {
+  if (cachedIsTouchOnly !== null) return cachedIsTouchOnly;
   if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
-  return window.matchMedia("(pointer: coarse)").matches;
+  cachedIsTouchOnly = window.matchMedia("(pointer: coarse)").matches;
+  return cachedIsTouchOnly;
+}
+
+const CARD_WIDTH = 310;
+const CARD_HEIGHT_EST = 290;
+
+function computePopoverCoords(x, y) {
+  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+  const left = Math.max(10, Math.min(x + 14, vw - CARD_WIDTH - 12));
+  const top = y + 14 + CARD_HEIGHT_EST > vh ? Math.max(10, y - CARD_HEIGHT_EST - 12) : Math.max(10, y + 14);
+  return { left, top };
 }
 
 export default function BagHoverPopover({ data }) {
-  if (!data?.bag || isTouchOnlyDevice()) return null;
+  const elRef = useRef(null);
+  const hasBag = Boolean(data?.bag && !isTouchOnlyDevice());
+
+  // Imperatively track pointer position via GPU-composited translate3d — zero parent React re-renders on mousemove!
+  useEffect(() => {
+    if (!hasBag) return undefined;
+    const onMove = (e) => {
+      const el = elRef.current;
+      if (!el) return;
+      const { left, top } = computePopoverCoords(e.clientX, e.clientY);
+      el.style.transform = `translate3d(${left}px, ${top}px, 0)`;
+    };
+    window.addEventListener("mousemove", onMove, { passive: true });
+    return () => window.removeEventListener("mousemove", onMove);
+  }, [hasBag]);
+
+  if (!hasBag) return null;
   const { bag, order = null, siblingBags = [], x = 0, y = 0 } = data;
 
   const code = bagDisplayCode(bag);
@@ -49,22 +80,20 @@ export default function BagHoverPopover({ data }) {
     if (bd.other?.qty) bdParts.push(`Other ${bd.other.qty}p`);
   }
 
-  const cardWidth = 310;
-  const cardHeightEst = 290;
-  const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
-  const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-  const left = Math.max(10, Math.min(x + 14, vw - cardWidth - 12));
-  const top = y + 14 + cardHeightEst > vh ? Math.max(10, y - cardHeightEst - 12) : Math.max(10, y + 14);
+  const { left, top } = computePopoverCoords(x, y);
 
   const others = siblingBags.filter((sb) => sb && sb.id !== bag.id);
 
   return createPortal(
     <div
+      ref={elRef}
       style={{
         position: "fixed",
-        left,
-        top,
-        width: cardWidth,
+        left: 0,
+        top: 0,
+        transform: `translate3d(${left}px, ${top}px, 0)`,
+        willChange: "transform",
+        width: CARD_WIDTH,
         zIndex: 9999,
         pointerEvents: "none",
       }}

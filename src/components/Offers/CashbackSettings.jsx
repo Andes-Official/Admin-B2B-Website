@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
-import { collection, doc, onSnapshot, Timestamp, writeBatch } from "firebase/firestore";
+import { collection, doc, Timestamp, writeBatch } from "firebase/firestore";
 import { FiSave } from "react-icons/fi";
 import { auth, db } from "../../firebase";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
 
 // Same limits as firestore.rules and the rider cashback function: one typo
 // must not pay out real money.
@@ -28,11 +29,18 @@ export default function CashbackSettings({ isViewer, showToast }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
-  useEffect(() => onSnapshot(doc(db, "store_settings", "config"), (snap) => {
-    const v = fromDoc(snap.data()?.cashback);
+  const { config: storeCfg, loaded: storeCfgLoaded, error: storeCfgErr } = useStoreConfig();
+
+  useEffect(() => {
+    if (!storeCfgLoaded) return;
+    if (storeCfgErr) {
+      setError(storeCfgErr.message);
+      return;
+    }
+    const v = fromDoc(storeCfg?.cashback);
     setSaved(v);
     setForm((cur) => cur ?? v);
-  }, (e) => setError(e.message)), []);
+  }, [storeCfg, storeCfgLoaded, storeCfgErr]);
 
   if (!form) {
     return error ? (

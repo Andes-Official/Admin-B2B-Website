@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
+import { collection, documentId, getDocs, limit, query, where } from "firebase/firestore";
 import {
   FiCheckCircle,
   FiClock,
@@ -120,25 +120,32 @@ export default function BagTimelinePanel({
       if (missing.length < 40) missing.push(oid);
     });
     if (!missing.length) return undefined;
+    const chunks = [];
+    for (let i = 0; i < missing.length; i += 30) chunks.push(missing.slice(i, i + 30));
     Promise.all(
-      missing.map(async (oid) => {
-        let meta = null;
-        for (const col of ["cartdetails", "hostels_orders"]) {
-          try {
-            const snap = await getDoc(doc(db, col, oid));
-            if (snap.exists()) {
-              meta = pickOrderMeta(snap.data());
-              break;
-            }
-          } catch {
-            // ignore
-          }
-        }
-        orderMetaCache.set(oid, meta || {});
-        return [oid, meta || {}];
+      chunks.map(async (chunk) => {
+        const [cartSnap, hostelSnap] = await Promise.all([
+          getDocs(query(collection(db, "cartdetails"), where(documentId(), "in", chunk))).catch(() => null),
+          getDocs(query(collection(db, "hostels_orders"), where(documentId(), "in", chunk))).catch(() => null),
+        ]);
+        const found = new Map();
+        hostelSnap?.docs?.forEach((h) => {
+          const meta = pickOrderMeta(h.data());
+          if (meta) found.set(h.id, meta);
+        });
+        cartSnap?.docs?.forEach((s) => {
+          const meta = pickOrderMeta(s.data());
+          if (meta) found.set(s.id, meta);
+        });
+        return chunk.map((oid) => {
+          const meta = found.get(oid) || {};
+          orderMetaCache.set(oid, meta);
+          return [oid, meta];
+        });
       })
-    ).then((pairs) => {
+    ).then((chunkPairs) => {
       if (!alive) return;
+      const pairs = chunkPairs.flat();
       setFetchedOrderMeta((prev) => {
         const next = new Map(prev);
         pairs.forEach(([k, v]) => next.set(k, v));

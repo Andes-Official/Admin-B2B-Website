@@ -28,6 +28,8 @@ import TrackingStatusLegend from "../components/Shared/TrackingStatusLegend";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useTheme } from "../context/ThemeContext";
 import { useConsoleNotice } from "../context/ConsoleNoticeContext";
+import { useStoreConfig } from "../hooks/useStoreConfig";
+import { useSharedRiders, useSharedSalaryWorkers } from "../utils/sharedFirestoreCollections";
 import { db } from "../firebase";
 import { computeRiderOpenOrderCounts, getOrderActiveLeg, isActiveDispatchRider, isPureStoreWalkInOrder } from "../components/Shared/RiderAssignModal";
 import { isTestOrder as isCanonicalTestOrder } from "../utils/canonicalAnalytics";
@@ -325,6 +327,25 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
     return () => window.clearInterval(id);
   }, []);
 
+  const { config: sharedStoreCfg } = useStoreConfig();
+  const { items: sharedRidersList } = useSharedRiders();
+  const { items: sharedWorkersList } = useSharedSalaryWorkers();
+
+  useEffect(() => {
+    const rawCap = Number(sharedStoreCfg?.riderDailyOrderCap);
+    setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 30);
+  }, [sharedStoreCfg]);
+
+  useEffect(() => {
+    const m = new Map();
+    for (const r of sharedRidersList || []) m.set(r.id, r);
+    setRidersMap(m);
+  }, [sharedRidersList]);
+
+  useEffect(() => {
+    setWorkersList(sharedWorkersList || []);
+  }, [sharedWorkersList]);
+
   useEffect(() => {
     const unsubFlag = onSnapshot(
       doc(db, "store_settings", "live_tracking"),
@@ -344,15 +365,6 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
         setFlagLoaded(true);
       },
       () => setFlagLoaded(true)
-    );
-
-    const unsubConfig = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (snap) => {
-        const rawCap = Number(snap.data()?.riderDailyOrderCap);
-        setDailyCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 30);
-      },
-      () => {}
     );
 
     const unsubRiderShifts = onSnapshot(
@@ -412,22 +424,6 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
       () => {}
     );
 
-    const unsubRiders = onSnapshot(
-      collection(db, "riders"),
-      (snap) => {
-        const m = new Map();
-        for (const d of snap.docs) m.set(d.id, { id: d.id, ...(d.data() || {}) });
-        setRidersMap(m);
-      },
-      () => {}
-    );
-
-    const unsubWorkers = onSnapshot(
-      collection(db, "salary_workers"),
-      (snap) => setWorkersList(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))),
-      () => {}
-    );
-
     const unsubShifts = onSnapshot(
       query(collection(db, "worker_shifts"), where("date", "==", todayIst())),
       (snap) => {
@@ -458,13 +454,10 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
 
     return () => {
       unsubFlag();
-      unsubConfig();
       unsubRiderShifts();
       unsubOrders();
       unsubHostelOrders();
       unsubLive();
-      unsubRiders();
-      unsubWorkers();
       unsubShifts();
       unsubRouteToday();
     };
@@ -947,9 +940,28 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
     return lines.join("");
   };
 
+  const lastGmapsSigRef = useRef("");
+  const lastLeafletSigRef = useRef("");
+
+  const mapOverlaySignature = useMemo(() => {
+    const plotSig = visibleList
+      .filter((r) => r.lat != null && r.lng != null)
+      .map((r) => `${r.key}:${r.lat.toFixed(5)},${r.lng.toFixed(5)}:${r.statusBucket}:${r.dailyLoad ?? 0}:${r.isLive ? 1 : 0}`)
+      .join("|");
+    const chronoCount = focusedItem?.entityType === "rider" && focusedChronology
+      ? focusedChronology.events.length
+      : (Array.isArray(focusedItem?.trail) ? focusedItem.trail.length : 0);
+    const chronoLast = focusedItem?.entityType === "rider" && focusedChronology?.events?.length
+      ? `${focusedChronology.events[focusedChronology.events.length - 1].lat || ""},${focusedChronology.events[focusedChronology.events.length - 1].lng || ""}`
+      : "";
+    return `${resolvedGmapsType}|${isGoogleDark ? 1 : 0}|${gmapsTraffic ? 1 : 0}|${activeBasemap.isDarkSurface ? 1 : 0}|${dailyCap}|${focusedItem?.key || ""}|${chronoCount}|${chronoLast}|${plotSig}`;
+  }, [visibleList, focusedItem?.key, focusedItem?.entityType, focusedItem?.trail, focusedChronology, resolvedGmapsType, isGoogleDark, gmapsTraffic, activeBasemap.isDarkSurface, dailyCap]);
+
   // Initialize & update Google Maps when configured
   useEffect(() => {
     if (!usingGoogleMaps || !gmapsSdk || !gmapsContainerRef.current) return undefined;
+    if (gmapsMapRef.current && lastGmapsSigRef.current === mapOverlaySignature) return undefined;
+    lastGmapsSigRef.current = mapOverlaySignature;
     if (!gmapsMapRef.current) {
       gmapsMapRef.current = new gmapsSdk.Map(gmapsContainerRef.current, {
         center: { lat: focusedItem?.lat ?? STORE_HQ.lat, lng: focusedItem?.lng ?? STORE_HQ.lng },
@@ -1084,6 +1096,8 @@ export default function AdminLiveTracking({ embedded = false, initialFilter = "a
   useEffect(() => {
     const layer = markersLayerRef.current;
     if (!layer) return;
+    if (lastLeafletSigRef.current === mapOverlaySignature) return;
+    lastLeafletSigRef.current = mapOverlaySignature;
     layer.clearLayers();
 
     // 200m Store HQ geofence circle (Andes Blue)

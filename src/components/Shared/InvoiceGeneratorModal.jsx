@@ -9,8 +9,6 @@ import {
   FiCalendar,
   FiEdit3,
 } from "react-icons/fi";
-import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
 import { ORDER_CATEGORIES, ORDER_TYPES } from "../../constants/orders";
@@ -598,6 +596,10 @@ export default function InvoiceGeneratorModal({ isOpen, onClose, orders = [] }) 
 
     setIsGenerating(true);
     try {
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
       const doc = new jsPDF();
       const pageWidth = doc.internal.pageSize.getWidth();
 

@@ -1,7 +1,13 @@
-import jsPDF from 'jspdf';
-import autoTable from 'jspdf-autotable';
 import { ORDER_CATEGORIES, ORDER_TYPES } from '../constants/orders';
 import signatureImage from "../assets/signature.jpeg";
+
+async function loadPdfLibs() {
+    const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
+        import('jspdf'),
+        import('jspdf-autotable'),
+    ]);
+    return { jsPDF, autoTable };
+}
 
 const loadSignature = () =>
     new Promise((resolve, reject) => {
@@ -123,6 +129,7 @@ const drawFooter = async (doc, totalAmount, finalY) => {
 };
 
 export const generateSingleInvoicePDF = async (order, invoiceNo, returnBlob = false) => {
+    const { jsPDF, autoTable } = await loadPdfLibs();
     const doc = new jsPDF();
     const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -238,6 +245,7 @@ export const generateSingleInvoicePDF = async (order, invoiceNo, returnBlob = fa
 };
 
 export const generateAnnexurePDF = async (orders, title, startDate, endDate) => {
+    const { jsPDF, autoTable } = await loadPdfLibs();
     const doc = new jsPDF('landscape'); // Use landscape for Annexure due to many columns
     const pageWidth = doc.internal.pageSize.getWidth();
 

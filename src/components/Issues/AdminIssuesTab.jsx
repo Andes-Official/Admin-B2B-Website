@@ -598,6 +598,8 @@ export default function AdminIssuesTab({ orders, onAddIssue, onEditIssue, onDele
                               <img
                                 src={url}
                                 alt={`proof-${i + 1}`}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-11 w-11 object-cover transition-transform group-hover:scale-105"
                               />
                               <span className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100">

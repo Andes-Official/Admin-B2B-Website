@@ -1,4 +1,3 @@
-import QRCode from "qrcode";
 import {
   ALL_AREA_NAMES,
   areaMatches,
@@ -391,6 +390,7 @@ export function workerInternalEmail(name) {
 }
 
 export async function generateQrDataUrl(text, size = 360) {
+  const { default: QRCode } = await import("qrcode");
   return QRCode.toDataURL(String(text || ""), {
     errorCorrectionLevel: "M",
     margin: 1,

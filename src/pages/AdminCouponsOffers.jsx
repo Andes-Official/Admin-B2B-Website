@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useUrlState } from "../hooks/useUrlState";
+import { useStoreConfig } from "../hooks/useStoreConfig";
+import { ADMIN_CACHE_KEYS, getOrFetchCached } from "../utils/adminDataCache";
 import { logStaffActivity } from "../utils/staffActivityLog";
 import {
   collection,
@@ -41,8 +43,9 @@ import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
 import { ConsoleSkeleton, RollingNumber, SlidingTabs, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
-import HomeScreenManager from "../components/Offers/HomeScreenManager";
-import CashbackSettings from "../components/Offers/CashbackSettings";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+const HomeScreenManager = lazyWithRetry(() => import("../components/Offers/HomeScreenManager"));
+const CashbackSettings = lazyWithRetry(() => import("../components/Offers/CashbackSettings"));
 import { resolvePaymentInfo } from "../utils/orderNormalization";
 import { tsToMs } from "../utils/canonicalAnalytics";
 
@@ -155,6 +158,7 @@ export default function AdminCouponsOffers() {
   const [, setPromotionConfig] = useState(null);
   const [promoForm, setPromoForm] = useState(null);
   const [isSavingPromo, setIsSavingPromo] = useState(false);
+  const prevPromoJsonRef = useRef(null);
 
   // Coupon Orders Log State
   const [couponOrders, setCouponOrders] = useState([]);
@@ -207,92 +211,96 @@ export default function AdminCouponsOffers() {
     return () => unsub();
   }, []);
 
-  // 2. Live Firestore Sync for store_settings/config (Promotion)
-  useEffect(() => {
-    let prevPromoJson = null;
-    const unsub = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (docSnap) => {
-        const promo = docSnap.exists() ? (docSnap.data().promotion || {}) : {};
-        const nextJson = JSON.stringify(promo);
-        setPromotionConfig(promo);
-        setPromoForm((cur) => {
-          if (!cur || prevPromoJson === null || JSON.stringify(cur) === prevPromoJson) {
-            prevPromoJson = nextJson;
-            return promo;
-          }
-          prevPromoJson = nextJson;
-          return cur;
-        });
-      },
-      (err) => {
-        console.error("Error loading promotion config:", err);
-      }
-    );
-    return () => unsub();
-  }, []);
+  // 2. Shared Firestore Sync for store_settings/config (Promotion)
+  const { config: sharedStoreCfg, loaded: sharedStoreCfgLoaded, error: sharedStoreCfgErr } = useStoreConfig();
 
-  // 3. Load Recent Coupon Orders
-  const loadRecentCouponOrders = useCallback(async () => {
+  useEffect(() => {
+    if (!sharedStoreCfgLoaded) return;
+    if (sharedStoreCfgErr) {
+      console.error("Error loading promotion config:", sharedStoreCfgErr);
+      return;
+    }
+    const promo = sharedStoreCfg?.promotion || {};
+    const nextJson = JSON.stringify(promo);
+    setPromotionConfig(promo);
+    setPromoForm((cur) => {
+      if (!cur || prevPromoJsonRef.current === null || JSON.stringify(cur) === prevPromoJsonRef.current) {
+        prevPromoJsonRef.current = nextJson;
+        return promo;
+      }
+      prevPromoJsonRef.current = nextJson;
+      return cur;
+    });
+  }, [sharedStoreCfg, sharedStoreCfgLoaded, sharedStoreCfgErr]);
+
+  // 3. Load Recent Coupon Orders (cached 2m so switching Orders tab doesn't re-read 300 docs)
+  const loadRecentCouponOrders = useCallback(async (force = false) => {
     setLoadingOrders(true);
     try {
-      const q = query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(300));
-      const snap = await getDocs(q);
-      const orders = [];
-      snap.docs.forEach((d) => {
-        const data = d.data();
-        const couponDiscount = Number(
-          data.couponDiscount ??
-          data.coupon_discount ??
-          data.breakdown?.couponDiscount ??
-          data.breakdown?.fees?.couponDiscount ??
-          0
-        ) || 0;
-        const promotionDiscount = Number(
-          data.promotionDiscount ??
-          data.promoDiscount ??
-          data.serverPromotionDiscount ??
-          data.discountAmount ??
-          data.breakdown?.promoDiscount ??
-          data.breakdown?.promotionDiscount ??
-          (data.promotion && data.promotion.discount) ??
-          0
-        ) || 0;
-        const couponCode = (data.couponCode || data.coupon_code || data.breakdown?.coupon?.code || "").toString().trim();
-        if (couponDiscount > 0 || promotionDiscount > 0 || couponCode) {
-          orders.push({
-            id: d.id,
-            ...data,
-            couponDiscount,
-            promotionDiscount,
-            couponCode,
-          });
-        }
-      });
-      setCouponOrders(orders);
-    } catch (e) {
-      console.warn("Could not load from cartdetails, trying regular orders:", e);
-      try {
-        const q2 = query(collection(db, "orders"), limit(100));
-        const snap2 = await getDocs(q2);
-        const orders = [];
-        snap2.docs.forEach((d) => {
-          const data = d.data();
-          const couponDiscount = Number(data.couponDiscount || data.coupon_discount || 0);
-          const couponCode = (data.couponCode || data.coupon_code || "").toString().trim();
-          if (couponDiscount > 0 || couponCode) {
-            orders.push({
-              id: d.id,
-              ...data,
-              couponDiscount,
-              couponCode,
+      const orders = await getOrFetchCached(
+        ADMIN_CACHE_KEYS.COUPON_ORDERS,
+        async () => {
+          try {
+            const q = query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(300));
+            const snap = await getDocs(q);
+            const list = [];
+            snap.docs.forEach((d) => {
+              const data = d.data();
+              const couponDiscount = Number(
+                data.couponDiscount ??
+                data.coupon_discount ??
+                data.breakdown?.couponDiscount ??
+                data.breakdown?.fees?.couponDiscount ??
+                0
+              ) || 0;
+              const promotionDiscount = Number(
+                data.promotionDiscount ??
+                data.promoDiscount ??
+                data.serverPromotionDiscount ??
+                data.discountAmount ??
+                data.breakdown?.promoDiscount ??
+                data.breakdown?.promotionDiscount ??
+                (data.promotion && data.promotion.discount) ??
+                0
+              ) || 0;
+              const couponCode = (data.couponCode || data.coupon_code || data.breakdown?.coupon?.code || "").toString().trim();
+              if (couponDiscount > 0 || promotionDiscount > 0 || couponCode) {
+                list.push({
+                  id: d.id,
+                  ...data,
+                  couponDiscount,
+                  promotionDiscount,
+                  couponCode,
+                });
+              }
             });
+            return list;
+          } catch (e) {
+            console.warn("Could not load from cartdetails, trying regular orders:", e);
+            const q2 = query(collection(db, "orders"), limit(100));
+            const snap2 = await getDocs(q2);
+            const list = [];
+            snap2.docs.forEach((d) => {
+              const data = d.data();
+              const couponDiscount = Number(data.couponDiscount || data.coupon_discount || 0);
+              const couponCode = (data.couponCode || data.coupon_code || "").toString().trim();
+              if (couponDiscount > 0 || couponCode) {
+                list.push({
+                  id: d.id,
+                  ...data,
+                  couponDiscount,
+                  couponCode,
+                });
+              }
+            });
+            return list;
           }
-        });
-        setCouponOrders(orders);
-      } catch (err) {
-        console.error("Error loading coupon orders:", err);
-      }
+        },
+        { ttlMs: 2 * 60 * 1000, force }
+      );
+      setCouponOrders(orders);
+    } catch (err) {
+      console.error("Error loading coupon orders:", err);
     } finally {
       setLoadingOrders(false);
     }
@@ -1046,7 +1054,9 @@ export default function AdminCouponsOffers() {
                 </p>
               </div>
 
-              <CashbackSettings isViewer={isViewer} showToast={showToast} />
+              <Suspense fallback={<ConsoleSkeleton variant="page" rows={3} />}>
+                <CashbackSettings isViewer={isViewer} showToast={showToast} />
+              </Suspense>
 
               {promoForm && (
                 <div
@@ -1454,7 +1464,11 @@ export default function AdminCouponsOffers() {
           )}
 
           {/* TAB: HOME SCREEN BANNERS & OFFER CARDS */}
-          {activeTab === "home" && <HomeScreenManager isViewer={isViewer} showToast={showToast} />}
+          {activeTab === "home" && (
+            <Suspense fallback={<ConsoleSkeleton variant="page" rows={4} />}>
+              <HomeScreenManager isViewer={isViewer} showToast={showToast} />
+            </Suspense>
+          )}
 
           {/* TAB 3: COUPON ORDERS LOG */}
           {activeTab === "orders" && (
@@ -1482,7 +1496,7 @@ export default function AdminCouponsOffers() {
                   </div>
                   <button
                     type="button"
-                    onClick={loadRecentCouponOrders}
+                    onClick={() => loadRecentCouponOrders(true)}
                     title="Refresh orders"
                     className="console-btn-secondary h-9 w-9 shrink-0 p-0"
                   >

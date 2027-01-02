@@ -12,6 +12,7 @@ import {
 import { db } from "../../firebase";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import { isTestOrder } from "../../utils/canonicalAnalytics";
 import { isWalkInOrder } from "../../utils/orderPricing";
@@ -64,49 +65,44 @@ export default function OrderAcceptanceToggle() {
     };
   }, [open]);
 
-  // 1. Read / Sync Config from store_settings/config
+  // 1. Read / Sync Config from shared store_settings/config listener
+  const { config: storeCfg, exists: storeCfgExists, loaded: storeCfgLoaded, error: storeCfgError } = useStoreConfig();
+
   useEffect(() => {
-    const configDocRef = doc(db, "store_settings", "config");
-
-    const unsubscribe = onSnapshot(
-      configDocRef,
-      (docSnap) => {
-        if (docSnap.exists()) {
-          const data = docSnap.data();
-          setIsAccepting(data.is_accepting_orders ?? true);
-          setLimitEnabled(data.daily_order_limit_enabled ?? false);
-          const limit = data.max_daily_orders ?? 20;
-          setMaxOrders(limit);
-          if (!inputFocusedRef.current) {
-            setInputLimit(String(limit));
-          }
-          serverSyncRef.current = {
-            loaded: true,
-            isReached: Boolean(data.is_daily_limit_reached),
-            todayCount: typeof data.today_order_count === "number" ? data.today_order_count : null,
-            dateStr: data.daily_limit_date || null,
-          };
-        } else if (!isViewer) {
-          setDoc(
-            configDocRef,
-            {
-              is_accepting_orders: true,
-              daily_order_limit_enabled: false,
-              max_daily_orders: 20,
-            },
-            { merge: true }
-          );
-        }
-        setLoading(false);
-      },
-      (error) => {
-        console.error("Error fetching store settings:", error);
-        setLoading(false);
+    if (!storeCfgLoaded) return;
+    if (storeCfgError) {
+      console.error("Error fetching store settings:", storeCfgError);
+      setLoading(false);
+      return;
+    }
+    if (storeCfgExists) {
+      const data = storeCfg || {};
+      setIsAccepting(data.is_accepting_orders ?? true);
+      setLimitEnabled(data.daily_order_limit_enabled ?? false);
+      const limit = data.max_daily_orders ?? 20;
+      setMaxOrders(limit);
+      if (!inputFocusedRef.current) {
+        setInputLimit(String(limit));
       }
-    );
-
-    return () => unsubscribe();
-  }, [isViewer]);
+      serverSyncRef.current = {
+        loaded: true,
+        isReached: Boolean(data.is_daily_limit_reached),
+        todayCount: typeof data.today_order_count === "number" ? data.today_order_count : null,
+        dateStr: data.daily_limit_date || null,
+      };
+    } else if (!isViewer) {
+      setDoc(
+        doc(db, "store_settings", "config"),
+        {
+          is_accepting_orders: true,
+          daily_order_limit_enabled: false,
+          max_daily_orders: 20,
+        },
+        { merge: true }
+      );
+    }
+    setLoading(false);
+  }, [storeCfg, storeCfgExists, storeCfgLoaded, storeCfgError, isViewer]);
 
   // 2. Listen to Today's Customer App Orders (cartdetails) in Real Time
   useEffect(() => {

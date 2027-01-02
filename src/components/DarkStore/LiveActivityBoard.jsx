@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, getDocs, limit, orderBy, query, where } from "firebase/firestore";
 import {
   FiActivity,
   FiAlertTriangle,
@@ -439,7 +439,14 @@ export default function LiveActivityBoard({
     if (drawerTab !== "history" || !selectedEntity || selectedEntity.type !== "worker") return undefined;
     let alive = true;
     setLoadingWorkerHistory(true);
-    getDocs(query(collection(db, "worker_shifts"), where("workerId", "==", selectedEntity.id)))
+    const fetchWorkerShifts = async () => {
+      try {
+        return await getDocs(query(collection(db, "worker_shifts"), where("workerId", "==", selectedEntity.id), orderBy("date", "desc"), limit(45)));
+      } catch {
+        return await getDocs(query(collection(db, "worker_shifts"), where("workerId", "==", selectedEntity.id), limit(60)));
+      }
+    };
+    fetchWorkerShifts()
       .then((snap) => {
         if (!alive) return;
         const rows = snap.docs
@@ -487,29 +494,54 @@ export default function LiveActivityBoard({
       .sort((a, b) => Number(tsToDate(b.timestamp || b.at)?.getTime() || 0) - Number(tsToDate(a.timestamp || a.at)?.getTime() || 0));
   }, [bagHistory]);
 
+  const logsByWorker = useMemo(() => {
+    const m = new Map();
+    const sorted = (activityLogs || [])
+      .map((l) => ({ item: l, ms: Number(tsToDate(l.timestamp || l.timestampMs)?.getTime() || 0) }))
+      .sort((a, b) => b.ms - a.ms);
+    for (const { item } of sorted) {
+      const wid = item.workerId;
+      if (!wid) continue;
+      let list = m.get(wid);
+      if (!list) { list = []; m.set(wid, list); }
+      list.push(item);
+    }
+    return m;
+  }, [activityLogs]);
+
+  const sortedBagHistory = useMemo(
+    () =>
+      (bagHistory || [])
+        .map((ev) => ({ item: ev, ms: Number(tsToDate(ev.timestamp || ev.at)?.getTime() || 0) }))
+        .sort((a, b) => b.ms - a.ms),
+    [bagHistory]
+  );
+
   // Build worker Trello cards with done vs pending intelligence
   const workerCards = useMemo(() => {
     const curIstMins = istNowMins();
     return (workers || []).map((w) => {
       const sh = shiftByWorker.get(w.id) || null;
       const email = String(w.internal_email || "").toLowerCase();
-      const myLogs = (activityLogs || [])
-        .filter((l) => l.workerId === w.id)
-        .sort((a, b) => Number(tsToDate(b.timestamp || b.timestampMs)?.getTime() || 0) - Number(tsToDate(a.timestamp || a.timestampMs)?.getTime() || 0));
+      const myLogs = logsByWorker.get(w.id) || [];
+      const actorKey = `worker_${w.id}`.toLowerCase();
+      const wNameLower = w.name ? w.name.toLowerCase() : "";
 
-      const myBagEvents = (bagHistory || [])
-        .filter((ev) => {
-          const evWid = String(ev.worker_id || "").trim();
-          const evActor = String(ev.actor_id || "").toLowerCase();
-          const evWName = String(ev.worker_name || "").toLowerCase();
-          return (
-            evWid === w.id ||
-            evActor === `worker_${w.id}`.toLowerCase() ||
-            (email && evActor === email) ||
-            (w.name && evWName === w.name.toLowerCase())
-          );
-        })
-        .sort((a, b) => Number(tsToDate(b.timestamp || b.at)?.getTime() || 0) - Number(tsToDate(a.timestamp || a.at)?.getTime() || 0));
+      const myBagEvents = [];
+      for (let i = 0; i < sortedBagHistory.length; i += 1) {
+        const ev = sortedBagHistory[i].item;
+        const evWid = String(ev.worker_id || "").trim();
+        const evActor = String(ev.actor_id || "").toLowerCase();
+        const evWName = String(ev.worker_name || "").toLowerCase();
+        if (
+          evWid === w.id ||
+          evActor === actorKey ||
+          (email && evActor === email) ||
+          (wNameLower && evWName === wNameLower)
+        ) {
+          myBagEvents.push(ev);
+        }
+      }
 
       const completedOrderIds = new Set();
       const touchedOrderIds = new Set();

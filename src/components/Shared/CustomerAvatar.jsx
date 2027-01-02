@@ -166,6 +166,8 @@ export default function CustomerAvatar({ userId = "", phone = "", name = "", pho
         <img
           src={url}
           alt={name || "Customer"}
+          loading="lazy"
+          decoding="async"
           className="h-full w-full object-cover"
           onError={() => setFailed(true)}
         />
@@ -193,6 +195,8 @@ export default function CustomerAvatar({ userId = "", phone = "", name = "", pho
             <img
               src={url}
               alt={name || "Customer"}
+              loading="lazy"
+              decoding="async"
               className="max-h-[320px] w-full rounded-xl object-cover"
             />
             {name && <div className="mt-2.5 text-sm font-bold text-slate-900">{name}</div>}

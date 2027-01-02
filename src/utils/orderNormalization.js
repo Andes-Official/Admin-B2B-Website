@@ -228,6 +228,18 @@ function firstPositiveNumber(...values) {
   return 0;
 }
 
+const SORTED_PROPERTY_ENTRIES = Object.entries(CANONICAL_PROPERTY_NAMES).sort((a, b) => b[0].length - a[0].length);
+
+function firstValidPhone(...candidates) {
+  for (let i = 0; i < candidates.length; i += 1) {
+    const raw = candidates[i];
+    if (!raw) continue;
+    const p = normalizePhone(raw);
+    if (p && !isPlaceholderPhone(p)) return p;
+  }
+  return "";
+}
+
 export function normalizePropertyName(value) {
   const trimmed = String(value || "").trim();
   if (!trimmed) return "Unknown Property";
@@ -242,10 +254,9 @@ export function normalizePropertyName(value) {
   if (CANONICAL_PROPERTY_NAMES[collapsed]) return CANONICAL_PROPERTY_NAMES[collapsed];
   if (CANONICAL_PROPERTY_NAMES[alphanumeric]) return CANONICAL_PROPERTY_NAMES[alphanumeric];
 
-  // Try matching prefix if property name starts with a known key
-  // Sort by length descending to match longest prefixes first (e.g. "Hostel 99 no-3" before "Hostel 99")
-  const sortedEntries = Object.entries(CANONICAL_PROPERTY_NAMES).sort((a, b) => b[0].length - a[0].length);
-  for (const [key, canonical] of sortedEntries) {
+  // Try matching prefix if property name starts with a known key (hoisted pre-sorted entries)
+  for (let i = 0; i < SORTED_PROPERTY_ENTRIES.length; i += 1) {
+    const [key, canonical] = SORTED_PROPERTY_ENTRIES[i];
     if (collapsed.startsWith(key) || alphanumeric.startsWith(key)) {
       return canonical;
     }
@@ -727,7 +738,7 @@ function sanitizeRawPaymentMethod(raw) {
  * Rider-entered payment (paymentMethodOnDelivery, paymentDoneOnDelivery) takes precedence for actual collection.
  * Preserves Cash / COD labels cleanly while rejecting leaked order-status / AUTO-SLA strings.
  */
-export function resolvePaymentInfo(rawOrder = {}) {
+export function resolvePaymentInfo(rawOrder = {}, precomputedPartialMeta = null) {
   const riderMethod = sanitizeRawPaymentMethod(rawOrder.paymentMethodOnDelivery || rawOrder.payment_method_on_delivery);
   const initialMethod = sanitizeRawPaymentMethod(rawOrder.paymentMethod || rawOrder.payment_method || rawOrder.pMethodName || rawOrder.paymentType || "");
   const rawStatus = String(rawOrder.paymentStatus || rawOrder.payment_status || "").toLowerCase();
@@ -815,7 +826,7 @@ export function resolvePaymentInfo(rawOrder = {}) {
     paymentMethodLabel = walletUsed > 0 ? `Wallet + ${paymentGateway}` : paymentGateway;
   }
 
-  const partialMeta = getOrderPartialMeta(rawOrder);
+  const partialMeta = precomputedPartialMeta || getOrderPartialMeta(rawOrder);
   const hasExplicitDue = partialMeta.hasExplicitSplitDue && partialMeta.amountDue > 0;
   const isPaid = !hasExplicitDue && (
     partialMeta.isFullyPaid ||
@@ -874,7 +885,8 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     return trimmed && trimmed !== "[object Object]" && trimmed !== "undefined" && trimmed !== "null";
   }) || "Unknown Property";
     
-  const property = normalizePropertyName(propertyCandidate);
+  const isB2cRawSource = source === "cartdetails" || source === "website";
+  const property = isB2cRawSource ? "Regular Customers" : normalizePropertyName(propertyCandidate);
   const inferredCategory = inferCategoryFromProperty(property);
   const inferredType = getTypeForCategory(inferredCategory);
 
@@ -882,7 +894,8 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     ? Object.values(rawOrder.partnerItems).reduce((sum, value) => sum + normalizeNumber(value), 0)
     : 0;
 
-  const payment = resolvePaymentInfo(rawOrder);
+  const basePartialMeta = getOrderPartialMeta(rawOrder);
+  const payment = resolvePaymentInfo(rawOrder, basePartialMeta);
   const canonicalOrderId = String(
     rawOrder.globalOrderNumber ||
     rawOrder.orderId ||
@@ -914,7 +927,7 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     rawStatus: String(rawOrder.status || rawOrder.orderStatus || ""),
     details: normalizeDetails(rawOrder),
     customerName: String(rawOrder.customerName || rawOrder.userName || "").trim(),
-    customerNumber: [
+    customerNumber: firstValidPhone(
       rawOrder.userMobile,
       rawOrder.customerNumber,
       rawOrder.userPhone,
@@ -924,8 +937,8 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
       rawOrder.mobile,
       rawOrder.contactNumber,
       rawOrder.address?.phone,
-      rawOrder.deliveryAddress?.phone,
-    ].map((c) => normalizePhone(c)).find((p) => p && !isPlaceholderPhone(p)) || "",
+      rawOrder.deliveryAddress?.phone
+    ),
     pickupSlot: String(rawOrder.pickupSlot || rawOrder.pickupTimeSlot || "").trim(),
     dropSlot: String(rawOrder.dropSlot || rawOrder.dropTimeSlot || "").trim(),
     channel: mapCartSelectionSource(rawOrder.selectionSource || rawOrder.location?.selectionSource || rawOrder.channel || (source === "website" ? "website" : "")),
@@ -976,7 +989,7 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     normalized.property = "Regular Customers";
     normalized.channel = ORDER_CHANNELS.WEBSITE;
     normalized.customerName = String(rawOrder.userName || rawOrder.customerName || "Website Customer").trim();
-    normalized.customerNumber = [
+    normalized.customerNumber = normalized.customerNumber || firstValidPhone(
       rawOrder.userMobile,
       rawOrder.customerNumber,
       rawOrder.userPhone,
@@ -984,8 +997,8 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
       rawOrder.customerPhone,
       rawOrder.phone,
       rawOrder.mobile,
-      rawOrder.contactNumber,
-    ].map((c) => normalizePhone(c)).find((p) => p && !isPlaceholderPhone(p)) || "";
+      rawOrder.contactNumber
+    );
     normalized.service = (typeof rawOrder.service === 'string' && rawOrder.service) ? rawOrder.service : ((Array.isArray(rawOrder.items) ? rawOrder.items.map((item) => item.name || item.title).filter(Boolean).join(", ") : "") || "Web Store Order");
     normalized.items = firstPositiveNumber(rawOrder.totalItems, rawOrder.items, rawOrder.clothesCount, rawOrder.pieces, rawOrder.clothes, normalized.items);
     if (!normalized.items || normalized.items === 0) {
@@ -1527,7 +1540,8 @@ export function normalizeOrder(rawOrder = {}, source = "unknown") {
     normalized.ratePerKg = 0;
   }
 
-  const pMeta = getOrderPartialMeta(rawOrder, { totalOverride: normalized.amount > 0 ? normalized.amount : null });
+  const rawAmt = firstPositiveNumber(rawOrder.amount, rawOrder.totalPrice);
+  const pMeta = normalized.amount === rawAmt ? basePartialMeta : getOrderPartialMeta(rawOrder, { totalOverride: normalized.amount > 0 ? normalized.amount : null });
   normalized.partialMeta = pMeta;
   normalized.amountPaid = pMeta.amountPaid;
   normalized.amountDue = pMeta.amountDue;

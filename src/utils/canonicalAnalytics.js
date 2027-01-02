@@ -220,15 +220,23 @@ export function dayDiffIst(fromDay, toDay) {
   return Math.round((b - a) / DAY_MS);
 }
 
+const DAY_SHORT_FMT = new Intl.DateTimeFormat("en-IN", {
+  timeZone: "Asia/Kolkata",
+  day: "numeric",
+  month: "short",
+});
+
+const MONTH_LABEL_FMT = new Intl.DateTimeFormat("en-IN", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 export function fmtDayShort(dayStr) {
   if (!dayStr) return "";
   const d = new Date(`${dayStr}T12:00:00+05:30`);
   if (Number.isNaN(d.getTime())) return dayStr;
-  return d.toLocaleDateString("en-IN", {
-    timeZone: "Asia/Kolkata",
-    day: "numeric",
-    month: "short",
-  });
+  return DAY_SHORT_FMT.format(d);
 }
 
 export function monthKeyFromDay(dayStr) {
@@ -245,11 +253,7 @@ export function shiftMonthKey(monthKey, deltaMonths) {
 export function formatMonthLabel(monthKey) {
   if (!/^\d{4}-\d{2}$/.test(String(monthKey || ""))) return String(monthKey || "");
   const [y, m] = monthKey.split("-").map(Number);
-  return new Date(Date.UTC(y, m - 1, 15)).toLocaleDateString("en-IN", {
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  });
+  return MONTH_LABEL_FMT.format(new Date(Date.UTC(y, m - 1, 15)));
 }
 
 function round1(n) {
@@ -646,7 +650,10 @@ function extractPaymentInfo(order) {
     pm.includes("online") ||
     Boolean(order.upi || order.upiRef);
 
-  const partialMeta = getOrderPartialMeta(order);
+  const partialMeta =
+    order.partialMeta && typeof order.partialMeta === "object" && order.partialMeta.hasExplicitSplitDue !== undefined
+      ? order.partialMeta
+      : getOrderPartialMeta(order);
   const hasExplicitDue = partialMeta.hasExplicitSplitDue && partialMeta.amountDue > 0;
   const isPaid = !hasExplicitDue && Boolean(
     partialMeta.isFullyPaid ||
@@ -724,6 +731,19 @@ function normalizeIssueRecord(raw, nowMs) {
     description: String(raw.service || raw.description || raw.title || raw.issue || "").trim(),
     orderId: String(raw.orderId || raw.linkedOrder || "").trim(),
   };
+}
+
+const NORMALIZED_ROW_CACHE = new WeakMap();
+
+function getCachedNormalizedRow(o, nowMs, todayStr) {
+  const minuteBucket = Math.floor(nowMs / 60000);
+  const cached = NORMALIZED_ROW_CACHE.get(o);
+  if (cached && cached.todayStr === todayStr && cached.minuteBucket === minuteBucket) {
+    return cached.row;
+  }
+  const row = normalizeOrderRow(o, nowMs, todayStr);
+  NORMALIZED_ROW_CACHE.set(o, { todayStr, minuteBucket, row });
+  return row;
 }
 
 function normalizeOrderRow(o, nowMs, todayStr) {
@@ -1048,8 +1068,8 @@ export function computeCanonicalAnalytics({
   }
   const allIssues = Array.from(issueMap.values());
 
-  // Normalize every order row once
-  const normalizedAll = rawOrderDocs.map((o) => normalizeOrderRow(o, nowMs, todayStr)).filter(Boolean);
+  // Normalize every order row once (WeakMap cached by object ref + IST day + minute bucket)
+  const normalizedAll = rawOrderDocs.map((o) => getCachedNormalizedRow(o, nowMs, todayStr)).filter(Boolean);
 
   // Apply global toggle filter for test orders ONLY.
   // Never drop real customer orders from revenue/customer KPIs just because of a test rider name.
@@ -1515,8 +1535,18 @@ export function computeCanonicalAnalytics({
     if (!customerActivityMonths.has(r.customerKey)) customerActivityMonths.set(r.customerKey, new Set());
     customerActivityMonths.get(r.customerKey).add(mk);
   }
+  const membersByCohortMonth = new Map();
+  for (const entry of firstB2cByCustomer.entries()) {
+    const mk = monthKeyFromDay(entry[1].dayStr);
+    let bucket = membersByCohortMonth.get(mk);
+    if (!bucket) {
+      bucket = [];
+      membersByCohortMonth.set(mk, bucket);
+    }
+    bucket.push(entry);
+  }
   const cohorts = cohortMonths.map((mk) => {
-    const members = [...firstB2cByCustomer.entries()].filter(([, first]) => monthKeyFromDay(first.dayStr) === mk);
+    const members = membersByCohortMonth.get(mk) || [];
     const size = members.length;
     const cells = [0, 1, 2, 3].map((offset) => {
       const targetMk = shiftMonthKey(mk, offset);

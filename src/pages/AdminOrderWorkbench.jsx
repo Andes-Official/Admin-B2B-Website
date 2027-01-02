@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { arrayUnion,
   addDoc,
@@ -38,11 +38,15 @@ import {
 } from "react-icons/fi";
 import AdminSidebar from "../components/Layout/AdminSidebar";
 import AdminPageHeader from "../components/Layout/AdminPageHeader";
-import OrderLocationPinPicker from "../components/Shared/OrderLocationPinPicker";
+import { lazyWithRetry } from "../utils/lazyWithRetry";
+const OrderLocationPinPicker = lazyWithRetry(() => import("../components/Shared/OrderLocationPinPicker"));
 import RiderAssignModal, { computeRiderOpenOrderCounts, fullAddressForOrder } from "../components/Shared/RiderAssignModal";
 import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import { RollingNumber, StatusPill } from "../components/ui";
 import { useHostelAuth } from "../context/HostelAuthContext";
+import { useStoreConfig } from "../hooks/useStoreConfig";
+import { useSharedDarkStoreSlots, useSharedJuteBags, useSharedRiders } from "../utils/sharedFirestoreCollections";
+import { loadPricesDocs } from "../utils/livePrices";
 import { db, functions } from "../firebase";
 import { CANCELLATION_REASONS } from "../constants/cancellationReasons";
 import { ALL_AREA_NAMES, extractOrderCoordinates, resolveActivatedArea } from "../utils/puneAreas";
@@ -477,50 +481,40 @@ export default function AdminOrderWorkbench() {
     window.setTimeout(() => setToast((c) => (c === msg ? "" : c)), 4500);
   };
 
-  // Load static reference collections (prices, riders, slots, free bags, recent orders)
+  const { items: sharedRidersList } = useSharedRiders();
+  const { config: sharedStoreCfg } = useStoreConfig();
+  const { items: sharedSlotsList } = useSharedDarkStoreSlots();
+  const { items: sharedBagsList } = useSharedJuteBags();
+
+  useEffect(() => { setRiders(sharedRidersList || []); }, [sharedRidersList]);
   useEffect(() => {
-    fetchPricesCatalogCached(() => getDocs(collection(db, "prices")).then((snap) => buildCatalogList(snap.docs)))
-      .then((cat) => setCatalog(cat))
+    const data = sharedStoreCfg || {};
+    const cap = Number(data.riderDailyOrderCap);
+    setDailyCap(Number.isFinite(cap) && cap > 0 ? Math.round(cap) : 30);
+    if (data.delivery_fee_policy && typeof data.delivery_fee_policy === "object") {
+      setDeliveryPolicy(data.delivery_fee_policy);
+    }
+  }, [sharedStoreCfg]);
+  useEffect(() => { setSlots(sharedSlotsList || []); }, [sharedSlotsList]);
+  useEffect(() => {
+    const all = sharedBagsList || [];
+    setAllJuteBags(all);
+    const free = all.filter((b) => !b.retired_legacy_bag && !bagIsInCirculation(b));
+    setFreeBags(free.sort((a, b) => bagDisplayCode(a).localeCompare(bagDisplayCode(b))));
+  }, [sharedBagsList]);
+
+  // Load static reference collections (shared prices cache + recent orders)
+  useEffect(() => {
+    loadPricesDocs()
+      .then((docs) => setCatalog(buildCatalogList(docs.map((d) => ({ data: () => d, id: d.id })))))
       .catch((e) => console.error("prices load:", e));
 
-    const u1 = onSnapshot(
-      query(collection(db, "riders"), limit(300)),
-      (snap) => setRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => {}
-    );
-    const u2 = onSnapshot(
-      doc(db, "store_settings", "config"),
-      (snap) => {
-        const data = snap.data() || {};
-        const cap = Number(data.riderDailyOrderCap);
-        setDailyCap(Number.isFinite(cap) && cap > 0 ? Math.round(cap) : 30);
-        if (data.delivery_fee_policy && typeof data.delivery_fee_policy === "object") {
-          setDeliveryPolicy(data.delivery_fee_policy);
-        }
-      },
-      () => {}
-    );
-    const u3 = onSnapshot(
-      query(collection(db, "dark_store_slots"), limit(500)),
-      (snap) => setSlots(snap.docs.map((d) => ({ slotId: d.id, ...d.data() }))),
-      () => {}
-    );
-    const u4 = onSnapshot(
-      query(collection(db, "jute_bags"), limit(600)),
-      (snap) => {
-        const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        setAllJuteBags(all);
-        const free = all.filter((b) => !b.retired_legacy_bag && !bagIsInCirculation(b));
-        setFreeBags(free.sort((a, b) => bagDisplayCode(a).localeCompare(bagDisplayCode(b))));
-      },
-      () => {}
-    );
     const u5 = onSnapshot(
       query(collection(db, "cartdetails"), orderBy("createdAt", "desc"), limit(15)),
       (snap) => setRecentOrders(snap.docs.map((d) => ({ id: d.id, _collection: "cartdetails", ...d.data() }))),
       () => {}
     );
-    return () => { u1(); u2(); u3(); u4(); u5(); };
+    return () => { u5(); };
   }, []);
 
   const buildBagEditRows = useCallback((ord, matches, byKey = null) => {
@@ -819,12 +813,10 @@ export default function AdminOrderWorkbench() {
       if (digits.length >= 10) {
         const last10 = digits.slice(-10);
         const variants = [last10, `+91${last10}`, `91${last10}`];
-        for (const v of variants) {
-          tasks.push(
-            getDocs(query(collection(db, "cartdetails"), where("userMobile", "==", v), limit(10))).then((s) => addSnapMatches(s, "cartdetails")).catch(() => {}),
-            getDocs(query(collection(db, "cartdetails"), where("phone", "==", v), limit(10))).then((s) => addSnapMatches(s, "cartdetails")).catch(() => {})
-          );
-        }
+        tasks.push(
+          getDocs(query(collection(db, "cartdetails"), where("userMobile", "in", variants), limit(20))).then((s) => addSnapMatches(s, "cartdetails")).catch(() => {}),
+          getDocs(query(collection(db, "cartdetails"), where("phone", "in", variants), limit(20))).then((s) => addSnapMatches(s, "cartdetails")).catch(() => {})
+        );
       }
 
       if (upperCode && upperCode.length >= 3 && upperCode.length <= 8) {
@@ -2245,20 +2237,22 @@ export default function AdminOrderWorkbench() {
                         borderColor: "var(--border-hairline)",
                       }}
                     >
-                      <OrderLocationPinPicker
-                        latitude={orderForm.lat}
-                        longitude={orderForm.lng}
-                        addressText={orderForm.address}
-                        onChange={({ latitude, longitude, area }) => {
-                          setOrderForm((prev) => ({
-                            ...prev,
-                            lat: latitude,
-                            lng: longitude,
-                            ...(area ? { area } : {}),
-                          }));
-                          markDirty();
-                        }}
-                      />
+                      <Suspense fallback={<div className="h-[260px] console-skeleton rounded-lg" />}>
+                        <OrderLocationPinPicker
+                          latitude={orderForm.lat}
+                          longitude={orderForm.lng}
+                          addressText={orderForm.address}
+                          onChange={({ latitude, longitude, area }) => {
+                            setOrderForm((prev) => ({
+                              ...prev,
+                              lat: latitude,
+                              lng: longitude,
+                              ...(area ? { area } : {}),
+                            }));
+                            markDirty();
+                          }}
+                        />
+                      </Suspense>
                     </div>
                   )}
 

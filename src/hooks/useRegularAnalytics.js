@@ -433,7 +433,7 @@ export function computeRegularAnalytics(orders, dateFrom, dateTo) {
             totalRevenue: allTimeUserMap.get(getUserId(o))?.totalRevenue || (o.amount || 0),
             lastOrderDate: getOrderDate(o).toISOString().split('T')[0],
             orders: allTimeUserMap.get(getUserId(o))?.orders || [], // Raw orders for history modal
-        })).filter((v, i, a) => a.findIndex(t => t.id === v.id) === i), // Distinct
+        })), // currentUsersMap is already keyed uniquely by getUserId(o)
         allTimeUsersList, // "All Database" tab — every unique user, unfiltered by date
 
         // Metrics

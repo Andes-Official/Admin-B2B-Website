@@ -488,9 +488,10 @@ export default function ExpandedOverviewLayout({ orders = [] }) {
       o.source === "b2b" || o.source === "hostels" ||
       o.category === "STUDENT_LAUNDRY" || o.category === "LINEN"
     );
+    const b2bOrderSet = new Set(b2bOrders);
     const b2cOrders = nonIssueOrders.filter(o =>
       o.type === "regular" || o.source === "cartdetails" || o.source === "website" || o.category === "B2C_RETAIL" ||
-      !b2bOrders.includes(o)
+      !b2bOrderSet.has(o)
     );
     const totalRevenue = nonIssueOrders.reduce((s, o) => s + (o.amount || 0), 0);
     const b2bRevenue = b2bOrders.reduce((s, o) => s + (o.amount || 0), 0);

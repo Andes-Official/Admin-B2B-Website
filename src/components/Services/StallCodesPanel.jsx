@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { httpsCallable } from "firebase/functions";
 import { FiCopy, FiPlus, FiRefreshCw } from "react-icons/fi";
 import { functions } from "../../firebase";
+import { ADMIN_CACHE_KEYS, getOrFetchCached, invalidateCache } from "../../utils/adminDataCache";
 import { StatusPill } from "../ui";
 
 // Society-stall codes. A customer enters one at signup, which opens the
@@ -30,10 +31,17 @@ export default function StallCodesPanel({ isViewer }) {
   const [copied, setCopied] = useState("");
   const [now, setNow] = useState(Date.now());
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = false) => {
     try {
-      const r = await callFn("listStallCodes", {});
-      setCodes(r.codes || []);
+      const list = await getOrFetchCached(
+        ADMIN_CACHE_KEYS.STALL_CODES,
+        async () => {
+          const r = await callFn("listStallCodes", {});
+          return r.codes || [];
+        },
+        { ttlMs: 3 * 60 * 1000, force }
+      );
+      setCodes(list);
     } catch (e) {
       setCodes([]);
       setError(e?.message || "Couldn't load the codes.");
@@ -52,7 +60,8 @@ export default function StallCodesPanel({ isViewer }) {
     try {
       const r = await callFn("createStallCode", { society: society.trim() });
       setFresh(r); setSociety("");
-      await load();
+      invalidateCache(ADMIN_CACHE_KEYS.STALL_CODES);
+      await load(true);
     } catch (e) { setError(e?.message || "Couldn't generate the code."); }
     finally { setBusy(false); }
   };
@@ -60,7 +69,11 @@ export default function StallCodesPanel({ isViewer }) {
   const deactivate = async (code) => {
     if (!window.confirm(`Switch off code ${code} now?`)) return;
     setBusy(true); setError("");
-    try { await callFn("deactivateStallCode", { code }); await load(); }
+    try {
+      await callFn("deactivateStallCode", { code });
+      invalidateCache(ADMIN_CACHE_KEYS.STALL_CODES);
+      await load(true);
+    }
     catch (e) { setError(e?.message || "Couldn't switch the code off."); }
     finally { setBusy(false); }
   };

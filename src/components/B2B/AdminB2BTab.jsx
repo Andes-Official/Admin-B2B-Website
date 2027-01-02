@@ -1,4 +1,5 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useDeferredValue } from "react";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { collection, onSnapshot, query, limit, orderBy, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "../../firebase";
 import {
@@ -169,8 +170,13 @@ export default function AdminB2BTab() {
     return Array.from(set).sort();
   }, [entries]);
 
+  const isDesktop = useMediaQuery("(min-width: 768px)", true);
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+  const [visibleRowLimit, setVisibleRowLimit] = useState(80);
+
   // Filtered dataset
   const filteredEntries = useMemo(() => {
+    const queryStr = deferredSearchTerm.trim().toLowerCase();
     return entries.filter((e) => {
       if (dateFrom && e.date && e.date < dateFrom) return false;
       if (dateTo && e.date && e.date > dateTo) return false;
@@ -185,8 +191,7 @@ export default function AdminB2BTab() {
 
       if (statusFilter !== "All" && e.status !== statusFilter.toLowerCase()) return false;
 
-      if (searchTerm.trim()) {
-        const queryStr = searchTerm.toLowerCase();
+      if (queryStr) {
         const clientMatch = (e.client || "").toLowerCase().includes(queryStr);
         const batchMatch = String(e.batchNo || "").toLowerCase().includes(queryStr);
         const noteMatch = (e.note || "").toLowerCase().includes(queryStr);
@@ -196,7 +201,22 @@ export default function AdminB2BTab() {
 
       return true;
     });
-  }, [entries, dateFrom, dateTo, selectedClient, statusFilter, searchTerm]);
+  }, [entries, dateFrom, dateTo, selectedClient, statusFilter, deferredSearchTerm]);
+
+  const dateClientCountMap = useMemo(() => {
+    const m = new Map();
+    for (let i = 0; i < filteredEntries.length; i += 1) {
+      const e = filteredEntries[i];
+      const key = `${e.date || ""}|${formatB2bClientDisplay(e.canonicalClient || e.client)}`;
+      m.set(key, (m.get(key) || 0) + 1);
+    }
+    return m;
+  }, [filteredEntries]);
+
+  const visibleEntries = useMemo(
+    () => (filteredEntries.length > visibleRowLimit ? filteredEntries.slice(0, visibleRowLimit) : filteredEntries),
+    [filteredEntries, visibleRowLimit]
+  );
 
   // Aggregate KPI metrics (excludes cancelled batches from revenue)
   const kpis = useMemo(() => {
@@ -602,8 +622,9 @@ export default function AdminB2BTab() {
             </div>
           </div>
 
-          {/* Desktop Table */}
-          <div className="hidden md:block console-table-wrap">
+          {/* Desktop Table (mounted only on desktop to avoid 2x DOM bloat) */}
+          {isDesktop && (
+          <div className="console-table-wrap">
             <table className="console-table min-w-[920px]">
               <thead className="sticky top-0 z-10 bg-[var(--bg-surface-2)]">
                 <tr>
@@ -630,7 +651,7 @@ export default function AdminB2BTab() {
                 </tr>
               </thead>
               <tbody>
-                {filteredEntries.map((e) => {
+                {visibleEntries.map((e) => {
                   const isOne8 = (e.client || "").toLowerCase().includes("one8") || (e.client || "").toLowerCase().includes("one 8");
                   const isZolo = (e.client || "").toLowerCase().includes("zolo");
                   const isHostel99 = isHostel99Client(e.client);
@@ -638,9 +659,9 @@ export default function AdminB2BTab() {
                   const isVerified = e.status === "verified";
                   const isCancelled = e.status === "cancelled";
                   const proofUrl = getBatchProofPhoto(e);
-                  const clientDateBatchCount = filteredEntries.filter(
-                    (other) => other.date === e.date && formatB2bClientDisplay(other.canonicalClient || other.client) === formatB2bClientDisplay(e.canonicalClient || e.client)
-                  ).length;
+                  const clientDateBatchCount = dateClientCountMap.get(
+                    `${e.date || ""}|${formatB2bClientDisplay(e.canonicalClient || e.client)}`
+                  ) || 1;
                   const showBatchBadge = clientDateBatchCount > 1 || (e.batchNo && String(e.batchNo) !== "1");
 
                   return (
@@ -774,7 +795,7 @@ export default function AdminB2BTab() {
                             style={{ borderColor: "var(--border-hairline)" }}
                             title="Click to view full photo"
                           >
-                            <img src={proofUrl} alt="Challan" className="h-9 w-9 object-cover transition-transform group-hover:scale-105" />
+                            <img src={proofUrl} alt="Challan" loading="lazy" decoding="async" className="h-9 w-9 object-cover transition-transform group-hover:scale-105" />
                             <div className="absolute inset-0 flex items-center justify-center bg-black/35 text-white opacity-0 transition-opacity group-hover:opacity-100">
                               <FiEye size={13} />
                             </div>
@@ -809,10 +830,12 @@ export default function AdminB2BTab() {
               </tbody>
             </table>
           </div>
+          )}
 
-          {/* Mobile Card List */}
-          <div className="md:hidden divide-y" style={{ borderColor: "var(--border-hairline)" }}>
-            {filteredEntries.map((e) => {
+          {/* Mobile Card List (mounted only on mobile to avoid 2x DOM bloat) */}
+          {!isDesktop && (
+          <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
+            {visibleEntries.map((e) => {
               const isOne8 = (e.client || "").toLowerCase().includes("one8") || (e.client || "").toLowerCase().includes("one 8");
               const isZolo = (e.client || "").toLowerCase().includes("zolo");
               const isHostel99 = isHostel99Client(e.client);
@@ -926,6 +949,29 @@ export default function AdminB2BTab() {
               );
             })}
           </div>
+          )}
+
+          {filteredEntries.length > visibleEntries.length && (
+            <div className="flex items-center justify-center gap-3 border-t px-4 py-3 text-[12px]" style={{ borderColor: "var(--border-hairline)", backgroundColor: "var(--bg-surface-2)" }}>
+              <span style={{ color: "var(--text-muted)" }}>
+                Showing {visibleEntries.length} of {filteredEntries.length} batches
+              </span>
+              <button
+                type="button"
+                onClick={() => setVisibleRowLimit((n) => n + 100)}
+                className="console-btn-secondary px-3 py-1 text-[11.5px] font-semibold"
+              >
+                Show 100 more
+              </button>
+              <button
+                type="button"
+                onClick={() => setVisibleRowLimit(filteredEntries.length)}
+                className="console-btn-secondary px-3 py-1 text-[11.5px]"
+              >
+                Show all ({filteredEntries.length})
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -982,6 +1028,8 @@ export default function AdminB2BTab() {
               <img
                 src={selectedPhoto}
                 alt="B2B Proof"
+                loading="lazy"
+                decoding="async"
                 className="max-h-[75vh] w-auto rounded-lg object-contain"
               />
             </div>

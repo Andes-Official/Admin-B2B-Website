@@ -9,6 +9,8 @@ import RiderAssignModal, { canonicalAreaForOrder, fullAddressForOrder } from "./
 import { isNegativeNumberInput } from "../../utils/numberInputUtils";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useStoreConfig } from "../../hooks/useStoreConfig";
+import { useSharedRiders } from "../../utils/sharedFirestoreCollections";
 import { getOrAssignInvoiceNumber } from "../../utils/invoiceCounter";
 import { generateSingleInvoicePDF } from "../../utils/pdfGenerator";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
@@ -126,37 +128,30 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
     return () => { alive = false; };
   }, [isOpen]);
 
+  const { config: sharedStoreCfg } = useStoreConfig(isOpen);
+  const { items: sharedRidersList } = useSharedRiders(isOpen && !ridersProp);
+
   useEffect(() => {
-    if (!isOpen) return undefined;
+    if (!isOpen) return;
     setAssignNotice("");
-    const unsubs = [];
-    if (!ridersProp) {
-      unsubs.push(
-        onSnapshot(
-          query(collection(db, "riders"), limit(300)),
-          (snap) => setLocalRiders(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-          () => {}
-        )
-      );
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || ridersProp) return;
+    setLocalRiders(sharedRidersList);
+  }, [isOpen, ridersProp, sharedRidersList]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const data = sharedStoreCfg || {};
+    if (dailyCapProp == null) {
+      const rawCap = Number(data.riderDailyOrderCap);
+      setLocalCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
     }
-    unsubs.push(
-      onSnapshot(
-        doc(db, "store_settings", "config"),
-        (snap) => {
-          const data = snap.data() || {};
-          if (dailyCapProp == null) {
-            const rawCap = Number(data.riderDailyOrderCap);
-            setLocalCap(Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 20);
-          }
-          if (data.delivery_fee_policy && typeof data.delivery_fee_policy === "object") {
-            setDeliveryPolicy(data.delivery_fee_policy);
-          }
-        },
-        () => {}
-      )
-    );
-    return () => unsubs.forEach((u) => u());
-  }, [isOpen, ridersProp, dailyCapProp]);
+    if (data.delivery_fee_policy && typeof data.delivery_fee_policy === "object") {
+      setDeliveryPolicy(data.delivery_fee_policy);
+    }
+  }, [isOpen, dailyCapProp, sharedStoreCfg]);
 
   const effectiveRiders = ridersProp || localRiders;
   const effectiveCap = dailyCapProp ?? localCap;
