@@ -124,43 +124,90 @@ export default function OrderEditHistory({ orderId, defaultOpen = false }) {
   }, [editLogs, verHistory]);
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+    <div
+      className="rounded-xl border overflow-hidden"
+      style={{
+        backgroundColor: "var(--bg-surface)",
+        borderColor: "var(--border-hairline)",
+      }}
+    >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between px-4 py-3 text-left hover:bg-slate-50"
+        className="flex w-full items-center justify-between px-4 py-3 text-left transition-colors hover:bg-[var(--bg-surface-2)]"
       >
-        <span className="inline-flex items-center gap-2 text-[12px] font-black uppercase tracking-wider text-slate-600">
+        <span
+          className="inline-flex items-center gap-2 text-[12px] font-black uppercase tracking-wider"
+          style={{ color: "var(--text-secondary)" }}
+        >
           <FiClock size={13} /> Order Edit History ({entries.length})
         </span>
-        {open ? <FiChevronUp size={15} className="text-slate-400" /> : <FiChevronDown size={15} className="text-slate-400" />}
+        {open ? (
+          <FiChevronUp size={15} style={{ color: "var(--text-muted)" }} />
+        ) : (
+          <FiChevronDown size={15} style={{ color: "var(--text-muted)" }} />
+        )}
       </button>
       {open && (
-        <div className="max-h-64 overflow-y-auto border-t border-slate-100 p-3 space-y-2">
+        <div
+          className="border-t p-3 space-y-2"
+          style={{ borderColor: "var(--border-hairline)" }}
+        >
           {entries.length === 0 ? (
-            <p className="text-[11.5px] text-slate-500">No edits recorded yet.</p>
+            <p className="text-[11.5px]" style={{ color: "var(--text-muted)" }}>
+              No edits recorded yet.
+            </p>
           ) : (
             entries.map((e) => (
-              <div key={e.id} className="rounded-lg border border-slate-100 bg-slate-50/80 p-2.5 text-[11.5px] space-y-1">
+              <div
+                key={e.id}
+                className="rounded-lg border p-2.5 text-[11.5px] space-y-1"
+                style={{
+                  backgroundColor: "var(--bg-surface-2)",
+                  borderColor: "var(--border-hairline)",
+                }}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-1">
-                  <span className="font-bold capitalize text-slate-800">{e.action}</span>
+                  <span className="font-bold capitalize" style={{ color: "var(--text-primary)" }}>
+                    {e.action}
+                  </span>
                   <div className="flex items-center gap-1.5">
                     {e.portal && (
-                      <span className="rounded border border-blue-200 bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-bold text-blue-700">
+                      <span
+                        className="rounded border px-1.5 py-0.5 text-[9.5px] font-bold"
+                        style={{
+                          backgroundColor: "var(--accent-soft)",
+                          borderColor: "var(--accent-border)",
+                          color: "var(--accent-ink)",
+                        }}
+                      >
                         {e.portal}
                       </span>
                     )}
-                    <span className="font-mono text-[10px] text-slate-400">{fmtWhen(e.atMs)}</span>
+                    <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>
+                      {fmtWhen(e.atMs)}
+                    </span>
                   </div>
                 </div>
-                <p className="text-[10.5px] text-slate-500">{e.byEmail || e.by}</p>
-                {e.reason && <p className="text-[11px] font-medium text-slate-700">{e.reason}</p>}
+                <p className="text-[10.5px]" style={{ color: "var(--text-muted)" }}>
+                  {e.byEmail || e.by}
+                </p>
+                {e.reason && (
+                  <p className="text-[11px] font-medium" style={{ color: "var(--text-secondary)" }}>
+                    {e.reason}
+                  </p>
+                )}
                 {e.changes.length > 0 && (
                   <div className="flex flex-wrap gap-1 pt-0.5">
                     {e.changes.map((c, idx) => (
                       <span
                         key={idx}
-                        className="rounded border border-slate-200 bg-white px-1.5 py-0.5 text-[10px] font-semibold text-slate-700"
+                        className="rounded border px-1.5 py-0.5 text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: "var(--bg-surface)",
+                          borderColor: "var(--border-hairline)",
+                          color: "var(--text-secondary)",
+                        }}
                       >
                         {c.label || c.field}: {fmtVal(c.from)} → {fmtVal(c.to)}
                       </span>

@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck, FiPlus, FiTrash2 } from "react-icons/fi";
+import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck, FiPlus, FiTrash2, FiFileText } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { collection, doc, limit, onSnapshot, query, serverTimestamp, setDoc } from "firebase/firestore";
 import { CANCELLATION_REASONS } from "../../constants/cancellationReasons";
@@ -13,6 +13,7 @@ import { useStoreConfig } from "../../hooks/useStoreConfig";
 import { useSharedRiders } from "../../utils/sharedFirestoreCollections";
 import { getOrAssignInvoiceNumber } from "../../utils/invoiceCounter";
 import { generateSingleInvoicePDF } from "../../utils/pdfGenerator";
+import { downloadCustomerBillPdf } from "../../utils/customerBillPdf";
 import { formatTimeSlot, humanizeServiceLabel } from "../../utils/formatUtils";
 import { isKgService, recalculateB2COrderTotal, resolveB2cDeliveryFee } from "../../utils/orderPricing";
 import { buildCompactServiceBreakdown, buildOrderServiceBreakdownFromLines, washBucketFromHint } from "../../utils/orderBagDetails";
@@ -650,8 +651,13 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   const handleDownloadInvoice = async () => {
     setIsGeneratingInvoice(true);
     try {
-      const invoiceNo = await getOrAssignInvoiceNumber(order);
-      await generateSingleInvoicePDF(order, invoiceNo);
+      if (isB2COrder) {
+        const res = await downloadCustomerBillPdf(order);
+        notify.success("Bill PDF downloaded", { message: res?.filename || "Customer invoice saved." });
+      } else {
+        const invoiceNo = await getOrAssignInvoiceNumber(order);
+        await generateSingleInvoicePDF(order, invoiceNo);
+      }
     } catch (error) {
       console.error("Failed to generate invoice:", error);
       notify.error(error, {
@@ -684,10 +690,10 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
         role="dialog"
         aria-modal="true"
         aria-label={`Order details for ${order.customerName || order.property || order.tenant || order.id}`}
-        className="relative bg-[var(--bg-surface)] sm:rounded-2xl shadow-2xl border border-[var(--border-hairline)] w-full h-full sm:h-auto sm:max-w-md overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]"
+        className="relative bg-[var(--bg-surface)] sm:rounded-2xl shadow-2xl border border-[var(--border-hairline)] w-full h-full max-h-[100dvh] sm:h-auto sm:max-w-2xl overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]"
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-5 sm:p-6 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
+        <div className="shrink-0 flex items-center justify-between gap-3 p-4 sm:p-5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
           <div className="flex items-start gap-3 min-w-0">
             <CustomerAvatar
               userId={order.userId || order.uid || ""}
@@ -698,11 +704,16 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
             <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap mb-1">
               <h2
-                className="text-[18px] font-black text-[var(--text-primary)] tracking-tight"
+                className="text-[18px] font-black text-[var(--text-primary)] tracking-tight truncate"
                 title={`Ref: ${order.source === "hostels" ? "hostels_orders" : order.source === "b2b" ? "b2b_orders" : (order.source === "cartdetails" || order.source === "website") ? "cartdetails" : "b2b_admin_edits"} / ${order.id}`}
               >
                 {order.customerName || order.property || order.tenant || "Unnamed customer"}
               </h2>
+              {(order.globalOrderNumber || order.id) && (
+                <span className="tabular rounded-md border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-1.5 py-0.5 font-mono text-[11px] font-bold text-[var(--text-secondary)]">
+                  #{String(order.globalOrderNumber || order.id.slice(-6)).replace(/^#/, "")}
+                </span>
+              )}
             </div>
             <div className="flex items-center gap-2 mt-1.5">
               <p className="text-[12px] font-bold text-slate-500">
@@ -776,7 +787,19 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
             </div>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="shrink-0 flex items-center gap-1.5">
+            {!isEditing && (
+              <button
+                type="button"
+                onClick={handleDownloadInvoice}
+                disabled={isGeneratingInvoice}
+                title={isB2COrder ? "Generate Customer Bill (PDF)" : "Download Invoice PDF"}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-2 text-[11.5px] font-bold text-blue-700 hover:bg-blue-100 transition-colors disabled:opacity-60"
+              >
+                {isGeneratingInvoice ? <FiLoader size={14} className="animate-spin" /> : <FiFileText size={14} />}
+                <span className="hidden sm:inline">{isGeneratingInvoice ? "Generating…" : "Bill PDF"}</span>
+              </button>
+            )}
             {!isEditing && !isViewer && (
               <button onClick={() => setIsEditing(true)} className="p-2 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-colors" title="Edit Order">
                 <FiEdit2 size={18} />
@@ -788,8 +811,9 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           </div>
         </div>
 
-        {/* Body */}
-        <div className="p-6 overflow-y-auto">
+        {/* Single Scrollable Body containing details, service breakdown, payment info, bill summary & audit history */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain console-scroll">
+        <div className="p-5 sm:p-6">
           {order.type === 'student' ? (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-4">
@@ -1356,8 +1380,8 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           );
         })()}
 
-        {/* Footer */}
-        <div className="p-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)] space-y-3">
+        {/* B2C Bill Summary & Order Edit History (inside scroll body) */}
+        <div className="p-5 sm:p-6 border-t border-slate-100 bg-[var(--bg-surface)] space-y-3">
           {isB2COrder && (() => {
             const itemsSub = ((isEditing ? pricingPreview?.serviceBreakdown : pricedOrder.serviceBreakdown) || [])
               .reduce((s, it) => s + (Number(it.amount) || 0), 0);
@@ -1416,25 +1440,29 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           })()}
 
           {order?.id && <OrderEditHistory orderId={String(order.id)} />}
+        </div>
+        </div>
 
-          <div className="flex items-center justify-between pt-2">
-            <span className="text-[12px] font-black text-[var(--text-muted)] uppercase tracking-widest">Total Billed</span>
-              <div className="flex items-center gap-1 text-[24px] font-black text-[var(--text-primary)]">
-                <BiRupee size={24} className="mb-0.5" />
-                {isEditing ? (
-                  <input type="number" min="0" value={editForm.amount} onChange={(e) => updatePositiveField("amount", e.target.value)} className="w-28 text-right bg-white border border-slate-300 rounded-lg px-2 py-1 text-[20px] outline-none focus:border-blue-500" />
-                ) : (
-                  <span>{order.amount?.toLocaleString() || '0'}</span>
-                )}
-              </div>
+        {/* Pinned Footer */}
+        <div className="shrink-0 px-5 py-3.5 sm:px-6 border-t border-[var(--border-hairline)] bg-[var(--bg-surface-2)] space-y-2.5">
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[11.5px] font-black text-[var(--text-muted)] uppercase tracking-widest">Total Billed</span>
+            <div className="flex items-center gap-1 text-[22px] font-black text-[var(--text-primary)] tabular">
+              <BiRupee size={22} className="mb-0.5" />
+              {isEditing ? (
+                <input type="number" min="0" value={editForm.amount} onChange={(e) => updatePositiveField("amount", e.target.value)} className="w-28 text-right bg-white border border-slate-300 rounded-lg px-2 py-1 text-[19px] outline-none focus:border-blue-500" />
+              ) : (
+                <span>{order.amount?.toLocaleString("en-IN") || "0"}</span>
+              )}
+            </div>
           </div>
 
           {isEditing && (
-            <div className="mt-6 flex gap-3">
-              <button onClick={() => setIsEditing(false)} className="flex-1 py-3 bg-white border border-slate-200 text-slate-600 text-[14px] font-bold rounded-xl hover:bg-slate-50 transition-colors">
+            <div className="flex gap-2.5">
+              <button onClick={() => setIsEditing(false)} className="flex-1 py-2.5 bg-white border border-slate-200 text-slate-600 text-[13px] font-bold rounded-xl hover:bg-slate-50 transition-colors">
                 Cancel
               </button>
-              <button onClick={handleUpdate} disabled={isSubmitting} className="flex-1 py-3 bg-blue-600 text-white text-[14px] font-bold rounded-xl hover:bg-blue-700 transition-colors flex justify-center items-center gap-2">
+              <button onClick={handleUpdate} disabled={isSubmitting} className="flex-1 py-2.5 bg-blue-600 text-white text-[13px] font-bold rounded-xl hover:bg-blue-700 transition-colors flex justify-center items-center gap-2">
                 {isSubmitting ? <FiLoader className="animate-spin" /> : <FiCheck />}
                 {isSubmitting ? "Saving..." : "Save Changes"}
               </button>
@@ -1442,7 +1470,7 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           )}
 
           {!isEditing && (
-            <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+            <div className="flex flex-col gap-2 sm:flex-row">
               {!isViewer && (
                 <button
                   type="button"
@@ -1450,18 +1478,19 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
                     onClose();
                     navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
                   }}
-                  className="flex-1 py-3 bg-[#1390f1] text-white text-[13px] font-extrabold rounded-xl hover:bg-[#0d7ad1] transition-colors flex justify-center items-center gap-2"
+                  className="flex-1 py-2.5 bg-[#1390f1] text-white text-[13px] font-extrabold rounded-xl hover:bg-[#0d7ad1] transition-colors flex justify-center items-center gap-2"
                 >
                   <FiEdit2 size={14} /> Open Full Order Editor
                 </button>
               )}
-              <button 
-                onClick={handleDownloadInvoice} 
+              <button
+                type="button"
+                onClick={handleDownloadInvoice}
                 disabled={isGeneratingInvoice}
-                className="flex-1 py-3 bg-indigo-50 text-indigo-600 border border-indigo-100 text-[13px] font-bold rounded-xl hover:bg-indigo-100 transition-colors flex justify-center items-center gap-2"
+                className="flex-1 py-2.5 bg-indigo-50 text-indigo-700 border border-indigo-200 text-[13px] font-bold rounded-xl hover:bg-indigo-100 transition-colors flex justify-center items-center gap-2 disabled:opacity-60"
               >
                 {isGeneratingInvoice ? <FiLoader className="animate-spin" /> : <FiDownload />}
-                {isGeneratingInvoice ? "Generating..." : "Download Invoice"}
+                {isGeneratingInvoice ? "Generating..." : (isB2COrder ? "Generate Bill (PDF)" : "Download Invoice")}
               </button>
             </div>
           )}

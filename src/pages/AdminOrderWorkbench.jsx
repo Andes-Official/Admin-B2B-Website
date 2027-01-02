@@ -23,6 +23,7 @@ import {
   FiCopy,
   FiDollarSign,
   FiEdit3,
+  FiFileText,
   FiLoader,
   FiMapPin,
   FiPackage,
@@ -45,6 +46,7 @@ import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import { RollingNumber, StatusPill } from "../components/ui";
 import ManualEditConfirmModal from "../components/Shared/ManualEditConfirmModal";
 import { analyzeOrderManualEditConsequences } from "../utils/manualEditConsequences";
+import { downloadCustomerBillPdf } from "../utils/customerBillPdf";
 import { extractWorkbenchLines, serializeWorkbenchLines } from "../utils/workbenchLines";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useStoreConfig } from "../hooks/useStoreConfig";
@@ -391,6 +393,7 @@ export default function AdminOrderWorkbench() {
   const [saveErr, setSaveErr] = useState("");
   const [toast, setToast] = useState("");
   const [copiedId, setCopiedId] = useState(false);
+  const [generatingBill, setGeneratingBill] = useState(false);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -2064,13 +2067,35 @@ export default function AdminOrderWorkbench() {
                   </span>
                   {dirty && <StatusPill tone="amber" label="Unsaved Changes" size="xs" />}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => hydrateFormsFromDocs(orderDoc, verDoc, linkedBagDocs, orderForm.collection)}
-                  className="console-btn-secondary h-8 text-[12px]"
-                >
-                  <FiRefreshCw size={12} /> Reload Live DB
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={generatingBill}
+                    onClick={async () => {
+                      if (generatingBill || !orderDoc) return;
+                      setGeneratingBill(true);
+                      try {
+                        const res = await downloadCustomerBillPdf(orderDoc, { verification: verDoc });
+                        showToast(`Bill PDF downloaded (${res?.filename || "invoice.pdf"}).`);
+                      } catch (err) {
+                        setSaveErr(err?.message || "Could not generate bill PDF.");
+                      } finally {
+                        setGeneratingBill(false);
+                      }
+                    }}
+                    className="console-btn-secondary h-8 text-[12px] disabled:opacity-60"
+                  >
+                    {generatingBill ? <FiLoader className="animate-spin" size={12} /> : <FiFileText size={12} />}
+                    {generatingBill ? "Generating…" : "Generate Bill (PDF)"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => hydrateFormsFromDocs(orderDoc, verDoc, linkedBagDocs, orderForm.collection)}
+                    className="console-btn-secondary h-8 text-[12px]"
+                  >
+                    <FiRefreshCw size={12} /> Reload Live DB
+                  </button>
+                </div>
               </div>
 
               {/* 2-Column Desktop Editor Layout */}

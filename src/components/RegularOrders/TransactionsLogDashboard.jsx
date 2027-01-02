@@ -4,7 +4,7 @@ import { arrayUnion, collection, deleteField, doc, getDoc, getDocs, limit, onSna
 import {
   FiPlus, FiSmartphone, FiMessageSquare, FiShoppingBag, FiPhone, FiUser,
   FiEdit2, FiTrash2, FiInbox, FiCalendar, FiChevronRight, FiChevronLeft,
-  FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck, FiFlag,
+  FiMapPin, FiSearch, FiX, FiClock, FiDatabase, FiTruck, FiFlag, FiFileText,
 } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
 import { db } from "../../firebase";
@@ -30,6 +30,8 @@ import { formatTimeSlot, humanizeOrderStatus, humanizeServiceLabel } from "../..
 import { isTestRiderLike } from "../../utils/orderPricing";
 import { calculateTAT } from "../../utils/dateUtils";
 import { normalizeOrder } from "../../utils/orderNormalization";
+import { buildNamePrefixVariants, classifyFullDbQuery, mergeFullDbOrders } from "../../utils/b2cDbSearch";
+import { downloadCustomerBillPdf } from "../../utils/customerBillPdf";
 import { useHostelAuth } from "../../context/HostelAuthContext";
 import { getOrderPartialMeta } from "../../utils/partialDelivery";
 import { logStaffActivity } from "../../utils/staffActivityLog";
@@ -161,65 +163,158 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
   const [showZeroChannels, setShowZeroChannels] = useState(false);
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [dbLookup, setDbLookup] = useState({ loading: false, query: "", results: [], error: "" });
+  const dbLookupSeqRef = useRef(0);
   const { items: riders } = useSharedRiders();
   const { riderDailyCap: dailyCap } = useRiderDailyCap();
   const [assignModalOrder, setAssignModalOrder] = useState(null);
   const [assignToast, setAssignToast] = useState("");
+  const [billBusyId, setBillBusyId] = useState("");
 
   const riderLoads = useMemo(() => computeRiderOpenOrderCounts(currentOrders), [currentOrders]);
 
   const trimmedQuery = deferredSearch.trim();
-  const canLookupDb = useMemo(() => {
-    const clean = trimmedQuery.replace(/^#/, "");
-    if (!clean) return false;
-    const digits = clean.replace(/\D/g, "");
-    return /^\d{1,7}$/.test(clean) || (digits.length >= 10 && digits.length <= 13) || (clean.length >= 12 && /^[a-zA-Z0-9_-]+$/.test(clean));
-  }, [trimmedQuery]);
+  const parsedDbQuery = useMemo(() => classifyFullDbQuery(trimmedQuery), [trimmedQuery]);
+
+  const localSearchHitCount = useMemo(() => {
+    const q = trimmedQuery.toLowerCase();
+    if (!q) return (currentOrders || []).length;
+    const tokens = q.split(/\s+/).filter(Boolean);
+    let count = 0;
+    for (const o of currentOrders || []) {
+      if (o?.type !== "regular") continue;
+      const hay = `${o.customerName || ""}\0${o.customerNumber || ""}\0${o.address || ""}\0${o.riderName || ""}\0${o.pickupRiderName || ""}\0${o.deliveryRiderName || ""}\0${o.id || ""}\0${o.globalOrderNumber || ""}\0${o.paymentId || ""}`.toLowerCase();
+      if (tokens.every((t) => hay.includes(t))) count += 1;
+    }
+    return count;
+  }, [currentOrders, trimmedQuery]);
 
   useEffect(() => {
-    if (!trimmedQuery || dbLookup.query !== trimmedQuery) {
+    if (!parsedDbQuery.shouldAutoSearch) {
+      dbLookupSeqRef.current += 1;
       setDbLookup((prev) =>
-        prev.results.length || prev.error || prev.query ? { loading: false, query: "", results: [], error: "" } : prev
+        prev.loading || prev.results.length || prev.error || prev.query
+          ? { loading: false, query: "", results: [], error: "" }
+          : prev
       );
+      return undefined;
     }
-  }, [trimmedQuery]);
+    if (parsedDbQuery.onlyWhenLocalEmpty && localSearchHitCount > 0) {
+      dbLookupSeqRef.current += 1;
+      setDbLookup((prev) =>
+        prev.loading || prev.results.length || prev.error || prev.query
+          ? { loading: false, query: "", results: [], error: "" }
+          : prev
+      );
+      return undefined;
+    }
 
-  const runDbLookup = async () => {
-    if (!canLookupDb || dbLookup.loading) return;
-    const clean = trimmedQuery.replace(/^#/, "");
-    const digits = clean.replace(/\D/g, "");
-    setDbLookup({ loading: true, query: trimmedQuery, results: [], error: "" });
+    const seq = dbLookupSeqRef.current + 1;
+    dbLookupSeqRef.current = seq;
+    const timer = window.setTimeout(async () => {
+      if (dbLookupSeqRef.current !== seq) return;
+      setDbLookup({ loading: true, query: parsedDbQuery.trimmed, results: [], error: "" });
+      try {
+        const found = new Map();
+        const addSnap = (snap) => {
+          snap?.docs?.forEach((d) => {
+            found.set(d.id, normalizeOrder({ id: d.id, ...d.data() }, "cartdetails"));
+          });
+        };
+        const tasks = [];
+        if (parsedDbQuery.kind === "orderNumber") {
+          tasks.push(
+            getDocs(query(collection(db, "cartdetails"), where("globalOrderNumber", "==", parsedDbQuery.numericOrderNumber), limit(15)))
+              .then(addSnap)
+              .catch(() => null),
+            getDocs(query(collection(db, "cartdetails"), where("globalOrderNumber", "==", parsedDbQuery.clean), limit(15)))
+              .then(addSnap)
+              .catch(() => null),
+          );
+        } else if (parsedDbQuery.kind === "phone") {
+          const variants = parsedDbQuery.phoneVariants || [];
+          if (variants.length > 0) {
+            tasks.push(
+              getDocs(query(collection(db, "cartdetails"), where("userMobile", "in", variants), limit(20)))
+                .then(addSnap)
+                .catch(() => null),
+              getDocs(query(collection(db, "cartdetails"), where("phoneNumber", "in", variants), limit(20)))
+                .then(addSnap)
+                .catch(() => null),
+              getDocs(query(collection(db, "cartdetails"), where("customerNumber", "in", variants), limit(20)))
+                .then(addSnap)
+                .catch(() => null),
+            );
+          }
+        } else if (parsedDbQuery.kind === "idOrPayment") {
+          tasks.push(
+            getDoc(doc(db, "cartdetails", parsedDbQuery.clean))
+              .then((snap) => {
+                if (snap?.exists()) found.set(snap.id, normalizeOrder({ id: snap.id, ...snap.data() }, "cartdetails"));
+              })
+              .catch(() => null),
+            getDocs(query(collection(db, "cartdetails"), where("paymentId", "==", parsedDbQuery.clean), limit(10)))
+              .then(addSnap)
+              .catch(() => null),
+            getDocs(query(collection(db, "cartdetails"), where("razorpayPaymentId", "==", parsedDbQuery.clean), limit(10)))
+              .then(addSnap)
+              .catch(() => null),
+          );
+        } else if (parsedDbQuery.kind === "name") {
+          buildNamePrefixVariants(parsedDbQuery.clean).forEach((prefix) => {
+            const end = `${prefix}\uf8ff`;
+            tasks.push(
+              getDocs(query(collection(db, "cartdetails"), where("userName", ">=", prefix), where("userName", "<=", end), limit(15)))
+                .then(addSnap)
+                .catch(() => null),
+              getDocs(query(collection(db, "cartdetails"), where("customerName", ">=", prefix), where("customerName", "<=", end), limit(15)))
+                .then(addSnap)
+                .catch(() => null),
+            );
+          });
+        }
+
+        await Promise.all(tasks);
+        if (dbLookupSeqRef.current !== seq) return;
+        const list = [...found.values()].filter((o) => o && o.type === "regular");
+        setDbLookup({ loading: false, query: parsedDbQuery.trimmed, results: list, error: "" });
+      } catch (err) {
+        if (dbLookupSeqRef.current !== seq) return;
+        setDbLookup({ loading: false, query: parsedDbQuery.trimmed, results: [], error: err?.message || "Database lookup failed." });
+      }
+    }, 280);
+
+    return () => window.clearTimeout(timer);
+  }, [parsedDbQuery, localSearchHitCount]);
+
+  const mergedCurrentOrders = useMemo(
+    () => (dbLookup.results.length > 0 ? mergeFullDbOrders(currentOrders, dbLookup.results) : currentOrders),
+    [currentOrders, dbLookup.results]
+  );
+
+  const mergedOlderCount = useMemo(
+    () => mergedCurrentOrders.filter((o) => o?._fromFullDb).length,
+    [mergedCurrentOrders]
+  );
+
+  const handleQuickBillPdf = async (order, e) => {
+    e?.stopPropagation?.();
+    if (!order?.id || billBusyId) return;
+    setBillBusyId(String(order.id));
     try {
-      const found = new Map();
-      if (/^\d{1,7}$/.test(clean)) {
-        const snap = await getDocs(query(collection(db, "cartdetails"), where("globalOrderNumber", "==", Number(clean)), limit(10)));
-        snap.docs.forEach((d) => found.set(d.id, normalizeOrder({ id: d.id, ...d.data() }, "cartdetails")));
-      }
-      if (digits.length >= 10 && digits.length <= 13) {
-        const ten = digits.slice(-10);
-        const variants = [...new Set([ten, `+91${ten}`, `91${ten}`, clean])].slice(0, 4);
-        const snaps = await Promise.all([
-          getDocs(query(collection(db, "cartdetails"), where("userMobile", "in", variants), limit(20))).catch(() => null),
-          getDocs(query(collection(db, "cartdetails"), where("phoneNumber", "in", variants), limit(20))).catch(() => null),
-        ]);
-        snaps.forEach((s) => s?.docs?.forEach((d) => found.set(d.id, normalizeOrder({ id: d.id, ...d.data() }, "cartdetails"))));
-      }
-      if (clean.length >= 12 && /^[a-zA-Z0-9_-]+$/.test(clean)) {
-        const snap = await getDoc(doc(db, "cartdetails", clean)).catch(() => null);
-        if (snap?.exists()) found.set(snap.id, normalizeOrder({ id: snap.id, ...snap.data() }, "cartdetails"));
-      }
-      const list = [...found.values()];
-      setDbLookup({ loading: false, query: trimmedQuery, results: list, error: "" });
-      if (list.length === 1) {
-        setSelectedDrilldownOrder(list[0]);
-        setIsDrilldownOpen(true);
-      }
+      const res = await downloadCustomerBillPdf(order);
+      const msg = `Bill PDF downloaded: ${res?.filename || "invoice.pdf"}`;
+      setAssignToast(msg);
+      window.setTimeout(() => setAssignToast((cur) => (cur === msg ? "" : cur)), 4000);
     } catch (err) {
-      setDbLookup({ loading: false, query: trimmedQuery, results: [], error: err?.message || "Database lookup failed." });
+      const msg = `Could not generate bill PDF: ${err?.message || "try again"}`;
+      setAssignToast(msg);
+      window.setTimeout(() => setAssignToast((cur) => (cur === msg ? "" : cur)), 4500);
+    } finally {
+      setBillBusyId("");
     }
   };
 
-  const { channelStats, searchedOrders } = useRegularOrders(currentOrders, channelFilter, deferredSearch);
+  const { channelStats, searchedOrders } = useRegularOrders(mergedCurrentOrders, channelFilter, deferredSearch);
   const isOrderCancelled = (o) => {
     const st = String(o?.status || o?.rawStatus || "").toLowerCase();
     return st.includes("cancel") || st === "abandoned" || o?.type === "abandoned";
@@ -229,7 +324,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
     return st.includes("delivered") || st.includes("completed") || st === "resolved";
   };
   const isTestOrderRow = (o) => isCanonicalTestOrder(o);
-  const regularPool = useMemo(() => (currentOrders || []).filter((o) => o.type === "regular"), [currentOrders]);
+  const regularPool = useMemo(() => (mergedCurrentOrders || []).filter((o) => o.type === "regular"), [mergedCurrentOrders]);
   const hiddenCancelledCount = useMemo(() => regularPool.filter(isOrderCancelled).length, [regularPool]);
   const hiddenTestCount = useMemo(() => regularPool.filter(isTestOrderRow).length, [regularPool]);
   const unassignedActiveCount = useMemo(
@@ -939,28 +1034,20 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         )}
       </div>
 
-      {/* Whole-database lookup bar */}
-      {canLookupDb && (
+      {/* Automatic Full-DB Search Status Chip (no manual click required) */}
+      {(dbLookup.loading || mergedOlderCount > 0) && trimmedQuery && (
         <div
-          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-[12px]"
+          className="inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-[11.5px] font-medium"
           style={{
             backgroundColor: "var(--accent-soft)",
             borderColor: "var(--accent-border)",
             color: "var(--accent-ink)",
           }}
         >
-          <span>
-            Searching loaded date range only. Need an older order for <b>“{trimmedQuery}”</b>?
-            <span className="ml-1 opacity-80">(Exact indexed lookup · uses 1–2 DB reads)</span>
-          </span>
-          <button
-            type="button"
-            disabled={dbLookup.loading}
-            onClick={runDbLookup}
-            className="console-btn-primary py-1.5 text-[12px]"
-          >
-            <FiDatabase size={13} /> {dbLookup.loading ? "Searching DB…" : `Search full DB for "${trimmedQuery}"`}
-          </button>
+          <FiDatabase size={12} className={dbLookup.loading ? "animate-pulse" : ""} />
+          {dbLookup.loading
+            ? `Searching full database for "${trimmedQuery}"…`
+            : `Includes ${mergedOlderCount} older order${mergedOlderCount === 1 ? "" : "s"} from full database`}
         </div>
       )}
       {dbLookup.error && (
@@ -974,55 +1061,6 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
         >
           {dbLookup.error}
         </p>
-      )}
-      {dbLookup.query && !dbLookup.loading && (
-        <div className="console-card space-y-2 p-3.5">
-          <div className="flex items-center justify-between text-[12px] font-semibold" style={{ color: "var(--text-primary)" }}>
-            <span>Full database results for “{dbLookup.query}”: {dbLookup.results.length} found</span>
-            <button
-              type="button"
-              onClick={() => setDbLookup({ loading: false, query: "", results: [], error: "" })}
-              className="text-[11.5px] font-medium hover:underline"
-              style={{ color: "var(--text-muted)" }}
-            >
-              Dismiss
-            </button>
-          </div>
-          {dbLookup.results.length > 0 && (
-            <div className="divide-y" style={{ borderColor: "var(--border-hairline)" }}>
-              {dbLookup.results.map((ord) => (
-                <div
-                  key={ord.id}
-                  onClick={() => {
-                    setSelectedDrilldownOrder(ord);
-                    setIsDrilldownOpen(true);
-                  }}
-                  className="flex cursor-pointer flex-wrap items-center justify-between gap-2 rounded-lg px-2 py-2 text-[12px] transition-colors hover:bg-[var(--bg-surface-hover)]"
-                  style={{ borderColor: "var(--border-hairline)" }}
-                >
-                  <div>
-                    <span className="font-semibold" style={{ color: "var(--text-primary)" }}>
-                      {ord.customerName || "Customer"}
-                    </span>
-                    <span className="tabular ml-2" style={{ color: "var(--text-muted)" }}>
-                      {ord.customerNumber || ""}
-                    </span>
-                    <span className="ml-2 font-mono text-[10.5px]" style={{ color: "var(--text-subtle)" }}>
-                      #{ord.globalOrderNumber || ord.id.slice(-6)}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className="tabular font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
-                      ₹{Number(ord.amount || 0).toLocaleString("en-IN")}
-                    </span>
-                    <StatusPill tone="slate" label={ord.paymentMethodLabel || "Pending"} size="xs" />
-                    <span className="tabular" style={{ color: "var(--text-muted)" }}>{ord.date || "—"}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
       )}
 
       {/* Orders Ledger Card */}
@@ -1066,30 +1104,30 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                 <th>Delivery</th>
                 <th className="!text-center">Status</th>
                 <th className="hidden 2xl:table-cell !text-center">TAT</th>
-                {!isViewer && (
-                  <th
-                    className="!text-right sticky right-0 z-20"
-                    style={{
-                      backgroundColor: "var(--bg-surface-2)",
-                      boxShadow: "-6px 0 12px -6px rgba(0,0,0,0.08)",
-                    }}
-                  >
-                    Actions
-                  </th>
-                )}
+                <th
+                  className="!text-right sticky right-0 z-20"
+                  style={{
+                    backgroundColor: "var(--bg-surface-2)",
+                    boxShadow: "-6px 0 12px -6px rgba(0,0,0,0.08)",
+                  }}
+                >
+                  Actions
+                </th>
               </tr>
             </thead>
             <tbody>
               {paginatedOrders.length === 0 ? (
                 <tr>
-                  <td colSpan={!isViewer ? 11 : 10} className="py-12">
+                  <td colSpan={11} className="py-12">
                     <EmptyState
                       icon={deferredSearch ? FiSearch : FiInbox}
-                      title={deferredSearch ? "No results found" : "No matching transactions"}
+                      title={dbLookup.loading ? "Searching full database…" : deferredSearch ? "No results found" : "No matching transactions"}
                       message={
-                        deferredSearch
-                          ? `No orders match "${deferredSearch}". Try a different name, phone, or address.`
-                          : "Adjust your filters or start by logging a new customer order."
+                        dbLookup.loading
+                          ? `Looking across all orders for "${deferredSearch}".`
+                          : deferredSearch
+                            ? `No orders match "${deferredSearch}". Try a different name, phone, or address.`
+                            : "Adjust your filters or start by logging a new customer order."
                       }
                     />
                   </td>
@@ -1125,6 +1163,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                               : `Ref ${String(order.id || "").slice(-6).toUpperCase()}`}
                           </span>
                           {isTestOrderRow(order) && <StatusPill tone="amber" label="Test Order" size="xs" />}
+                          {order._fromFullDb && <StatusPill tone="blue" label="Full DB" size="xs" />}
                           {order.priorityAutoEscalated && (
                             <span
                               className="rounded px-1.5 py-[1px] text-[9px] font-bold uppercase text-white"
@@ -1336,75 +1375,93 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                       </td>
 
                       {/* Actions */}
-                      {!isViewer && (
-                        <td
-                          className="sticky right-0 z-20 bg-[var(--bg-surface)] text-right transition-colors group-hover:bg-[var(--bg-surface-2)]"
-                          style={{ boxShadow: "-6px 0 12px -6px rgba(0,0,0,0.08)" }}
-                        >
-                          <div className="flex items-center justify-end gap-1">
-                            <button
-                              type="button"
-                              title="Open Full Order Editor"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
-                              }}
-                              className="console-btn-primary whitespace-nowrap px-2.5 py-1 text-[10.5px]"
-                            >
-                              Full Editor
-                            </button>
-                            {onEditOrder && (
+                      <td
+                        className="sticky right-0 z-20 bg-[var(--bg-surface)] text-right transition-colors group-hover:bg-[var(--bg-surface-2)]"
+                        style={{ boxShadow: "-6px 0 12px -6px rgba(0,0,0,0.08)" }}
+                      >
+                        <div className="flex items-center justify-end gap-1">
+                          <button
+                            type="button"
+                            disabled={billBusyId === String(order.id)}
+                            title="Generate Customer Bill (PDF)"
+                            aria-label="Generate Customer Bill PDF"
+                            onClick={(e) => handleQuickBillPdf(order, e)}
+                            className="rounded-lg border px-2 py-1 text-[10.5px] font-semibold inline-flex items-center gap-1 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent-ink)] disabled:opacity-50"
+                            style={{
+                              borderColor: "var(--border-hairline)",
+                              color: "var(--text-secondary)",
+                              backgroundColor: "var(--bg-surface-2)",
+                            }}
+                          >
+                            <FiFileText size={11.5} />
+                            <span className="hidden xl:inline">{billBusyId === String(order.id) ? "…" : "Bill"}</span>
+                          </button>
+                          {!isViewer && (
+                            <>
+                              <button
+                                type="button"
+                                title="Open Full Order Editor"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  navigate(`/admin/order-editor/${encodeURIComponent(order.id)}`);
+                                }}
+                                className="console-btn-primary whitespace-nowrap px-2.5 py-1 text-[10.5px]"
+                              >
+                                Full Editor
+                              </button>
+                              {onEditOrder && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onEditOrder(order);
+                                  }}
+                                  className="rounded-lg p-1.5 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent-ink)]"
+                                  style={{ color: "var(--text-muted)" }}
+                                  title="Quick Edit"
+                                >
+                                  <FiEdit2 size={13.5} />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  onEditOrder(order);
+                                  setTestOrderError("");
+                                  setTestOrderReason("");
+                                  setTestOrderTarget(order);
                                 }}
-                                className="rounded-lg p-1.5 transition-colors hover:bg-[var(--accent-soft)] hover:text-[var(--accent-ink)]"
-                                style={{ color: "var(--text-muted)" }}
-                                title="Quick Edit"
+                                className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-amber-bg)] hover:text-[var(--sem-amber-fg)]"
+                                style={{ color: isTestOrderRow(order) ? "var(--sem-amber-fg)" : "var(--text-muted)" }}
+                                title={isTestOrderRow(order) ? "Unmark Test Order" : "This was a Test Order"}
                               >
-                                <FiEdit2 size={13.5} />
+                                <FiFlag size={13.5} />
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setTestOrderError("");
-                                setTestOrderReason("");
-                                setTestOrderTarget(order);
-                              }}
-                              className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-amber-bg)] hover:text-[var(--sem-amber-fg)]"
-                              style={{ color: isTestOrderRow(order) ? "var(--sem-amber-fg)" : "var(--text-muted)" }}
-                              title={isTestOrderRow(order) ? "Unmark Test Order" : "This was a Test Order"}
-                            >
-                              <FiFlag size={13.5} />
-                            </button>
-                            {onDeleteOrder && (
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  onDeleteOrder(order);
-                                }}
-                                className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)]"
-                                style={{ color: "var(--text-muted)" }}
-                                title="Delete Order"
-                              >
-                                <FiTrash2 size={13.5} />
-                              </button>
-                            )}
-                            <FiChevronRight size={13} style={{ color: "var(--text-subtle)" }} />
-                          </div>
-                        </td>
-                      )}
+                              {onDeleteOrder && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onDeleteOrder(order);
+                                  }}
+                                  className="rounded-lg p-1.5 transition-colors hover:bg-[var(--sem-rose-bg)] hover:text-[var(--sem-rose-fg)]"
+                                  style={{ color: "var(--text-muted)" }}
+                                  title="Delete Order"
+                                >
+                                  <FiTrash2 size={13.5} />
+                                </button>
+                              )}
+                            </>
+                          )}
+                          <FiChevronRight size={13} style={{ color: "var(--text-subtle)" }} />
+                        </div>
+                      </td>
                     </tr>
 
                     {/* Expandable Service Breakdown Row */}
                     {expandedOrderId === order.id && order.serviceBreakdown?.length > 1 && (
                       <tr style={{ backgroundColor: "var(--bg-surface-2)" }}>
-                        <td colSpan={!isViewer ? 11 : 10} className="py-2.5 px-4">
+                        <td colSpan={11} className="py-2.5 px-4">
                           <div
                             className="flex flex-wrap gap-2 border-l-2 pl-3"
                             style={{ borderColor: "var(--accent)" }}
@@ -1587,6 +1644,7 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                   <div className="flex shrink-0 flex-col items-end gap-1">
                     <StatusPill tone={STATUS_TONE[humanizeOrderStatus(order.status)] || STATUS_TONE[order.status] || "slate"} label={humanizeOrderStatus(order.status)} size="xs" />
                     {isTestOrderRow(order) && <StatusPill tone="amber" label="Test Order" size="xs" />}
+                    {order._fromFullDb && <StatusPill tone="blue" label="Full DB" size="xs" />}
                     {(() => {
                       const d = classifyOrderDelay(order);
                       if (!d.isOperationalDelay && !d.isCustomerHold) return null;
@@ -1673,6 +1731,19 @@ export default function TransactionsLogDashboard({ currentOrders, onAddOrder, on
                             <FiTruck size={11} />
                             {order.pickupRiderName || order.riderName || "Not assigned"}
                           </span>
+                          <button
+                            type="button"
+                            disabled={billBusyId === String(order.id)}
+                            onClick={(e) => handleQuickBillPdf(order, e)}
+                            className="inline-flex items-center gap-1 rounded border px-2 py-0.5 text-[10px] font-semibold disabled:opacity-50"
+                            style={{
+                              backgroundColor: "var(--accent-soft)",
+                              borderColor: "var(--accent-border)",
+                              color: "var(--accent-ink)",
+                            }}
+                          >
+                            <FiFileText size={10} /> {billBusyId === String(order.id) ? "…" : "Bill PDF"}
+                          </button>
                           {!isViewer && (
                             <button
                               type="button"
