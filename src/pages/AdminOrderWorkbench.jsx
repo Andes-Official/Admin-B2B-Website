@@ -45,6 +45,7 @@ import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import { RollingNumber, StatusPill } from "../components/ui";
 import ManualEditConfirmModal from "../components/Shared/ManualEditConfirmModal";
 import { analyzeOrderManualEditConsequences } from "../utils/manualEditConsequences";
+import { extractWorkbenchLines, serializeWorkbenchLines } from "../utils/workbenchLines";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useStoreConfig } from "../hooks/useStoreConfig";
 import { useSharedDarkStoreSlots, useSharedJuteBags, useSharedRiders } from "../utils/sharedFirestoreCollections";
@@ -287,98 +288,10 @@ function lookupCatalogRate(name, isKg, byKey) {
 }
 
 function extractLinesFromOrder(order, ver, catalogByKey) {
-  const out = [];
-  if (Array.isArray(ver?.lines) && ver.lines.length > 0) {
-    ver.lines.forEach((l, i) => {
-      const name = String(l.name || l.label || l.service || "").trim();
-      if (!name) return;
-      const g = l.group || groupFromName(name);
-      const isKg = g === "wash_fold" || g === "wash_iron";
-      const rate = toNum(l.rate || l.unitRate) || lookupCatalogRate(name, isKg, catalogByKey);
-      out.push({
-        uid: `ver_${i}_${Date.now()}`,
-        name,
-        group: g,
-        isKg,
-        kg: toNum(l.kg ?? l.weight),
-        qty: Math.round(toNum(l.qty ?? l.quantity ?? l.pieces ?? (isKg ? 0 : 1))),
-        rate,
-      });
-    });
-    return out;
-  }
-  if (Array.isArray(order?.serviceBreakdown) && order.serviceBreakdown.length > 0) {
-    order.serviceBreakdown.forEach((l, i) => {
-      const name = String(l.name || l.serviceType || "").trim();
-      if (!name) return;
-      const g = groupFromName(name);
-      const isKg = g === "wash_fold" || g === "wash_iron";
-      const kg = toNum(l.weight ?? l.kg);
-      const qty = Math.round(toNum(l.quantity ?? l.pieces ?? l.qty ?? (isKg ? 0 : 1)));
-      const inferred = isKg && kg > 0 && toNum(l.amount) > 0 ? round0(toNum(l.amount) / kg) : (!isKg && qty > 0 && toNum(l.amount) > 0 ? round0(toNum(l.amount) / qty) : 0);
-      const rate = toNum(l.rate || l.unitRate) || inferred || lookupCatalogRate(name, isKg, catalogByKey);
-      out.push({
-        uid: `sb_${i}_${Date.now()}`,
-        name,
-        group: g,
-        isKg,
-        kg,
-        qty,
-        rate,
-      });
-    });
-    return out;
-  }
-  const seenKeys = new Set();
-  const pushItem = (nameRaw, qtyVal, kgVal, rateVal) => {
-    const clean = String(nameRaw || "").replace(/_(regular|instant|premium|deal)$/i, "").replace(/_/g, " ").trim();
-    if (!clean) return;
-    const lk = clean.toLowerCase();
-    if (seenKeys.has(lk)) return;
-    seenKeys.add(lk);
-    const g = groupFromName(clean);
-    const isKg = g === "wash_fold" || g === "wash_iron";
-    const rate = toNum(rateVal) || lookupCatalogRate(clean, isKg, catalogByKey);
-    out.push({
-      uid: `raw_${out.length}_${Date.now()}`,
-      name: clean,
-      group: g,
-      isKg,
-      kg: toNum(kgVal),
-      qty: Math.round(toNum(qtyVal || (isKg ? 0 : 1))),
-      rate,
-    });
-  };
-  if (order?.perKgDetails && typeof order.perKgDetails === "object") {
-    Object.entries(order.perKgDetails).forEach(([k, v]) => {
-      pushItem(k, v?.count ?? v?.qty ?? v?.quantity ?? 0, v?.weight ?? v?.kg ?? order.clothesWeightKg ?? order.weight ?? 0, v?.rate);
-    });
-  }
-  if (Array.isArray(order?.services)) {
-    order.services.forEach((s) => {
-      if (typeof s === "string") pushItem(s, 1, 0, 0);
-      else if (s && typeof s === "object") {
-        pushItem(s.serviceName || s.service || s.name, s.quantity ?? s.pieces ?? s.qty ?? 1, s.weight ?? s.kg ?? 0, s.rate ?? s.unitRate ?? 0);
-      }
-    });
-  } else if (order?.services && typeof order.services === "object") {
-    Object.entries(order.services).forEach(([k, v]) => {
-      const q = typeof v === "number" ? v : toNum(v?.quantity ?? v?.qty ?? 1);
-      pushItem(k, q, 0, typeof v === "object" ? v?.rate : 0);
-    });
-  }
-  if (Array.isArray(order?.extraServices)) {
-    order.extraServices.forEach((s) => {
-      if (s && typeof s === "object") {
-        pushItem(s.name || s.service || s.serviceName, s.quantity ?? s.qty ?? 1, s.weightKg ?? s.weight ?? 0, s.rate ?? s.unitRate ?? 0);
-      }
-    });
-  }
-  if (out.length === 0 && (order?.service || toNum(order?.clothesWeightKg ?? order?.weight) > 0)) {
-    const nm = order?.service || "Wash & Fold";
-    pushItem(nm, toNum(order?.clothesCount ?? order?.items ?? 0), toNum(order?.clothesWeightKg ?? order?.weight ?? 0), order?.ratePerKg);
-  }
-  return out;
+  return extractWorkbenchLines(order, ver, catalogByKey, {
+    groupFromName,
+    lookupCatalogRate,
+  });
 }
 
 let _pricesCatalogCache = { ts: 0, value: null, inflight: null };
@@ -443,6 +356,7 @@ export default function AdminOrderWorkbench() {
 
   // Editable form state
   const initializedKeyRef = useRef("");
+  const initialLinesSigRef = useRef("[]");
   const [dirty, setDirty] = useState(false);
   const [orderForm, setOrderForm] = useState(null);
   const [serviceLines, setServiceLines] = useState([]);
@@ -638,7 +552,9 @@ export default function AdminOrderWorkbench() {
       isTestOrder: Boolean(ord.isTestOrder || ord.isTest || ord.testOrder || ord.isDemo),
     });
 
-    setServiceLines(extractLinesFromOrder(ord, ver, catalog.byKey));
+    const extractedLines = extractLinesFromOrder(ord, ver, catalog.byKey);
+    initialLinesSigRef.current = serializeWorkbenchLines(extractedLines);
+    setServiceLines(extractedLines);
 
     setBagEdits(buildBagEditRows(ord, bags, allBagsByKey));
 
@@ -731,7 +647,9 @@ export default function AdminOrderWorkbench() {
           currentVer = snap.exists() ? { id: snap.id, ...snap.data() } : null;
           setVerDoc(currentVer);
           if (currentOrder && initializedKeyRef.current === `${resolvedCol}:${targetId}` && !dirty) {
-            setServiceLines(extractLinesFromOrder(currentOrder, currentVer, catalog.byKey));
+            const refreshedLines = extractLinesFromOrder(currentOrder, currentVer, catalog.byKey);
+            initialLinesSigRef.current = serializeWorkbenchLines(refreshedLines);
+            setServiceLines(refreshedLines);
           }
         },
         () => {}
@@ -1323,6 +1241,7 @@ export default function AdminOrderWorkbench() {
       setSaveErr("Enter a valid customer name (at least 2 letters, not a placeholder like Unknown/Unnamed).");
       return;
     }
+    const itemsChanged = serializeWorkbenchLines(serviceLines) !== initialLinesSigRef.current;
     const impact = analyzeOrderManualEditConsequences({
       beforeOrder: orderDoc,
       draft: {
@@ -1334,9 +1253,13 @@ export default function AdminOrderWorkbench() {
         paymentStatus: paymentForm.status,
         paymentMethod: paymentForm.method,
         paymentId: paymentForm.paymentId,
-        weight: billSummary.totalServiceKg,
-        items: billSummary.totalServicePcs,
-        itemsChanged: true,
+        ...(itemsChanged
+          ? {
+              weight: billSummary.totalServiceKg,
+              items: billSummary.totalServicePcs,
+              itemsChanged: true,
+            }
+          : { itemsChanged: false }),
         area: orderForm.area,
         address: orderForm.address,
         pickupDate: orderForm.pickupDate,

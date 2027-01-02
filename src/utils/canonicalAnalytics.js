@@ -1141,9 +1141,10 @@ export function computeCanonicalAnalytics({
   const prevEnd = addIstDays(start, -1);
   const prevStart = addIstDays(prevEnd, -(spanDays - 1));
 
-  // For single-day operational views (1d / Today), delivered & revenue follow delivery date (IST)
-  // excluding manual backdated old-order cleanups, matching Manager & Checklist.
-  const isSingleDayView = spanDays === 1 && !isAllTime;
+  // Consistent delivery-day revenue recognition across ALL non-all-time windows
+  // (1d, MTD, 3d, 7d, 30d, 90d, custom) so 1d <= MTD <= 3d <= 7d holds monotonically.
+  // Manual backdated cleanups (>=3d late) anchor to dropDay/dayStr so they never
+  // inflate Today/MTD yet remain included in 30d/All totals.
   const isManualBackdatedRow = (r) => {
     if (!r.isDelivered || !r.deliveredMs) return false;
     const delDay = msToIstDay(r.deliveredMs);
@@ -1151,29 +1152,37 @@ export function computeCanonicalAnalytics({
     if (!delDay || !baseline) return false;
     return dayDiffIst(baseline, delDay) >= 3;
   };
-  const revDayOf = (r) => {
-    if (r.b2b) return r.dayStr;
-    if (r.isDelivered && r.deliveredMs) return msToIstDay(r.deliveredMs);
+  const delDayOf = (r) => {
+    if (r.b2b || !r.isDelivered) return r.dayStr;
+    if (r.deliveredMs) {
+      return isManualBackdatedRow(r) ? (r.dropDay || r.dayStr) : msToIstDay(r.deliveredMs);
+    }
     return r.dayStr;
   };
+  const revDayOf = (r) => {
+    if (r.b2b) return r.dayStr;
+    if (r.isDelivered) return delDayOf(r);
+    return r.dayStr;
+  };
+  const inWindow = (day, winStart, winEnd) => Boolean(day && day >= winStart && day <= winEnd);
 
-  const periodRows = scopedAll.filter((r) => r.dayStr >= start && r.dayStr <= end);
-  const prevRows = isAllTime ? [] : scopedAll.filter((r) => r.dayStr >= prevStart && r.dayStr <= prevEnd);
+  const periodRows = scopedAll.filter((r) => inWindow(r.dayStr, start, end));
+  const prevRows = isAllTime ? [] : scopedAll.filter((r) => inWindow(r.dayStr, prevStart, prevEnd));
 
-  const deliveredRows = isSingleDayView
-    ? scopedAll.filter((r) => r.isDelivered && r.deliveredMs && msToIstDay(r.deliveredMs) === end && !isManualBackdatedRow(r))
-    : periodRows.filter((r) => r.isDelivered);
-  const revenueRows = isSingleDayView
-    ? scopedAll.filter((r) => r.isRevenueEligible && revDayOf(r) === end && !isManualBackdatedRow(r))
-    : periodRows.filter((r) => r.isRevenueEligible);
+  const deliveredRows = isAllTime
+    ? scopedAll.filter((r) => r.isDelivered)
+    : scopedAll.filter((r) => r.isDelivered && inWindow(delDayOf(r), start, end));
+  const revenueRows = isAllTime
+    ? scopedAll.filter((r) => r.isRevenueEligible)
+    : scopedAll.filter((r) => r.isRevenueEligible && inWindow(revDayOf(r), start, end));
   const cancelledRows = periodRows.filter((r) => r.isCancelled);
   const openRows = periodRows.filter((r) => r.isOpen);
   const overdueRows = openRows.filter((r) => r.isOverdue);
   const stuckLegacyRows = openRows.filter((r) => r.isStuckLegacy);
 
-  const prevRevenueRows = isSingleDayView
-    ? scopedAll.filter((r) => r.isRevenueEligible && revDayOf(r) === prevEnd && !isManualBackdatedRow(r))
-    : prevRows.filter((r) => r.isRevenueEligible);
+  const prevRevenueRows = isAllTime
+    ? []
+    : scopedAll.filter((r) => r.isRevenueEligible && inWindow(revDayOf(r), prevStart, prevEnd));
 
   // Reconciled Headline KPIs — exact sum of revenueRows so B2C + B2B === Net Revenue identically
   const grossRevenueRaw = revenueRows.reduce((s, r) => s + r.gross, 0);
@@ -1292,23 +1301,16 @@ export function computeCanonicalAnalytics({
     if (r.isCancelled) {
       slot.cancelled += 1;
     }
-    if (!isSingleDayView) {
-      if (r.isDelivered) {
-        slot.delivered += 1;
-      }
-      if (r.isRevenueEligible) {
-        slot.netRevenue += r.net;
-        slot.weightKg = round1(slot.weightKg + r.weightKg);
-      }
-    }
   }
-  if (isSingleDayView) {
-    const slot = dailyMap.get(end);
-    if (slot) {
-      slot.delivered = deliveredRows.length;
-      slot.netRevenue = revenueRows.reduce((s, r) => s + r.net, 0);
-      slot.weightKg = round1(revenueRows.reduce((s, r) => s + r.weightKg, 0));
-    }
+  for (const r of deliveredRows) {
+    const slot = dailyMap.get(delDayOf(r));
+    if (slot) slot.delivered += 1;
+  }
+  for (const r of revenueRows) {
+    const slot = dailyMap.get(revDayOf(r));
+    if (!slot) continue;
+    slot.netRevenue += r.net;
+    slot.weightKg = round1(slot.weightKg + r.weightKg);
   }
   const dailySeries = Array.from(dailyMap.values()).map((d) => ({ ...d, netRevenue: Math.round(d.netRevenue) }));
 
@@ -1534,7 +1536,7 @@ export function computeCanonicalAnalytics({
         ordersCancelled,
         ordersOverdue,
         ordersStuckLegacy,
-        deliveryRatePct: roundPct(ordersDelivered, ordersPlaced),
+        deliveryRatePct: Math.min(100, roundPct(ordersDelivered, ordersPlaced)),
         cancelRatePct: roundPct(ordersCancelled, ordersPlaced),
         grossRevenue,
         discounts,
@@ -1642,10 +1644,11 @@ export function computeCanonicalAnalytics({
     };
   });
 
-  // Order Leakage Sankey (STRICT conservation: zero negative, zero double-count)
+  // Order Leakage Sankey (STRICT conservation using placed cohort so delivered-from-prior-day never breaks conservation)
+  const cohortDeliveredCount = periodRows.filter((r) => r.isDelivered).length;
   const awaitingPickupCount = openRows.filter((r) => !r.isPickedUp).length;
   const inProcessingCount = openRows.filter((r) => r.isPickedUp).length;
-  const pickedUpCount = ordersDelivered + inProcessingCount;
+  const pickedUpCount = cohortDeliveredCount + inProcessingCount;
   const sankeyLinks = [];
   const sankeyNodeSet = new Set();
   const addLink = (source, target, value) => {
@@ -1661,7 +1664,7 @@ export function computeCanonicalAnalytics({
     for (const c of cancellations) {
       if (c.count > 0) addLink("Placed", `Cancelled: ${c.bucket}`, c.count);
     }
-    addLink("Picked Up", "Delivered", ordersDelivered);
+    addLink("Picked Up", "Delivered", cohortDeliveredCount);
     addLink("Picked Up", "In Processing", inProcessingCount);
   }
   const sankey = {
@@ -1669,7 +1672,7 @@ export function computeCanonicalAnalytics({
     links: sankeyLinks,
     conserved:
       ordersPlaced === awaitingPickupCount + ordersCancelled + pickedUpCount &&
-      pickedUpCount === ordersDelivered + inProcessingCount,
+      pickedUpCount === cohortDeliveredCount + inProcessingCount,
   };
 
   // 24×7 Day×Hour IST Demand Heatmap ([hour 0..23, day 0..6, count])
@@ -2057,7 +2060,7 @@ export function computeCanonicalAnalytics({
       ordersCancelled,
       ordersOverdue,
       ordersStuckLegacy,
-      deliveryRatePct: roundPct(ordersDelivered, ordersPlaced),
+      deliveryRatePct: Math.min(100, roundPct(ordersDelivered, ordersPlaced)),
       cancelRatePct: roundPct(ordersCancelled, ordersPlaced),
       grossRevenue,
       discounts,

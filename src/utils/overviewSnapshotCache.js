@@ -1,4 +1,4 @@
-export const OVERVIEW_SNAP_STORAGE_KEY = "andes_overview_snap_v1";
+export const OVERVIEW_SNAP_STORAGE_KEY = "andes_overview_snap_v2";
 export const LAST_PORTAL_TARGET_KEY = "andes_last_portal_target_v1";
 export const OVERVIEW_SNAP_MAX_AGE_MS = 4 * 60 * 60 * 1000;
 const OVERVIEW_SNAP_MAX_ENTRIES = 6;

@@ -1356,9 +1356,9 @@ export default function SubscribersLivePanel() {
       <div className="console-card flex flex-wrap items-center justify-between gap-2 p-2.5">
         <div className="flex flex-wrap items-center gap-1.5">
           {[
-            ["customers", `Real Customers Only (${stats.total})`],
-            ["internal", `Staff / Dev / Test (${stats.internalTotal} · ${stats.internalActive} active)`],
-            ["all", `All (${stats.allTotal})`],
+            ["customers", subs ? `Real Customers Only (${stats.total})` : "Real Customers Only"],
+            ["internal", subs ? `Staff / Dev / Test (${stats.internalTotal} · ${stats.internalActive} active)` : "Staff / Dev / Test"],
+            ["all", subs ? `All (${stats.allTotal})` : "All"],
           ].map(([k, lbl]) => {
             const active = scopeFilter === k;
             return (
@@ -1391,10 +1391,10 @@ export default function SubscribersLivePanel() {
       {/* Generation Filter Pills */}
       <div className="flex flex-wrap items-center gap-1.5">
         {[
-          ["all", `All (${scopedCounts.total})`],
-          ["legacy", `Previous / Legacy Plans (${scopedCounts.legacy})`],
-          ["dec2026", `Dec 2026 Plans (${scopedCounts.dec})`],
-          ["employee", `Employee Benefit (${stats.employeeCount})`],
+          ["all", subs ? `All (${scopedCounts.total})` : "All"],
+          ["legacy", subs ? `Previous / Legacy Plans (${scopedCounts.legacy})` : "Previous / Legacy Plans"],
+          ["dec2026", subs ? `Dec 2026 Plans (${scopedCounts.dec})` : "Dec 2026 Plans"],
+          ["employee", subs ? `Employee Benefit (${stats.employeeCount})` : "Employee Benefit"],
         ].map(([k, lbl]) => {
           const active = genFilter === k;
           return (
@@ -1514,10 +1514,10 @@ export default function SubscribersLivePanel() {
         </div>
 
         <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="console-input w-auto text-[12px]">
-          <option value="all">All ({scopedCounts.total})</option>
-          <option value="active">Active ({scopedCounts.active})</option>
-          <option value="deactivated">Deactivated ({scopedCounts.deactivated})</option>
-          <option value="expired">Expired ({scopedCounts.expired})</option>
+          <option value="all">{subs ? `All (${scopedCounts.total})` : "All"}</option>
+          <option value="active">{subs ? `Active (${scopedCounts.active})` : "Active"}</option>
+          <option value="deactivated">{subs ? `Deactivated (${scopedCounts.deactivated})` : "Deactivated"}</option>
+          <option value="expired">{subs ? `Expired (${scopedCounts.expired})` : "Expired"}</option>
         </select>
 
         <select

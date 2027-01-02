@@ -5,6 +5,7 @@ import { describe, expect, it, beforeEach, afterEach } from "vitest";
 import {
   clearOverviewSnapshots,
   OVERVIEW_SNAP_MAX_AGE_MS,
+  OVERVIEW_SNAP_STORAGE_KEY,
   readOverviewSnapshot,
   writeOverviewSnapshot,
 } from "../overviewSnapshotCache";
@@ -511,7 +512,7 @@ describe("overviewSnapshotCache safety & isolation", () => {
 
     // Pre-existing poisoned entry in localStorage is rejected on read
     globalThis.localStorage.setItem(
-      "andes_overview_snap_v1",
+      OVERVIEW_SNAP_STORAGE_KEY,
       JSON.stringify({
         "admin-1|all|2027-01-01|2027-01-02": {
           uid: "admin-1",
