@@ -2352,7 +2352,7 @@ export function AnalyticsView({ orders = [], catalog = [], complaints = [], issu
       {resolvedTab === "executive" && <ExecutiveRevenueTab data={data} isDark={isDark} />}
       {resolvedTab === "orders" && <OrdersLeakageTab data={data} isDark={isDark} />}
       {resolvedTab === "customers" && <CustomersCohortsTab data={data} isDark={isDark} />}
-      {resolvedTab === "memberships" && <SubscriptionsPassTab isDark={isDark} />}
+      {resolvedTab === "memberships" && <SubscriptionsPassTab isDark={isDark} orders={orders} />}
       {resolvedTab === "services" && <ServicesOpsTab data={data} isDark={isDark} />}
       {resolvedTab === "riders" && (
         <RidersZonesTab data={data} isDark={isDark} getManagerPortalUrl={getManagerPortalUrl} />

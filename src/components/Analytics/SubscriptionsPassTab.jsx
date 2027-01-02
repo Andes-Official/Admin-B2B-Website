@@ -3,6 +3,8 @@ import { httpsCallable } from "firebase/functions";
 import { FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
 import { functions } from "../../firebase";
 import { ADMIN_CACHE_KEYS, ADMIN_SESSION_KEYS, getOrFetchCached } from "../../utils/adminDataCache";
+import { computeSubscriptionUsageEconomics, matchesCustomerDeepLink } from "../../utils/subscriptionEconomics";
+import SubscriberDetailDrawer from "../Services/SubscriberDetailDrawer";
 import EChartCard from "../ui/EChartCard";
 import {
   ConsoleSkeleton,
@@ -284,7 +286,7 @@ function MembershipKpi({ label, value, prefix = "", formatINR = false, sub, form
   );
 }
 
-export default function SubscriptionsPassTab({ isDark = false }) {
+export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
   const pal = palette(isDark);
   const [payload, setPayload] = useState(() =>
     cachedMembershipData && Date.now() - cachedMembershipAt < CACHE_TTL_MS
@@ -297,6 +299,8 @@ export default function SubscriptionsPassTab({ isDark = false }) {
   const [kindFilter, setKindFilter] = useState("all"); // all | subscription | pass | employee | expiring | special
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   const loadData = useCallback(async (force = false) => {
     if (!force && cachedMembershipData && Date.now() - cachedMembershipAt < CACHE_TTL_MS) {
@@ -351,6 +355,85 @@ export default function SubscriptionsPassTab({ isDark = false }) {
   const normalized = useMemo(
     () => normalizeRecords(payload?.subscribers || [], payload?.passHolders || []),
     [payload]
+  );
+
+  const economics = useMemo(
+    () =>
+      computeSubscriptionUsageEconomics({
+        subscribers: payload?.subscribers || [],
+        passHolders: payload?.passHolders || [],
+        orders,
+        scope,
+      }),
+    [payload?.subscribers, payload?.passHolders, orders, scope]
+  );
+
+  const allEconomics = useMemo(
+    () =>
+      computeSubscriptionUsageEconomics({
+        subscribers: payload?.subscribers || [],
+        passHolders: payload?.passHolders || [],
+        orders,
+        scope: "all",
+      }),
+    [payload?.subscribers, payload?.passHolders, orders]
+  );
+
+  useEffect(() => {
+    if (deepLinkHandled || !payload || typeof window === "undefined") return;
+    const customerQ = new URLSearchParams(window.location.search).get("customer") || "";
+    if (!customerQ.trim()) {
+      setDeepLinkHandled(true);
+      return;
+    }
+    const match = allEconomics.members.find((m) => matchesCustomerDeepLink(m, customerQ));
+    if (match) {
+      if (match.isInternal) setScope("all");
+      setSearch(match.name || match.phone || customerQ);
+      setSelectedMember(match);
+    }
+    setDeepLinkHandled(true);
+  }, [deepLinkHandled, payload, allEconomics.members]);
+
+  const economicsChartOption = useMemo(() => {
+    const { totalPlanRevenue, totalCoveredValue, totalExtraNormalSpend } = economics.summary;
+    if (totalPlanRevenue <= 0 && totalCoveredValue <= 0 && totalExtraNormalSpend <= 0) return null;
+    return {
+      tooltip: { trigger: "axis", axisPointer: { type: "shadow" }, valueFormatter: (v) => inr(v) },
+      grid: { left: 16, right: 24, top: 20, bottom: 26, containLabel: true },
+      xAxis: { type: "category", data: ["Plan Fees Collected", "Plan Value Consumed", "Extra Normal Spend"] },
+      yAxis: { type: "value", axisLabel: { formatter: (v) => `₹${v}` } },
+      series: [
+        {
+          type: "bar",
+          barMaxWidth: 46,
+          data: [
+            { value: totalPlanRevenue, itemStyle: { color: pal.accent, borderRadius: [6, 6, 0, 0] } },
+            { value: totalCoveredValue, itemStyle: { color: pal.violet, borderRadius: [6, 6, 0, 0] } },
+            { value: totalExtraNormalSpend, itemStyle: { color: pal.emerald, borderRadius: [6, 6, 0, 0] } },
+          ],
+          label: { show: true, position: "top", formatter: (p) => inr(p.value), color: pal.text, fontSize: 11, fontWeight: 600 },
+        },
+      ],
+    };
+  }, [economics.summary, pal]);
+
+  const activeSelectedMember = useMemo(() => {
+    if (!selectedMember) return null;
+    return (
+      (selectedMember.uid && allEconomics.byUid[selectedMember.uid])
+      || (selectedMember.phone10 && allEconomics.byPhone[selectedMember.phone10])
+      || selectedMember
+    );
+  }, [selectedMember, allEconomics.byUid, allEconomics.byPhone]);
+
+  const findEconForRow = useCallback(
+    (r) => {
+      const uid = String(r?.uid || r?.activationRow?.uid || "").trim();
+      const ph = String(r?.phone || "").replace(/\D/g, "").slice(-10);
+      return (uid && economics.byUid[uid]) || (ph && economics.byPhone[ph]) || (uid && allEconomics.byUid[uid]) || (ph && allEconomics.byPhone[ph]) || null;
+    },
+    [economics.byUid, economics.byPhone, allEconomics.byUid, allEconomics.byPhone]
   );
 
   const scopedRows = useMemo(() => {
@@ -727,6 +810,60 @@ export default function SubscriptionsPassTab({ isDark = false }) {
         <ConsoleSkeleton variant="page" />
       ) : (
         <>
+          {/* Subscription Usage & Spend Economics */}
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <MembershipKpi
+              label="Plan Fees Collected"
+              value={economics.summary.totalPlanRevenue}
+              prefix="₹"
+              formatINR
+              sub={`${economics.summary.totalMembers} memberships in scope`}
+              formula={{
+                title: "Plan Fees Collected",
+                formula: "Sum of recorded subscription & Andes Pass fees paid",
+                calculation: `${inr(economics.summary.totalPlanRevenue)} (excl. Employee Benefit)`,
+              }}
+            />
+            <MembershipKpi
+              label="Plan Value Consumed"
+              value={economics.summary.totalCoveredValue}
+              prefix="₹"
+              formatINR
+              sub={`${economics.summary.valueUtilizationRatioPct}% of fees · ${economics.summary.subscribersUsingPlanCount} using plan`}
+              formula={{
+                title: "Retail Value Consumed Under Plans",
+                formula: "Sum of catalog service value covered by plan discounts",
+                calculation: `${inr(economics.summary.totalCoveredValue)} ÷ ${inr(economics.summary.totalPlanRevenue)} = ${economics.summary.valueUtilizationRatioPct}% utilization`,
+              }}
+            />
+            <MembershipKpi
+              label="Extra Normal Spend"
+              value={economics.summary.totalExtraNormalSpend}
+              prefix="₹"
+              formatINR
+              sub={`${economics.summary.subscribersUsingNormalServicesCount} member(s) buying outside plan`}
+              formula={{
+                title: "Extra Out-of-Plan Spend",
+                formula: "Sum of paid/due charges on regular or uncovered orders by subscribers",
+                calculation: `Combined member LTV: ${inr(economics.summary.combinedSubscriberLtv)}`,
+              }}
+            />
+            <MembershipKpi
+              label="Zero-Usage Active"
+              value={economics.summary.subscribersWithZeroUsageCount}
+              sub={`${economics.summary.totalClothesUsed} pcs · ${economics.summary.totalKgUsed} kg used overall`}
+            />
+          </div>
+
+          <EChartCard
+            title="Plan Fees vs Value Consumed vs Extra Normal Spend"
+            subtitle="Shows whether subscribers are redeeming their plans, leaving value unused, or spending extra on normal services"
+            option={economicsChartOption}
+            height={230}
+            empty={!economicsChartOption}
+            emptyText="No subscription or order economics data yet."
+          />
+
           {/* 4 Rich ECharts Cards */}
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
             <div className="min-w-0 lg:col-span-7">
@@ -862,12 +999,21 @@ export default function SubscriptionsPassTab({ isDark = false }) {
                         <th>Start Date</th>
                         <th>End Date</th>
                         <th className="text-right">Days Left</th>
+                        <th className="text-right">Clothes / Orders</th>
+                        <th className="text-right">Plan Value Used</th>
+                        <th className="text-right">Extra Spend</th>
                         <th className="text-right">Amount</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {tableRows.map((r) => (
-                        <tr key={r.id}>
+                      {tableRows.map((r) => {
+                        const econ = findEconForRow(r);
+                        return (
+                        <tr
+                          key={r.id}
+                          onClick={() => econ && setSelectedMember(econ)}
+                          className={econ ? "cursor-pointer hover:bg-[var(--bg-surface-2)]" : undefined}
+                        >
                           <td>
                             <div className="font-semibold text-[var(--text-primary)]">{r.name}</div>
                             <div className="text-[11px] text-[var(--text-muted)]">
@@ -923,18 +1069,34 @@ export default function SubscriptionsPassTab({ isDark = false }) {
                                     ? <span className="text-[var(--text-muted)]">{Math.abs(r.daysLeft)}d ago</span>
                                     : <span style={{ color: r.daysLeft <= 7 ? "var(--sem-amber-fg)" : "var(--sem-emerald-fg)" }}>{r.daysLeft}d</span>}
                           </td>
+                          <td className="tabular whitespace-nowrap text-right text-[var(--text-secondary)]">
+                            {econ ? `${econ.totalClothesUsed} pcs · ${econ.ordersCount} ord` : "—"}
+                          </td>
+                          <td className="tabular whitespace-nowrap text-right font-semibold" style={{ color: "var(--sem-violet-fg)" }}>
+                            {econ && econ.planCoveredRetailValue > 0 ? inr(econ.planCoveredRetailValue) : "—"}
+                          </td>
+                          <td className="tabular whitespace-nowrap text-right font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>
+                            {econ && econ.extraNormalSpend > 0 ? inr(econ.extraNormalSpend) : "—"}
+                          </td>
                           <td className="tabular whitespace-nowrap text-right font-semibold text-[var(--text-primary)]">
                             {inr(r.amount)}
                           </td>
                         </tr>
-                      ))}
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
 
                 <div className="divide-y divide-[var(--border-hairline)] md:hidden">
-                  {tableRows.map((r) => (
-                    <div key={r.id} className="space-y-2 p-4 text-[12px]">
+                  {tableRows.map((r) => {
+                    const econ = findEconForRow(r);
+                    return (
+                    <div
+                      key={r.id}
+                      onClick={() => econ && setSelectedMember(econ)}
+                      className={`space-y-2 p-4 text-[12px] ${econ ? "cursor-pointer active:bg-[var(--bg-surface-2)]" : ""}`}
+                    >
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-[var(--text-primary)]">{r.name}</p>
@@ -967,6 +1129,17 @@ export default function SubscriptionsPassTab({ isDark = false }) {
                           size="xs"
                         />
                       </div>
+                      {econ && (econ.ordersCount > 0 || econ.planCoveredRetailValue > 0 || econ.extraNormalSpend > 0) && (
+                        <div className="tabular flex flex-wrap gap-3 text-[11px]">
+                          <span className="text-[var(--text-secondary)]">{econ.totalClothesUsed} pcs · {econ.ordersCount} ord</span>
+                          {econ.planCoveredRetailValue > 0 && (
+                            <span className="font-semibold" style={{ color: "var(--sem-violet-fg)" }}>{inr(econ.planCoveredRetailValue)} used</span>
+                          )}
+                          {econ.extraNormalSpend > 0 && (
+                            <span className="font-semibold" style={{ color: "var(--sem-emerald-fg)" }}>+{inr(econ.extraNormalSpend)} extra</span>
+                          )}
+                        </div>
+                      )}
                       <div className="flex items-center justify-between text-[11px] text-[var(--text-muted)]">
                         <span className="tabular">Start: {fmtDate(r.startMs)}</span>
                         <span className="tabular font-medium text-[var(--text-secondary)]">
@@ -974,13 +1147,15 @@ export default function SubscriptionsPassTab({ isDark = false }) {
                         </span>
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             )}
           </section>
         </>
       )}
+      <SubscriberDetailDrawer member={activeSelectedMember} onClose={() => setSelectedMember(null)} />
     </div>
   );
 }

@@ -41,6 +41,12 @@ import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import FloorPlanCanvas from "../components/DarkStore/FloorPlanCanvas";
 import ConsoleSkeleton from "../components/ui/ConsoleSkeleton";
 import DestructiveConfirmModal from "../components/Shared/DestructiveConfirmModal";
+import ManualDeliveryPaymentModal from "../components/DarkStore/ManualDeliveryPaymentModal";
+import {
+  computeManualDeliveryPaymentPatch,
+  getManualDeliveryDueState,
+  DELIVERY_PAYMENT_OUTCOMES,
+} from "../utils/manualDeliveryPayment";
 import { lazyWithRetry } from "../utils/lazyWithRetry";
 
 const BagStickerManager = lazyWithRetry(() => import("../components/DarkStore/BagStickerManager"));
@@ -159,6 +165,7 @@ export default function AdminDarkStore() {
   const [pastDaysAlert, setPastDaysAlert] = useState(null);
   const [riderDailyOrderCap, setRiderDailyOrderCap] = useState(20);
   const [breakPolicyWorker, setBreakPolicyWorker] = useState(null);
+  const [deliveryPayModal, setDeliveryPayModal] = useState(null); // { bag, order, orderId, orderLabel, colName, dueState, submitting }
 
   const liveInspectingBag = useMemo(
     () => (inspectingBag ? bags.find((b) => b.id === inspectingBag.id) || inspectingBag : null),
@@ -1236,20 +1243,55 @@ export default function AdminDarkStore() {
     if (ops > 0) await batch.commit();
   };
 
-  const handleMarkOrderDelivered = async (bag) => {
+  const handleMarkOrderDelivered = async (bag, { skipConfirm = false, paymentChoice = null, prefetchedOrder = null } = {}) => {
     if (!bag?.id) return;
     const orderId = String(bag.current_order_id || bag.conflict_order_id || "").trim();
     const orderLabel = bag.order_global_number || bag.order_number || bag.conflict_order_number || orderId;
     const bagCode = bagDisplayCode(bag);
-    const ok = window.confirm(
-      orderId
-        ? `Mark Order #${orderLabel} as DELIVERED and release bag ${bagCode}?\n\nAll bags linked to this order will reset to Unassigned and prompt to be placed in Crate 1 (CR1) or Crate 2 (CR2).`
-        : `Release bag ${bagCode} as Unassigned (Marked Delivered) and prompt for Crate 1 (CR1) or Crate 2 (CR2)?`
-    );
-    if (!ok) return;
+    if (!skipConfirm && !paymentChoice) {
+      let orderDoc = prefetchedOrder || null;
+      let resolvedCol = String(bag.current_collection || "cartdetails").trim() || "cartdetails";
+      if (orderId && !orderDoc) {
+        const cols = Array.from(new Set([resolvedCol, "cartdetails", "hostels_orders"]));
+        for (const colName of cols) {
+          const oSnap = await getDoc(doc(db, colName, orderId)).catch(() => null);
+          if (oSnap && oSnap.exists()) {
+            orderDoc = { id: oSnap.id, ...oSnap.data() };
+            resolvedCol = colName;
+            break;
+          }
+        }
+      }
+      if (orderId && orderDoc) {
+        const dueState = getManualDeliveryDueState(orderDoc);
+        if (dueState.requiresPaymentPrompt) {
+          setDeliveryPayModal({
+            bag,
+            order: orderDoc,
+            orderId,
+            orderLabel: `#${orderLabel}`,
+            colName: resolvedCol,
+            dueState,
+            submitting: false,
+          });
+          return;
+        }
+      }
+      const ok = window.confirm(
+        orderId
+          ? `Mark Order #${orderLabel} as DELIVERED and release bag ${bagCode}?\n\nAll bags linked to this order will reset to Unassigned and prompt to be placed in Crate 1 (CR1) or Crate 2 (CR2).`
+          : `Release bag ${bagCode} as Unassigned (Marked Delivered) and prompt for Crate 1 (CR1) or Crate 2 (CR2)?`
+      );
+      if (!ok) return;
+    }
     try {
+      if (paymentChoice) {
+        setDeliveryPayModal((prev) => (prev ? { ...prev, submitting: true } : prev));
+      }
       const actor = client?.email || client?.name || "admin";
+      const actorName = client?.name || actor;
       const actorUid = client?.uid || "";
+      const actorRole = client?.role || "admin";
       const linkedOrderBags = orderId
         ? bags.filter(
             (b) =>
@@ -1281,14 +1323,18 @@ export default function AdminDarkStore() {
             const releasedBagIds = linkedOrderBags.map((b) => b.id);
             const existingDeliveredIds = Array.isArray(od.deliveredJuteBagIds) ? od.deliveredJuteBagIds : [];
             const mergedDeliveredIds = Array.from(new Set([...existingDeliveredIds, ...releasedBagIds, bag.id]));
+            const payPatch = computeManualDeliveryPaymentPatch(
+              od,
+              paymentChoice || {},
+              { email: actor, name: actorName, uid: actorUid, role: actorRole },
+              { source: "admin_portal", timestampFactory: () => serverTimestamp() }
+            );
             const orderPatch = {
               status: "delivered",
               zoneStatus: "delivered",
               deliveredAt: serverTimestamp(),
               deliveredMarkedAt: serverTimestamp(),
               deliveryCompletedAt: serverTimestamp(),
-              deliveredMarkedBy: actor,
-              deliveredMarkedByUid: actorUid,
               deliveredReason: "manual_rack_inspection",
               juteBagsDelivered: true,
               juteBagsDeliveredAt: serverTimestamp(),
@@ -1302,6 +1348,7 @@ export default function AdminDarkStore() {
               conflictFlag: false,
               conflictStatus: "resolved",
               updatedAt: serverTimestamp(),
+              ...payPatch,
             };
             batch.set(doc(db, colName, orderId), orderPatch, { merge: true });
             break;
@@ -2829,6 +2876,32 @@ export default function AdminDarkStore() {
           />
         </Suspense>
       )}
+
+      <ManualDeliveryPaymentModal
+        open={Boolean(deliveryPayModal)}
+        orderLabel={deliveryPayModal?.orderLabel || ""}
+        customerName={deliveryPayModal?.order?.userName || deliveryPayModal?.order?.customerName || ""}
+        bagCode={deliveryPayModal?.bag ? bagDisplayCode(deliveryPayModal.bag) : ""}
+        dueState={deliveryPayModal?.dueState || null}
+        submitting={Boolean(deliveryPayModal?.submitting)}
+        onClose={() => setDeliveryPayModal(null)}
+        onConfirm={async (choice) => {
+          const cur = deliveryPayModal;
+          if (!cur) return;
+          const lbl = DELIVERY_PAYMENT_OUTCOMES.find((o) => o.id === choice.outcome)?.label || choice.outcome;
+          await handleMarkOrderDelivered(cur.bag, { skipConfirm: true, paymentChoice: choice, prefetchedOrder: cur.order });
+          logStaffActivity({
+            action: "dark_store_delivery_payment_confirmed",
+            portal: "b2b",
+            role: client?.role || "",
+            emailOverride: client?.email || "",
+            nameOverride: client?.name || "",
+            uidOverride: client?.uid || "",
+            details: `Confirmed payment (${lbl}${choice.dueReason ? `: ${choice.dueReason}` : ""}) while manually marking ${cur.orderLabel} delivered`,
+          });
+          setDeliveryPayModal(null);
+        }}
+      />
 
       {createOrderModal && (
         <Suspense fallback={null}>

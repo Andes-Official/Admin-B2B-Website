@@ -4,7 +4,9 @@ import { httpsCallable } from "firebase/functions";
 import { FiAlertTriangle, FiCalendar, FiClock, FiDownload, FiInfo, FiRefreshCw, FiSearch, FiSlash, FiUsers, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../../firebase";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
-import { useHostelAuth } from "../../context/HostelAuthContext";
+import { useHostelAuth, useHostelOrders } from "../../context/HostelAuthContext";
+import { computeSubscriptionUsageEconomics, matchesCustomerDeepLink } from "../../utils/subscriptionEconomics";
+import SubscriberDetailDrawer from "./SubscriberDetailDrawer";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useUrlState } from "../../hooks/useUrlState";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
@@ -723,6 +725,7 @@ function DeactivateSubscriptionModal({ target, actorEmail, actorRole, onClose, o
 
 export default function SubscribersLivePanel() {
   const { permissions, client, isViewer, isDeveloper, isSuperAdmin, hasAdminPermissions } = useHostelAuth();
+  const { orders: b2cOrders } = useHostelOrders();
   const { notify } = useConsoleNotice();
   const canExportSubs = Boolean(permissions?.canExportData);
   const canDeactivate = !isViewer && Boolean(
@@ -744,6 +747,8 @@ export default function SubscribersLivePanel() {
   const [error, setError] = useState("");
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [openAuditUid, setOpenAuditUid] = useState(null);
+  const [selectedMember, setSelectedMember] = useState(null);
+  const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
   const [visibleLimit, setVisibleLimit] = useState(100);
@@ -1042,6 +1047,66 @@ export default function SubscribersLivePanel() {
     return sorted;
   }, [scopedSubs, deferredSearch, statusFilter, genFilter, planFilter, profileFilter, sortBy]);
 
+  const economics = useMemo(
+    () =>
+      computeSubscriptionUsageEconomics({
+        subscribers: subs || [],
+        passHolders: [],
+        orders: b2cOrders || [],
+        scope: scopeFilter,
+      }),
+    [subs, b2cOrders, scopeFilter]
+  );
+
+  const allEconomics = useMemo(
+    () =>
+      computeSubscriptionUsageEconomics({
+        subscribers: subs || [],
+        passHolders: [],
+        orders: b2cOrders || [],
+        scope: "all",
+      }),
+    [subs, b2cOrders]
+  );
+
+  useEffect(() => {
+    if (deepLinkHandled || !subs || typeof window === "undefined") return;
+    const customerQ = new URLSearchParams(window.location.search).get("customer") || "";
+    if (!customerQ.trim()) {
+      setDeepLinkHandled(true);
+      return;
+    }
+    const match = allEconomics.members.find((m) => matchesCustomerDeepLink(m, customerQ));
+    if (match) {
+      if (match.isInternal) setScopeFilter("all");
+      setSearch(match.name || match.phone || customerQ);
+      setSelectedMember(match);
+    }
+    setDeepLinkHandled(true);
+  }, [deepLinkHandled, subs, allEconomics.members, setScopeFilter]);
+
+  const activeSelectedMember = useMemo(() => {
+    if (!selectedMember) return null;
+    return (
+      (selectedMember.uid && allEconomics.byUid[selectedMember.uid])
+      || (selectedMember.phone10 && allEconomics.byPhone[selectedMember.phone10])
+      || selectedMember
+    );
+  }, [selectedMember, allEconomics.byUid, allEconomics.byPhone]);
+
+  const openMemberDetail = useCallback(
+    (s) => {
+      if (!s) return;
+      const ph = String(s.phone || "").replace(/\D/g, "").slice(-10);
+      const found =
+        (s.uid && allEconomics.byUid[s.uid])
+        || (ph && allEconomics.byPhone[ph])
+        || null;
+      if (found) setSelectedMember(found);
+    },
+    [allEconomics.byUid, allEconomics.byPhone]
+  );
+
   const exportRows = () => {
     const head = [
       "Customer ID", "Account Type", "Name", "Phone", "Email", "Plan Generation", "Plan", "Status",
@@ -1086,6 +1151,40 @@ export default function SubscribersLivePanel() {
         onClose={() => setDeactivateTarget(null)}
         onDeactivated={handleDeactivated}
       />
+      <SubscriberDetailDrawer member={activeSelectedMember} onClose={() => setSelectedMember(null)} />
+
+      {/* Compact Usage & Spend Economics Strip */}
+      {subs && subs.length > 0 && (
+        <div className="console-bento flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-[12px]">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            <span>
+              <span className="text-[var(--text-muted)]">Plan fees: </span>
+              <strong className="tabular text-[var(--text-primary)]">{inr(economics.summary.totalPlanRevenue)}</strong>
+            </span>
+            <span>
+              <span className="text-[var(--text-muted)]">Plan value consumed: </span>
+              <strong className="tabular" style={{ color: "var(--sem-violet-fg)" }}>
+                {inr(economics.summary.totalCoveredValue)} ({economics.summary.valueUtilizationRatioPct}%)
+              </strong>
+            </span>
+            <span>
+              <span className="text-[var(--text-muted)]">Extra normal spend: </span>
+              <strong className="tabular" style={{ color: "var(--sem-emerald-fg)" }}>
+                {inr(economics.summary.totalExtraNormalSpend)}
+              </strong>
+            </span>
+            <span className="tabular text-[var(--text-muted)]">
+              {economics.summary.totalClothesUsed} pcs · {economics.summary.subscribersWithZeroUsageCount} active with 0 orders
+            </span>
+          </div>
+          <a
+            href="/admin/analytics?tab=memberships"
+            className="text-[11.5px] font-semibold text-[var(--accent-ink)] hover:underline"
+          >
+            Full economics &amp; charts →
+          </a>
+        </div>
+      )}
 
       {/* Hairline KPI Strip */}
       <div className="console-bento grid grid-cols-2 divide-y divide-[var(--border-hairline)] overflow-hidden lg:grid-cols-4 lg:divide-x lg:divide-y-0">
@@ -1427,7 +1526,11 @@ export default function SubscribersLivePanel() {
               const meta = deactivationMetaOf(s);
               const showAudit = openAuditUid === s.uid;
               return (
-                <div key={s.uid} className="console-bento space-y-2.5 p-4 text-[12px]">
+                <div
+                  key={s.uid}
+                  onClick={() => openMemberDetail(s)}
+                  className="console-bento cursor-pointer space-y-2.5 p-4 text-[12px] active:bg-[var(--bg-surface-2)]"
+                >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-[13.5px] font-semibold text-[var(--text-primary)]">
@@ -1556,7 +1659,12 @@ export default function SubscribersLivePanel() {
                     const cd = countdownLabel(s);
                     const revoked = isDeactivatedRow(s);
                     return (
-                      <tr key={s.uid}>
+                      <tr
+                        key={s.uid}
+                        onClick={() => openMemberDetail(s)}
+                        className="cursor-pointer hover:bg-[var(--bg-surface-2)]"
+                        title="Click to view purchase, clothes used, plan value, and order history"
+                      >
                         <td>
                           <div className="font-semibold text-[var(--text-primary)]">
                             {s.name || <span className="font-normal text-[var(--text-subtle)]">(no name)</span>}
@@ -1619,9 +1727,20 @@ export default function SubscribersLivePanel() {
                           <div className="tabular text-[11px] font-medium" style={{ color: cd.color }}>{cd.text}</div>
                         </td>
                         <td className="tabular whitespace-nowrap text-right">
-                          <div className="font-semibold text-[var(--text-primary)]">{s.ordersCount ?? 0} orders</div>
-                          {Number(s.usedKg) > 0 && (
+                          <div className="font-semibold text-[var(--text-primary)]">
+                            {allEconomics.byUid[s.uid]?.ordersCount ?? s.ordersCount ?? 0} orders
+                          </div>
+                          {allEconomics.byUid[s.uid]?.planCoveredRetailValue > 0 ? (
+                            <div className="text-[10.5px] font-semibold" style={{ color: "var(--sem-violet-fg)" }}>
+                              {inr(allEconomics.byUid[s.uid].planCoveredRetailValue)} used
+                            </div>
+                          ) : Number(s.usedKg) > 0 ? (
                             <div className="text-[10.5px] text-[var(--text-muted)]">{s.usedKg} kg used</div>
+                          ) : null}
+                          {allEconomics.byUid[s.uid]?.extraNormalSpend > 0 && (
+                            <div className="text-[10.5px]" style={{ color: "var(--sem-emerald-fg)" }}>
+                              +{inr(allEconomics.byUid[s.uid].extraNormalSpend)} extra
+                            </div>
                           )}
                         </td>
                         <td
@@ -1635,7 +1754,7 @@ export default function SubscribersLivePanel() {
                             {s.active && !revoked ? (
                               <button
                                 type="button"
-                                onClick={() => setDeactivateTarget(s)}
+                                onClick={(e) => { e.stopPropagation(); setDeactivateTarget(s); }}
                                 className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-opacity hover:opacity-85"
                                 style={{
                                   backgroundColor: "var(--sem-rose-bg)",
