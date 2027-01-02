@@ -82,10 +82,18 @@ describe("System Flow tech tree & GoLink analytics", () => {
     expect(assets.iosDest).toContain("apps.apple.com");
   });
 
-  test("registers /admin/system-flow route and exposes tab to Executive nav", () => {
+  test("registers /admin/system-flow route and backfills saved allowedTabs accounts", () => {
     expect(ADMIN_TAB_ROUTES.systemFlow).toBe("/admin/system-flow");
     const groups = getNavGroupsForUser({ role: "admin", adminPermissions: true });
     const exec = groups.find((g) => g.label === "Executive");
     expect(exec.items.some(([key]) => key === "systemFlow")).toBe(true);
+
+    const savedDevGroups = getNavGroupsForUser({
+      role: "developer",
+      adminPermissions: true,
+      allowedTabs: ["overview", "analytics"],
+    });
+    const savedExec = savedDevGroups.find((g) => g.label === "Executive");
+    expect(savedExec.items.some(([key]) => key === "systemFlow")).toBe(true);
   });
 });

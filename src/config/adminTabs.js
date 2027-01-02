@@ -817,6 +817,9 @@ export function getEffectiveAllowedTabs(user) {
   if ((isSuperAdminEmail(user) || isFullAccessStaff(user)) && !tabs.includes("websiteEnhancements")) {
     tabs.push("websiteEnhancements");
   }
+  if ((isSuperAdminEmail(user) || isFullAccessStaff(user) || tabs.includes("analytics")) && !tabs.includes("systemFlow")) {
+    tabs.push("systemFlow");
+  }
   if (adminOrDev && !tabs.includes("checklist")) {
     tabs.push("checklist");
   }
