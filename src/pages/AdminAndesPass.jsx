@@ -793,7 +793,7 @@ export default function AdminAndesPass() {
                   <div key={lbl} className="p-4">
                     <p className="text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">{lbl}</p>
                     <p className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color }}>
-                      {loadingHolders && holders.length === 0 ? "—" : <RollingNumber value={Number(val) || 0} formatINR />}
+                      <RollingNumber value={Number(val) || 0} formatINR loading={loadingHolders && holders.length === 0} skeletonWidth="3ch" />
                     </p>
                   </div>
                 ))}

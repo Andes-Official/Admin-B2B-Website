@@ -19,17 +19,165 @@ const fmtDate = (ms) =>
  * purchase date, fee paid, plan quota, clothes/kg used, retail value consumed under plan,
  * extra out-of-plan normal spend, and their matched orders list.
  */
-export default function SubscriberDetailDrawer({ member, onClose }) {
+export default function SubscriberDetailDrawer({
+  member,
+  loading = false,
+  notFound = false,
+  customerHint = "",
+  onClose,
+}) {
+  const isOpen = Boolean(member || loading || notFound);
+
   useEffect(() => {
-    if (!member) return undefined;
+    if (!isOpen) return undefined;
     const onKey = (e) => {
       if (e.key === "Escape") onClose?.();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [member, onClose]);
+  }, [isOpen, onClose]);
 
-  if (!member || typeof document === "undefined") return null;
+  if (!isOpen || typeof document === "undefined") return null;
+
+  if (loading && !member) {
+    return createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-busy="true"
+        aria-label="Loading subscription details"
+        className="fixed inset-0 z-[9400] flex justify-end backdrop-blur-[3px]"
+        style={{ backgroundColor: "var(--bg-overlay)" }}
+        onClick={() => onClose?.()}
+      >
+        <aside
+          onClick={(e) => e.stopPropagation()}
+          className="flex h-full w-full max-w-xl flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)] console-font"
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">
+            <div className="min-w-0 flex-1 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="console-skeleton h-5 w-44 rounded-md" />
+                <StatusPill tone="blue" label="Loading subscriber…" size="xs" />
+              </div>
+              {customerHint ? (
+                <p className="truncate text-[12px] text-[var(--text-muted)]">
+                  Fetching purchase, spend &amp; usage for {customerHint}
+                </p>
+              ) : (
+                <div className="console-skeleton h-3 w-56 rounded" />
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => onClose?.()}
+              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+              aria-label="Close drawer"
+            >
+              <FiX size={18} />
+            </button>
+          </div>
+
+          <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+            <div className="console-bento space-y-3 p-4">
+              <div className="console-skeleton h-3 w-36 rounded" />
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                {Array.from({ length: 3 }).map((_, i) => (
+                  <div key={i} className="space-y-1.5">
+                    <div className="console-skeleton h-2.5 w-16 rounded" />
+                    <div className="console-skeleton h-4 w-24 rounded" />
+                  </div>
+                ))}
+                <div className="col-span-2 space-y-1.5 sm:col-span-3">
+                  <div className="console-skeleton h-2.5 w-24 rounded" />
+                  <div className="console-skeleton h-4 w-3/4 rounded" />
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="console-bento space-y-2 p-3.5">
+                  <div className="console-skeleton h-2.5 w-24 rounded" />
+                  <div className="console-skeleton h-7 w-20 rounded-md" />
+                  <div className="console-skeleton h-2.5 w-28 rounded" />
+                </div>
+              ))}
+            </div>
+
+            <section className="console-bento overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
+                <div className="console-skeleton h-3.5 w-40 rounded" />
+              </div>
+              <div className="divide-y divide-[var(--border-hairline)]">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div key={i} className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="space-y-1.5">
+                      <div className="console-skeleton h-3.5 w-28 rounded" />
+                      <div className="console-skeleton h-2.5 w-40 rounded" />
+                    </div>
+                    <div className="console-skeleton h-4 w-16 rounded" />
+                  </div>
+                ))}
+              </div>
+            </section>
+          </div>
+        </aside>
+      </div>,
+      document.body
+    );
+  }
+
+  if (!member && notFound) {
+    return createPortal(
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Subscriber not found"
+        className="fixed inset-0 z-[9400] flex justify-end backdrop-blur-[3px]"
+        style={{ backgroundColor: "var(--bg-overlay)" }}
+        onClick={() => onClose?.()}
+      >
+        <aside
+          onClick={(e) => e.stopPropagation()}
+          className="flex h-full w-full max-w-xl flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] shadow-[var(--shadow-lg)] console-font"
+        >
+          <div className="flex items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">
+            <h2 className="font-display text-[17px] font-bold text-[var(--text-primary)]">
+              Subscriber Details
+            </h2>
+            <button
+              type="button"
+              onClick={() => onClose?.()}
+              className="rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-surface-2)] hover:text-[var(--text-primary)]"
+              aria-label="Close drawer"
+            >
+              <FiX size={18} />
+            </button>
+          </div>
+          <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+            <FiPackage size={28} className="mb-3 text-[var(--text-subtle)]" />
+            <div className="font-display text-[15px] font-bold text-[var(--text-primary)]">
+              No matching subscriber found for this link
+            </div>
+            {customerHint && (
+              <p className="mt-1.5 text-[12px] text-[var(--text-muted)]">
+                ID / query: <span className="font-mono text-[var(--text-secondary)]">{customerHint}</span>
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={() => onClose?.()}
+              className="console-btn-primary mt-5 px-4 py-2 text-[12px]"
+            >
+              Close
+            </button>
+          </div>
+        </aside>
+      </div>,
+      document.body
+    );
+  }
 
   const isEmp = member.product === "employee";
   const isPass = member.product === "pass";

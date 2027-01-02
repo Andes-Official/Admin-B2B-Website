@@ -7,7 +7,8 @@ export default function KpiCard({
     onClick,
     color = "blue",
     trend,
-    sparklineData = []
+    sparklineData = [],
+    loading = false,
 }) {
     const isClickable = !!onClick;
 
@@ -24,12 +25,13 @@ export default function KpiCard({
 
     return (
         <div
-            onClick={onClick}
+            onClick={loading ? undefined : onClick}
             className={`bg-white rounded-xl shadow-sm border border-gray-100 p-4 sm:p-5 flex flex-col relative overflow-visible transition-all duration-300
-                ${isClickable ? 'cursor-pointer hover:shadow-lg hover:-translate-y-1' : ''}
+                ${isClickable && !loading ? 'cursor-pointer hover:shadow-lg hover:-translate-y-1' : ''}
                 ${config.border}
             `}
             style={{ fontFamily: 'DM Sans, sans-serif' }}
+            aria-busy={loading || undefined}
         >
             {/* Top Row: Icon & Label */}
             <div className="flex items-start justify-between mb-3 sm:mb-4">
@@ -37,9 +39,13 @@ export default function KpiCard({
                     <div className="text-[10px] sm:text-[11.5px] font-bold text-[var(--text-muted)] uppercase tracking-wider mb-0.5 sm:mb-1 min-w-0">
                         {label}
                     </div>
-                    <div className="text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] leading-tight tracking-tight">
-                        {value}
-                    </div>
+                    {loading ? (
+                        <div className="console-skeleton mt-1 h-7 w-24 rounded-md" />
+                    ) : (
+                        <div className="text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] leading-tight tracking-tight">
+                            {value}
+                        </div>
+                    )}
                 </div>
                 <div className={`w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center flex-shrink-0 ${config.icon}`}>
                     {Icon && <Icon size={window?.innerWidth < 640 ? 16 : 18} />}
@@ -48,7 +54,9 @@ export default function KpiCard({
 
             {/* Bottom Row: Trend */}
             <div className="flex items-end justify-between mt-auto">
-                {trend && (
+                {loading ? (
+                    <div className="console-skeleton h-4 w-20 rounded-full" />
+                ) : trend && (
                     <div className={`px-2 py-1 rounded-full text-[11px] font-bold flex items-center gap-1
                         ${trend.direction === 'up' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}
                     `}>

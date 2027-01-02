@@ -883,28 +883,28 @@ export default function AdminStaffs() {
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Staff</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={kpis.total} />
+                <RollingNumber value={kpis.total} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Clients &amp; viewers excluded</p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">Linked Multi-Role</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={kpis.multiRole} />
+                <RollingNumber value={kpis.multiRole} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Portal + Worker / Rider</p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-emerald-fg)" }}>Active Benefits</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={kpis.activeBenefits} />
+                <RollingNumber value={kpis.activeBenefits} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Unlimited ₹0 active now</p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-amber-fg)" }}>Unused Coupons</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={kpis.issuedCoupons} />
+                <RollingNumber value={kpis.issuedCoupons} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Phone-locked &amp; ready</p>
             </div>

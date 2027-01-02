@@ -21,6 +21,8 @@ import { fillFromCatalog, loadLivePrices } from "../../utils/livePrices";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import CustomerAvatar from "./CustomerAvatar";
 import OrderEditHistory from "./OrderEditHistory";
+import ManualEditConfirmModal from "./ManualEditConfirmModal";
+import { analyzeOrderManualEditConsequences } from "../../utils/manualEditConsequences";
 import { canCancelOrDeleteOrder, fmtInrPlain, getOrderPartialMeta, previewEditedTotalDue } from "../../utils/partialDelivery";
 
 export default function AdminOrderModal({ isOpen, onClose, order, riders: ridersProp = null, riderLoads: riderLoadsProp = null, dailyCap: dailyCapProp = null }) {
@@ -331,7 +333,30 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
   };
 
   // The function that securely updates the exact document in the correct collection
-  const handleUpdate = async () => {
+  const [pendingOrderImpact, setPendingOrderImpact] = useState(null);
+
+  const handleUpdate = () => {
+    if (!order) return;
+    const impact = analyzeOrderManualEditConsequences({
+      beforeOrder: order,
+      draft: {
+        status: editForm.status,
+        totalCost: Number(editForm.amount),
+        weight: Number(editForm.weight),
+        items: Number(editForm.items),
+        itemsChanged: editLines.length > 0,
+        manualAmountOverride: Number(editForm.amount) === 0 ? true : undefined,
+      },
+      context: "order",
+    });
+    if (impact.hasChanges) {
+      setPendingOrderImpact(impact);
+      return;
+    }
+    executeUpdate();
+  };
+
+  const executeUpdate = async () => {
     setIsSubmitting(true);
     try {
       // Branch collection based on category roles
@@ -1453,6 +1478,17 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
           setAssignNotice(`Assigned to ${target?.name || "rider"}`);
         }}
         onClose={() => setAssignModalOpen(false)}
+      />
+
+      <ManualEditConfirmModal
+        open={Boolean(pendingOrderImpact)}
+        impact={pendingOrderImpact}
+        saving={isSubmitting}
+        onCancel={() => setPendingOrderImpact(null)}
+        onConfirm={() => {
+          setPendingOrderImpact(null);
+          executeUpdate();
+        }}
       />
     </div>
   );

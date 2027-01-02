@@ -1,11 +1,17 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { addDoc, collection, doc, getDocs, limit, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
+import { addDoc, collection, doc, getDoc, getDocs, limit, query, serverTimestamp, updateDoc, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { FiAlertTriangle, FiCalendar, FiClock, FiDownload, FiInfo, FiRefreshCw, FiSearch, FiSlash, FiUsers, FiX } from "react-icons/fi";
 import { auth, db, functions } from "../../firebase";
 import { useSearchHistory } from "../../hooks/useSearchHistory";
 import { useHostelAuth, useHostelOrders } from "../../context/HostelAuthContext";
 import { computeSubscriptionUsageEconomics, matchesCustomerDeepLink } from "../../utils/subscriptionEconomics";
+import {
+  looksLikeFirebaseUid,
+  readCustomerDeepLinkParam,
+  resolveSubscriberDrawerState,
+  stripCustomerDeepLinkParam,
+} from "../../utils/subscriberDeepLink";
 import SubscriberDetailDrawer from "./SubscriberDetailDrawer";
 import { useConsoleNotice } from "../../context/ConsoleNoticeContext";
 import { useUrlState } from "../../hooks/useUrlState";
@@ -13,7 +19,7 @@ import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import { ADMIN_CACHE_KEYS, getOrFetchCached, invalidateCache } from "../../utils/adminDataCache";
 import { downloadCsvFile, downloadExcelFile } from "../../utils/walletExport";
-import { RollingNumber, StatusPill } from "../ui";
+import { ConsoleSkeleton, RollingNumber, StatusPill } from "../ui";
 import ActivationSourcePill, { formatMembershipExpiry } from "./ActivationSourcePill";
 
 const SUBS_CACHE_KEY = "andes_b2b_subscribers_cache_v3";
@@ -747,7 +753,14 @@ export default function SubscribersLivePanel() {
   const [error, setError] = useState("");
   const [deactivateTarget, setDeactivateTarget] = useState(null);
   const [openAuditUid, setOpenAuditUid] = useState(null);
+  const initialCustomerQ = useMemo(
+    () => readCustomerDeepLinkParam(typeof window !== "undefined" ? window.location.search : ""),
+    []
+  );
   const [selectedMember, setSelectedMember] = useState(null);
+  const [directMember, setDirectMember] = useState(null);
+  const [directLoading, setDirectLoading] = useState(Boolean(initialCustomerQ));
+  const [deepLinkDismissed, setDeepLinkDismissed] = useState(false);
   const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   const isDesktop = useMediaQuery("(min-width: 768px)", true);
@@ -1069,21 +1082,62 @@ export default function SubscribersLivePanel() {
     [subs, b2cOrders]
   );
 
+  // Fast single-user lookup for ?customer=<uid> deep links so the drawer
+  // populates in ~300-600ms instead of waiting for the full subscribers list.
   useEffect(() => {
-    if (deepLinkHandled || !subs || typeof window === "undefined") return;
-    const customerQ = new URLSearchParams(window.location.search).get("customer") || "";
-    if (!customerQ.trim()) {
+    if (!initialCustomerQ || deepLinkDismissed) {
+      setDirectLoading(false);
+      return undefined;
+    }
+    if (!looksLikeFirebaseUid(initialCustomerQ)) {
+      setDirectLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setDirectLoading(true);
+    Promise.all([
+      getDoc(doc(db, "users", initialCustomerQ)),
+      getDocs(query(collection(db, "cartdetails"), where("userId", "==", initialCustomerQ), limit(100))).catch(() => null),
+    ])
+      .then(([userSnap, ordersSnap]) => {
+        if (cancelled) return;
+        if (userSnap?.exists()) {
+          const row = mapUserDocToRow(initialCustomerQ, userSnap.data() || {});
+          const orderDocs = ordersSnap?.docs
+            ? ordersSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))
+            : [];
+          const single = computeSubscriptionUsageEconomics({
+            subscribers: [row],
+            passHolders: [],
+            orders: orderDocs,
+            scope: "all",
+          });
+          if (single.members[0]) setDirectMember(single.members[0]);
+        }
+      })
+      .catch(() => {
+        // Fall through silently to the full subscribers list lookup.
+      })
+      .finally(() => {
+        if (!cancelled) setDirectLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [initialCustomerQ, deepLinkDismissed]);
+
+  useEffect(() => {
+    if (deepLinkHandled || deepLinkDismissed || !subs || typeof window === "undefined") return;
+    if (!initialCustomerQ) {
       setDeepLinkHandled(true);
       return;
     }
-    const match = allEconomics.members.find((m) => matchesCustomerDeepLink(m, customerQ));
+    const match = allEconomics.members.find((m) => matchesCustomerDeepLink(m, initialCustomerQ));
     if (match) {
       if (match.isInternal) setScopeFilter("all");
-      setSearch(match.name || match.phone || customerQ);
+      setSearch(match.name || match.phone || initialCustomerQ);
       setSelectedMember(match);
     }
     setDeepLinkHandled(true);
-  }, [deepLinkHandled, subs, allEconomics.members, setScopeFilter]);
+  }, [deepLinkHandled, deepLinkDismissed, initialCustomerQ, subs, allEconomics.members, setScopeFilter]);
 
   const activeSelectedMember = useMemo(() => {
     if (!selectedMember) return null;
@@ -1094,6 +1148,24 @@ export default function SubscribersLivePanel() {
     );
   }, [selectedMember, allEconomics.byUid, allEconomics.byPhone]);
 
+  const drawerMember = activeSelectedMember || (!deepLinkDismissed ? directMember : null);
+  const drawerState = useMemo(
+    () => resolveSubscriberDrawerState({
+      member: drawerMember,
+      deepLinkCustomer: initialCustomerQ,
+      deepLinkDismissed,
+      loading: directLoading || (loading && !subs),
+    }),
+    [drawerMember, initialCustomerQ, deepLinkDismissed, directLoading, loading, subs]
+  );
+
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedMember(null);
+    setDirectMember(null);
+    setDeepLinkDismissed(true);
+    stripCustomerDeepLinkParam();
+  }, []);
+
   const openMemberDetail = useCallback(
     (s) => {
       if (!s) return;
@@ -1102,7 +1174,10 @@ export default function SubscribersLivePanel() {
         (s.uid && allEconomics.byUid[s.uid])
         || (ph && allEconomics.byPhone[ph])
         || null;
-      if (found) setSelectedMember(found);
+      if (found) {
+        setDeepLinkDismissed(false);
+        setSelectedMember(found);
+      }
     },
     [allEconomics.byUid, allEconomics.byPhone]
   );
@@ -1151,7 +1226,13 @@ export default function SubscribersLivePanel() {
         onClose={() => setDeactivateTarget(null)}
         onDeactivated={handleDeactivated}
       />
-      <SubscriberDetailDrawer member={activeSelectedMember} onClose={() => setSelectedMember(null)} />
+      <SubscriberDetailDrawer
+        member={drawerState.mode === "ready" ? drawerMember : null}
+        loading={drawerState.mode === "loading"}
+        notFound={drawerState.mode === "not_found"}
+        customerHint={initialCustomerQ}
+        onClose={handleCloseDrawer}
+      />
 
       {/* Compact Usage & Spend Economics Strip */}
       {subs && subs.length > 0 && (
@@ -1193,10 +1274,10 @@ export default function SubscribersLivePanel() {
             Active Subscribers
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-emerald-fg)" }}>
-            {loading && !subs ? "—" : <RollingNumber value={stats.active} formatINR />}
+            <RollingNumber value={stats.active} formatINR loading={loading && !subs} skeletonWidth="3ch" />
           </div>
-          <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
-            {loading && !subs ? "Loading…" : `${stats.total} total (${stats.expired} expired${stats.deactivated > 0 ? ` · ${stats.deactivated} deactivated` : ""})`}
+          <div className="tabular mt-1 text-[11.5px] text-[var(--text-subtle)]">
+            {loading && !subs ? <span className="console-skeleton inline-block h-3 w-28 rounded" /> : `${stats.total} total (${stats.expired} expired${stats.deactivated > 0 ? ` · ${stats.deactivated} deactivated` : ""})`}
           </div>
         </div>
         <div className="p-4">
@@ -1204,10 +1285,10 @@ export default function SubscribersLivePanel() {
             Active Previous Plans
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--sem-amber-fg)" }}>
-            {loading && !subs ? "—" : <RollingNumber value={stats.activeLegacyCount} formatINR />}
+            <RollingNumber value={stats.activeLegacyCount} formatINR loading={loading && !subs} skeletonWidth="3ch" />
           </div>
-          <div className="tabular text-[11.5px] text-[var(--text-muted)]">
-            {loading && !subs ? "Loading…" : stats.latestLegacyExpiryMs ? `Last ends ${fmtDate(stats.latestLegacyExpiryMs)}` : "None active"}
+          <div className="tabular mt-1 text-[11.5px] text-[var(--text-muted)]">
+            {loading && !subs ? <span className="console-skeleton inline-block h-3 w-24 rounded" /> : stats.latestLegacyExpiryMs ? `Last ends ${fmtDate(stats.latestLegacyExpiryMs)}` : "None active"}
           </div>
         </div>
         <div className="p-4">
@@ -1215,10 +1296,10 @@ export default function SubscribersLivePanel() {
             Dec 2026 Plans
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight" style={{ color: "var(--accent-ink)" }}>
-            {loading && !subs ? "—" : <RollingNumber value={stats.activeNewCount} formatINR />}
+            <RollingNumber value={stats.activeNewCount} formatINR loading={loading && !subs} skeletonWidth="3ch" />
           </div>
-          <div className="tabular text-[11.5px] text-[var(--text-muted)]">
-            {loading && !subs ? "Loading…" : `${stats.dec2026Count} total on ₹499/₹999`}
+          <div className="tabular mt-1 text-[11.5px] text-[var(--text-muted)]">
+            {loading && !subs ? <span className="console-skeleton inline-block h-3 w-24 rounded" /> : `${stats.dec2026Count} total on ₹499/₹999`}
           </div>
         </div>
         <div className="p-4">
@@ -1226,10 +1307,10 @@ export default function SubscribersLivePanel() {
             Plan Revenue
           </div>
           <div className="mt-1 font-display text-[24px] font-semibold tracking-tight text-[var(--text-primary)]">
-            {loading && !subs ? "—" : <RollingNumber value={Math.round(stats.revenue)} prefix="₹" formatINR />}
+            <RollingNumber value={Math.round(stats.revenue)} prefix="₹" formatINR loading={loading && !subs} skeletonWidth="5ch" />
           </div>
-          <div className="tabular text-[11.5px] text-[var(--text-subtle)]">
-            {cachedAt ? `Updated ${fmtDate(cachedAt)}` : "Live data"}
+          <div className="tabular mt-1 text-[11.5px] text-[var(--text-subtle)]">
+            {loading && !subs ? <span className="console-skeleton inline-block h-3 w-20 rounded" /> : (cachedAt ? `Updated ${fmtDate(cachedAt)}` : "Live data")}
           </div>
         </div>
       </div>
@@ -1505,9 +1586,7 @@ export default function SubscribersLivePanel() {
       )}
 
       {loading && !subs ? (
-        <div className="console-card p-10 text-center text-[13px] font-medium text-[var(--text-muted)]">
-          Loading subscribers…
-        </div>
+        <ConsoleSkeleton variant="table" rows={6} />
       ) : filtered.length === 0 ? (
         <div className="console-card p-10 text-center text-[13px] text-[var(--text-muted)]">
           <FiUsers className="mx-auto mb-2 text-[var(--text-subtle)]" size={26} />

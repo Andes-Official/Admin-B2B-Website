@@ -331,17 +331,17 @@ export default function AdminDeletionReports() {
             <div className="px-4 py-4 lg:px-6 lg:py-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Saved Reports</p>
               <p className="mt-1.5 font-display text-[28px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={stats.count} />
+                <RollingNumber value={stats.count} loading={loading} skeletonWidth="3ch" />
               </p>
-              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">{stats.walletReports} wallet actions</p>
+              <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">{loading ? <span className="console-skeleton inline-block h-3 w-20 rounded" /> : `${stats.walletReports} wallet actions`}</p>
             </div>
             <div className="px-4 py-4 lg:px-6 lg:py-5">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Records Deleted</p>
               <p className="mt-1.5 font-display text-[28px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                <RollingNumber value={stats.totalRecords} />
+                <RollingNumber value={stats.totalRecords} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">
-                {stats.briefReasons > 0 ? `${stats.briefReasons} with invalid / junk reason` : "All reasons pass audit"}
+                {loading ? <span className="console-skeleton inline-block h-3 w-24 rounded" /> : (stats.briefReasons > 0 ? `${stats.briefReasons} with invalid / junk reason` : "All reasons pass audit")}
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6 lg:py-5">
@@ -350,7 +350,7 @@ export default function AdminDeletionReports() {
                 className="mt-1.5 font-display text-[28px] font-semibold leading-none tracking-[-0.03em]"
                 style={{ color: "var(--sem-rose-fg)" }}
               >
-                <RollingNumber value={stats.totalAmount} prefix="₹" formatINR />
+                <RollingNumber value={stats.totalAmount} prefix="₹" formatINR loading={loading} skeletonWidth="5ch" />
               </p>
               <p className="mt-1.5 text-[11.5px] text-[var(--text-muted)]">Across cleared &amp; deducted records</p>
             </div>

@@ -801,7 +801,7 @@ export default function AdminServiceCoverage() {
                 Active Pune Areas
               </p>
               <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none text-[var(--text-primary)]">
-                <RollingNumber value={counts.active} />
+                <RollingNumber value={counts.active} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">Live on App, Web &amp; Racks</p>
             </div>
@@ -810,7 +810,7 @@ export default function AdminServiceCoverage() {
                 Paused · High Demand
               </p>
               <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none" style={{ color: "var(--sem-amber-fg)" }}>
-                <RollingNumber value={counts.highDemand} />
+                <RollingNumber value={counts.highDemand} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">{rawHdPincodes.length} paused pincodes</p>
             </div>
@@ -819,7 +819,7 @@ export default function AdminServiceCoverage() {
                 Inactive / Upcoming
               </p>
               <p className="tabular font-display mt-1.5 text-[24px] font-bold leading-none text-[var(--text-secondary)]">
-                <RollingNumber value={counts.inactive} />
+                <RollingNumber value={counts.inactive} loading={loading} skeletonWidth="3ch" />
               </p>
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">Ready to activate anytime</p>
             </div>

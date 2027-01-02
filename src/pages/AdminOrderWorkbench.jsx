@@ -43,6 +43,8 @@ const OrderLocationPinPicker = lazyWithRetry(() => import("../components/Shared/
 import RiderAssignModal, { computeRiderOpenOrderCounts, fullAddressForOrder } from "../components/Shared/RiderAssignModal";
 import { StoreScopeGate } from "../components/Shared/StoreLaunchingState";
 import { RollingNumber, StatusPill } from "../components/ui";
+import ManualEditConfirmModal from "../components/Shared/ManualEditConfirmModal";
+import { analyzeOrderManualEditConsequences } from "../utils/manualEditConsequences";
 import { useHostelAuth } from "../context/HostelAuthContext";
 import { useStoreConfig } from "../hooks/useStoreConfig";
 import { useSharedDarkStoreSlots, useSharedJuteBags, useSharedRiders } from "../utils/sharedFirestoreCollections";
@@ -1312,7 +1314,44 @@ export default function AdminOrderWorkbench() {
     }
   };
 
-  const handleSaveAll = async () => {
+  const [pendingSaveImpact, setPendingSaveImpact] = useState(null);
+
+  const handleSaveAll = () => {
+    if (!orderDoc || !orderForm || !paymentForm || isReadOnly || saving) return;
+    setSaveErr("");
+    if (!isValidCustomerName(orderForm.customerName)) {
+      setSaveErr("Enter a valid customer name (at least 2 letters, not a placeholder like Unknown/Unnamed).");
+      return;
+    }
+    const impact = analyzeOrderManualEditConsequences({
+      beforeOrder: orderDoc,
+      draft: {
+        status: orderForm.status,
+        totalCost: billSummary.totalBill,
+        manualAmountOverride: Boolean(paymentForm.manualTotalOverride),
+        deliveryFee: billSummary.deliveryFee,
+        deliveryFeeManuallyOverridden: Boolean(paymentForm.deliveryFeeManualOverride),
+        paymentStatus: paymentForm.status,
+        paymentMethod: paymentForm.method,
+        paymentId: paymentForm.paymentId,
+        weight: billSummary.totalServiceKg,
+        items: billSummary.totalServicePcs,
+        itemsChanged: true,
+        area: orderForm.area,
+        address: orderForm.address,
+        pickupDate: orderForm.pickupDate,
+        dropDate: orderForm.dropDate,
+      },
+      context: "order",
+    });
+    if (impact.hasChanges) {
+      setPendingSaveImpact(impact);
+      return;
+    }
+    executeSaveAll();
+  };
+
+  const executeSaveAll = async () => {
     if (!orderDoc || !orderForm || !paymentForm || isReadOnly || saving) return;
     setSaveErr("");
 
@@ -3468,6 +3507,17 @@ export default function AdminOrderWorkbench() {
         dailyCap={dailyCap}
         onAssigned={({ rider }) => showToast(`Assigned to ${rider?.name || "rider"}.`)}
         onClose={() => setAssignModalOpen(false)}
+      />
+
+      <ManualEditConfirmModal
+        open={Boolean(pendingSaveImpact)}
+        impact={pendingSaveImpact}
+        saving={saving}
+        onCancel={() => setPendingSaveImpact(null)}
+        onConfirm={() => {
+          setPendingSaveImpact(null);
+          executeSaveAll();
+        }}
       />
     </div>
   );

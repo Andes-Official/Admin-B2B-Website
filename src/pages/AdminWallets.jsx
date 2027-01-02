@@ -43,6 +43,8 @@ import { useSearchHistory } from "../hooks/useSearchHistory";
 import { downloadCsvFile, downloadExcelFile, downloadPdfReport } from "../utils/walletExport";
 import { recordDeletionReport } from "../utils/deletionReports";
 import { logStaffActivity } from "../utils/staffActivityLog";
+import ManualEditConfirmModal from "../components/Shared/ManualEditConfirmModal";
+import { analyzeWalletAdjustConsequences } from "../utils/manualEditConsequences";
 import DeletionReportModal from "../components/Shared/DeletionReportModal";
 
 // Customer wallets: look up, filter, sort, analyze money sources (own money vs cashback vs schemes/coupons),
@@ -894,13 +896,23 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
     }
   };
 
+  const [pendingCreditImpact, setPendingCreditImpact] = useState(null);
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
     if (credit) {
       if (!(value > 0)) return setError("Enter an amount above 0.");
-      if (!window.confirm(`Add ${inr(value)} to ${wallet.name || wallet.uid}'s wallet?`)) return;
-      return execute();
+      setPendingCreditImpact(
+        analyzeWalletAdjustConsequences({
+          customerName: wallet.name || wallet.mobile || wallet.uid,
+          mode: "credit",
+          amount: value,
+          currentBalance: wallet.balance,
+          note,
+        })
+      );
+      return undefined;
     }
 
     if (step === 1) {
@@ -1008,6 +1020,17 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
                 Deducting <b>{inr(value)}</b> from <b>{expectedTarget}</b> ({wallet.mobile || wallet.uid}).
                 Remaining balance will be <b>{inr(Math.max(0, wallet.balance - value))}</b>.
               </p>
+              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[11.5px] opacity-90">
+                {analyzeWalletAdjustConsequences({
+                  customerName: wallet.name || wallet.mobile || wallet.uid,
+                  mode: "debit",
+                  amount: value,
+                  currentBalance: wallet.balance,
+                  note,
+                }).consequences.map((c, i) => (
+                  <li key={i}><b>{c.title}:</b> {c.detail}</li>
+                ))}
+              </ul>
             </div>
             <div>
               <label className={labelCls}>
@@ -1050,6 +1073,17 @@ function AdjustModal({ wallet, mode, onClose, onDone }) {
           </button>
         </div>
       </form>
+      <ManualEditConfirmModal
+        open={Boolean(pendingCreditImpact)}
+        impact={pendingCreditImpact}
+        saving={busy}
+        confirmLabel={`Confirm & Add ${inr(value)}`}
+        onCancel={() => setPendingCreditImpact(null)}
+        onConfirm={() => {
+          setPendingCreditImpact(null);
+          execute();
+        }}
+      />
     </Modal>
   );
 }

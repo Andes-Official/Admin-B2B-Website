@@ -28,6 +28,8 @@ import {
 } from "react-icons/fi";
 import { db } from "../../firebase";
 import BagTimelinePanel from "./BagTimelinePanel";
+import ManualEditConfirmModal from "../Shared/ManualEditConfirmModal";
+import { analyzeBagOverrideConsequences } from "../../utils/manualEditConsequences";
 import { BAG_STAGES, bagDisplayCode, bagIsInCirculation, canonicalServiceDisplay, effectiveOrderStatus, evaluateOrderFullDelivery, expandBagAliasSet, isShortCode, isTerminalOrderStatus, parseBagCode, recommendBagPlacement, stripBagAliasesFromOrderDoc, WORKFLOW_LANES } from "../../utils/darkStore";
 import {
   buildBagSyncFieldsFromOrder,
@@ -1555,7 +1557,9 @@ export default function ManualBagOrderEditModal({
     });
   };
 
-  const handleSave = async (e) => {
+  const [pendingBagImpact, setPendingBagImpact] = useState(null);
+
+  const handleSave = (e) => {
     e.preventDefault();
     if (!canEdit) return;
     setError("");
@@ -1565,6 +1569,7 @@ export default function ManualBagOrderEditModal({
     const statusInputPreview = rawOrderPreview && form.status === "unassigned" ? "at_store" : (form.status || "unassigned");
     const isCrateCheck = nextSlotCheck === "CR1" || nextSlotCheck === "CR2";
     const plannedSlotCheck = statusInputPreview === "unassigned" ? (isCrateCheck ? nextSlotCheck : "") : nextSlotCheck;
+    let shareNote = null;
     if (plannedSlotCheck && plannedSlotCheck !== prevSlotCheck && !isCrateCheck) {
       const targetSlotDoc = (slots || []).find((s) => s.slotId === plannedSlotCheck);
       const liveIds = (bags || [])
@@ -1578,12 +1583,44 @@ export default function ManualBagOrderEditModal({
         return;
       }
       if (otherIds.length >= 1) {
-        const ok = window.confirm(
-          `Rack ${plannedSlotCheck} already holds ${otherIds.length} bag${otherIds.length === 1 ? "" : "s"} (${otherIds.slice(0, 3).join(", ")}). Share this slot (${otherIds.length + 1}/3)?`,
-        );
-        if (!ok) return;
+        shareNote = {
+          tone: "warn",
+          title: `Shares rack ${plannedSlotCheck} (${otherIds.length + 1}/3 bags)`,
+          detail: `This slot already holds ${otherIds.slice(0, 3).join(", ")}. Confirming places this bag in the same slot.`,
+        };
       }
     }
+    const impact = analyzeBagOverrideConsequences({
+      bagCode: bagDisplayCode(activeBag) || activeBag.id,
+      before: {
+        status: activeBag.status || "unassigned",
+        stage: activeBag.bag_stage || "",
+        lane: activeBag.lane || "",
+        slotId: activeBag.slot_id || "",
+        orderId: activeBag.current_order_id || "",
+      },
+      next: {
+        status: statusInputPreview,
+        stage: statusInputPreview === "unassigned" ? "" : (form.bag_stage || ""),
+        lane: form.lane || "",
+        slotId: plannedSlotCheck,
+        orderId: rawOrderPreview,
+      },
+    });
+    if (shareNote) {
+      impact.hasChanges = true;
+      impact.consequences.push(shareNote);
+      if (impact.severity === "info") impact.severity = "warn";
+    }
+    if (impact.hasChanges) {
+      setPendingBagImpact(impact);
+      return;
+    }
+    executeSave();
+  };
+
+  const executeSave = async () => {
+    setError("");
     setSaving(true);
     try {
       const reason = form.reason.trim() || "Manual dark store override";
@@ -3718,6 +3755,16 @@ export default function ManualBagOrderEditModal({
           )}
         </div>
       </form>
+      <ManualEditConfirmModal
+        open={Boolean(pendingBagImpact)}
+        impact={pendingBagImpact}
+        saving={saving}
+        onCancel={() => setPendingBagImpact(null)}
+        onConfirm={() => {
+          setPendingBagImpact(null);
+          executeSave();
+        }}
+      />
     </div>
   );
 }

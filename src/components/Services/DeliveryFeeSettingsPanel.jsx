@@ -7,6 +7,8 @@ import { useStoreConfig } from "../../hooks/useStoreConfig";
 import { ADMIN_CACHE_KEYS, getOrFetchCached, invalidateCache } from "../../utils/adminDataCache";
 import { logStaffActivity } from "../../utils/staffActivityLog";
 import { StatusPill } from "../ui";
+import ManualEditConfirmModal from "../Shared/ManualEditConfirmModal";
+import { analyzeDeliveryOverrideConsequences } from "../../utils/manualEditConsequences";
 
 const DEFAULT_POLICY = {
   version: 1,
@@ -388,6 +390,20 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
     } else {
       setOvForm({ mode: "free", fee: "0", freeAbove: "", minOrderValue: "", note: "" });
     }
+  };
+
+  const [pendingOverride, setPendingOverride] = useState(null);
+
+  const requestSaveOverride = (resetToDefault = false) => {
+    if (!selectedUser?.uid) return;
+    const mode = resetToDefault ? "default" : ovForm.mode === "free" ? "always_free" : ovForm.mode;
+    const impact = analyzeDeliveryOverrideConsequences({
+      customerName: selectedUser.name || selectedUser.phone || selectedUser.uid,
+      mode,
+      threshold: ovForm.freeAbove === "" ? null : Number(ovForm.freeAbove),
+      fee: ovForm.fee === "" ? null : Number(ovForm.fee),
+    });
+    setPendingOverride({ resetToDefault, impact });
   };
 
   const saveOverride = async (resetToDefault = false) => {
@@ -853,7 +869,7 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                     disabled={isViewer || ovSaving}
                     onClick={() => {
                       if (m.id === "default") {
-                        saveOverride(true);
+                        requestSaveOverride(true);
                         return;
                       }
                       setOvForm((f) => ({ ...f, mode: m.id }));
@@ -904,7 +920,7 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                     <button
                       type="button"
                       disabled={ovSaving}
-                      onClick={() => saveOverride(true)}
+                      onClick={() => requestSaveOverride(true)}
                       className="console-btn-secondary px-3 py-1.5 text-[12px]"
                       style={{ color: "var(--sem-rose-fg)", borderColor: "var(--sem-rose-bd)" }}
                     >
@@ -914,7 +930,7 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
                   <button
                     type="button"
                     disabled={ovSaving}
-                    onClick={() => saveOverride(false)}
+                    onClick={() => requestSaveOverride(false)}
                     className="console-btn-primary"
                   >
                     {ovSaving ? "Saving…" : "Save Override"}
@@ -975,6 +991,17 @@ export default function DeliveryFeeSettingsPanel({ isViewer = false }) {
           )}
         </div>
       </section>
+      <ManualEditConfirmModal
+        open={Boolean(pendingOverride?.impact)}
+        impact={pendingOverride?.impact}
+        saving={ovSaving}
+        onCancel={() => setPendingOverride(null)}
+        onConfirm={() => {
+          const resetFlag = Boolean(pendingOverride?.resetToDefault);
+          setPendingOverride(null);
+          saveOverride(resetFlag);
+        }}
+      />
     </div>
   );
 }

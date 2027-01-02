@@ -766,25 +766,25 @@ export default function AdminStaffAccounts() {
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-muted)]">Total Accounts</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.total} />}
+                <RollingNumber value={stats.total} loading={loading && staff.length === 0} skeletonWidth="3ch" />
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-emerald-fg)" }}>Active Logins</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.active} />}
+                <RollingNumber value={stats.active} loading={loading && staff.length === 0} skeletonWidth="3ch" />
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em]" style={{ color: "var(--sem-violet-fg)" }}>Developers</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.devCount} />}
+                <RollingNumber value={stats.devCount} loading={loading && staff.length === 0} skeletonWidth="3ch" />
               </p>
             </div>
             <div className="px-4 py-4 lg:px-6">
               <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--accent-ink)]">Manager Portal Access</p>
               <p className="mt-1.5 font-display text-[26px] font-semibold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-                {loading && staff.length === 0 ? "—" : <RollingNumber value={stats.managerCount} />}
+                <RollingNumber value={stats.managerCount} loading={loading && staff.length === 0} skeletonWidth="3ch" />
               </p>
             </div>
           </div>

@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { FiRefreshCw, FiSearch, FiX } from "react-icons/fi";
-import { functions } from "../../firebase";
+import { db, functions } from "../../firebase";
 import { ADMIN_CACHE_KEYS, ADMIN_SESSION_KEYS, getOrFetchCached } from "../../utils/adminDataCache";
 import { computeSubscriptionUsageEconomics, matchesCustomerDeepLink } from "../../utils/subscriptionEconomics";
+import {
+  looksLikeFirebaseUid,
+  readCustomerDeepLinkParam,
+  resolveSubscriberDrawerState,
+  stripCustomerDeepLinkParam,
+} from "../../utils/subscriberDeepLink";
 import SubscriberDetailDrawer from "../Services/SubscriberDetailDrawer";
 import EChartCard from "../ui/EChartCard";
 import {
@@ -271,7 +278,7 @@ function normalizeRecords(subscribers = [], passHolders = []) {
   return { rows, stackedCount };
 }
 
-function MembershipKpi({ label, value, prefix = "", formatINR = false, sub, formula }) {
+function MembershipKpi({ label, value, prefix = "", formatINR = false, sub, formula, loading = false }) {
   return (
     <div className="console-bento console-hero-aura flex min-w-0 flex-col justify-between p-4 sm:p-5">
       <div className="flex items-start justify-between gap-1.5">
@@ -279,9 +286,13 @@ function MembershipKpi({ label, value, prefix = "", formatINR = false, sub, form
         {formula && <MetricFormulaEye {...formula} />}
       </div>
       <div className="mt-2.5 font-display text-[clamp(24px,2.4vw,30px)] font-bold leading-none tracking-[-0.03em] text-[var(--text-primary)]">
-        <RollingNumber value={value} prefix={prefix} formatINR={formatINR} />
+        <RollingNumber value={value} prefix={prefix} formatINR={formatINR} loading={loading} skeletonWidth={prefix ? "5ch" : "3ch"} />
       </div>
-      {sub && <div className="mt-2 text-[11.5px] font-medium text-[var(--text-secondary)]">{sub}</div>}
+      {loading ? (
+        <div className="console-skeleton mt-2 h-3 w-24 rounded" />
+      ) : sub ? (
+        <div className="mt-2 text-[11.5px] font-medium text-[var(--text-secondary)]">{sub}</div>
+      ) : null}
     </div>
   );
 }
@@ -299,7 +310,14 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
   const [kindFilter, setKindFilter] = useState("all"); // all | subscription | pass | employee | expiring | special
   const [statusFilter, setStatusFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const initialCustomerQ = useMemo(
+    () => readCustomerDeepLinkParam(typeof window !== "undefined" ? window.location.search : ""),
+    []
+  );
   const [selectedMember, setSelectedMember] = useState(null);
+  const [directMember, setDirectMember] = useState(null);
+  const [directLoading, setDirectLoading] = useState(Boolean(initialCustomerQ));
+  const [deepLinkDismissed, setDeepLinkDismissed] = useState(false);
   const [deepLinkHandled, setDeepLinkHandled] = useState(false);
 
   const loadData = useCallback(async (force = false) => {
@@ -380,20 +398,76 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
   );
 
   useEffect(() => {
-    if (deepLinkHandled || !payload || typeof window === "undefined") return;
-    const customerQ = new URLSearchParams(window.location.search).get("customer") || "";
-    if (!customerQ.trim()) {
+    if (!initialCustomerQ || deepLinkDismissed) {
+      setDirectLoading(false);
+      return undefined;
+    }
+    if (!looksLikeFirebaseUid(initialCustomerQ)) {
+      setDirectLoading(false);
+      return undefined;
+    }
+    let cancelled = false;
+    setDirectLoading(true);
+    Promise.all([
+      getDoc(doc(db, "users", initialCustomerQ)),
+      getDocs(query(collection(db, "cartdetails"), where("userId", "==", initialCustomerQ), limit(100))).catch(() => null),
+    ])
+      .then(([userSnap, ordersSnap]) => {
+        if (cancelled) return;
+        if (userSnap?.exists()) {
+          const u = userSnap.data() || {};
+          const p = u.subscriptionPlan || {};
+          const rawEmail = String(u.primaryEmail || u.email || "").trim();
+          const email = rawEmail.toLowerCase().endsWith("@laundry.app") ? "" : rawEmail;
+          const expiryMs = toMs(u.subscriptionExpiryDate || u.subscriptionExpiry || p.expiresAt || u.subscriptionExpiresAt);
+          const row = {
+            uid: initialCustomerQ,
+            name: String(u.name || u.fullName || u.userName || u.displayName || "").trim(),
+            phone: String(u.mobile || u.phone || u.phoneNumber || "").trim(),
+            email,
+            planId: u.subscriptionPlanId || p.planId || p.id || "",
+            planLabel: p.label || u.subscriptionPlanLabel || "",
+            planKg: Number(p.kg || u.subscriptionPlanKg || 0),
+            planPieces: p.pieces || null,
+            planKind: p.kind || "kg",
+            amount: Number(u.subscriptionAmount ?? p.price ?? 0),
+            active: u.subscriptionRevoked !== true && u.subscriptionActive === true && (!expiryMs || expiryMs > Date.now()),
+            startMs: toMs(u.subscriptionStartDate || p.startedAt),
+            expiryMs,
+          };
+          const orderDocs = ordersSnap?.docs
+            ? ordersSnap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) }))
+            : [];
+          const single = computeSubscriptionUsageEconomics({
+            subscribers: [row],
+            passHolders: [],
+            orders: orderDocs,
+            scope: "all",
+          });
+          if (single.members[0]) setDirectMember(single.members[0]);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setDirectLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [initialCustomerQ, deepLinkDismissed]);
+
+  useEffect(() => {
+    if (deepLinkHandled || deepLinkDismissed || !payload || typeof window === "undefined") return;
+    if (!initialCustomerQ) {
       setDeepLinkHandled(true);
       return;
     }
-    const match = allEconomics.members.find((m) => matchesCustomerDeepLink(m, customerQ));
+    const match = allEconomics.members.find((m) => matchesCustomerDeepLink(m, initialCustomerQ));
     if (match) {
       if (match.isInternal) setScope("all");
-      setSearch(match.name || match.phone || customerQ);
+      setSearch(match.name || match.phone || initialCustomerQ);
       setSelectedMember(match);
     }
     setDeepLinkHandled(true);
-  }, [deepLinkHandled, payload, allEconomics.members]);
+  }, [deepLinkHandled, deepLinkDismissed, initialCustomerQ, payload, allEconomics.members]);
 
   const economicsChartOption = useMemo(() => {
     const { totalPlanRevenue, totalCoveredValue, totalExtraNormalSpend } = economics.summary;
@@ -426,6 +500,24 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
       || selectedMember
     );
   }, [selectedMember, allEconomics.byUid, allEconomics.byPhone]);
+
+  const drawerMember = activeSelectedMember || (!deepLinkDismissed ? directMember : null);
+  const drawerState = useMemo(
+    () => resolveSubscriberDrawerState({
+      member: drawerMember,
+      deepLinkCustomer: initialCustomerQ,
+      deepLinkDismissed,
+      loading: directLoading || (loading && !payload),
+    }),
+    [drawerMember, initialCustomerQ, deepLinkDismissed, directLoading, loading, payload]
+  );
+
+  const handleCloseDrawer = useCallback(() => {
+    setSelectedMember(null);
+    setDirectMember(null);
+    setDeepLinkDismissed(true);
+    stripCustomerDeepLinkParam();
+  }, []);
 
   const findEconForRow = useCallback(
     (r) => {
@@ -767,6 +859,7 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
       {/* 6 KPI Bento Tiles */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <MembershipKpi
+          loading={loading && !payload}
           label="Active Subscriptions"
           value={kpis.activeSubs}
           sub={`${kpis.decSubs} Dec 2026 · ${kpis.legacySubs} legacy`}
@@ -778,16 +871,19 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
           }}
         />
         <MembershipKpi
+          loading={loading && !payload}
           label="Active Andes Pass"
           value={kpis.activePass}
           sub={`Pass revenue: ${inr(kpis.passRevenue)}`}
         />
         <MembershipKpi
+          loading={loading && !payload}
           label="Employee Benefits"
           value={kpis.activeEmployee}
           sub="Active staff perks (ongoing)"
         />
         <MembershipKpi
+          loading={loading && !payload}
           label="Total Membership Rev"
           value={Math.round(kpis.totalRevenue)}
           prefix="₹"
@@ -795,11 +891,13 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
           sub={`Subs ${inr(kpis.subRevenue)} · Pass ${inr(kpis.passRevenue)}`}
         />
         <MembershipKpi
+          loading={loading && !payload}
           label="Expiring ≤ 7d"
           value={kpis.expiring7d}
           sub="Urgent renewals (Subs + Pass)"
         />
         <MembershipKpi
+          loading={loading && !payload}
           label="Stacked Sub + Pass"
           value={kpis.stacked}
           sub="Hold BOTH active right now"
@@ -813,6 +911,7 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
           {/* Subscription Usage & Spend Economics */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <MembershipKpi
+              loading={loading && !payload}
               label="Plan Fees Collected"
               value={economics.summary.totalPlanRevenue}
               prefix="₹"
@@ -825,6 +924,7 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
               }}
             />
             <MembershipKpi
+              loading={loading && !payload}
               label="Plan Value Consumed"
               value={economics.summary.totalCoveredValue}
               prefix="₹"
@@ -837,6 +937,7 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
               }}
             />
             <MembershipKpi
+              loading={loading && !payload}
               label="Extra Normal Spend"
               value={economics.summary.totalExtraNormalSpend}
               prefix="₹"
@@ -849,6 +950,7 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
               }}
             />
             <MembershipKpi
+              loading={loading && !payload}
               label="Zero-Usage Active"
               value={economics.summary.subscribersWithZeroUsageCount}
               sub={`${economics.summary.totalClothesUsed} pcs · ${economics.summary.totalKgUsed} kg used overall`}
@@ -1155,7 +1257,13 @@ export default function SubscriptionsPassTab({ isDark = false, orders = [] }) {
           </section>
         </>
       )}
-      <SubscriberDetailDrawer member={activeSelectedMember} onClose={() => setSelectedMember(null)} />
+      <SubscriberDetailDrawer
+        member={drawerState.mode === "ready" ? drawerMember : null}
+        loading={drawerState.mode === "loading"}
+        notFound={drawerState.mode === "not_found"}
+        customerHint={initialCustomerQ}
+        onClose={handleCloseDrawer}
+      />
     </div>
   );
 }

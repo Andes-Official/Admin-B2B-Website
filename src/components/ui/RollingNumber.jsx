@@ -35,12 +35,14 @@ function RollingNumber({
   decimals = 0,
   formatINR = false,
   className = "",
+  loading = false,
+  skeletonWidth = "3.8ch",
 }) {
   const target = Number(value);
   const safeTarget = Number.isFinite(target) ? target : 0;
   const spanRef = useRef(null);
   const prevTargetRef = useRef(safeTarget);
-  const hasHydratedRef = useRef(safeTarget > 0);
+  const hasHydratedRef = useRef(!loading && safeTarget > 0);
   const rafRef = useRef(null);
 
   const initialText = useMemo(
@@ -50,6 +52,8 @@ function RollingNumber({
 
   // Animate textContent directly inside rAF — zero React re-renders per frame!
   useEffect(() => {
+    if (loading) return undefined;
+
     const startVal = prevTargetRef.current;
     prevTargetRef.current = safeTarget;
 
@@ -98,7 +102,18 @@ function RollingNumber({
         rafRef.current = null;
       }
     };
-  }, [safeTarget, prefix, suffix, decimals, formatINR]);
+  }, [loading, safeTarget, prefix, suffix, decimals, formatINR]);
+
+  if (loading) {
+    return (
+      <span
+        className={`console-skeleton inline-block align-[-0.12em] rounded-md ${className}`}
+        style={{ width: skeletonWidth, height: "0.9em", minWidth: "2.4ch" }}
+        aria-busy="true"
+        aria-label="Loading"
+      />
+    );
+  }
 
   return (
     <span ref={spanRef} className={`tabular inline-block ${className}`}>
