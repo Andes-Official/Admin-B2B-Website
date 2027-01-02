@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { useNavigate } from "react-router-dom";
 import { FiX, FiEdit2, FiCheck, FiLoader, FiDownload, FiCopy, FiMapPin, FiTruck, FiPlus, FiTrash2, FiFileText } from "react-icons/fi";
 import { BiRupee } from "react-icons/bi";
@@ -682,15 +683,15 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
     return <span className="px-2.5 py-1 bg-amber-100 text-amber-700 text-[10px] font-black rounded-full uppercase tracking-wider">{status || "Pending"}</span>;
   };
 
-  return (
-    <div className="console-font fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4">
+  const modalNode = (
+    <div className="console-font fixed inset-0 z-[60] flex items-center justify-center p-0 sm:p-4">
       <div className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={() => { setIsEditing(false); onClose(); }} />
 
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Order details for ${order.customerName || order.property || order.tenant || order.id}`}
-        className="relative bg-[var(--bg-surface)] sm:rounded-2xl shadow-2xl border border-[var(--border-hairline)] w-full h-full max-h-[100dvh] sm:h-auto sm:max-w-2xl overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[90vh]"
+        className="relative bg-[var(--bg-surface)] sm:rounded-2xl shadow-2xl border border-[var(--border-hairline)] w-full h-full max-h-[100dvh] sm:h-auto sm:max-w-2xl overflow-hidden animate-slide-up sm:animate-fade-in flex flex-col sm:max-h-[min(90vh,calc(100dvh-2rem))]"
       >
         {/* Header */}
         <div className="shrink-0 flex items-center justify-between gap-3 p-4 sm:p-5 border-b border-[var(--border-hairline)] bg-[var(--bg-surface-2)]">
@@ -1521,4 +1522,6 @@ export default function AdminOrderModal({ isOpen, onClose, order, riders: riders
       />
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 }

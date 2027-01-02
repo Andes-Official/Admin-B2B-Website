@@ -191,10 +191,12 @@ describe("b2cDbSearch", () => {
 });
 
 describe("Admin UI layout & auto-search invariants", () => {
-  it("AdminOrderModal widens past sm:max-w-md and keeps all sections inside flex-1 min-h-0 scroll body", () => {
+  it("AdminOrderModal widens past sm:max-w-md, portals to body, and keeps all sections inside flex-1 min-h-0 scroll body", () => {
     const src = fs.readFileSync(path.resolve("src/components/Shared/AdminOrderModal.jsx"), "utf8");
     expect(src).toContain("sm:max-w-2xl");
     expect(src).not.toContain("sm:max-w-md");
+    expect(src).toContain("createPortal(");
+    expect(src).toContain("sm:max-h-[min(90vh,calc(100dvh-2rem))]");
     const scrollIdx = src.indexOf("flex-1 min-h-0 overflow-y-auto");
     const svcIdx = src.indexOf("{/* Service Breakdown */}");
     const payIdx = src.indexOf("{/* Payment Details */}");
