@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { X } from "lucide-react";
+import { useAnimatedMount } from "../../hooks/useAnimatedMount";
 
 export default function SlideOverDrawer({
   open,
@@ -30,11 +31,13 @@ export default function SlideOverDrawer({
     };
   }, [open, onClose]);
 
-  if (!open) return null;
+  const { mounted, visible } = useAnimatedMount(open, 220);
+
+  if (!mounted) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex justify-end"
+      className={`fixed inset-0 z-[80] flex justify-end ${visible ? "" : "pointer-events-none"}`}
       role="dialog"
       aria-modal="true"
       aria-label={typeof title === "string" ? title : "Detail panel"}
@@ -42,13 +45,22 @@ export default function SlideOverDrawer({
       {/* Backdrop */}
       <div
         onClick={() => onClose?.()}
-        className="console-backdrop-in fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
+        className="fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
+        style={{
+          opacity: visible ? 1 : 0,
+          transition: "opacity 160ms cubic-bezier(0.22, 0.8, 0.2, 1)",
+        }}
         aria-hidden="true"
       />
 
       {/* Panel */}
       <div
-        className={`console-drawer-in relative z-10 flex h-full w-full ${widthClass} flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]`}
+        className={`relative z-10 flex h-full w-full ${widthClass} flex-col border-l border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]`}
+        style={{
+          transform: visible ? "translate3d(0, 0, 0)" : "translate3d(100%, 0, 0)",
+          transition: "transform 220ms cubic-bezier(0.22, 0.8, 0.2, 1)",
+          willChange: "transform",
+        }}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

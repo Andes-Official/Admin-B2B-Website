@@ -1,5 +1,5 @@
 import { initializeApp } from "firebase/app";
-import { CACHE_SIZE_UNLIMITED, initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 import { getStorage } from "firebase/storage";
 import { getFunctions } from "firebase/functions";
@@ -21,7 +21,7 @@ const app = initializeApp(firebaseConfig);
 export const db = initializeFirestore(app, {
     localCache: persistentLocalCache({
         tabManager: persistentMultipleTabManager(),
-        cacheSizeBytes: CACHE_SIZE_UNLIMITED,
+        cacheSizeBytes: 100 * 1024 * 1024,
     }),
 });
 export const auth = getAuth(app);

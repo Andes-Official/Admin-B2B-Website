@@ -6,12 +6,15 @@ import { db } from "../firebase";
 // between Dark Store, Live Map, Riders, Order Editor, Staffs, B2C Orders, and Checklist
 // reuses live data instead of tearing down and re-downloading the same collections.
 const WARM_KEEPALIVE_MS = 90 * 1000;
+const ERROR_RETRY_DELAYS_MS = [3000, 10000, 30000];
 const noopSubscribe = () => () => {};
 
 function createSharedCollectionStore({ name, buildQuery, mapDocs }) {
   let state = { items: [], loaded: false, error: null };
   let unsub = null;
   let keepaliveTimer = null;
+  let retryTimer = null;
+  let retryCount = 0;
   const listeners = new Set();
 
   const notify = () => {
@@ -31,39 +34,45 @@ function createSharedCollectionStore({ name, buildQuery, mapDocs }) {
     }
   };
 
+  const clearRetry = () => {
+    if (retryTimer !== null) {
+      globalThis.clearTimeout(retryTimer);
+      retryTimer = null;
+    }
+  };
+
+  const scheduleRetry = () => {
+    clearRetry();
+    if (listeners.size === 0 || retryCount >= ERROR_RETRY_DELAYS_MS.length) return;
+    const delay = ERROR_RETRY_DELAYS_MS[retryCount];
+    retryCount += 1;
+    retryTimer = globalThis.setTimeout(() => {
+      retryTimer = null;
+      if (listeners.size > 0 && !unsub) {
+        ensure();
+      }
+    }, delay);
+  };
+
   const ensure = () => {
     clearKeepalive();
+    clearRetry();
     if (unsub) return;
     try {
       const q = buildQuery();
       unsub = onSnapshot(
         q,
         (snap) => {
+          retryCount = 0;
+          clearRetry();
           const raw = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
           const items = mapDocs ? mapDocs(raw, snap) : raw;
           state = { items, loaded: true, error: null };
           notify();
         },
         (error) => {
-          state = { ...state, loaded: true, error: error || null };
-          notify();
-        },
-      );
-    } catch (error) {
-      state = { ...state, loaded: true, error: error || null };
-      notify();
-    }
-  };
-
-  const subscribe = (listener) => {
-    listeners.add(listener);
-    ensure();
-    return () => {
-      listeners.delete(listener);
-      if (listeners.size === 0 && unsub && keepaliveTimer === null) {
-        keepaliveTimer = globalThis.setTimeout(() => {
-          keepaliveTimer = null;
-          if (listeners.size === 0 && unsub) {
+          clearKeepalive();
+          if (unsub) {
             try {
               unsub();
             } catch {
@@ -71,7 +80,43 @@ function createSharedCollectionStore({ name, buildQuery, mapDocs }) {
             }
             unsub = null;
           }
-        }, WARM_KEEPALIVE_MS);
+          state = { ...state, loaded: true, error: error || null };
+          notify();
+          scheduleRetry();
+        },
+      );
+    } catch (error) {
+      unsub = null;
+      state = { ...state, loaded: true, error: error || null };
+      notify();
+      scheduleRetry();
+    }
+  };
+
+  const subscribe = (listener) => {
+    listeners.add(listener);
+    if (listeners.size === 1 && !unsub) {
+      retryCount = 0;
+    }
+    ensure();
+    return () => {
+      listeners.delete(listener);
+      if (listeners.size === 0) {
+        clearRetry();
+        retryCount = 0;
+        if (unsub && keepaliveTimer === null) {
+          keepaliveTimer = globalThis.setTimeout(() => {
+            keepaliveTimer = null;
+            if (listeners.size === 0 && unsub) {
+              try {
+                unsub();
+              } catch {
+                // ignore
+              }
+              unsub = null;
+            }
+          }, WARM_KEEPALIVE_MS);
+        }
       }
     };
   };
@@ -80,6 +125,8 @@ function createSharedCollectionStore({ name, buildQuery, mapDocs }) {
 
   const reset = () => {
     clearKeepalive();
+    clearRetry();
+    retryCount = 0;
     if (unsub) {
       try {
         unsub();

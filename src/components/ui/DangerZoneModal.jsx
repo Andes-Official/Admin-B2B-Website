@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Eye, EyeOff, Lock, X } from "lucide-react";
+import { useAnimatedMount } from "../../hooks/useAnimatedMount";
 
 export default function DangerZoneModal({
   open,
@@ -47,23 +48,35 @@ export default function DangerZoneModal({
     await onConfirm?.({ reason: reasonTrimmed, password });
   };
 
-  if (!open) return null;
+  const { mounted, visible } = useAnimatedMount(open, 200);
+
+  if (!mounted) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+      className={`fixed inset-0 z-[100] flex items-center justify-center p-4 ${visible ? "" : "pointer-events-none"}`}
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="danger-zone-title"
     >
       <div
         onClick={() => !busy && onClose?.()}
-        className="console-backdrop-in fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
+        className="fixed inset-0 bg-[var(--bg-overlay)] backdrop-blur-[3px]"
+        style={{
+          opacity: visible ? 1 : 0,
+          transition: "opacity 160ms cubic-bezier(0.22, 0.8, 0.2, 1)",
+        }}
         aria-hidden="true"
       />
       <div
         onClick={(e) => e.stopPropagation()}
-        className="console-modal-in relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+        className="relative z-10 w-full max-w-md overflow-hidden rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-lg)]"
+        style={{
+          opacity: visible ? 1 : 0,
+          transform: visible ? "scale(1) translate3d(0, 0, 0)" : "scale(0.96) translate3d(0, 8px, 0)",
+          transition: "opacity 180ms cubic-bezier(0.22, 0.8, 0.2, 1), transform 180ms cubic-bezier(0.22, 0.8, 0.2, 1)",
+          willChange: "opacity, transform",
+        }}
       >
             {/* Header */}
             <div className="flex items-start justify-between gap-3 border-b border-[var(--border-hairline)] px-5 py-4">

@@ -204,10 +204,16 @@ export default function AdminDashboard() {
   const handleOverviewSnapshotReady = useCallback(
     (snapshotData) => {
       if (!isDataLoaded || !client?.uid || !snapshotData) return;
+      const meta = snapshotData?.meta;
+      const actualPeriodKey = meta?.isAllTime
+        ? "all"
+        : meta?.start && meta?.end
+          ? `${meta.start}|${meta.end}`
+          : overviewPeriodKey;
       writeOverviewSnapshot({
         uid: client.uid,
         storeId: activeStoreId || "all",
-        periodKey: overviewPeriodKey,
+        periodKey: actualPeriodKey,
         data: snapshotData,
         openIssuesCount: stats.openIssuesCount,
       });

@@ -24,6 +24,18 @@ function safeGetStorage() {
   }
 }
 
+export function isPeriodKeyCompatibleWithMeta(periodKey, meta) {
+  const key = String(periodKey || "").trim();
+  if (!key) return false;
+  if (meta?.isAllTime === true) {
+    return key === "all";
+  }
+  if (/^\d{4}-\d{2}-\d{2}\|\d{4}-\d{2}-\d{2}$/.test(key) && meta?.start && meta?.end) {
+    return `${meta.start}|${meta.end}` === key;
+  }
+  return true;
+}
+
 export function buildOverviewSnapKey({ uid, storeId, periodKey }) {
   return `${String(uid || "").trim()}|${String(storeId || "all").trim()}|${String(periodKey || "").trim()}`;
 }
@@ -66,6 +78,7 @@ export function readOverviewSnapshot({ uid, storeId, periodKey, nowMs = Date.now
   }
   const cleanData = pickAggregateData(entry.data);
   if (!cleanData || !cleanData.kpis || !cleanData.meta) return null;
+  if (!isPeriodKeyCompatibleWithMeta(periodKey, cleanData.meta)) return null;
   return {
     data: cleanData,
     openIssuesCount: Math.max(0, Number(entry.openIssuesCount || 0)),
@@ -85,6 +98,7 @@ export function writeOverviewSnapshot({
   if (!safeUid) return false;
   const cleanData = pickAggregateData(data);
   if (!cleanData || !cleanData.kpis || !cleanData.meta) return false;
+  if (!isPeriodKeyCompatibleWithMeta(periodKey, cleanData.meta)) return false;
   const storage = safeGetStorage();
   if (!storage) return false;
 

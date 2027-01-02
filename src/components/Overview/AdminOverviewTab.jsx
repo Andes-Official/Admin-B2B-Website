@@ -1370,7 +1370,7 @@ export default function AdminOverviewTab({
   }, [periodOverride, dateFrom, dateTo, daysInRange]);
 
   const data = useMemo(() => {
-    if (!isLiveSynced && cachedSnapshot) return cachedSnapshot;
+    if (!isLiveSynced && cachedSnapshot && periodOverride === null) return cachedSnapshot;
     return computeCanonicalAnalytics({
       orders,
       catalog,
@@ -1382,7 +1382,7 @@ export default function AdminOverviewTab({
       excludeTestRiders: true,
       mode: "overview",
     });
-  }, [isLiveSynced, cachedSnapshot, orders, catalog, analyticsArgs, activeStoreId]);
+  }, [isLiveSynced, cachedSnapshot, periodOverride, orders, catalog, analyticsArgs, activeStoreId]);
 
   useEffect(() => {
     if (!isLiveSynced || typeof onSnapshotReady !== "function" || !data?.kpis) return undefined;

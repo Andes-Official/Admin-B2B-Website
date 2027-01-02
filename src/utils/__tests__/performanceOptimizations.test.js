@@ -437,4 +437,97 @@ describe("overviewSnapshotCache safety & isolation", () => {
       })
     ).toBeNull();
   });
+
+  it("blocks All-time or mismatched-range snapshots from poisoning date-range keys", () => {
+    const t0 = 1_700_000_000_000;
+    const mtdData = {
+      meta: { start: "2027-01-01", end: "2027-01-02", isAllTime: false },
+      kpis: { netRevenue: 296, ordersPlaced: 17 },
+    };
+    const allTimeData = {
+      meta: { start: "2025-08-10", end: "2027-01-02", isAllTime: true },
+      kpis: { netRevenue: 1202891, ordersPlaced: 2961 },
+    };
+
+    expect(
+      writeOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "2027-01-01|2027-01-02",
+        data: mtdData,
+        nowMs: t0,
+      })
+    ).toBe(true);
+
+    // Attempt to write isAllTime under MTD key -> rejected, MTD stays intact
+    expect(
+      writeOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "2027-01-01|2027-01-02",
+        data: allTimeData,
+        nowMs: t0 + 500,
+      })
+    ).toBe(false);
+
+    expect(
+      readOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "2027-01-01|2027-01-02",
+        nowMs: t0 + 1000,
+      })?.data.kpis
+    ).toEqual({ netRevenue: 296, ordersPlaced: 17 });
+
+    // Mismatched date range -> rejected
+    expect(
+      writeOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "2027-01-02|2027-01-02",
+        data: mtdData,
+        nowMs: t0 + 500,
+      })
+    ).toBe(false);
+
+    // All-time stored under "all" succeeds and reads cleanly
+    expect(
+      writeOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "all",
+        data: allTimeData,
+        nowMs: t0 + 500,
+      })
+    ).toBe(true);
+    expect(
+      readOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "all",
+        nowMs: t0 + 1000,
+      })?.data.kpis
+    ).toEqual({ netRevenue: 1202891, ordersPlaced: 2961 });
+
+    // Pre-existing poisoned entry in localStorage is rejected on read
+    globalThis.localStorage.setItem(
+      "andes_overview_snap_v1",
+      JSON.stringify({
+        "admin-1|all|2027-01-01|2027-01-02": {
+          uid: "admin-1",
+          data: allTimeData,
+          openIssuesCount: 0,
+          savedAt: t0,
+        },
+      })
+    );
+    expect(
+      readOverviewSnapshot({
+        uid: "admin-1",
+        storeId: "all",
+        periodKey: "2027-01-01|2027-01-02",
+        nowMs: t0 + 1000,
+      })
+    ).toBeNull();
+  });
 });
