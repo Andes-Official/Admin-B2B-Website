@@ -101,7 +101,7 @@ export function detectAcquisitionSource(order) {
   const explicit = order.acquisitionSource || order.customerAcquisitionSource || order.discoverySource || order.howDidYouHear;
   if (explicit && typeof explicit === 'string') {
     const expLower = explicit.toLowerCase().trim();
-    if (expLower.includes('whatsapp') || expLower === 'wa') return ACQUISITION_SOURCES.WHATSAPP;
+    if (expLower.includes('whatsapp') || expLower === 'wa' || expLower === 'bot_api') return ACQUISITION_SOURCES.WHATSAPP;
     if (expLower.includes('mouth') || expLower.includes('referral') || expLower.includes('friend')) return ACQUISITION_SOURCES.WORD_OF_MOUTH;
     if (expLower.includes('instagram') || expLower.includes('insta') || expLower.includes('social')) return ACQUISITION_SOURCES.INSTAGRAM;
     if (expLower.includes('google map') || expLower.includes('maps') || expLower.includes('gmap')) return ACQUISITION_SOURCES.GOOGLE_MAPS;
@@ -132,8 +132,9 @@ export function detectAcquisitionSource(order) {
   // 4. Selection source / channel heuristics from apps
   const channel = String(order.channel || order.orderChannel || '').toLowerCase();
   const selSource = String(order.selectionSource || order.location?.selectionSource || '').toLowerCase();
+  const createdVia = String(order.source || order.registeredVia || order.createdVia || '').toLowerCase();
 
-  if (channel.includes('whatsapp')) return ACQUISITION_SOURCES.WHATSAPP;
+  if (channel.includes('whatsapp') || createdVia === 'bot_api' || channel === 'bot_api') return ACQUISITION_SOURCES.WHATSAPP;
   if (selSource.includes('map') || selSource.includes('gmap')) return ACQUISITION_SOURCES.GOOGLE_MAPS;
   if (channel.includes('website') || order.source === 'website') return ACQUISITION_SOURCES.WEBSITE;
   if (channel.includes('outlet') || channel.includes('walk')) return ACQUISITION_SOURCES.WALK_IN;
@@ -148,7 +149,8 @@ export function detectAcquisitionSource(order) {
 export function normalizeOrderChannel(order) {
   if (!order) return ORDER_CHANNELS.APP;
   const raw = String(order.orderChannel || order.channel || order.source || '').toLowerCase().trim();
-  if (raw.includes('whatsapp') || raw === 'wa') return ORDER_CHANNELS.WHATSAPP;
+  const createdVia = String(order.registeredVia || order.createdVia || '').toLowerCase().trim();
+  if (raw.includes('whatsapp') || raw === 'wa' || raw === 'bot_api' || createdVia === 'bot_api') return ORDER_CHANNELS.WHATSAPP;
   if (raw.includes('website') || raw === 'web') return ORDER_CHANNELS.WEBSITE;
   if (raw.includes('walk') || raw.includes('outlet') || raw.includes('store')) return ORDER_CHANNELS.WALK_IN;
   if (raw.includes('call') || raw.includes('phone')) return ORDER_CHANNELS.CALL;

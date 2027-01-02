@@ -27,6 +27,7 @@ export const ADMIN_ROUTE_IMPORTERS = {
   botRequests: () => import("../pages/AdminBotRequests"),
   riders: () => import("../pages/AdminRiders"),
   analytics: () => import("../pages/AdminAnalytics"),
+  systemFlow: () => import("../pages/AdminSystemFlow"),
   websiteEnhancements: () => import("../pages/AdminWebsiteEnhancements"),
   devTierTesting: () => import("../pages/AdminTierTesting"),
   issues: () => import("../pages/AdminDashboard"),

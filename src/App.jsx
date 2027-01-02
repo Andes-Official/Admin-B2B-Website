@@ -49,6 +49,7 @@ const AdminServiceCoverage = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.serviceCoverage
 const AdminBotRequests = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.botRequests);
 const AdminRiders = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.riders);
 const AdminAnalytics = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.analytics);
+const AdminSystemFlow = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.systemFlow);
 const AdminWebsiteEnhancements = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.websiteEnhancements);
 const AdminTierTesting = lazyWithRetry(ADMIN_ROUTE_IMPORTERS.devTierTesting);
 const NotFound = lazyWithRetry(() => import("./pages/NotFound"));
@@ -238,6 +239,7 @@ export default function App() {
                 <Route path="/admin/riders" element={<AdminRoute tabKey="riders"><AdminRiders /></AdminRoute>} />
                 <Route path="/admin/analytics" element={<AdminRoute tabKey="analytics"><AdminAnalytics /></AdminRoute>} />
                 <Route path="/admin/analytics/:report" element={<AdminRoute tabKey="analytics"><AdminAnalytics /></AdminRoute>} />
+                <Route path="/admin/system-flow" element={<AdminRoute tabKey="systemFlow"><AdminSystemFlow /></AdminRoute>} />
                 <Route path="/admin/website-enhancements" element={<AdminRoute tabKey="websiteEnhancements"><AdminWebsiteEnhancements /></AdminRoute>} />
                 <Route path="/admin/tier-testing" element={<AdminRoute tabKey="devTierTesting"><AdminTierTesting /></AdminRoute>} />
                 <Route path="/admin/data-export" element={<Navigate to="/admin" replace />} />

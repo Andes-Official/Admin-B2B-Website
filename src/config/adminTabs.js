@@ -1,4 +1,4 @@
-import { FiActivity, FiAlertCircle, FiBriefcase, FiCheckSquare, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiGlobe, FiInbox, FiLayout, FiMapPin, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
+import { FiActivity, FiAlertCircle, FiBriefcase, FiCheckSquare, FiCreditCard, FiDollarSign, FiEdit3, FiFileText, FiGitBranch, FiGlobe, FiInbox, FiLayout, FiMapPin, FiNavigation, FiPieChart, FiSliders, FiStar, FiTag, FiUsers, FiPercent, FiRepeat } from "react-icons/fi";
 import { MdOutlineAccountBalanceWallet, MdOutlineFileDownload } from "react-icons/md";
 import { FaIndianRupeeSign, FaCalculator } from "react-icons/fa6";
 
@@ -71,6 +71,16 @@ export const ADMIN_TAB_CONFIG = {
     title: "Business Analytics",
     navLabel: "Analytics",
     navIcon: FiPieChart,
+    showSidebar: true,
+    showHeaderActions: false,
+    showKpis: false,
+    kpiColumnsClass: "",
+  },
+  systemFlow: {
+    key: "systemFlow",
+    title: "System Flow & GoLink",
+    navLabel: "System Flow & GoLink",
+    navIcon: FiGitBranch,
     showSidebar: true,
     showHeaderActions: false,
     showKpis: false,
@@ -347,6 +357,7 @@ export const ADMIN_NAV_GROUPS = [
       ["overview", "Overview"],
       ["checklist", "Checklist"],
       ["analytics", "Analytics"],
+      ["systemFlow", "System Flow & GoLink"],
     ],
   },
   {
@@ -428,6 +439,7 @@ export const ADMIN_TAB_ROUTES = {
   botRequests: "/admin/bot-requests",
   riders: "/admin/riders",
   analytics: "/admin/analytics",
+  systemFlow: "/admin/system-flow",
   websiteEnhancements: "/admin/website-enhancements",
   devTierTesting: "/admin/tier-testing",
 };
@@ -440,7 +452,7 @@ const ROLE_ALLOWED_TABS = {
   admin: null, // all tabs
   dashboardAdmin: null, // all tabs
   developer: new Set([
-    "overview", "checklist", "analytics", "kpis",
+    "overview", "checklist", "analytics", "systemFlow", "kpis",
     "stores", "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "activityLog", "staffs", "staff",
     "salaries", "investors",
@@ -448,26 +460,26 @@ const ROLE_ALLOWED_TABS = {
     "websiteEnhancements",
   ]),
   finance: new Set([
-    "overview", "analytics", "kpis", "stores",
+    "overview", "analytics", "systemFlow", "kpis", "stores",
     "b2b", "regular", "orderEditor",
     "deletionReports", "staffs",
     "salaries", "investors",
     "subscriptions", "andesPass", "wallets",
   ]),
   ops: new Set([
-    "overview", "stores",
+    "overview", "systemFlow", "stores",
     "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions", "andesPass",
   ]),
   manager: new Set([
-    "overview", "stores",
+    "overview", "systemFlow", "stores",
     "b2b", "regular", "orderEditor",
     "darkStore", "liveTracking", "issues", "botRequests", "riders", "deletionReports", "staffs",
     "services", "coupons", "subscriptions", "andesPass",
   ]),
   admin_viewer: new Set([
-    "overview", "analytics", "kpis", "stores",
+    "overview", "analytics", "systemFlow", "kpis", "stores",
     "b2b", "regular", "orderEditor",
     "liveTracking", "issues", "riders", "deletionReports",
     "subscriptions", "andesPass",
